@@ -4,7 +4,7 @@ import { textOf, type Text } from './text.ts';
 
 export type TaskShape = Pick<RecapTask, 'id' | 'name' | 'sessions'>;
 
-export interface PlacedLane { readonly key: SessionKey; readonly place: Text | null; }
+export interface PlacedSession { readonly key: SessionKey; readonly place: Text | null; }
 
 const folderOf = (place: Text | null): Text => textOf((place ?? '').split('/').findLast((part) => part !== '') ?? '');
 
@@ -14,7 +14,7 @@ interface Draft { id: Text; name: Text; sessions: SessionKey[]; }
 
 interface Placing { readonly places: ReadonlyMap<SessionKey, Text | null>; readonly taken: readonly Text[]; readonly reuse: Text | null; }
 
-function seat(drafts: Draft[], lane: PlacedLane, world: Placing): void {
+function seat(drafts: Draft[], lane: PlacedSession, world: Placing): void {
     const home = drafts.find((draft) => lane.place !== null && draft.sessions.some((member) => world.places.get(member) === lane.place)) ?? (lane.place === null ? drafts[0] : undefined);
     if (home !== undefined) return void home.sessions.push(lane.key);
     drafts.push({ id: drafts.length === 0 && world.reuse !== null ? world.reuse : nextKey([...world.taken, ...drafts.map((draft) => draft.id)]), name: textOf(''), sessions: [lane.key] });
@@ -26,7 +26,7 @@ function named(drafts: readonly Draft[], places: ReadonlyMap<SessionKey, Text | 
     return drafts.map((draft) => ({ id: draft.id, sessions: draft.sessions, name: drafts.length === 1 ? textOf('') : nameOf(draft) }));
 }
 
-export function keptGrouping(previous: readonly TaskShape[], lanes: readonly PlacedLane[], retired: readonly Text[] = []): readonly TaskShape[] {
+export function keptGrouping(previous: readonly TaskShape[], lanes: readonly PlacedSession[], retired: readonly Text[] = []): readonly TaskShape[] {
     const kept = new Set(lanes.map((lane) => lane.key));
     const places = new Map(lanes.map((lane) => [lane.key, lane.place]));
     const drafts: Draft[] = previous.map((task) => ({ id: task.id, name: task.name, sessions: task.sessions.filter((member) => kept.has(member)) })).filter((task) => task.sessions.length > 0);

@@ -32,8 +32,8 @@ import type {
     DecisionStyle,
     Effect,
     GateInput,
-    LaneKind,
-    LaneStatusAtDecision,
+    SessionKind,
+    SessionStatusAtDecision,
     LastDecision,
     LinkedDecision,
     Milliseconds,
@@ -69,7 +69,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 export type ClosureNames = [ContextUse, WindowSource, Awaiting, BackgroundItem];
 export type WrittenNames = [Candidate, PolicySettings, CompactionAsk, Consideration, SafePointEvent, SafePointWatch, SafePointPorts, Decider, SessionSignals, CompactionActivity, RecapReadiness, DecisionLog, Sweep];
 export type CopiedNames = [WatchMode, SkipGate, DecisionGate, Verdict, Effect, Policy, Tuning, Skip, Decision, Decided, Question, CeilingPolicy, Backoff, MissedFacts, Threshold, Thresholds, DecisionStyle, CoverageOutcome, LastDecision, LinkedDecision, CoverageAmendment, GateInput, DeciderState, ContinuationNote, NoteLimit, QuestionCriteria];
-export type CopiedClosureNames = [Milliseconds, UncheckedReason, CheckedFact, DecisionMode, LaneStatusAtDecision, RegisteredKind, Turn, OpenWorkItem];
+export type CopiedClosureNames = [Milliseconds, UncheckedReason, CheckedFact, DecisionMode, SessionStatusAtDecision, RegisteredKind, Turn, OpenWorkItem];
 
 export type ContextUseIsDeclaredOnce = Holds<Same<ContextUse, RootContextUse>>;
 export type WindowSourceIsDeclaredOnce = Holds<Same<WindowSource, RootWindowSource>>;
@@ -82,10 +82,10 @@ export type ARecordedModeIsNotOff = Holds<Same<DecisionMode, Exclude<WatchMode, 
 export type SkipGatesAreSeven = Holds<Same<SkipGate, 'below-minimum' | 'busy' | 'in-flight' | 'cooldown' | 'unchanged' | 'no-context' | 'coverage-backoff'>>;
 export type RegisteredKindsAreThree = Holds<Same<RegisteredKind, 'claude' | 'codex' | 'opencode'>>;
 export type PolicyKindsAreLaneKinds = Holds<Same<Policy['kinds'], AutocompactKinds>>;
-export type GateInputKindIsALaneKind = Holds<Same<GateInput['kind'], LaneKind>>;
+export type GateInputKindIsALaneKind = Holds<Same<GateInput['kind'], SessionKind>>;
 export type PolicyShadowKindsAreRegistered = Holds<Same<Policy['shadowKinds'], readonly RegisteredKind[]>>;
 export type SkipKeepsMainFieldNames = Holds<Same<keyof Pick<Skip, 'scope' | 'key' | 'agent'>, 'scope' | 'key' | 'agent'>>;
-export type DecisionKeepsLaneStatus = Holds<Same<Decision['laneStatus'], LaneStatusAtDecision | null>>;
+export type DecisionKeepsLaneStatus = Holds<Same<Decision['laneStatus'], SessionStatusAtDecision | null>>;
 export type GateInputHoldsAFlight = Holds<Same<GateInput['flight'], Flight | null>>;
 export type InFlightIsObserved = Holds<Same<Awaited<ReturnType<SessionSignals['inFlight']>>, Observed>>;
 export type ContextUseMayBeMissing = Holds<Same<ReturnType<SessionSignals['contextUse']>, ContextUse | null>>;

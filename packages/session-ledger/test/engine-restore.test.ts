@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { legacyCreateEngine as createEngine } from '@stateforge-labs/session-ledger';
 import { legacyPlugsOf } from '@stateforge-labs/session-ledger';
-import { laneOf } from '@stateforge-labs/session-ledger';
+import { legacySessionOf } from '@stateforge-labs/session-ledger';
 import { createEngineWorld, createMemoryStore, factOf, followed, key, running, scope, session, text, usd } from '@stateforge-labs/session-ledger/testkit';
 import { instant } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
@@ -27,7 +27,7 @@ test('restore returns the open and recently closed facts of the task that holds 
     });
     const plugs = legacyPlugsOf({ ...world.plugs, store: { records: store.records, facts: store.facts } });
     const engine = createEngine({ source: plugs.source, store: plugs.store, models: plugs.models, environment: plugs.environment, settings: plugs.settings });
-    const lane = laneOf(scope(tab), followed(key('p1'), { session: session('s1') }));
+    const lane = legacySessionOf(scope(tab), followed(key('p1'), { session: session('s1') }));
     assert.ok(lane !== null);
 
     const restored = engine.restore(lane.scope, lane);

@@ -11,5 +11,5 @@ export type WorkspaceId = Brand<string, 'WorkspaceId'>;
 export type SessionId = Brand<string, 'SessionId'>;
 export type HarnessKind = Brand<string, 'HarnessKind'>;
 export const agentKindOf = brand<string, 'HarnessKind'>;
-export type LaneStatus = 'working' | 'blocked' | 'idle' | 'done' | 'unknown';
-export interface LegacyFollowedSession { readonly key: SessionKey; readonly scope: ScopeId; readonly workspace: WorkspaceId; readonly agent: HarnessKind; readonly status: LaneStatus; readonly session: SessionId | null; readonly cwd: Directory | null; readonly title: Text | null; readonly since: Instant | null; }
+export type SessionStatus = 'working' | 'blocked' | 'idle' | 'done' | 'unknown';
+export interface LegacyFollowedSession { readonly key: SessionKey; readonly scope: ScopeId; readonly workspace: WorkspaceId; readonly agent: HarnessKind; readonly status: SessionStatus; readonly session: SessionId | null; readonly cwd: Directory | null; readonly title: Text | null; readonly since: Instant | null; }

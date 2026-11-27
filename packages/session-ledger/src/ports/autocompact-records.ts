@@ -1,7 +1,7 @@
 import { err, ok } from '#src/protocol/result.ts';
 import type { Result } from '#src/protocol/result.ts';
-import { parseLaneStatusAtDecision, SKIP_GATES } from '#src/recap/domain/autocompact.ts';
-import type { CheckedFact, LaneStatusAtDecision, SkipGate, UncheckedReason } from '#src/recap/domain/autocompact.ts';
+import { parseSessionStatusAtDecision, SKIP_GATES } from '#src/recap/domain/autocompact.ts';
+import type { CheckedFact, SessionStatusAtDecision, SkipGate, UncheckedReason } from '#src/recap/domain/autocompact.ts';
 import { parseCompactionId, parseDecisionId, parseHarnessKind, parseScopeId, parseSessionKey } from '#src/recap/domain/timing-ids.ts';
 import type { HarnessKind, CompactionId, DecisionId, SessionKey, ScopeId } from '#src/recap/domain/timing-ids.ts';
 import type { Count } from '#src/recap/domain/count.ts';
@@ -86,7 +86,7 @@ export interface DecisionDraft {
     readonly costUsd: Usd;
     readonly tookMs: Duration | null;
     readonly why: Text | null;
-    readonly laneStatus: LaneStatusAtDecision | null;
+    readonly laneStatus: SessionStatusAtDecision | null;
     readonly coverageOutcome: CoverageVerdict | null;
     readonly coverageMs: Duration | null;
     readonly coverageCostUsd: Usd | null;
@@ -210,7 +210,7 @@ function locatorOf(row: Row): Result<DecisionLocator, ParseFailure> {
     if (compactionId.kind === 'err') return compactionId;
     const placement = placementOf(row);
     if (placement.kind === 'err') return placement;
-    const laneStatus = row.laneStatus === null ? null : parseLaneStatusAtDecision(row.laneStatus);
+    const laneStatus = row.laneStatus === null ? null : parseSessionStatusAtDecision(row.laneStatus);
     if (row.laneStatus !== null && laneStatus === null) return err({ kind: 'out-of-range' });
     return ok({ id: id.value, compactionId: compactionId.value, ...placement.value, laneStatus });
 }

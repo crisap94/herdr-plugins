@@ -3,7 +3,7 @@ import type { DeciderPort } from '#src/ports/decider.ts';
 import type { FactStore } from '#src/ports/ledger.ts';
 import type { Entry } from '#src/ports/transcripts.ts';
 import { isUnknown, saying, type Unknown } from '#src/ports/unknowable.ts';
-import { gateFrom, parseGatePercent, type GateFacts, type LaneStatusAtDecision, type WatchMode, type Policy } from '#src/recap/domain/autocompact.ts';
+import { gateFrom, parseGatePercent, type GateFacts, type SessionStatusAtDecision, type WatchMode, type Policy } from '#src/recap/domain/autocompact.ts';
 import { tuningFrom, type CompactTuning } from '#src/recap/domain/autocompact-style.ts';
 import { verdictOf } from '#src/recap/domain/autocompact-verdict.ts';
 import { shareOf, type ContextUse } from '#src/recap/domain/compaction.ts';
@@ -20,9 +20,9 @@ import { autocompactState } from './autocompact-state.ts';
 import { QUESTIONS } from './autocompact-questions.ts';
 import { busyOf, detailOf, gateBusyOf, gateSamenessOf, flightTextOf, recheckDue, unchangedOf, type CeilingReach, type Recheck } from './autocompact-gates.ts';
 import { lineOf, moneyOf, type Effect } from './autocompact-line.ts';
-import { flightOf, flightReason, holdsLane, NOT_AWAITING, NOTHING_IN_FLIGHT, awaitedNames, unreadable, type Flight, type Observed, ceilingOf } from '#src/recap/domain/in-flight.ts';
+import { flightOf, flightReason, holdsSession, NOT_AWAITING, NOTHING_IN_FLIGHT, awaitedNames, unreadable, type Flight, type Observed, ceilingOf } from '#src/recap/domain/in-flight.ts';
 import { continuationNote, type ContinuationNote } from '#src/recap/domain/continuation-note.ts';
-import { busyDetailOf, coverageBackoffActive, idleEligibility, idleMsOf, policyForLane, reachOf, type Asking, type DeciderHealth, type Marks, type Stop } from './autocompact-shapes.ts';
+import { busyDetailOf, coverageBackoffActive, idleEligibility, idleMsOf, policyForSession, reachOf, type Asking, type DeciderHealth, type Marks, type Stop } from './autocompact-shapes.ts';
 
 export type Waiting = { readonly kind: 'clear' } | { readonly kind: 'waiting'; readonly value: Text } | Unknown;
 
@@ -38,7 +38,7 @@ export interface AutocompactDeps {
     awaiting?(key: SessionKey): Promise<Waiting>;
     emit?(event: SafePointEvent): void;
     recent(candidate: Candidate): Promise<readonly Entry[]>;
-    statusOf(candidate: Candidate): LaneStatusAtDecision | null;
+    statusOf(candidate: Candidate): SessionStatusAtDecision | null;
     readonly ledger: Pick<FactStore, 'historyOf'>;
     readonly sessions: Pick<SessionSignals, 'lastBreakAt'>;
     readonly activity: Pick<CompactionActivity, 'activeFor' | 'automaticInProgress'>;
@@ -185,7 +185,7 @@ export class SafePointWatch {
         const placed = placementOf(candidate);
         const { key } = placed;
         if (deps.idleHold?.() === 'off') return 'declined';
-        if (idleEligibility(policyForLane(deps.policy(), placed.agent), placed, deps.contexts.of(key)) === 'ineligible') return 'declined';
+        if (idleEligibility(policyForSession(deps.policy(), placed.agent), placed, deps.contexts.of(key)) === 'ineligible') return 'declined';
         const busy = busyOf(deps, this.asked, placed, deps.now());
         if (busy.kind === 'busy' && busy.detail === 'this lane') return 'declined';
         this.held.add(key);
@@ -194,9 +194,9 @@ export class SafePointWatch {
         return 'claimed';
     }
 
-    private async run(placed: Placement, status: LaneStatusAtDecision | null, forced: Forcing): Promise<void> {
+    private async run(placed: Placement, status: SessionStatusAtDecision | null, forced: Forcing): Promise<void> {
         const { deps } = this;
-        const policy = policyForLane(deps.policy(), placed.agent);
+        const policy = policyForSession(deps.policy(), placed.agent);
         if (policy === null) return;
         const tuning = this.tuning();
         const { key } = placed;
@@ -219,7 +219,7 @@ export class SafePointWatch {
 
     private async lateFlight(placed: Placement, use: ContextUse, flight: Flight, atCeiling: CeilingReach): Promise<Flight | null> {
         const seen = lateFlightOf(flight, await this.waitingOf(placed.key));
-        if (!holdsLane(seen, ceilingOf(atCeiling === 'at-ceiling'))) return seen;
+        if (!holdsSession(seen, ceilingOf(atCeiling === 'at-ceiling'))) return seen;
         this.skip(placed, 'in-flight', shareCount(use), flightTextOf(seen, atCeiling));
         return null;
     }
@@ -235,7 +235,7 @@ export class SafePointWatch {
         return this.deps.awaiting === undefined ? { kind: 'clear' } : this.deps.awaiting(key);
     }
 
-    private record(placed: Placement, status: LaneStatusAtDecision | null, use: ContextUse, found: Found): void {
+    private record(placed: Placement, status: SessionStatusAtDecision | null, use: ContextUse, found: Found): void {
         const { deps } = this;
         const { scope, key } = placed;
         const { judged, effect, flight, atCeiling } = found;

@@ -17,8 +17,8 @@ import { DEFAULT_PIPELINE, type CloseEvidence, type Pipeline } from '#src/recap/
 import { DEBOUNCE_OFF, type Debounce } from '#src/recap/domain/debounce.ts';
 import { PACING_TURN, type Pacing, type Shown, type SmartPacing } from '#src/recap/domain/pacing.ts';
 import type { FlushWhy } from '#src/contract/engine.ts';
-import { AT_ONCE, laneSet, pacedOf, pendingOf, type Pending } from './pending-plan.ts';
-import { keptGrouping, type PlacedLane } from '#src/recap/domain/grouping.ts';
+import { AT_ONCE, sessionSet, pacedOf, pendingOf, type Pending } from './pending-plan.ts';
+import { keptGrouping, type PlacedSession } from '#src/recap/domain/grouping.ts';
 import { taskFactsOf } from './ledger-input.ts';
 import { groundOf } from './extract-ground.ts';
 import type { Extracted, Ground } from './extract-job.ts';
@@ -57,7 +57,7 @@ export interface RecapJobDeps {
 }
 
 const READ_BUDGET = 768 * 1024;
-async function placeOf(seat: LegacyFollowedSession, repos: Workplaces): Promise<PlacedLane> {
+async function placeOf(seat: LegacyFollowedSession, repos: Workplaces): Promise<PlacedSession> {
     const found = seat.cwd === null ? null : await repos.repoOf(seat.cwd);
     const place = found?.kind === 'repo' ? found.root : seat.cwd;
     return { key: seat.key, place: place === null ? null : textOf(place) };
@@ -124,7 +124,7 @@ export class RecapJob {
         slot.flight = 'flying';
         slot.deferred = 'none';
         const covered = pending.start.kind === 'at' ? slot.waiting.splice(0) : [];
-        const run: Run = { started: (at) => { slot.lastStart = at; slot.lastLanes = laneSet(pending.lanes); }, advanced: (readings) => { if (readings.some((r) => r.chunk?.more === true) && slot.pending === null) slot.pending = { lanes: pending.lanes, cause: pending.cause, urge: 'forced', start: AT_ONCE, burst: null }; } };
+        const run: Run = { started: (at) => { slot.lastStart = at; slot.lastLanes = sessionSet(pending.lanes); }, advanced: (readings) => { if (readings.some((r) => r.chunk?.more === true) && slot.pending === null) slot.pending = { lanes: pending.lanes, cause: pending.cause, urge: 'forced', start: AT_ONCE, burst: null }; } };
         try {
             await this.recap(scope, pending.lanes, pending.cause, run);
         } catch (error) {

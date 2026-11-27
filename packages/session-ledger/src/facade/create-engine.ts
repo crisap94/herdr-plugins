@@ -12,7 +12,7 @@ import { followedBy, type FollowedBy } from './followed-by.ts';
 import { legacyPlugsOf, type FacadePlugs, type RestoreHooks } from './plugs.ts';
 import { sessionStarted, type Started } from './session-started.ts';
 import type { Advance, SessionCursor } from '#src/ports/recap-records.ts';
-import { historyOf, laneOf, tabOf, writtenOf } from './translate.ts';
+import { historyOf, legacySessionOf, tabOf, writtenOf } from './translate.ts';
 
 const NO_RESTORE: RestoreHooks = { bytes: () => undefined, render: () => undefined };
 
@@ -133,7 +133,7 @@ export function engineOver(plugs: FacadePlugs): Engine {
     const legacy = legacyOf(plugs);
     return {
         follow: (scope: ScopeId, session: FollowedSession): void => {
-            const lane = laneOf(scope, session);
+            const lane = legacySessionOf(scope, session);
             if (lane === null) {
                 plugs.environment.log(`engine-adapter: follow skipped, an id is empty: ${scope} ${session.key}`);
                 return;

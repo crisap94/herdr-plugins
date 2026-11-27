@@ -2,7 +2,7 @@ import type { ScopeId, SessionKey } from '#src/contract/ids.ts';
 import type { FollowedSession } from '#src/contract/session.ts';
 import type { Engine as LegacyEngine } from '#src/recap/application/engine.ts';
 import type { FollowSet } from './follow-set.ts';
-import { followedOf, laneOf, tabOf } from './translate.ts';
+import { followedOf, legacySessionOf, tabOf } from './translate.ts';
 
 export type Started = Pick<FollowedSession, 'session' | 'cwd'>;
 
@@ -22,7 +22,7 @@ export function sessionStarted(set: FollowSet, legacy: LegacyEngine, target: Reb
         return;
     }
     const followed = followedOf(was);
-    const rebound = followed === null ? null : laneOf(scope, { ...followed, session: now.session, cwd: now.cwd });
+    const rebound = followed === null ? null : legacySessionOf(scope, { ...followed, session: now.session, cwd: now.cwd });
     if (rebound === null) {
         return;
     }

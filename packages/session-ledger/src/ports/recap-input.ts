@@ -11,9 +11,9 @@ export type Flagged = Brand<boolean, 'Flagged'>;
 
 export type Several = Brand<boolean, 'Several'>;
 
-export interface InputAgent extends LaneHint { readonly id: Text; readonly kind: HarnessKind; readonly label: Text; readonly key: SessionKey; readonly source: 'transcript' | 'screen'; }
+export interface InputAgent extends SessionHint { readonly id: Text; readonly kind: HarnessKind; readonly label: Text; readonly key: SessionKey; readonly source: 'transcript' | 'screen'; }
 
-export interface LaneHint { readonly cwd: Directory | null; readonly repo: Directory | null; readonly branch: Text | null; readonly files: readonly Text[]; }
+export interface SessionHint { readonly cwd: Directory | null; readonly repo: Directory | null; readonly branch: Text | null; readonly files: readonly Text[]; }
 
 export interface TaskGroup { readonly id: Text; readonly name: Text; readonly lanes: readonly SessionKey[]; }
 

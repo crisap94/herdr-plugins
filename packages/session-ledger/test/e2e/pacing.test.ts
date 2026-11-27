@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine, type Pacing } from '@stateforge-labs/session-ledger';
 import { createEngineWorld, duration, followed, key, scope, session, type Behaviour, type EngineWorld, type WrittenAnswer } from '@stateforge-labs/session-ledger/testkit';
-import { laneOf } from '@stateforge-labs/session-ledger';
-import { AT_ONCE, laneSet, pacedOf, pendingOf } from '@stateforge-labs/session-ledger';
+import { legacySessionOf } from '@stateforge-labs/session-ledger';
+import { AT_ONCE, sessionSet, pacedOf, pendingOf } from '@stateforge-labs/session-ledger';
 import { PACING_TURN, parsePacing } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 
@@ -117,8 +117,8 @@ test('the pacing mode is smart only for whole positive windows, and turn otherwi
 });
 
 test('the pending plan starts an invisible turn at MAX_WAIT, a visible one by quiet, and a focused cause at once', () => {
-    const lanes = [laneOf(scope('t1'), followed(key('p1')))].filter((lane) => lane !== null);
-    const slot = { pending: null, lastStart: null, lastLanes: laneSet([]) };
+    const lanes = [legacySessionOf(scope('t1'), followed(key('p1')))].filter((lane) => lane !== null);
+    const slot = { pending: null, lastStart: null, lastLanes: sessionSet([]) };
     const paced = { kind: 'smart' as const, quiet: duration(50), maxWait: duration(400) };
     assert.deepEqual(pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'hidden', now: instant(1000) }).start, { kind: 'at', deadline: 1400 });
     assert.deepEqual(pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) }).start, { kind: 'at', deadline: 1050 });
@@ -129,7 +129,7 @@ test('the pending plan starts an invisible turn at MAX_WAIT, a visible one by qu
     const first = pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) });
     assert.deepEqual(pacedOf({ ...slot, pending: first }, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1030) }).start, { kind: 'at', deadline: 1080 });
     assert.deepEqual(pacedOf({ ...slot, pending: first }, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1380) }).start, { kind: 'at', deadline: 1400 });
-    assert.deepEqual([...laneSet(lanes)], lanes.map((lane) => lane.key));
+    assert.deepEqual([...sessionSet(lanes)], lanes.map((lane) => lane.key));
 });
 
 test('a hidden tab logs one deferral per deferred run, a visible one logs none, and flush and flushAll log why they ran early', async () => {

@@ -18,7 +18,7 @@ import { tabId, agentKind } from '#test/support/ids.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
 import { keptGrouping } from '@stateforge-labs/session-ledger';
-import type { PlacedLane, TaskShape } from '@stateforge-labs/session-ledger';
+import type { PlacedSession, TaskShape } from '@stateforge-labs/session-ledger';
 import type { RecapTask } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import { present, presentBar } from '#src/view-model/present.ts';
@@ -45,7 +45,7 @@ const sections = (goal: string, rest: Partial<typeof NO_SECTIONS> = {}): typeof 
 const taskOf = (id: string, name: string, lanes: readonly string[], goal = id): RecapTask => ({ id: textOf(id), name: textOf(name), sessions: lanes.map((lane) => paneIdOf(lane)), sections: sections(goal), markdown: textOf(`## Goal\n${goal}`) });
 const shape = (id: string, name: string, lanes: readonly string[]): TaskShape => ({ id: textOf(id), name: textOf(name), sessions: lanes.map((lane) => paneIdOf(lane)) });
 
-const lanesIn = (place: string | null, ...panes: readonly string[]): PlacedLane[] => panes.map((pane) => ({ key: paneIdOf(pane), place: place === null ? null : textOf(place) }));
+const lanesIn = (place: string | null, ...panes: readonly string[]): PlacedSession[] => panes.map((pane) => ({ key: paneIdOf(pane), place: place === null ? null : textOf(place) }));
 const PAY = '/work/pay';
 const DOCS = '/work/docs';
 

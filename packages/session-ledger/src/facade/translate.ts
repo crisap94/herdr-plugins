@@ -48,7 +48,7 @@ const workspaceOf = (tab: ScopeId): WorkspaceId | null => {
     return brand<string, 'WorkspaceId'>(tab.slice(0, colon));
 };
 
-export const laneOf = (scope: ScopeId, session: FollowedSession): LegacyFollowedSession | null => {
+export const legacySessionOf = (scope: ScopeId, session: FollowedSession): LegacyFollowedSession | null => {
     const tab = tabOf(scope);
     const pane = paneOf(session.key);
     const agent = agentOf(session.harness);

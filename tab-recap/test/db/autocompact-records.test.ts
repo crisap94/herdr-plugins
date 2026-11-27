@@ -15,7 +15,7 @@ import type { Store } from '#src/adapters/db/database.ts';
 import { memoryStore, must } from './support.ts';
 import { idOf } from '#src/adapters/db/typeid.ts';
 import { decode } from '#src/adapters/db/checked-fact-codec.ts';
-import { parseLaneStatusAtDecision } from '@stateforge-labs/session-ledger';
+import { parseSessionStatusAtDecision } from '@stateforge-labs/session-ledger';
 import { listingOf as listing } from '#src/recap/application/autocompact-listing.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Probability } from '@stateforge-labs/session-ledger';
@@ -210,5 +210,5 @@ test('a decision that recorded no status lists as a dash', () => {
 });
 
 test('a stored lane status that is not one of the three reads as null', () => {
-    assert.deepEqual([parseLaneStatusAtDecision('done'), parseLaneStatusAtDecision('bogus'), parseLaneStatusAtDecision(null)], ['done', null, null]);
+    assert.deepEqual([parseSessionStatusAtDecision('done'), parseSessionStatusAtDecision('bogus'), parseSessionStatusAtDecision(null)], ['done', null, null]);
 });

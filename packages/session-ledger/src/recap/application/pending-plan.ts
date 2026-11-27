@@ -30,7 +30,7 @@ function stronger(previous: Pending | null, next: Pending): Pending {
 
 const keyOf = (seat: LegacyFollowedSession): SessionKey => seat.key;
 
-export function laneSet(lanes: readonly LegacyFollowedSession[]): ReadonlySet<SessionKey> {
+export function sessionSet(lanes: readonly LegacyFollowedSession[]): ReadonlySet<SessionKey> {
     return new Set(lanes.map(keyOf));
 }
 
@@ -41,7 +41,7 @@ export function pendingOf(slot: PlanSlot, lanes: readonly LegacyFollowedSession[
         case 'window': {
             const now = clock();
             const lastStart = slot.lastStart;
-            const next = laneSet(lanes);
+            const next = sessionSet(lanes);
             const same = slot.lastLanes.size === next.size && [...slot.lastLanes].every((key) => next.has(key));
             const urge: Urge = urgeOf(cause) === 'forced' || lastStart === null || !same ? 'forced' : 'paced';
             const deadline = lastStart === null || urge === 'forced' ? now : instant(Math.max(lastStart + debounce.window, now + TURN_SETTLE_MS));
@@ -55,7 +55,7 @@ export function pendingOf(slot: PlanSlot, lanes: readonly LegacyFollowedSession[
 }
 
 function unionOf(previous: readonly LegacyFollowedSession[], next: readonly LegacyFollowedSession[]): readonly LegacyFollowedSession[] {
-    const fresh = laneSet(next);
+    const fresh = sessionSet(next);
     return [...previous.filter((seat) => !fresh.has(keyOf(seat))), ...next];
 }
 

@@ -79,7 +79,7 @@ export function joinedDetail(parts: readonly FlightDetail[]): FlightDetail | nul
 
 export type AtCeiling = Brand<boolean, 'AtCeiling'>;
 export const ceilingOf = brand<boolean, 'AtCeiling'>;
-export type HoldsLane = Brand<boolean, 'HoldsLane'>;
+export type HoldsSession = Brand<boolean, 'HoldsSession'>;
 
 export const runningCount = (raw: Count): RunningCount => runningOf(Math.max(0, Math.trunc(raw)));
 export const flightReason = (raw: Text): FlightReason => brand<string, 'FlightReason'>(raw);
@@ -87,10 +87,10 @@ export const awaitedNames = (raw: Text): AwaitedNames => brand<string, 'AwaitedN
 export const backgroundTool = (raw: Text): BackgroundTool => brand<string, 'BackgroundTool'>(raw);
 export const backgroundLabel = (raw: Text): BackgroundLabel => brand<string, 'BackgroundLabel'>(raw);
 
-export function holdsLane(flight: Flight, atCeiling: AtCeiling): HoldsLane {
-    return brand<boolean, 'HoldsLane'>(flight.foreground.kind !== 'none' || (flight.awaiting.kind === 'on' && !atCeiling));
+export function holdsSession(flight: Flight, atCeiling: AtCeiling): HoldsSession {
+    return brand<boolean, 'HoldsSession'>(flight.foreground.kind !== 'none' || (flight.awaiting.kind === 'on' && !atCeiling));
 }
 
 export function flightDetail(flight: Flight, atCeiling: AtCeiling): FlightDetail | null {
-    return holdsLane(flight, atCeiling) ? holdingDetail(flight) : joinedDetail([...(atCeiling ? overridingDetail(flight) : []), ...keptDetail(flight)]);
+    return holdsSession(flight, atCeiling) ? holdingDetail(flight) : joinedDetail([...(atCeiling ? overridingDetail(flight) : []), ...keptDetail(flight)]);
 }
