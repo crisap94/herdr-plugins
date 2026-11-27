@@ -70,21 +70,21 @@ export class RecapJob {
 
     constructor(deps: RecapJobDeps) { this.deps = deps; }
 
-    request(scope: ScopeId, lanes: readonly LegacyFollowedSession[], cause: RecapCause): void {
+    request(scope: ScopeId, sessions: readonly LegacyFollowedSession[], cause: RecapCause): void {
         const key = String(scope);
-        const slot: Slot = this.slots.get(key) ?? { scope, timer: null, flight: 'idle', pending: null, lastStart: null, lastLanes: new Set(), waiting: [], deferred: 'none' };
+        const slot: Slot = this.slots.get(key) ?? { scope, timer: null, flight: 'idle', pending: null, lastStart: null, lastSessions: new Set(), waiting: [], deferred: 'none' };
         this.slots.set(key, slot);
         const pacing = this.deps.pacing?.() ?? PACING_TURN;
-        if (pacing.kind === 'smart') this.paced(slot, scope, lanes, cause, pacing);
-        else slot.pending = pendingOf(slot, lanes, cause, this.deps.debounce?.() ?? DEBOUNCE_OFF, () => this.deps.clock.now());
+        if (pacing.kind === 'smart') this.paced(slot, scope, sessions, cause, pacing);
+        else slot.pending = pendingOf(slot, sessions, cause, this.deps.debounce?.() ?? DEBOUNCE_OFF, () => this.deps.clock.now());
         this.hurry(slot);
         this.arm(slot, scope);
     }
 
-    private paced(slot: Slot, scope: ScopeId, lanes: Pending['lanes'], cause: RecapCause, pacing: SmartPacing): void {
+    private paced(slot: Slot, scope: ScopeId, sessions: Pending['sessions'], cause: RecapCause, pacing: SmartPacing): void {
         const shown = this.deps.visible?.(scope) ?? 'shown';
-        slot.pending = pacedOf(slot, lanes, cause, { pacing, shown, now: this.deps.clock.now() });
-        if (shown !== 'hidden' || slot.deferred === 'deferred' || slot.pending.urge !== 'paced' || slot.pending.start.kind !== 'at' || lanes.some((seat) => seat.status === 'blocked')) return;
+        slot.pending = pacedOf(slot, sessions, cause, { pacing, shown, now: this.deps.clock.now() });
+        if (shown !== 'hidden' || slot.deferred === 'deferred' || slot.pending.urge !== 'paced' || slot.pending.start.kind !== 'at' || sessions.some((seat) => seat.status === 'blocked')) return;
         slot.deferred = 'deferred';
         this.deps.log(`recap ${String(scope)}: deferred (not visible)`);
     }
@@ -124,9 +124,9 @@ export class RecapJob {
         slot.flight = 'flying';
         slot.deferred = 'none';
         const covered = pending.start.kind === 'at' ? slot.waiting.splice(0) : [];
-        const run: Run = { started: (at) => { slot.lastStart = at; slot.lastLanes = sessionSet(pending.lanes); }, advanced: (readings) => { if (readings.some((r) => r.chunk?.more === true) && slot.pending === null) slot.pending = { lanes: pending.lanes, cause: pending.cause, urge: 'forced', start: AT_ONCE, burst: null }; } };
+        const run: Run = { started: (at) => { slot.lastStart = at; slot.lastSessions = sessionSet(pending.sessions); }, advanced: (readings) => { if (readings.some((r) => r.chunk?.more === true) && slot.pending === null) slot.pending = { sessions: pending.sessions, cause: pending.cause, urge: 'forced', start: AT_ONCE, burst: null }; } };
         try {
-            await this.recap(scope, pending.lanes, pending.cause, run);
+            await this.recap(scope, pending.sessions, pending.cause, run);
         } catch (error) {
             this.deps.log(`recap ${scope}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -141,36 +141,36 @@ export class RecapJob {
         if (slot.pending !== null && slot.pending.burst !== null && slot.waiting.length > 0) slot.pending = { ...slot.pending, start: AT_ONCE };
     }
 
-    refreshNow(scope: ScopeId, lanes: readonly LegacyFollowedSession[]): Promise<void> { this.request(scope, lanes, 'requested'); return this.idle(scope); }
+    refreshNow(scope: ScopeId, sessions: readonly LegacyFollowedSession[]): Promise<void> { this.request(scope, sessions, 'requested'); return this.idle(scope); }
 
     idle(scope: ScopeId): Promise<void> {
         const slot = this.slots.get(String(scope));
         return slot === undefined || (slot.flight === 'idle' && slot.timer === null) ? Promise.resolve() : new Promise((resolve) => { slot.waiting.push(resolve); });
     }
 
-    private async locate(lane: LegacyFollowedSession): Promise<Located | Text> {
-        const agent = lane.agent;
+    private async locate(session: LegacyFollowedSession): Promise<Located | Text> {
+        const agent = session.agent;
         const reader = this.deps.transcripts.readerFor(agent);
         if (reader === undefined) return this.deps.transcripts.unavailableReason(agent);
-        const located = await reader.locate(lane);
+        const located = await reader.locate(session);
         return isUnknown(located) ? saying(located.why) : { reader, source: located.source };
     }
 
-    private async read(lane: LegacyFollowedSession, prior: Recap, budget: Count): Promise<Reading> {
-        const blank: SessionCursor = { key: lane.key, agent: lane.agent, transcript: sourcePathOf(''), cursor: UNREAD.cursor, tail: UNREAD.tail, title: lane.title === null ? null : textOf(lane.title), lastPrompt: null, harnessRecap: null };
-        const found = await this.locate(lane);
-        if (typeof found === 'string') return { lane, cursor: blank, chunk: null, grew: grew(false), fresh: SEEN_BEFORE, error: found };
-        const was = await this.carry.cursorFor({ session: lane.session, cursors: prior.sessions.filter((c) => c.key === blank.key), wanted: { ...blank, transcript: found.source }, reader: found.reader });
+    private async read(session: LegacyFollowedSession, prior: Recap, budget: Count): Promise<Reading> {
+        const blank: SessionCursor = { key: session.key, agent: session.agent, transcript: sourcePathOf(''), cursor: UNREAD.cursor, tail: UNREAD.tail, title: session.title === null ? null : textOf(session.title), lastPrompt: null, harnessRecap: null };
+        const found = await this.locate(session);
+        if (typeof found === 'string') return { session, cursor: blank, chunk: null, grew: grew(false), fresh: SEEN_BEFORE, error: found };
+        const was = await this.carry.cursorFor({ session: session.session, cursors: prior.sessions.filter((c) => c.key === blank.key), wanted: { ...blank, transcript: found.source }, reader: found.reader });
         const chunk = await found.reader.read(found.source, { cursor: was.cursor, tail: was.tail }, budget);
-        if (isUnknown(chunk)) return { lane, cursor: was, chunk: null, grew: grew(false), fresh: SEEN_BEFORE, error: saying(chunk.why) };
+        if (isUnknown(chunk)) return { session, cursor: was, chunk: null, grew: grew(false), fresh: SEEN_BEFORE, error: saying(chunk.why) };
         const cursor: SessionCursor = { ...was, title: chunk.title ?? was.title, lastPrompt: chunk.lastPrompt ?? was.lastPrompt, harnessRecap: chunk.harnessRecap ?? was.harnessRecap };
-        return { lane, cursor, chunk, grew: chunk.grew, fresh: was.cursor === UNREAD.cursor ? FRESH : SEEN_BEFORE, error: null };
+        return { session, cursor, chunk, grew: chunk.grew, fresh: was.cursor === UNREAD.cursor ? FRESH : SEEN_BEFORE, error: null };
     }
 
-    private async readAll(prior: Recap, lanes: readonly LegacyFollowedSession[], cause: RecapCause): Promise<readonly Reading[]> {
-        const budget = count(Math.floor(READ_BUDGET / Math.max(1, lanes.length)));
+    private async readAll(prior: Recap, sessions: readonly LegacyFollowedSession[], cause: RecapCause): Promise<readonly Reading[]> {
+        const budget = count(Math.floor(READ_BUDGET / Math.max(1, sessions.length)));
         try {
-            return await Promise.all(lanes.map((each) => this.read(each, prior, budget)));
+            return await Promise.all(sessions.map((each) => this.read(each, prior, budget)));
         } catch (error) {
             const facts = { scope: prior.scope, at: this.deps.clock.now(), cause, backend: this.deps.summarizer().backend, costUsd: usd(0) };
             this.deps.records.beginRun(facts.scope, facts.backend, facts.at);
@@ -179,7 +179,7 @@ export class RecapJob {
         }
     }
 
-    private async recap(scope: ScopeId, lanes: readonly LegacyFollowedSession[], cause: RecapCause, run: Run): Promise<void> {
+    private async recap(scope: ScopeId, sessions: readonly LegacyFollowedSession[], cause: RecapCause, run: Run): Promise<void> {
         const prior = this.deps.records.readRecap(scope) ?? blankRecap(scope);
         if ('kind' in prior) return this.skipped(scope, prior);
         const found = this.deps.ledger.keysOf(scope);
@@ -188,7 +188,7 @@ export class RecapJob {
         const want = this.deps.language();
         const moved = this.switchedOf(prior, keys, want, cause);
         if (typeof moved !== 'boolean') return this.skipped(scope, moved);
-        const readings = await this.readAll(prior, lanes, cause);
+        const readings = await this.readAll(prior, sessions, cause);
         if (cause === 'focused' && hasRecap(prior) && !moved && !readings.some((r) => r.grew)) return;
         await this.summarize(prior, readings, { want, was: hasRecap(prior) ? textOf(prior.language) : want, switched: switched(moved), cause, keys }, run);
     }
@@ -221,7 +221,7 @@ export class RecapJob {
 
     private async prepared(prior: Recap, readings: readonly Reading[], plan: Plan): Promise<Prepared> {
         const now = this.deps.clock.now(); const ledger = throwingLedger(this.deps.ledger);
-        const tasks = keptGrouping(prior.tasks, await Promise.all(readings.map((r) => placeOf(r.lane, this.deps.repos))), plan.keys);
+        const tasks = keptGrouping(prior.tasks, await Promise.all(readings.map((r) => placeOf(r.session, this.deps.repos))), plan.keys);
         const writerView = this.deps.writerView(); const facts = tasks.map((task) => taskFactsOf(ledger, { scope: prior.scope, key: task.id }, now));
         const stale = facts.flatMap((task) => task.open).find((fact) => fact.language !== plan.want);
         const built = await inputOf(readings, { scope: brand<string, 'Text'>(prior.scope), repos: this.deps.repos, now, tasks, facts, writerView });
@@ -239,7 +239,7 @@ export class RecapJob {
     }
 
     private async summarize(prior: Recap, readings: readonly Reading[], plan: Plan, run: Run): Promise<void> {
-        const errors = readings.flatMap((r) => (r.error === null ? [] : [`${r.lane.key}: ${r.error}`]));
+        const errors = readings.flatMap((r) => (r.error === null ? [] : [`${r.session.key}: ${r.error}`]));
         const note = errors.length > 0 ? textOf(errors.join('; ')) : null;
         const unmoved = readings.map((r) => r.cursor);
         const advanced = readings.map((r) => (r.chunk === null ? r.cursor : { ...r.cursor, ...r.chunk.position }));
@@ -269,7 +269,7 @@ export class RecapJob {
     }
 
     private written(base: Omit<RecordedRun, 'tasks' | 'changed' | 'refused' | 'marks' | 'input' | 'gateStats'>, run: WrittenRun): void {
-        const owner = { scope: base.scope }, marks = marksOf(run.readings, base.at, ADVANCED), before = run.tasks.map((task) => ({ task, facts: this.deps.ledger.allOf({ ...owner, key: task.id }) })), entries = run.parts.flatMap((r) => (r.chunk?.entries ?? []).filter((entry) => entry.role === 'user' && entry.queued !== true).map((entry) => ({ key: r.lane.key, at: entry.at ?? base.at })));
+        const owner = { scope: base.scope }, marks = marksOf(run.readings, base.at, ADVANCED), before = run.tasks.map((task) => ({ task, facts: this.deps.ledger.allOf({ ...owner, key: task.id }) })), entries = run.parts.flatMap((r) => (r.chunk?.entries ?? []).filter((entry) => entry.role === 'user' && entry.queued !== true).map((entry) => ({ key: r.session.key, at: entry.at ?? base.at })));
         this.deps.records.recordRun({ ...base, tasks: run.tasks, ...foldedRun(throwingLedger(this.deps.ledger), run.asked.tasks, { owner, at: base.at, language: base.language, mint: () => this.deps.mint() }), gateStats: run.asked.stats, marks, ...(this.deps.keepInput?.() ?? true ? { input: writerContext(run.request) } : {}) });
         this.deps.ran?.({ scope: brand<string, 'ScopeId'>(base.scope), turns: count(entries.length), boundary: brand<boolean, 'Boundary'>(marks.length > 0), cause: textOf(base.cause), entries, established: accomplishedOf(before, run.tasks.map((task) => ({ task, facts: this.deps.ledger.allOf({ ...owner, key: task.id }) })), base.at, (failure) => this.deps.log(`recap ${base.cause}: accomplishments not reported, ${saying(failure.why)}`)) });
     }

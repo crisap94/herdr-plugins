@@ -21,7 +21,7 @@ export type Flight = 'idle' | 'flying';
 
 export interface Located { readonly reader: SessionReader; readonly source: SourcePath }
 
-export interface Reading { readonly lane: Pending['lanes'][number]; readonly cursor: SessionCursor; readonly chunk: Chunk | null; readonly grew: Grew; readonly fresh: Fresh; readonly error: Text | null }
+export interface Reading { readonly session: Pending['sessions'][number]; readonly cursor: SessionCursor; readonly chunk: Chunk | null; readonly grew: Grew; readonly fresh: Fresh; readonly error: Text | null }
 
 export interface Plan { readonly want: Text; readonly was: Text; readonly switched: Switched; readonly cause: RecapCause; readonly keys: readonly Text[] }
 
@@ -31,4 +31,4 @@ export interface WrittenRun { readonly tasks: readonly TaskShape[]; readonly req
 
 export interface Run { started(at: ReturnType<Clock['now']>): void; advanced(readings: readonly Reading[]): void }
 
-export interface Slot { readonly scope: ScopeId; timer: ReturnType<typeof setTimeout> | null; flight: Flight; pending: Pending | null; lastStart: Instant | null; lastLanes: ReadonlySet<LegacyFollowedSession['key']>; waiting: (() => void)[]; deferred: 'none' | 'deferred' }
+export interface Slot { readonly scope: ScopeId; timer: ReturnType<typeof setTimeout> | null; flight: Flight; pending: Pending | null; lastStart: Instant | null; lastSessions: ReadonlySet<LegacyFollowedSession['key']>; waiting: (() => void)[]; deferred: 'none' | 'deferred' }

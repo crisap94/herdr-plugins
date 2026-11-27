@@ -26,7 +26,7 @@ export interface SessionHint {
 export interface TaskGroup {
     readonly id: Text;
     readonly name: Text;
-    readonly lanes: readonly SessionKey[];
+    readonly sessions: readonly SessionKey[];
 }
 
 export interface InputNote extends AgentNote {

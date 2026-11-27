@@ -117,19 +117,19 @@ test('the pacing mode is smart only for whole positive windows, and turn otherwi
 });
 
 test('the pending plan starts an invisible turn at MAX_WAIT, a visible one by quiet, and a focused cause at once', () => {
-    const lanes = [legacySessionOf(scope('t1'), followed(key('p1')))].filter((lane) => lane !== null);
-    const slot = { pending: null, lastStart: null, lastLanes: sessionSet([]) };
+    const sessions = [legacySessionOf(scope('t1'), followed(key('p1')))].filter((one) => one !== null);
+    const slot = { pending: null, lastStart: null, lastSessions: sessionSet([]) };
     const paced = { kind: 'smart' as const, quiet: duration(50), maxWait: duration(400) };
-    assert.deepEqual(pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'hidden', now: instant(1000) }).start, { kind: 'at', deadline: 1400 });
-    assert.deepEqual(pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) }).start, { kind: 'at', deadline: 1050 });
-    assert.deepEqual(pacedOf(slot, lanes, 'focused', { pacing: paced, shown: 'hidden', now: instant(1000) }), { lanes, cause: 'focused', urge: 'forced', start: AT_ONCE, burst: null });
-    assert.deepEqual(pendingOf(slot, lanes, 'turn-ended', { kind: 'off' }, () => instant(0)).start, { kind: 'after', delay: 2500 });
-    const blocked = lanes.map((lane) => ({ ...lane, status: 'blocked' as const }));
+    assert.deepEqual(pacedOf(slot, sessions, 'turn-ended', { pacing: paced, shown: 'hidden', now: instant(1000) }).start, { kind: 'at', deadline: 1400 });
+    assert.deepEqual(pacedOf(slot, sessions, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) }).start, { kind: 'at', deadline: 1050 });
+    assert.deepEqual(pacedOf(slot, sessions, 'focused', { pacing: paced, shown: 'hidden', now: instant(1000) }), { sessions, cause: 'focused', urge: 'forced', start: AT_ONCE, burst: null });
+    assert.deepEqual(pendingOf(slot, sessions, 'turn-ended', { kind: 'off' }, () => instant(0)).start, { kind: 'after', delay: 2500 });
+    const blocked = sessions.map((one) => ({ ...one, status: 'blocked' as const }));
     assert.deepEqual(pacedOf(slot, blocked, 'turn-ended', { pacing: paced, shown: 'hidden', now: instant(1000) }).start, { kind: 'at', deadline: 3500 });
-    const first = pacedOf(slot, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) });
-    assert.deepEqual(pacedOf({ ...slot, pending: first }, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1030) }).start, { kind: 'at', deadline: 1080 });
-    assert.deepEqual(pacedOf({ ...slot, pending: first }, lanes, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1380) }).start, { kind: 'at', deadline: 1400 });
-    assert.deepEqual([...sessionSet(lanes)], lanes.map((lane) => lane.key));
+    const first = pacedOf(slot, sessions, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1000) });
+    assert.deepEqual(pacedOf({ ...slot, pending: first }, sessions, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1030) }).start, { kind: 'at', deadline: 1080 });
+    assert.deepEqual(pacedOf({ ...slot, pending: first }, sessions, 'turn-ended', { pacing: paced, shown: 'shown', now: instant(1380) }).start, { kind: 'at', deadline: 1400 });
+    assert.deepEqual([...sessionSet(sessions)], sessions.map((one) => one.key));
 });
 
 test('a hidden tab logs one deferral per deferred run, a visible one logs none, and flush and flushAll log why they ran early', async () => {

@@ -11,7 +11,7 @@ const skip = { tab: 't1', pane: 'p1', agent: 'claude', at: 200, gate: 'busy', sh
 const decision = {
     id: 'dec-1', compactionId: null, tab: 't1', pane: 'p1', agent: 'claude', at: 300, mode: 'on', share: 80, tokens: 1000, window: 1250,
     gate: 'ceiling', verdict: 'compact', askedVerdict: 'wait', answers: { a: 1 }, coverage: null, decider: null, costUsd: 0.02, tookMs: duration(50),
-    why: 'over the ceiling', laneStatus: 'idle', coverageOutcome: { kind: 'missed', count: 2 }, coverageMs: 10, coverageCostUsd: null,
+    why: 'over the ceiling', sessionStatus: 'idle', coverageOutcome: { kind: 'missed', count: 2 }, coverageMs: 10, coverageCostUsd: null,
 };
 const compaction = {
     id: 'cmp-1', tab: 't1', pane: 'p1', agent: 'claude', stage: 'briefing', brief: 'written', writer: null, templateWhy: null, startedAt: 1, stageAt: 2,

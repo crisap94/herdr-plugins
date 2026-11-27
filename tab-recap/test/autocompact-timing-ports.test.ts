@@ -82,7 +82,7 @@ test('wireAutocompact: the stored row keeps the status of the lane the candidate
     for (const status of statuses) {
         const world = scripted(new LaneClaims());
         await world.service.consider(candidateFor(laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status }))));
-        stored.push(world.store.decisions.newest(must(parseCount(1)))[0]?.laneStatus ?? null);
+        stored.push(world.store.decisions.newest(must(parseCount(1)))[0]?.sessionStatus ?? null);
     }
     assert.deepEqual(stored, ['idle', 'done']);
 });

@@ -71,7 +71,7 @@ export class CurateTasks {
 
     private async one(tab: ScopeId, task: RecapTask, how: CurateScope): Promise<Presence> {
         try {
-            const reconciled = await this.reconciling.task(tab, { id: must(parseText(task.id)), name: must(parseText(task.name)), lanes: task.sessions.map((member) => member) }, how.lanes, how.why);
+            const reconciled = await this.reconciling.task(tab, { id: must(parseText(task.id)), name: must(parseText(task.name)), sessions: task.sessions.map((member) => member) }, how.lanes, how.why);
             if (how.why === 'open') {
                 await this.curate(tab, task);
             }

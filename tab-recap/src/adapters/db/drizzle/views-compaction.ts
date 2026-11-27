@@ -61,7 +61,7 @@ export const autocompactDecisionReadable = sqliteView('autocompact_decision_read
     coverageMissing: integer('coverage_missing'),
     coverageMs: integer('coverage_ms'),
     coverageCostMicroUsd: integer('coverage_cost_micro_usd'),
-    laneStatus: text('lane_status'),
+    sessionStatus: text('lane_status'),
     compactionId: text('compaction_id'),
 }).existing();
 

@@ -34,7 +34,7 @@ describe('two agents in one tab, then one leaves', () => {
 
     test('the writer is told the lanes by task, one task per place, named by its folder', { timeout: 30_000 }, () => {
         assert.equal(world.asked.length, 1);
-        assert.deepEqual(world.asked[0]?.input.tasks.map((task) => [task.id, task.name, task.lanes]), [['t1', 'pay', ['w1:p1']], ['t2', 'docs', ['w1:p2']]]);
+        assert.deepEqual(world.asked[0]?.input.tasks.map((task) => [task.id, task.name, task.sessions]), [['t1', 'pay', ['w1:p1']], ['t2', 'docs', ['w1:p2']]]);
     });
 
     test('the recap keeps the tasks in order, each with its lanes and its own facts', { timeout: 30_000 }, () => {

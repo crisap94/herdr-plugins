@@ -54,7 +54,7 @@ export type SupportedInFlight = Extract<InFlightCapability, { readonly kind: 'su
 
 export interface SessionReader {
     readonly agent: HarnessKind;
-    locate(lane: LegacyFollowedSession): Promise<Located>;
+    locate(session: LegacyFollowedSession): Promise<Located>;
     read(source: SourcePath, was: Position, budget: Count): Promise<ChunkResult>;
     carry?(from: Located, to: Located, at: Position): Promise<Position>;
     latestPrompt(source: SourcePath, budget: Count): Promise<PromptResult>;

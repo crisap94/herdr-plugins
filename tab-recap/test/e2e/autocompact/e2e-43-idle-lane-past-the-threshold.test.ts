@@ -79,7 +79,7 @@ test('a sweep over the board compacts the idle lane past the threshold and leave
 });
 
 test('the compacted lane has a decision row: the verdict, the answers, the decider, what it cost and the status the lane had', () => {
-    const found = rows(w).map((row) => [row.key, row.verdict, row.askedVerdict, row.gate, row.mode, row.share, row.decider, row.tookMs, row.costUsd, row.laneStatus, Object.fromEntries(row.answers)]);
+    const found = rows(w).map((row) => [row.key, row.verdict, row.askedVerdict, row.gate, row.mode, row.share, row.decider, row.tookMs, row.costUsd, row.sessionStatus, Object.fromEntries(row.answers)]);
     assert.deepEqual(found, [['w1:p1', 'compact', 'compact', 'ask', 'on', 62, 'fake · m', 550, 0.00003, 'idle', SAFE]]);
 });
 
@@ -92,7 +92,7 @@ test('a done lane is compacted too, and its decision stores the status done', { 
     const other = world();
     await other.service.consider(lanes[2] as FollowedSession);
     assert.deepEqual(other.requests, [{ tab: 'w1:t1', pane: 'w1:p3', note: null, origin: 'auto' }]);
-    assert.deepEqual(rows(other).map((row) => [row.key, row.verdict, row.laneStatus]), [['w1:p3', 'compact', 'done']]);
+    assert.deepEqual(rows(other).map((row) => [row.key, row.verdict, row.sessionStatus]), [['w1:p3', 'compact', 'done']]);
 });
 
 test('a second idle lane is held back while the first compaction runs: no request and no decision, a busy skip', { timeout: 30_000 }, async () => {
@@ -368,7 +368,7 @@ const retentionOver = (kept: Store, clock: { value: number }, days: { value: num
 
 const briefedDecision = (kept: Store, at: number): ReturnType<Store['decisions']['record']> => kept.decisions.record({
     scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(at), mode: 'shadow', share: countOf(50), tokens: must(parseCount(5)), window: must(parseCount(10)), gate: 'ask', verdict: 'compact', askedVerdict: 'compact', answers: new Map(), coverage: null,
-    coverageOutcome: null, coverageMs: null, coverageCostUsd: null, laneStatus: null, decider: null, costUsd: must(parseUsd(0)), tookMs: null, why: null,
+    coverageOutcome: null, coverageMs: null, coverageCostUsd: null, sessionStatus: null, decider: null, costUsd: must(parseUsd(0)), tookMs: null, why: null,
 });
 
 test('the daily upkeep deletes a 15-day-old input and keeps the run, keeps a 13-day-old one, drops the brief past its retention, runs once a day, and keeps none at 0 days', { timeout: 30_000 }, () => {

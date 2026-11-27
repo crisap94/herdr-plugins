@@ -215,7 +215,7 @@ describe('the session facts of the expanded view come from the store alone', () 
         } finally {
             await pane.close();
         }
-        const draft = { scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(NOW - HOUR), mode: 'shadow' as const, share: countOf(61), tokens: must(parseCount(610_000)), window: must(parseCount(1_000_000)), gate: 'ask' as const, verdict: 'wait' as const, askedVerdict: 'wait' as const, answers: new Map(), coverage: null, decider: null, costUsd: must(parseUsd(0)), tookMs: null, why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, laneStatus: null };
+        const draft = { scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(NOW - HOUR), mode: 'shadow' as const, share: countOf(61), tokens: must(parseCount(610_000)), window: must(parseCount(1_000_000)), gate: 'ask' as const, verdict: 'wait' as const, askedVerdict: 'wait' as const, answers: new Map(), coverage: null, decider: null, costUsd: must(parseUsd(0)), tookMs: null, why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, sessionStatus: null };
         world.store.decisions.record(draft);
         world.store.decisions.record({ ...draft, at: instant(NOW - HOUR + 1) });
         const counted = await modal('SESSION');

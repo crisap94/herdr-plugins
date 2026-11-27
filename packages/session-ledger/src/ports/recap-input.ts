@@ -15,7 +15,7 @@ export interface InputAgent extends SessionHint { readonly id: Text; readonly ki
 
 export interface SessionHint { readonly cwd: Directory | null; readonly repo: Directory | null; readonly branch: Text | null; readonly files: readonly Text[]; }
 
-export interface TaskGroup { readonly id: Text; readonly name: Text; readonly lanes: readonly SessionKey[]; }
+export interface TaskGroup { readonly id: Text; readonly name: Text; readonly sessions: readonly SessionKey[]; }
 
 export interface InputNote extends AgentNote { readonly agent: Text; }
 

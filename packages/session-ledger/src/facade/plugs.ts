@@ -165,12 +165,12 @@ const ledgerPosition = (position: Position): sl.Position => ({
 const transcriptsOf = (reader: sl.SessionReader): SessionReader => ({
     agent: brand<string, 'HarnessKind'>(reader.harness),
     inFlight: { kind: 'unsupported', why: 'in-flight-unavailable' },
-    locate: async (lane: LegacyFollowedSession): Promise<Located> => {
-        const session = followedOf(lane);
-        if (session === null) {
-            return { kind: 'unknown', why: { why: 'not-found', what: textOf(`a followed session for ${lane.key}`) } };
+    locate: async (session: LegacyFollowedSession): Promise<Located> => {
+        const followed = followedOf(session);
+        if (followed === null) {
+            return { kind: 'unknown', why: { why: 'not-found', what: textOf(`a followed session for ${session.key}`) } };
         }
-        return pluginLocated(await reader.locate(session));
+        return pluginLocated(await reader.locate(followed));
     },
     read: async (source, was, budget) => pluginChunk(await reader.read(brand<string, 'SourcePath'>(source), ledgerPosition(was), brand<number, 'Count'>(budget))),
     carry: (from, to, at) => (reader.carry === undefined || from.kind !== 'located' || to.kind !== 'located' ? Promise.resolve(UNREAD) : reader.carry({ kind: 'located', source: brand<string, 'SourcePath'>(from.source) }, { kind: 'located', source: brand<string, 'SourcePath'>(to.source) }, ledgerPosition(at))),

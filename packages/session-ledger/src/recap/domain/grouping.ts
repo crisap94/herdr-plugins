@@ -14,10 +14,10 @@ interface Draft { id: Text; name: Text; sessions: SessionKey[]; }
 
 interface Placing { readonly places: ReadonlyMap<SessionKey, Text | null>; readonly taken: readonly Text[]; readonly reuse: Text | null; }
 
-function seat(drafts: Draft[], lane: PlacedSession, world: Placing): void {
-    const home = drafts.find((draft) => lane.place !== null && draft.sessions.some((member) => world.places.get(member) === lane.place)) ?? (lane.place === null ? drafts[0] : undefined);
-    if (home !== undefined) return void home.sessions.push(lane.key);
-    drafts.push({ id: drafts.length === 0 && world.reuse !== null ? world.reuse : nextKey([...world.taken, ...drafts.map((draft) => draft.id)]), name: textOf(''), sessions: [lane.key] });
+function seat(drafts: Draft[], session: PlacedSession, world: Placing): void {
+    const home = drafts.find((draft) => session.place !== null && draft.sessions.some((member) => world.places.get(member) === session.place)) ?? (session.place === null ? drafts[0] : undefined);
+    if (home !== undefined) return void home.sessions.push(session.key);
+    drafts.push({ id: drafts.length === 0 && world.reuse !== null ? world.reuse : nextKey([...world.taken, ...drafts.map((draft) => draft.id)]), name: textOf(''), sessions: [session.key] });
 }
 
 function named(drafts: readonly Draft[], places: ReadonlyMap<SessionKey, Text | null>): readonly TaskShape[] {
@@ -26,13 +26,13 @@ function named(drafts: readonly Draft[], places: ReadonlyMap<SessionKey, Text | 
     return drafts.map((draft) => ({ id: draft.id, sessions: draft.sessions, name: drafts.length === 1 ? textOf('') : nameOf(draft) }));
 }
 
-export function keptGrouping(previous: readonly TaskShape[], lanes: readonly PlacedSession[], retired: readonly Text[] = []): readonly TaskShape[] {
-    const kept = new Set(lanes.map((lane) => lane.key));
-    const places = new Map(lanes.map((lane) => [lane.key, lane.place]));
+export function keptGrouping(previous: readonly TaskShape[], sessions: readonly PlacedSession[], retired: readonly Text[] = []): readonly TaskShape[] {
+    const kept = new Set(sessions.map((session) => session.key));
+    const places = new Map(sessions.map((session) => [session.key, session.place]));
     const drafts: Draft[] = previous.map((task) => ({ id: task.id, name: task.name, sessions: task.sessions.filter((member) => kept.has(member)) })).filter((task) => task.sessions.length > 0);
     const reuse = drafts.length === 0 && previous.length === 1 ? (previous[0]?.id ?? null) : null;
-    for (const lane of lanes.filter((each) => !drafts.some((draft) => draft.sessions.includes(each.key)))) {
-        seat(drafts, lane, { places, taken: [...retired, ...previous.map((task) => task.id)], reuse });
+    for (const session of sessions.filter((each) => !drafts.some((draft) => draft.sessions.includes(each.key)))) {
+        seat(drafts, session, { places, taken: [...retired, ...previous.map((task) => task.id)], reuse });
     }
     return named(drafts, places);
 }

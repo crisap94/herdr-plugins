@@ -52,7 +52,7 @@ const instantOf = (result: Result<Instant, ParseFailure>): Instant | null => (re
 
 function rowOf(found: StoredDecisionRow, zone: Text): ListingRow {
     const verdict = found.askedVerdict !== null && found.askedVerdict !== found.verdict ? `${found.verdict} (asked ${found.askedVerdict})` : found.verdict;
-    const cells = [found.scope, found.key, found.laneStatus ?? '—', `${found.share} %`, verdict, found.gate, found.decider ?? '—', moneyOf(found.costUsd)].map((line) => must(parseText(line)));
+    const cells = [found.scope, found.key, found.sessionStatus ?? '—', `${found.share} %`, verdict, found.gate, found.decider ?? '—', moneyOf(found.costUsd)].map((line) => must(parseText(line)));
     return { cells: [stampOf(instantOf(parseInstant(found.at)), zone), ...cells] };
 }
 

@@ -23,7 +23,7 @@ after(() => {
 
 const decision = (over: Partial<DecisionDraft>): DecisionDraft => ({
     scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(Date.now() - MINUTE), mode: 'shadow', share: countOf(61), tokens: must(parseCount(610_000)), window: must(parseCount(1_000_000)), gate: 'ask', verdict: 'compact',
-    askedVerdict: 'compact', answers: new Map(), coverage: null, decider: textOf('jev · jev-1.13.0'), costUsd: must(parseUsd(0.00003)), tookMs: duration(550), why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, laneStatus: null, ...over,
+    askedVerdict: 'compact', answers: new Map(), coverage: null, decider: textOf('jev · jev-1.13.0'), costUsd: must(parseUsd(0.00003)), tookMs: duration(550), why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, sessionStatus: null, ...over,
 });
 
 test('an option nobody knows is a usage error: exit 2, the option named, the usage line, nothing on stdout', { timeout: 30_000 }, async () => {
@@ -62,9 +62,9 @@ test('decisions are listed newest first with the status each had, the share, the
     world.withStore((store) => {
         store.db.prepare('INSERT INTO tab (id, first_seen, last_seen) VALUES (?, 1, 1)').run('w1:t1');
         store.db.prepare('INSERT INTO tab (id, first_seen, last_seen) VALUES (?, 1, 1)').run('w2:t9');
-        store.decisions.record(decision({ at: instant(Date.now() - 2 * HOUR), scope: tabId('w2:t9'), key: paneId('w2:p3'), share: countOf(85), gate: 'ceiling', decider: null, costUsd: must(parseUsd(0)), laneStatus: null, mode: 'on' }));
-        store.decisions.record(decision({ laneStatus: 'done' }));
-        store.decisions.record(decision({ at: instant(Date.now() - 3 * DAY), key: paneId('w1:p5'), laneStatus: 'idle' }));
+        store.decisions.record(decision({ at: instant(Date.now() - 2 * HOUR), scope: tabId('w2:t9'), key: paneId('w2:p3'), share: countOf(85), gate: 'ceiling', decider: null, costUsd: must(parseUsd(0)), sessionStatus: null, mode: 'on' }));
+        store.decisions.record(decision({ sessionStatus: 'done' }));
+        store.decisions.record(decision({ at: instant(Date.now() - 3 * DAY), key: paneId('w1:p5'), sessionStatus: 'idle' }));
     });
     const ran = await world.run(['autocompact']);
     assert.equal(ran.code, 0, ran.stderr);
@@ -78,7 +78,7 @@ test('decisions are listed newest first with the status each had, the share, the
 
 test('a decision whose brief check changed the verdict shows both: the effective one and the asked one', { timeout: 30_000 }, async () => {
     world.withStore((store) => {
-        store.decisions.record(decision({ at: instant(Date.now() - 30 * MINUTE), key: paneId('w1:p7'), verdict: 'wait', gate: 'coverage', askedVerdict: 'compact', laneStatus: 'idle' }));
+        store.decisions.record(decision({ at: instant(Date.now() - 30 * MINUTE), key: paneId('w1:p7'), verdict: 'wait', gate: 'coverage', askedVerdict: 'compact', sessionStatus: 'idle' }));
     });
     const ran = await world.run(['autocompact']);
     assert.match(ran.stdout, /w1:p7\s+idle\s+61 %\s+wait \(asked compact\)\s+coverage/);

@@ -32,7 +32,7 @@ export const autocompactDecision = sqliteTable('autocompact_decision', {
     coverageMissing: integer('coverage_missing'),
     coverageMs: integer('coverage_ms'),
     coverageCostMicroUsd: integer('coverage_cost_micro_usd'),
-    laneStatus: text('lane_status'),
+    sessionStatus: text('lane_status'),
 });
 
 export const autocompactBrief = sqliteTable('autocompact_brief', {

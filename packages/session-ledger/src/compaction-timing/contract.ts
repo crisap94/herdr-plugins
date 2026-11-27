@@ -128,7 +128,7 @@ export interface Decision {
     readonly costUsd: Usd;
     readonly tookMs: Duration | null;
     readonly why: Text | null;
-    readonly laneStatus: SessionStatusAtDecision | null;
+    readonly sessionStatus: SessionStatusAtDecision | null;
     readonly coverageOutcome: CoverageOutcome | null;
     readonly coverageMs: Duration | null;
     readonly coverageCostUsd: Usd | null;
