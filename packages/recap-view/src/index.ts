@@ -102,3 +102,5 @@ export type {
     Words,
     WordsOrNull,
 } from './wording.ts';
+export type { CompactionMaterial } from './compaction-message.ts';
+export { guidanceOf, MESSAGE_LIMIT, NOTE_LIMIT, restoreFrom, restoreOf } from './compaction-message.ts';

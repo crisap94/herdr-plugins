@@ -15,8 +15,8 @@ import { COMPACT_FAILURES } from '#src/protocol/exchanges/compact.ts';
 import { confirmedOutcomeOf, outcomeOf, queuedOutcomeOf } from './compaction-outcome.ts';
 import type { QueuedDeps, Verdict } from './compaction-outcome.ts';
 import type { CompactionPorts } from './compaction-deps.ts';
-import { guidanceOf, restoreFrom, restoreOf } from './compaction-message.ts';
-import type { Material } from './compaction-message.ts';
+import { guidanceOf, parseProse, restoreFrom, restoreOf } from '@stateforge-labs/recap-view';
+import type { CompactionMaterial } from '@stateforge-labs/recap-view';
 import type { Trail } from './compaction-trail.ts';
 import { withTypingLease } from './typing-scope.ts';
 import type { Lease } from './typing-scope.ts';
@@ -32,7 +32,7 @@ export type Placement = 'queued' | 'immediate';
 export type Retry = 'retried' | 'first-try';
 
 export interface Text {
-    readonly material: Material;
+    readonly material: CompactionMaterial;
     readonly brief: Prose | null;
 }
 
@@ -131,7 +131,7 @@ export class Sender {
     }
 
     private handoff(lane: FollowedSession, plan: CompactionPlan, text: Text): () => Prose | null {
-        const message = text.brief === null ? restoreOf(text.material) : restoreFrom(text.brief);
+        const message = text.brief === null ? textOf(restoreOf(text.material)) : textOf(restoreFrom(parseProse(text.brief)));
         const restores = this.deps.restores;
         const session = lane.session;
         if (plan.followUp.kind === 'none' || restores === undefined || session === null) {
@@ -177,7 +177,7 @@ export class Sender {
     }
 
     async send(lane: FollowedSession, text: Text, trail: Trail, placed: Placed): Promise<Unsupported | undefined> {
-        const resolved: CompactionPlanResult = this.deps.compactionPlans.forKind(lane.agent, text.brief ?? guidanceOf(text.material));
+        const resolved: CompactionPlanResult = this.deps.compactionPlans.forKind(lane.agent, text.brief ?? textOf(guidanceOf(text.material)));
         if (resolved.kind === 'unsupported') {
             trail.end('failed', { why: textOf(resolved.why) });
             return resolved;

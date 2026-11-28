@@ -7,7 +7,7 @@ import { must } from '@stateforge-labs/session-ledger';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import type { HandoffInput } from '#src/recap/application/handoff-content.ts';
-import { NOTE_LIMIT } from '#src/recap/application/compaction-message.ts';
+import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { CLOSED_SHOWN_MS, taskFactsOf } from '@stateforge-labs/session-ledger';
 import type { TaskFacts } from '@stateforge-labs/session-ledger';
 import type { Fact, TaskId } from '@stateforge-labs/session-ledger';

@@ -5,7 +5,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Briefing } from '#src/recap/application/compaction-briefing.ts';
 import type { CompactionPorts } from '#src/recap/application/compaction-deps.ts';
-import { guidanceOf } from '#src/recap/application/compaction-message.ts';
+import { guidanceOf, parseProse } from '@stateforge-labs/recap-view';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
@@ -90,7 +90,7 @@ test('the compact message drops the least important lines to fit 3000 characters
     const made = compactPreviewOf({ records, views: { readTab: (): null => null } }, tabId(TAB), paneId(PANE), must(parseText('n'.repeat(280))));
     assert.ok(made.kind === 'guidance');
     assert.ok(made.text.length <= 3000);
-    assert.equal(made.text, guidanceOf({ sections, web: null, note: must(parseText('n'.repeat(280))) }));
+    assert.equal(made.text, guidanceOf({ sections, web: null, note: parseProse('n'.repeat(280)) }));
 });
 
 test('the handoff message is what handoff --print prints for the same lane', async () => {

@@ -5,7 +5,7 @@ import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { collapsedText } from '#src/recap/domain/text-collapse.ts';
-import { NOTE_LIMIT } from './compaction-message.ts';
+import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 
 export interface CompactStart {
     askNote(tab: ScopeId, pane: SessionKey | null): Promise<Done>;

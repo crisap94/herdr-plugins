@@ -20,7 +20,8 @@ import { checkedFactsOf } from './brief-coverage.ts';
 import { blockedByCoverage, coverageLog, coverageWhy } from './coverage-verdict.ts';
 import { compactionMaterialInput } from './compaction-material.ts';
 import type { CompactionPorts } from './compaction-deps.ts';
-import type { Material } from './compaction-message.ts';
+import { parseProse, type CompactionMaterial as GuidanceMaterial } from '@stateforge-labs/recap-view';
+import { webOf } from '#src/view-model/column.ts';
 
 export type Trigger = 'auto' | 'operator';
 
@@ -45,13 +46,14 @@ export class Briefing {
         this.deps = deps;
     }
 
-    materialOf(tab: ScopeId, pane: SessionKey, note: Text | null): Material {
+    materialOf(tab: ScopeId, pane: SessionKey, note: Text | null): GuidanceMaterial {
         const tasks = knownOr(this.deps.records.readRecap(tab), null)?.tasks ?? [];
         const task = tasks.find((each) => each.sessions.includes(pane)) ?? tasks[0];
-        return { sections: task?.sections ?? NO_SECTIONS, web: this.deps.webs.of(pane), note };
+        const record = this.deps.webs.of(pane);
+        return { sections: task?.sections ?? NO_SECTIONS, web: record === null ? null : webOf(record), note: note === null ? null : parseProse(note) };
     }
 
-    private async briefOf(lane: FollowedSession, tab: ScopeId, material: Material, correction?: Text): Promise<Drafted> {
+    private async briefOf(lane: FollowedSession, tab: ScopeId, material: GuidanceMaterial, correction?: Text): Promise<Drafted> {
         const { brief, records, ledger } = this.deps;
         const [pane, agent] = [String(lane.pane), String(lane.agent)];
         const [recent, history]: [readonly Entry[], History] = [await this.deps.recent(lane), ledger.historyOf(tab, must(parsePaneId(pane)))];
@@ -62,11 +64,11 @@ export class Briefing {
         const label = knownOr(records.readRecap(tab), null)?.sessions.find((each) => each.key === pane)?.title ?? lane.title ?? '';
         const clock = { now: this.deps.now(), zone: textOf(Intl.DateTimeFormat().resolvedOptions().timeZone) };
         const broke = this.deps.boundaries.lastBreakAt(tab, lane.pane);
-        const document = compactionMaterialInput({ agent: { kind: textOf(agent), label: textOf(label), repo: null, branch: null }, note: material.note, current: material.sections, history, lastBreakAt: broke, recent, clock });
+        const document = compactionMaterialInput({ agent: { kind: textOf(agent), label: textOf(label), repo: null, branch: null }, note: material.note === null ? null : textOf(material.note), current: material.sections, history, lastBreakAt: broke, recent, clock });
         return { ...(await brief.write(document, own, correction)), own, history };
     }
 
-    async verified(lane: FollowedSession, tab: ScopeId, material: Material, link: Link): Promise<Verified> {
+    async verified(lane: FollowedSession, tab: ScopeId, material: GuidanceMaterial, link: Link): Promise<Verified> {
         const { trigger, decision, flow } = link;
         const first = await this.briefOf(lane, tab, material);
         if (trigger === 'operator') return { kind: 'checked', checked: { brief: first, coverage: null, outcome: { kind: 'passed' }, coverageMs: duration(0), coverageCostUsd: null, why: null } };

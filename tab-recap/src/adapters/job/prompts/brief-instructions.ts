@@ -1,4 +1,4 @@
-import { MESSAGE_LIMIT as BRIEF_LIMIT } from '#src/recap/application/compaction-message.ts';
+import { MESSAGE_LIMIT as BRIEF_LIMIT } from '@stateforge-labs/recap-view';
 
 export const BRIEF_INSTRUCTIONS = [
     'You write the instructions that go with /compact: what an AI coding agent must keep when it summarizes its own conversation.',

@@ -19,7 +19,7 @@ src/transport/          herdr's socket wire (one connection per RPC, one per sub
 src/daemon/             composition root + loop (never exits)
 src/column/             the column's shared pieces: the `s`/`c` command launcher table (`command.ts`) and the expanded modal (`expanded-modal.ts`); the relay pane draws the column
 src/setup/              composition root of the settings modal (a popup pane); the state is `recap/application/setup-state.ts`, what it writes `setup-changes.ts` (lock keys + config entries: a new row adds its lines there), the keys `setup-keys.ts`, the view `recap/render/setup.ts`
-src/compact/             composition root of the compaction popup (a note, then a request); the reducer is `recap/application/compact-keys.ts`, the flow `compaction.ts`, the words `compaction-message.ts` (pure; never names the plugin)
+src/compact/             composition root of the compaction popup (a note, then a request); the reducer is `recap/application/compact-keys.ts`, the flow `compaction.ts`, the words `compaction-message.ts` in packages/recap-view (pure; never names the plugin)
 src/host/               PLAIN JAVASCRIPT (`.mjs` + `.d.mts`, no TypeScript syntax): the host policy (`policy.mjs`: `MIN_BUN`, `bunAtLeast`, `supportOf`, the refusal's steps and English text), the Host adapter (`bun-host.mjs`) and `launch.mjs`, which every launcher calls
 src/*/launch.mjs        the launchers of the column, settings, compaction and daemon (what the manifest and the daemon spawn run, never `main.ts`); `bin/tab-recap.mjs` is the commands'
 bin/                    one-shot commands behind the plugin's actions: 0 · 1 · 2 usage · 3 not covered

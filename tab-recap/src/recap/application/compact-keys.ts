@@ -1,6 +1,6 @@
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
-import { NOTE_LIMIT } from './compaction-message.ts';
+import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 
 
 export interface NoteState {

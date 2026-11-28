@@ -24,6 +24,7 @@ import {
     type Workplaces,
     type Writer,
 } from '@stateforge-labs/session-ledger';
+import { guidanceOf } from '@stateforge-labs/recap-view';
 import { FORBIDDEN_PATTERNS } from './forbidden-words.ts';
 import { SESSION_WORDS } from './scope-words.ts';
 import { noticing } from '../../tab-recap/src/adapters/harness/confinement-notice.ts';
@@ -31,7 +32,6 @@ import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/sr
 import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
 import { GitLaneRepo } from '../../tab-recap/src/adapters/git/lane-repo.ts';
 import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
-import { guidanceOf } from '../../tab-recap/src/recap/application/compaction-message.ts';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 

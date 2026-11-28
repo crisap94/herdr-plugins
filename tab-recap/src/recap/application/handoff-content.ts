@@ -8,7 +8,7 @@ import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import type { WorksiteSnapshot } from '#src/recap/domain/worksite.ts';
-import { NOTE_LIMIT } from './compaction-message.ts';
+import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { groupedFactsOf } from '@stateforge-labs/session-ledger';
 import type { TaskFacts } from '@stateforge-labs/session-ledger';
 
