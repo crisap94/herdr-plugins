@@ -12,7 +12,8 @@ import { COMPACT_EVENTS, COMPACT_FAILURES, COMPACT_STAGES, type CompactFailure }
 import { laneBusyRefusal, laneClosedRefusal, splitByClaim, type Asked, type Refusal } from './compaction-lanes.ts';
 import { LANE_CLOSED, type ClosePoint } from '#src/recap/domain/lane-closed.ts';
 import { withNote } from '@stateforge-labs/session-ledger';
-import { clean } from './compaction-brief.ts';
+import { cleanSections } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import type { CoverageFlow, Briefed, Checked } from './compaction-coverage.ts';
 import { blockedByCoverage } from './coverage-verdict.ts';
 import type { CompactionPorts } from './compaction-deps.ts';
@@ -204,7 +205,7 @@ export class Compactor {
         }
         const gate = await this.gated(lane, tab, trail, 'before-typing');
         if (gate.kind !== 'proceed') return;
-        const unsupported = await this.sender.send(lane, { material: { ...material, sections: clean(material.sections, brief.own) }, brief: this.keptNote(brief.text, request) }, trail, gate);
+        const unsupported = await this.sender.send(lane, { material: { ...material, sections: cleanSections(material.sections, brief.own, FORBIDDEN_PATTERNS) }, brief: this.keptNote(brief.text, request) }, trail, gate);
         if (unsupported !== undefined) {
             const messages = this.deps.messages();
             await this.tell(must(parseText(messages.compaction.title(must(parseText(lane.agent))))), must(parseText(messages.compaction.failed(must(parseText(lane.agent)), unsupported.why))));

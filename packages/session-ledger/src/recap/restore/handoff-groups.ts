@@ -1,15 +1,14 @@
-import { must } from '@stateforge-labs/session-ledger';
-import { textOf as asText } from '@stateforge-labs/session-ledger';
-import type { Fact } from '@stateforge-labs/session-ledger';
-import type { HandoffBody, HandoffContent, HandoffEntry, HandoffGroup, HandoffGroupId } from '#src/recap/domain/handoff-content.ts';
-import { compareIds, HANDOFF_GROUP_IDS } from '#src/recap/domain/handoff-content.ts';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
-import { parseText } from '@stateforge-labs/session-ledger';
-import type { Text } from '@stateforge-labs/session-ledger';
-import type { Instant } from '@stateforge-labs/session-ledger';
+import { must } from '#src/protocol/result.ts';
+import { countOf, type Count } from '#src/recap/domain/count.ts';
+import type { Fact } from '#src/recap/domain/fact.ts';
+import type { ForbiddenPatterns } from '#src/recap/domain/forbidden-words.ts';
+import { parseText, textOf as asText, type Text } from '#src/recap/domain/text.ts';
+import type { Instant } from '#src/recap/domain/time.ts';
+import { compareIds, HANDOFF_GROUP_IDS } from './handoff-content.ts';
+import type { HandoffEntry, HandoffGroup, HandoffGroupId } from './handoff-content.ts';
 import { HANDOFF_CLOSED_SHOWN, HANDOFF_CLOSED_WINDOW_MS, HANDOFF_DONE_SHOWN, HANDOFF_LINKS_SHOWN } from './handoff-limits.ts';
-import { countOf } from '@stateforge-labs/session-ledger';
+import { cleanHandoffText } from './handoff-sanitize.ts';
+import { vetHandoffText } from './handoff-vetting.ts';
 
 export interface GroupedFacts {
     readonly at: Instant;
@@ -17,11 +16,13 @@ export interface GroupedFacts {
     readonly closed: readonly Fact[];
 }
 
-export interface Grouping extends Pick<HandoffBody, 'groups' | 'withheld'> {
+export interface Grouping {
     readonly kind: 'groups';
+    readonly groups: readonly HandoffGroup[];
+    readonly withheld: Count;
 }
 
-export type Grouped = Grouping | Extract<HandoffContent, { readonly kind: 'refused' }>;
+export type Grouped = Grouping | { readonly kind: 'refused'; readonly reason: 'ledger-empty' | 'content-empty' };
 
 interface Candidate {
     readonly group: HandoffGroupId;
@@ -69,13 +70,13 @@ const groupOf = (id: HandoffGroupId, kept: readonly Candidate[]): HandoffGroup =
     return { id, entries: shown.toSorted(oldestFirst), capped: countOf(entries.length - shown.length) };
 };
 
-export function groupedFactsOf(facts: GroupedFacts): Grouped {
+export function groupedFactsOf(facts: GroupedFacts, forbidden: ForbiddenPatterns): Grouped {
     const closed = facts.closed.filter((fact) => fact.closedAt !== null && fact.closedAt >= facts.at - HANDOFF_CLOSED_WINDOW_MS);
     if (facts.open.length === 0 && closed.length === 0) {
         return { kind: 'refused', reason: 'ledger-empty' };
     }
     const candidates = candidatesOf(facts.open, closed);
-    const kept = candidates.filter(({ entry }) => !(vetHandoffText(entry.text).kind === 'err') && (entry.reason === null || !(vetHandoffText(entry.reason).kind === 'err')));
+    const kept = candidates.filter(({ entry }) => !(vetHandoffText(entry.text, forbidden).kind === 'err') && (entry.reason === null || !(vetHandoffText(entry.reason, forbidden).kind === 'err')));
     const groups = HANDOFF_GROUP_IDS.map((id) => groupOf(id, kept));
     if (groups.every((group) => group.entries.length === 0)) {
         return { kind: 'refused', reason: 'content-empty' };

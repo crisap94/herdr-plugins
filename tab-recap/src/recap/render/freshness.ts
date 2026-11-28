@@ -4,7 +4,7 @@ import type { LastRunCause, NewerPrompts, RefreshStatus, Freshness } from '#src/
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import type { LaneStatus } from '#src/recap/domain/status.ts';
-import { utcMinuteOf } from '#src/recap/render/utc-minute.ts';
+import { utcMinuteOf } from '@stateforge-labs/session-ledger';
 
 export type FreshnessBlock = Brand<string, 'FreshnessBlock'>;
 

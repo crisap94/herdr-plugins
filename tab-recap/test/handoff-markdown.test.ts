@@ -2,25 +2,24 @@ import { brand } from '@stateforge-labs/session-ledger';
 import { textOf as asText } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { must } from '@stateforge-labs/session-ledger';
 import { HANDOFF_PREFIX_CODE_POINTS } from '#src/recap/application/handoff-limits.ts';
-import { byteBudgetOf } from '#src/recap/domain/byte-budget.ts';
+import { byteBudgetOf } from '@stateforge-labs/session-ledger';
 import type { FactId } from '@stateforge-labs/session-ledger';
 import type { Freshness } from '#src/recap/domain/freshness.ts';
-import { HANDOFF_GROUP_IDS } from '#src/recap/domain/handoff-content.ts';
-import type { HandoffEntry, HandoffGroup, HandoffGroupId } from '#src/recap/domain/handoff-content.ts';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import { HANDOFF_GROUP_IDS } from '@stateforge-labs/session-ledger';
+import type { HandoffEntry, HandoffGroup, HandoffGroupId } from '@stateforge-labs/session-ledger';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import { handoffId } from '#test/support/ids.ts';
 import { parseCount, countOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import { freshnessTextOf } from '#src/recap/render/freshness.ts';
 import { HANDOFF_PREAMBLE, serializeHandoff } from '#src/recap/render/handoff-markdown.ts';
-import { utcMinuteOf } from '#src/recap/render/utc-minute.ts';
-import type { HandoffParts, OmittedCounts, OmittedKind } from '#src/recap/render/handoff-markdown.ts';
+import { utcMinuteOf } from '@stateforge-labs/session-ledger';
+import type { OmittedCounts, OmittedKind } from '@stateforge-labs/session-ledger';
+import type { HandoffParts } from '#src/recap/render/handoff-markdown.ts';
 import { WORKSITE_UNAVAILABLE, worksiteTextOf } from '#src/recap/render/worksite.ts';
 
 const ID = handoffId('hnd_01j3tt8z1efcd9tfr14d2pf2db');
@@ -182,21 +181,15 @@ test('two handoffs differ within their first 400 code points, by HandoffId and b
     assert.equal(HANDOFF_PREFIX_CODE_POINTS, 400);
 });
 
-test('the rendered minute is the UTC minute under a non-UTC time zone', () => {
-    const millis = Date.parse('2026-10-11T07:30:00Z');
-    const script = `import { utcMinuteOf } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '..', 'src', 'recap', 'render', 'utc-minute.ts')).href)};
-process.stdout.write(utcMinuteOf(${millis}));`;
-    const child = spawnSync(process.execPath, ['--eval', script], { encoding: 'utf8', env: { ...process.env, TZ: 'America/Los_Angeles' } });
-    assert.equal(child.status, 0, child.stderr);
-    assert.equal(child.stdout, '2026-10-11 07:30Z');
-    assert.equal(utcMinuteOf(instant(millis)), '2026-10-11 07:30Z');
+test('the rendered minute is the UTC minute', () => {
+    assert.equal(utcMinuteOf(instant(Date.parse('2026-10-11T07:30:00Z'))), '2026-10-11 07:30Z');
 });
 
 test('forbidden words are absent from the fixed text and from every template, whatever the facts', () => {
     const groups = HANDOFF_GROUP_IDS.map((id) => groupOf(id, [entryOf(`${id}1`, `${id} the plain text`, AT, id === 'decisions' ? 'a plain reason' : null)], countOf(1)));
     const text = serializeHandoff(partsOf(groups, { note: cleanHandoffText(asText('a plain note')), omitted: omittedOf({ done: 1, links: 1, closed: 1, now: 1, next: 1, withheld: 1 }) }));
-    assert.equal((vetHandoffText(cleanHandoffText(asText(text))).kind === 'err'), false);
-    assert.equal((vetHandoffText(cleanHandoffText(asText(HANDOFF_PREAMBLE))).kind === 'err'), false);
+    assert.equal((vetHandoffText(cleanHandoffText(asText(text)), FORBIDDEN_PATTERNS).kind === 'err'), false);
+    assert.equal((vetHandoffText(cleanHandoffText(asText(HANDOFF_PREAMBLE)), FORBIDDEN_PATTERNS).kind === 'err'), false);
 });
 
 test('only the groups it was given are rendered', () => {

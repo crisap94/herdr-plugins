@@ -1,8 +1,8 @@
 import type { BriefWriter } from '#src/ports/compaction-briefs.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
-import type { RecapSections } from '@stateforge-labs/session-ledger';
-import { FORBIDDEN, FORBIDDEN_PHRASE_PATTERN as PHRASES, FORBIDDEN_WORD_PATTERN as WORDS } from '#src/recap/domain/forbidden-words.ts';
+import { forbiddenIn } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN, FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import { MESSAGE_LIMIT as BRIEF_LIMIT } from './compaction-message.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
@@ -13,37 +13,9 @@ export { FORBIDDEN };
 
 export type Vetted = { readonly kind: 'ok'; readonly text: Text } | { readonly kind: 'bad'; readonly why: Text };
 
-type Clearance = 'clear' | 'refused';
-
 const EMPTY = must(parseText(''));
 const EMPTY_ANSWER = must(parseText('the answer is empty'));
 const LIMIT = must(parseCount(BRIEF_LIMIT));
-
-
-
-export function refusedIn(text: Text, own: Text): readonly Text[] {
-    const spoken = new Set([...own.matchAll(PHRASES)].map((hit) => hit[0].toLowerCase()));
-    const phrases = [...text.matchAll(PHRASES)].map((hit) => hit[0]).filter((phrase) => !spoken.has(phrase.toLowerCase()));
-    const used = new Set([...own.matchAll(WORDS)].map((hit) => hit[0].toLowerCase().replace(/s$/u, '')));
-    const words = [...text.replace(PHRASES, ' ').matchAll(WORDS)].map((hit) => hit[0]).filter((word) => !used.has(word.toLowerCase().replace(/s$/u, '')));
-    return [...phrases, ...words].map((line) => must(parseText(line)));
-}
-
-const clearance = (line: Text, own: Text): Clearance => (refusedIn(line, own).length === 0 ? 'clear' : 'refused');
-
-export function clean(sections: RecapSections, mine: Text): RecapSections {
-    const goal = must(parseText(sections.goal));
-    return {
-        goal: clearance(goal, mine) === 'clear' ? goal : EMPTY,
-        now: sections.now.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        needs: sections.needs.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        done: sections.done.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        decisions: sections.decisions.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        next: sections.next.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        links: sections.links.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-        rules: sections.rules.map((line) => must(parseText(line))).filter((line) => clearance(line, mine) === 'clear'),
-    };
-}
 
 function cut(text: Text, limit: Count): Text {
     const head = text.slice(0, limit);
@@ -59,7 +31,7 @@ export function vetted(answer: Text, own: Text = EMPTY): Vetted {
     if (line === '') {
         return { kind: 'bad', why: EMPTY_ANSWER };
     }
-    const word = refusedIn(line, own)[0];
+    const word = forbiddenIn(line, own, FORBIDDEN_PATTERNS)[0];
     return word === undefined ? { kind: 'ok', text: line.length <= LIMIT ? line : cut(line, LIMIT) } : { kind: 'bad', why: must(parseText(`the answer says "${word}"`)) };
 }
 

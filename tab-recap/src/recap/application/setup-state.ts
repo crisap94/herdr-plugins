@@ -1,7 +1,7 @@
 import { languageSettingOf } from '#src/i18n/index.ts';
 import { BACKEND_IDS, hasModel, pick } from '@stateforge-labs/session-ledger';
-import { EFFORTS, effortOf } from '#src/recap/domain/effort.ts';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import { EFFORTS, effortOf } from '@stateforge-labs/session-ledger';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import { hintSetting, targetSetting, windowSetting } from '@stateforge-labs/session-ledger';
 import { MINIMUM_DEFAULT, MISSED_FACTS, parseWatchMode, parseAutocompactPercent, parseMissedFacts } from '@stateforge-labs/session-ledger';
 import type { WatchMode, MissedFacts } from '@stateforge-labs/session-ledger';

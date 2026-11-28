@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIEF_INSTRUCTIONS } from '#src/adapters/job/prompts/brief-instructions.ts';
 import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
-import { BriefDesk, clean, FORBIDDEN, vetted } from '#src/recap/application/compaction-brief.ts';
+import { cleanSections } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { BriefDesk, FORBIDDEN, vetted } from '#src/recap/application/compaction-brief.ts';
 import { MESSAGE_LIMIT as BRIEF_LIMIT } from '#src/recap/application/compaction-message.ts';
 import type { BriefWriter } from '#src/ports/compaction-briefs.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
@@ -114,8 +116,8 @@ test('tab-recap and recap column stay refused unless the conversation itself con
 
 test('the template obeys the same rule: recap items with a refused word are left out, unless the conversation uses it', () => {
     const sections = { ...NO_SECTIONS, goal: textOf('Ship the cart rewrite'), decisions: [textOf('Keep SQLite'), textOf('The recap column shows 3 lines')], next: [textOf('Fix the browser tab leak'), textOf('Ask herdr')], rules: [textOf('Never push to main')] };
-    assert.deepEqual(clean(sections, t('')), { ...NO_SECTIONS, goal: 'Ship the cart rewrite', decisions: ['Keep SQLite'], rules: ['Never push to main'] });
-    const kept = clean(sections, t('the browser tab leaks'));
+    assert.deepEqual(cleanSections(sections, t(''), FORBIDDEN_PATTERNS), { ...NO_SECTIONS, goal: 'Ship the cart rewrite', decisions: ['Keep SQLite'], rules: ['Never push to main'] });
+    const kept = cleanSections(sections, t('the browser tab leaks'), FORBIDDEN_PATTERNS);
     assert.deepEqual(kept.next, ['Fix the browser tab leak']);
-    assert.deepEqual(clean({ ...NO_SECTIONS, goal: textOf('Reduce the recap noise') }, t('')).goal, t(''), 'a goal with a refused word is left out');
+    assert.deepEqual(cleanSections({ ...NO_SECTIONS, goal: textOf('Reduce the recap noise') }, t(''), FORBIDDEN_PATTERNS).goal, t(''), 'a goal with a refused word is left out');
 });

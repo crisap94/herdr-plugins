@@ -18,7 +18,7 @@ import { HINT_DEFAULT, hintOf, targetOf, windowOf } from '@stateforge-labs/sessi
 import type { Sizing } from '#src/recap/domain/layout.ts';
 import { BACKEND_IDS, environmentName, harnessLabels, modelOf, type BackendChoice, type BackendId, type EnvironmentName } from '@stateforge-labs/session-ledger';
 import { closedLaneDaysOrDefault, parseClosedLaneDays, tabKeepCountOf } from '#src/recap/domain/retention.ts';
-import { effortOf } from '#src/recap/domain/effort.ts';
+import { effortOf } from '@stateforge-labs/session-ledger';
 import { herdrEventsFrom } from '#src/recap/domain/herdr-events.ts';
 import { parseHandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import { parseIdleHold } from '@stateforge-labs/session-ledger';

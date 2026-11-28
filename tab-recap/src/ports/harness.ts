@@ -1,7 +1,7 @@
 import type { BackendText } from '#src/recap/domain/ids.ts';
-import type { ConfinementCell, ConfinementNoticeLine, ConfinementState, CostBasis } from '#src/recap/domain/confinement-notice.ts';
+import type { ConfinementCell, ConfinementNoticeLine, ConfinementState, CostBasis } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Milliseconds } from '@stateforge-labs/session-ledger';
 import type { Usd } from '@stateforge-labs/session-ledger';

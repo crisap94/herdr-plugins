@@ -5,7 +5,7 @@ import { type CompactTuning } from '@stateforge-labs/session-ledger';
 import { tuningFrom } from '@stateforge-labs/session-ledger/compaction-timing';
 import { compactSettingOf, curateSettingOf, deciderSettingOf, judgeSettingOf, placementFor } from '#src/recap/domain/job.ts';
 import type { DeciderSetting, JobPlacement, JobSetting } from '#src/recap/domain/job.ts';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 
 export type RawReader = (key: string) => string | undefined;

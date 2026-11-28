@@ -1,9 +1,9 @@
 import { must } from '@stateforge-labs/session-ledger';
 import { textOf as asText } from '@stateforge-labs/session-ledger';
-import { fits, type ByteBudget } from '#src/recap/domain/byte-budget.ts';
+import { fits, type ByteBudget } from '@stateforge-labs/session-ledger';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { WorksiteFacts, WorksiteSnapshot } from '#src/recap/domain/worksite.ts';
 

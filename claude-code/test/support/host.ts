@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { instant, must, parseText, type Instant, type RecapRequest } from '@stateforge-labs/session-ledger';
 import { NO_REPOS } from '../../../tab-recap/test/support.ts';
-import { writer } from '../../../tab-recap/test/fakes/golden-writer.ts';
+import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { randomIds } from '../../src/compose.ts';
 import type { HostPlugs } from '../../src/compose.ts';
 import { restoreBytes, restoreText } from '../../src/plugs.ts';

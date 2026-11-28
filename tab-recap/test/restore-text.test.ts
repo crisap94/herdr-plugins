@@ -12,23 +12,24 @@ import { legacyCreateEngine as createEngine } from '@stateforge-labs/session-led
 import type { RestoreFacts } from '@stateforge-labs/session-ledger';
 import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
 import { mintFactId } from '#src/adapters/db/ledger-rows.ts';
-import { restoreContentOf, restoreTextOf } from '#src/recap/application/restore-text.ts';
-import { byteBudgetOf } from '#src/recap/domain/byte-budget.ts';
+import { restoreContentOf, restoreTextOf as restoreWithin } from '@stateforge-labs/session-ledger';
+import { byteBudgetOf } from '@stateforge-labs/session-ledger';
 import { SECTION_IDS } from '@stateforge-labs/session-ledger';
 import type { Fact } from '@stateforge-labs/session-ledger';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import { tabId } from '#test/support/ids.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { instant } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import { FULL_WRITER_VIEW } from '@stateforge-labs/session-ledger';
 import { HANDOFF_PREAMBLE } from '#src/recap/render/handoff-markdown.ts';
-import { fitRestore } from '#src/recap/render/restore-markdown.ts';
-import type { RestoreBody, RestoreContent } from '#src/recap/domain/restore-content.ts';
+import { fitRestore } from '@stateforge-labs/session-ledger';
+import type { RestoreBody, RestoreContent } from '@stateforge-labs/session-ledger';
 import { NO_REPOS } from '#test/support.ts';
 import { closureOf } from '#test/support/closure.ts';
-import { writer } from '#test/fakes/golden-writer.ts';
+import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { fact } from './fakes/fact-at.ts';
 import { brand } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
@@ -39,6 +40,8 @@ import { fsPathOf } from './fakes/transcript-lines.ts';
 import { countOf } from '@stateforge-labs/session-ledger';
 import { seenLane } from '#test/support/seen.ts';
 import { seatOf } from '#src/recap/domain/lane.ts';
+
+const restoreTextOf = (facts: RestoreFacts): Text => restoreWithin(facts, byteBudgetOf(countOf(HANDOFF_BUDGET_BYTES)), FORBIDDEN_PATTERNS);
 
 const AT = Date.parse('2026-10-10T12:00:00Z');
 const MINUTE = 60_000;
@@ -126,14 +129,14 @@ test('the restore template names no plugin word and no hand-over to another agen
     const more = Array.from({ length: 16 }, (_, at) => fact(`d${at}`, 'done', `finished step ${at}`, AT - (20 + at) * MINUTE));
     const closed = [fact('c1', 'now', 'a closed plain text', AT - MINUTE, { state: 'closed', closedWhy: 'answered', closedAt: instant(AT) })];
     const withheld = fact('w1', 'next', 'Show the recap in a tab', AT);
-    const fitted = fitRestore(bodyOf(restoreContentOf(factsOf([...open, ...more, withheld], closed))), byteBudgetOf(countOf(HANDOFF_BUDGET_BYTES)));
+    const fitted = fitRestore(bodyOf(restoreContentOf(factsOf([...open, ...more, withheld], closed), FORBIDDEN_PATTERNS)), byteBudgetOf(countOf(HANDOFF_BUDGET_BYTES)));
     const text = fitted.kind === 'text' ? fitted.text : assert.fail('expected a text');
     for (const section of ['## Goal', '## Now', '## Needs', '## Done', '## Decisions', '## Next', '## Links', '## Rules', '## Recently closed']) {
         assert.ok(text.includes(section), section);
     }
     assert.ok(text.endsWith('3 older notes left out'), text);
     const template = text.split('\n').filter((line) => !line.startsWith('- ') && !line.startsWith('  - ')).join('\n');
-    assert.equal((vetHandoffText(cleanHandoffText(asText(text))).kind === 'err'), false, text);
+    assert.equal((vetHandoffText(cleanHandoffText(asText(text)), FORBIDDEN_PATTERNS).kind === 'err'), false, text);
     assert.equal(HAND_OVER.test(text), false, text);
     assert.equal(HAND_OVER.test(template), false, template);
     assert.ok(HAND_OVER.test(HANDOFF_PREAMBLE), 'the probe bites the handoff preamble it must tell apart');
@@ -154,12 +157,12 @@ test('the restore text stays within the handoff budget, dropping the oldest of n
     assert.ok(text.includes('the goal'));
     assert.match(text, /\d+ older notes left out$/u);
     assert.ok(text.includes(`${long} 0`), 'the newest is kept');
-    assert.equal(fitRestore(bodyOf(restoreContentOf(factsOf([fact('g', 'goal', long, AT)]))), byteBudgetOf(countOf(10))).kind, 'too-large');
+    assert.equal(fitRestore(bodyOf(restoreContentOf(factsOf([fact('g', 'goal', long, AT)]), FORBIDDEN_PATTERNS)), byteBudgetOf(countOf(10))).kind, 'too-large');
 });
 
 test('the restore path runs on the engine\'s store and a scope and followed session only: no tab view, no pane token, no same-lane refusal', async () => {
-    const closure = await closureOf('src/recap/application/restore-text.ts');
-    assert.ok(closure.includes('src/recap/render/restore-markdown.ts'));
+    const closure = await closureOf('../packages/session-ledger/src/recap/restore/restore-text.ts');
+    assert.ok(closure.includes('../packages/session-ledger/src/recap/restore/restore-markdown.ts'));
     assert.deepEqual(closure.filter((file) => HOST_SIDE.has(file)), []);
     const turns = readFileSync(join(import.meta.dirname, 'fixtures', 'replay-claude.jsonl'), 'utf8').split('\n').filter((line) => line !== '');
     const dir = mkdtempSync(join(tmpdir(), 'tab-recap-restore-'));

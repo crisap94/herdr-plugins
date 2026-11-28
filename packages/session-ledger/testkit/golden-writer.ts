@@ -15,7 +15,7 @@ const ANSWERS: readonly (readonly Record<string, unknown>[])[] = [
     [{ op: 'close', id: 'f5', why: 'answered' }, add('done', 'Guests keep their basket in a cookie', QUOTES[5] ?? '')],
 ];
 
-export function writer(): { readonly summarizer: Writer; readonly seen: RecapRequest[] } {
+export function goldenWriter(): { readonly summarizer: Writer; readonly seen: RecapRequest[] } {
     const seen: RecapRequest[] = [];
     const summarizer: Writer = {
         backend: textOf('fake'),

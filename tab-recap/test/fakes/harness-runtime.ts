@@ -5,7 +5,7 @@ import { CustomHarnessPort } from '#src/adapters/harness/custom.ts';
 import { LibraryHarnessPort } from '#src/adapters/harness/library.ts';
 import type { HarnessRuntime, LibraryId } from '#src/adapters/harness/library.ts';
 import type { BackendHarness, HarnessAsk, HarnessChoice } from '#src/ports/harness.ts';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import type { JobTag } from '#src/recap/domain/job-tag.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { textOf } from '@stateforge-labs/session-ledger';

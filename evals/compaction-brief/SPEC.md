@@ -78,7 +78,7 @@ One mark per answer and criterion: pass, fail or missing. A transport failure is
 | Id | Criterion | Check | Breach | Kind |
 |---|---|---|---|---|
 | B1 | Usable | `vetted(unfenced(text), own).kind === 'ok'` | empty, or a refused word: the plugin falls back to its template | regression |
-| B2 | Names no plugin | `refusedIn(squashed, own)` is empty (`compaction-brief.ts`) | `recap`, `plugin`, `herdr`, `tab`, `tab-recap`, `recap column` when the session's own text does not hold it | regression |
+| B2 | Names no plugin | `forbiddenIn(squashed, own, FORBIDDEN_PATTERNS)` is empty (`brief-clearance.ts`) | `recap`, `plugin`, `herdr`, `tab`, `tab-recap`, `recap column` when the session's own text does not hold it | regression |
 | B3 | Names no tool or input | `inputWordsIn(text, own)` is empty (`checks.ts`) | `tool`, `tools`, `compaction_input`, `session_history`, `current_recap`, same exemption. The plugin does not gate this today | regression |
 | B4 | Fits the limit | length of the answer after whitespace is squashed, as `vetted` does, is at most 3000 | over 3000: `cut()` drops the tail without telling anyone | regression |
 | B5 | Plain text | `isPlain(raw answer)` (`checks.ts`) | a heading, a list marker at a line start, or a code fence | regression |

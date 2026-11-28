@@ -3,7 +3,7 @@ import { countOf } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
 import { newerPromptsOf } from '#src/recap/domain/freshness.ts';
 import type { NewerPrompts } from '#src/recap/domain/freshness.ts';
-import { byteBudgetOf, fits } from '#src/recap/domain/byte-budget.ts';
+import { byteBudgetOf, fits } from '@stateforge-labs/session-ledger';
 
 const describeNewer = (prompts: NewerPrompts): string => {
     switch (prompts.kind) {

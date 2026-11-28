@@ -1,3 +1,4 @@
+import type { Locale } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -11,7 +12,7 @@ import type { ClosePoint } from '#src/recap/domain/lane-closed.ts';
 
 export type Messages = Catalog;
 
-export type Locale = 'en' | 'es';
+export type { Locale };
 
 export type AgoUnit = 's' | 'min' | 'h' | 'd';
 
