@@ -23,6 +23,7 @@ describe('old code meets a database written by a newer plugin', () => {
     let file: string;
     let backup: string;
     let refusal: string;
+    let pristine: string;
 
     const desktop = (...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
         const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: world.env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -37,6 +38,15 @@ describe('old code meets a database written by a newer plugin', () => {
     const versionOnDisk = (): number => {
         const db = new Database(file, { readonly: true });
         const found = versionOf(db);
+        db.close();
+        return found;
+    };
+
+    const contentsOnDisk = (): string => {
+        const db = new Database(file, { readonly: true });
+        const schema = db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all().map((row) => ({ type: String(row['type']), name: String(row['name']), sql: row['sql'] === null ? null : String(row['sql']) }));
+        const rows = schema.filter((each) => each.type === 'table').map((each) => [each.name, db.prepare(`SELECT * FROM "${each.name}"`).all().map((row) => JSON.stringify(row)).toSorted()]);
+        const found = JSON.stringify({ version: versionOf(db), schema, rows });
         db.close();
         return found;
     };
@@ -61,6 +71,7 @@ describe('old code meets a database written by a newer plugin', () => {
         db.close();
         backup = backupPath(file, LATEST - 1);
         refusal = `database is newer than this plugin — restore ${backup} or upgrade`;
+        pristine = contentsOnDisk();
     });
 
     after(async () => {
@@ -116,7 +127,8 @@ describe('old code meets a database written by a newer plugin', () => {
         assert.equal(world.pidfile().pid, null);
     });
 
-    test('the newer database is left exactly as it was', { timeout: 30_000 }, () => {
+    test('the newer database is left exactly as it was: its version, its schema and every row', { timeout: 30_000 }, () => {
         assert.equal(versionOnDisk(), LATEST + 1);
+        assert.equal(contentsOnDisk(), pristine);
     });
 });
