@@ -29,7 +29,7 @@ import { fitRestore } from '@stateforge-labs/session-ledger';
 import type { RestoreBody, RestoreContent } from '@stateforge-labs/session-ledger';
 import { NO_REPOS } from '#test/support.ts';
 import { closureOf } from '#test/support/closure.ts';
-import { writer } from '#test/fakes/golden-writer.ts';
+import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { fact } from './fakes/fact-at.ts';
 import { brand } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';

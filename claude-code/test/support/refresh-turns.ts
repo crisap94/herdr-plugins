@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { instant, must, parseText, type Instant } from '@stateforge-labs/session-ledger';
 import { NO_REPOS } from '../../../tab-recap/test/support.ts';
-import { writer } from '../../../tab-recap/test/fakes/golden-writer.ts';
+import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { composeEngine, followedOf, randomIds } from '../../src/compose.ts';
 import { TURNS } from './host.ts';
 

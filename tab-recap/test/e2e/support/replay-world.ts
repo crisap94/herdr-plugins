@@ -16,7 +16,7 @@ import type { Pipeline } from '@stateforge-labs/session-ledger';
 import { FULL_WRITER_VIEW } from '@stateforge-labs/session-ledger';
 import { NO_REPOS } from '#test/support.ts';
 import { answer, scripted as scriptedEnumerator, type Reply } from '#test/fakes/enumerator.ts';
-import { writer } from '#test/fakes/golden-writer.ts';
+import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { mintFactId } from '#src/adapters/db/ledger-rows.ts';
 import { tabId } from '#test/support/ids.ts';
 import { tabIdOf } from '#src/recap/domain/ids.ts';

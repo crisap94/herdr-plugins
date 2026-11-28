@@ -31,7 +31,7 @@ import { tabId } from '#test/support/ids.ts';
 import { cursor, recordOps } from '#test/db/support.ts';
 import { causeOf } from '#test/fakes/cause.ts';
 import { registryWith } from '#test/fakes/transcript-registry.ts';
-import { writer as goldenWriter } from '#test/fakes/golden-writer.ts';
+import { goldenWriter } from '@stateforge-labs/session-ledger/testkit';
 import { NO_REPOS } from '#test/support.ts';
 import { usdOf } from '@stateforge-labs/session-ledger';
 import { paneIdOf } from '#src/recap/domain/ids.ts';

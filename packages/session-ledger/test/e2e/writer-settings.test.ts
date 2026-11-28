@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { goldenWriter } from '@stateforge-labs/session-ledger/testkit';
 import {
     confinementNotice,
     DEFAULT_EFFORT,
@@ -50,4 +51,15 @@ test('the confinement notice names the weak cells and the unmeasured cost, and i
     assert.equal(parseConfinementNoticeLine('harness claude: x'), 'harness claude: x');
     assert.equal(parseConfinementNoticeLine('claude: x'), null);
     assert.equal(parseConfinementNoticeLine(7), null);
+});
+
+test('the golden writer answers the six scripted turns in order and keeps what it saw', async () => {
+    const { summarizer, seen } = goldenWriter();
+    const request = { input: {} } as unknown as Parameters<typeof summarizer.write>[0];
+    const first = await summarizer.write(request);
+    const ops: unknown = first.kind === 'written' ? JSON.parse(first.text) : null;
+    assert.deepEqual(ops, { ops: [{ op: 'add', section: 'goal', text: 'Add a cart to the shop', anchor: 'Add a cart to the shop' }] });
+    assert.equal(seen.length, 1);
+    assert.equal(summarizer.backend, 'fake');
+    assert.equal(summarizer.contract, 'strict');
 });
