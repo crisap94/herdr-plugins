@@ -3,18 +3,21 @@ import {
     cleanSections,
     byteBudgetOf,
     countOf,
+    effortOf,
     parseMilliseconds,
     instant,
     must,
     NO_SECTIONS,
     parseRestoreText,
     parseText,
+    recapLanguageOfSetting,
     restoreTextOf,
     sectionsOfOpen,
     textOf,
     type ByteCount,
     type Clock,
     type Fact,
+    type Locale,
     type RestoreFacts,
     type RestoreText,
     type Text,
@@ -28,9 +31,6 @@ import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/librar
 import { GitLaneRepo } from '../../tab-recap/src/adapters/git/lane-repo.ts';
 import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
 import { guidanceOf } from '../../tab-recap/src/recap/application/compaction-message.ts';
-import { effortOf } from '../../tab-recap/src/recap/domain/effort.ts';
-import { recapLanguageOfSetting } from '../../tab-recap/src/i18n/index.ts';
-import type { Locale } from '../../tab-recap/src/i18n/index.ts';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 

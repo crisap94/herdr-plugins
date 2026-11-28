@@ -1,5 +1,5 @@
-import type { BackendId } from '@stateforge-labs/session-ledger';
-import { parseText, type Text } from '@stateforge-labs/session-ledger';
+import type { BackendId } from './backend.ts';
+import { parseText, type Text } from './text.ts';
 
 export type ConfinementNoticeLine = Text;
 

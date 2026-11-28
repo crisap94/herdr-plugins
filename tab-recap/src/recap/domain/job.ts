@@ -6,8 +6,8 @@ import { parseMilliseconds } from '@stateforge-labs/session-ledger';
 import type { Milliseconds } from '@stateforge-labs/session-ledger';
 import { parseCount } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
-import { EFFORTS } from './effort.ts';
-import type { Effort } from './effort.ts';
+import { EFFORTS } from '@stateforge-labs/session-ledger';
+import type { Effort } from '@stateforge-labs/session-ledger';
 export type JobBy = BackendChoice | 'recap' | 'off';
 
 export type JobAnswer = 'text' | 'schema';

@@ -7,7 +7,7 @@ import { must } from '@stateforge-labs/session-ledger';
 import { uncheckedBackendText, type BackendText } from '#src/recap/domain/ids.ts';
 import { MODEL_DEFAULTS } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import { causeOf } from '@stateforge-labs/session-ledger';
 import type { JobTag } from '#src/recap/domain/job-tag.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';

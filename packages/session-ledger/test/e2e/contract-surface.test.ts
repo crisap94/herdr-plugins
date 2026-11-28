@@ -32,7 +32,9 @@ const ROOT_VALUES = [
     'COVERAGE_BY_DEFAULT',
     'CursorCarry',
     'DEBOUNCE_OFF',
+    'DEFAULT_EFFORT',
     'DEFAULT_PIPELINE',
+    'EFFORTS',
     'EVIDENCE_CHARS',
     'FRESH',
     'FULL_WRITER_VIEW',
@@ -146,6 +148,7 @@ const ROOT_VALUES = [
     'compactableKinds',
     'compactedFrom',
     'compareIds',
+    'confinementNotice',
     'contextOf',
     'correctionDocument',
     'correctionOf',
@@ -164,6 +167,7 @@ const ROOT_VALUES = [
     'duplicate',
     'duplicateGate',
     'duration',
+    'effortOf',
     'elapsed',
     'element',
     'engineOver',
@@ -238,7 +242,9 @@ const ROOT_VALUES = [
     'keptGrouping',
     'keptOf',
     'kindsWith',
+    'languageNameOf',
     'languageOfLine',
+    'languageSettingOf',
     'leaf',
     'legacyCreateEngine',
     'legacyPlugsOf',
@@ -275,6 +281,7 @@ const ROOT_VALUES = [
     'parseCheckedFact',
     'parseCloseEvidence',
     'parseCompactionId',
+    'parseConfinementNoticeLine',
     'parseContinuationNote',
     'parseCooldownMs',
     'parseCount',
@@ -284,6 +291,7 @@ const ROOT_VALUES = [
     'parseDecisionId',
     'parseDirectory',
     'parseDuration',
+    'parseEffort',
     'parseFailureCause',
     'parseFields',
     'parseFitting',
@@ -332,6 +340,7 @@ const ROOT_VALUES = [
     'prunedWriterView',
     'quoted',
     'quotedIn',
+    'recapLanguageOfSetting',
     'recapRunningOf',
     'recappedOf',
     'reconcileInput',
@@ -435,7 +444,7 @@ function errorsOf(rootNames: readonly string[], seeded: ReadonlyMap<string, stri
     return ts.getPreEmitDiagnostics(program).map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('the root exports exactly the 396 values', () => {
+test('the root exports exactly the 405 values', () => {
     assert.deepEqual(Object.keys(root).toSorted(), ROOT_VALUES);
 });
 

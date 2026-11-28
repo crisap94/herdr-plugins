@@ -17,7 +17,7 @@ import type { RepairMode } from '@stateforge-labs/session-ledger';
 import type { CloseEvidence, Pipeline } from '@stateforge-labs/session-ledger';
 import type { Debounce } from '@stateforge-labs/session-ledger';
 import type { Pacing } from '@stateforge-labs/session-ledger';
-import type { Effort } from '#src/recap/domain/effort.ts';
+import type { Effort } from '@stateforge-labs/session-ledger';
 import type { BackendChoice, BackendId, EnvironmentName } from '@stateforge-labs/session-ledger';
 import type { PrunedWriterView, WriterView } from '@stateforge-labs/session-ledger';
 import type { Count, PositiveCount } from '@stateforge-labs/session-ledger';

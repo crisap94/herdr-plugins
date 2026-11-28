@@ -1,6 +1,6 @@
 import type { BackendHarness, LogLine } from '#src/ports/harness.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
-import { confinementNotice } from '#src/recap/domain/confinement-notice.ts';
+import { confinementNotice } from '@stateforge-labs/session-ledger';
 
 export const noticing = (harness: BackendHarness, log: LogLine | undefined): BackendHarness =>
     log === undefined

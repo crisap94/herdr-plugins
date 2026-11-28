@@ -144,3 +144,6 @@ export { restoreContentOf, restoreTextOf } from './recap/restore/restore-text.ts
 export { utcMinuteOf } from './recap/restore/utc-minute.ts';
 export { cleanSections, forbiddenIn } from './recap/application/brief-clearance.ts';
 export { sectionsOfOpen } from './recap/domain/sections-of-open.ts';
+export { languageNameOf, languageSettingOf, type Locale, recapLanguageOfSetting } from './i18n/language.ts';
+export { DEFAULT_EFFORT, type Effort, effortOf, EFFORTS, parseEffort } from './recap/domain/effort.ts';
+export { type ConfinementCell, type ConfinementNoticeLine, type ConfinementState, confinementNotice, type CostBasis, parseConfinementNoticeLine } from './recap/domain/confinement-notice.ts';
