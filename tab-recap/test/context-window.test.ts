@@ -8,7 +8,7 @@ import { compactionPlanner } from '#src/adapters/capability/compaction-plans.ts'
 import { claudeWindowFor } from '#src/adapters/capability/context-window.ts';
 import { kindOf, pathOrNull } from '#test/fakes/agent-kind.ts';
 import { GitWorksite } from '#src/adapters/git/worksite.ts';
-import { commitFiles, makeRepo, scratch } from './fixtures/git-repo.ts';
+import { commitFiles, makeRepo, scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { contextOf } from '@stateforge-labs/session-ledger';
 import type { ContextObserved as Observed } from '@stateforge-labs/session-ledger';
 import type { ModelWindows } from '#src/ports/model-catalogue.ts';

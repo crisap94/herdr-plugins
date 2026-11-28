@@ -1,0 +1,28 @@
+import { duration } from '@stateforge-labs/session-ledger';
+import type { Duration } from '@stateforge-labs/session-ledger';
+
+export const GIT_DIR_NAME = '.git';
+export const GITDIR_PREFIX = 'gitdir:';
+export const COMMONDIR_FILE = 'commondir';
+export const INDEX_FILE = 'index';
+export const SHARED_ENTRIES: ReadonlySet<string> = new Set(['objects', 'refs', 'packed-refs', 'config', 'info', 'shallow']);
+export const READ_CALLS: ReadonlySet<string> = new Set(['readFile', 'readdir', 'stat', 'lstat', 'readlink']);
+export const WRITE_CALLS: ReadonlySet<string> = new Set(['writeFile', 'unlink', 'mkdir', 'rmdir', 'symlink', 'chmod']);
+export const READ_ONLY_MESSAGE = 'the git view is read-only';
+export const BAD_PATH_MESSAGE = 'the git view was asked about a path it cannot read';
+export const DEADLINE_MESSAGE = 'git read ran out of time';
+export const HEAD_REF = 'HEAD';
+export const ORIGIN_URL_PATH = 'remote.origin.url';
+export const NOT_A_REPOSITORY = 128;
+export const NOT_A_REPOSITORY_DETAIL = 'not a git repository';
+export const SHORT_HASH = 7;
+export const AHEAD_DEPTH = 500;
+export const REPO_TTL_MS: Duration = duration(10_000);
+export const TIMEOUT_MS: Duration = duration(1500);
+export const DETACHED_LABEL = '(detached)';
+export const BRANCH_PREFIX = 'refs/heads/';
+export const REMOTE_PREFIX = 'refs/remotes/';
+export const LOCAL_REMOTE = '.';
+export const BRANCH_CONFIG_PREFIX = 'branch';
+export const DETAIL_MAX = 200;
+export const NO_DETAIL = 'no detail';

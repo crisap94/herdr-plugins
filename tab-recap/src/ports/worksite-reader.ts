@@ -1,11 +1,7 @@
 import type { Count } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Unknown } from '@stateforge-labs/session-ledger';
-
-export interface LastCommitRecord {
-    readonly hash: Text;
-    readonly subject: Text;
-}
+import type { LastCommitRecord } from '@stateforge-labs/workplaces-git';
 
 export type LastCommitOutcome = ({ readonly kind: 'commit' } & LastCommitRecord) | Unknown;
 

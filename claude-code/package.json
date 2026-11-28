@@ -15,7 +15,8 @@
     "@stateforge-labs/harness-adapters": "0.6.0",
     "@stateforge-labs/recap-view": "workspace:*",
     "@stateforge-labs/session-ledger": "workspace:*",
-    "@stateforge-labs/session-ledger-sqlite": "workspace:*"
+    "@stateforge-labs/session-ledger-sqlite": "workspace:*",
+    "@stateforge-labs/workplaces-git": "workspace:*"
   },
   "license": "MIT"
 }

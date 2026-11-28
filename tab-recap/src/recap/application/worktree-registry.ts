@@ -11,7 +11,8 @@ import type { Duration, Instant } from '@stateforge-labs/session-ledger';
 import { parseText } from '@stateforge-labs/session-ledger';
 import { isHidden } from '#src/recap/domain/visibility.ts';
 import { foldReading, IDLE_ROOT, movesOf, refreshDue, runDone, takeRun, tierOf, wantRun } from '#src/recap/domain/worktree.ts';
-import type { LaneGlance, RootRun, StatusTier, StatusTrigger, WorktreeStatus, WorktreeSwitch, WorktreeWatch } from '#src/recap/domain/worktree.ts';
+import type { LaneGlance, RootRun, StatusTier, StatusTrigger, WorktreeStatus, WorktreeSwitch } from '#src/recap/domain/worktree.ts';
+import type { WorktreeWatch } from '@stateforge-labs/workplaces-git';
 
 export interface WorktreeRegistryDeps {
     readonly locator: WorktreeLocator;

@@ -74,7 +74,7 @@ function scratchTree(change: (root: string) => void): readonly string[] {
 
 test('the five units hold gates/config.json: the desktop, the plugin and the three packages', () => {
     const units = unitsOf(repository);
-    ['desktop', 'tab-recap', 'packages/recap-view', 'packages/session-ledger', 'packages/session-ledger-sqlite'].forEach((unit) => assert.ok(units.includes(unit), `${unit} has no gates/config.json`));
+    ['desktop', 'tab-recap', 'packages/recap-view', 'packages/session-ledger', 'packages/session-ledger-sqlite', 'packages/workplaces-git'].forEach((unit) => assert.ok(units.includes(unit), `${unit} has no gates/config.json`));
 });
 
 test('every SYNCED runner file is present and byte-identical in every unit', () => {

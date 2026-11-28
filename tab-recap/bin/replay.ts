@@ -10,7 +10,7 @@ import { parseSessionPath, parseTabId, parseAgentKind } from '#src/recap/domain/
 import { parseCount, parsePositiveCount } from '@stateforge-labs/session-ledger';
 import { operatorAnchors } from '#src/adapters/db/operator-anchors.ts';
 import { scratchStore } from '#src/adapters/db/scratch.ts';
-import { GitLaneRepo } from '#src/adapters/git/lane-repo.ts';
+import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { AUTO_PATH_KINDS, PathHarnessDirectory } from '#src/adapters/harness/on-path.ts';
 import { SystemClock } from '#src/adapters/os/system-clock.ts';
 import { styleFor } from '#src/adapters/os/terminal-style.ts';
@@ -82,7 +82,7 @@ async function replayed(input: { readonly file: string; readonly reader: Session
     const pipeline = input.options.pipeline ?? config.pipeline;
     const view = viewOf(input.options, config);
     const done = await replayFile({
-        reader: input.reader, records: scratch.store.records, ledger: scratch.store.ledger, mint: mintFactId, repos: new GitLaneRepo(new SystemClock()), language: must(parseText(config.recapLanguage)), log: (line) => { console.error(line); },
+        reader: input.reader, records: scratch.store.records, ledger: scratch.store.ledger, mint: mintFactId, repos: new GitWorkplaces(new SystemClock()), language: must(parseText(config.recapLanguage)), log: (line) => { console.error(line); },
         summarizer: () => writer, pipeline, enumerator: () => enumerator, writerView: view,
     }, must(parseSessionPath(input.file)), must(parseTabId(input.options.tab ?? 'replay:t1')), must(parseCount(input.size)), must(parsePositiveCount(input.options.mergeTurns ?? 1)));
     printMechanical(done, input.file, input.options.compareImported, ranLine(done, { view, pipeline, mergeTurns: input.options.mergeTurns ?? 1, writer: writer.backend, effort: config.effort, enumerator: enumerator?.job ?? null, judge: input.judge, calls }));

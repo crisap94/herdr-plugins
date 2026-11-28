@@ -5,7 +5,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, readFileSync, symlinkSync, accessSync, constants } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
-import { scratch, type Fixture } from '#test/fixtures/git-repo.ts';
+import { scratch, type Fixture } from '@stateforge-labs/workplaces-git/testkit';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');

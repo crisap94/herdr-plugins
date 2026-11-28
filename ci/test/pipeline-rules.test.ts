@@ -101,9 +101,10 @@ const UNIT_JOBS: readonly string[] = [
     'unit:session-ledger',
     'unit:session-ledger-sqlite',
     'unit:recap-view',
+    'unit:workplaces-git',
     'unit:desktop',
 ];
-const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view'];
+const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view', 'unit:workplaces-git'];
 const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test', 'unit:tab-recap:floor'];
 const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:tag', 'release-notes', 'release'];
 const MERGE_REQUEST: Env = {

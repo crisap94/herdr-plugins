@@ -24,8 +24,8 @@
     "@stateforge-labs/recap-view": "workspace:*",
     "@stateforge-labs/session-ledger": "workspace:*",
     "@stateforge-labs/session-ledger-sqlite": "workspace:*",
-    "drizzle-orm": "0.45.4",
-    "isomorphic-git": "1.44.4"
+    "@stateforge-labs/workplaces-git": "workspace:*",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.45.3",
@@ -33,6 +33,7 @@
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "dependency-cruiser": "18.5.0",
     "herdr-desktop-mods": "workspace:*",
+    "isomorphic-git": "1.44.4",
     "oxlint": "1.85.0",
     "oxlint-tsgolint": "7.0.2003",
     "typescript": "6.0.3"

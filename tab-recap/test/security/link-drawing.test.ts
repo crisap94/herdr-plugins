@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { memoryStore } from '#test/db/support.ts';
 import { addRemote } from 'isomorphic-git';
 import { promises as fsp } from 'node:fs';
-import { GitLaneRepo } from '#src/adapters/git/lane-repo.ts';
+import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { en } from '#src/i18n/en.ts';
 import { LaneWebs } from '#src/recap/application/lane-webs.ts';
 import { blankRecap } from '@stateforge-labs/session-ledger';
@@ -17,7 +17,7 @@ import { hyperlink } from '@stateforge-labs/recap-view/unstable/hyperlink.ts';
 import { present } from '#src/view-model/present.ts';
 import type { ColumnView } from '#src/view-model/present.ts';
 import { oneTask } from '#test/support.ts';
-import { makeRepo } from '#test/fixtures/git-repo.ts';
+import { makeRepo } from '@stateforge-labs/workplaces-git/testkit';
 import { tabId } from '#test/support/ids.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { paneId } from '#test/support/ids.ts';
@@ -53,7 +53,7 @@ test('a remote with a token: nothing stored and nothing drawn holds the secret (
     const shop = await makeRepo('link-token-', { 'a.txt': 'x\n' });
     try {
         await addRemote({ fs: { promises: fsp }, dir: shop.root, remote: 'origin', url: 'https://oauth2:s3cr3t-token@gitlab.example/acme/shop.git' });
-        const webs = new LaneWebs(new GitLaneRepo({ now: (): Instant => instant(0) }));
+        const webs = new LaneWebs(new GitWorkplaces({ now: (): Instant => instant(0) }));
         await webs.refresh(laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', session: 's', cwd: shop.root })));
         const { views, db } = memoryStore();
         const view: TabViewRecord = viewRecord({ tab: 'w1:t1', column: null, at: 1, lanes: [lane('w1:p1', webs.of(paneId('w1:p1')))] });

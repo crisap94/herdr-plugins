@@ -2,7 +2,7 @@ id: host-plugs-boundary
 language: typescript
 severity: error
 message: >-
-  src/plugs.ts is the one file of the host that reaches tab-recap, and only for the Claude writer and the git workplaces; every other import is node:, @stateforge-labs/session-ledger or @stateforge-labs/recap-view (root exports).
+  src/plugs.ts is the one file of the host that reaches tab-recap, and only for the Claude writer; every other import is node:, @stateforge-labs/session-ledger, @stateforge-labs/recap-view or @stateforge-labs/workplaces-git (root exports).
 note: >-
   The list of tab-recap files is closed. Adding a file here is an owner decision, and goes away when the engine exports its own
   Claude writer.
@@ -19,8 +19,8 @@ rule:
         - all:
             - regex: "^[^./]"
             - not:
-                regex: "^(node:[a-z:/_]+|@stateforge-labs/(session-ledger|recap-view))$"
+                regex: "^(node:[a-z:/_]+|@stateforge-labs/(session-ledger|recap-view|workplaces-git))$"
         - all:
             - regex: "^\\."
             - not:
-                regex: "^(\\./(forbidden-words|scope-words)\\.ts|\\.\\./\\.\\./tab-recap/src/(adapters/harness/(confinement-notice|library)|adapters/git/lane-repo|adapters/job/writer)\\.ts)$"
+                regex: "^(\\./(forbidden-words|scope-words)\\.ts|\\.\\./\\.\\./tab-recap/src/(adapters/harness/(confinement-notice|library)|adapters/job/writer)\\.ts)$"

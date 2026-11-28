@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderRefusal, supportOf } from '#src/host/policy.mjs';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
 import { evalWorld, type EvalWorld } from '../support/eval-world.ts';

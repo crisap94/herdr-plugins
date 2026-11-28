@@ -30,7 +30,7 @@ import { SESSION_WORDS } from './scope-words.ts';
 import { noticing } from '../../tab-recap/src/adapters/harness/confinement-notice.ts';
 import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/src/adapters/harness/library.ts';
 import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
-import { GitLaneRepo } from '../../tab-recap/src/adapters/git/lane-repo.ts';
+import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -111,7 +111,7 @@ export function onceWriter(env: Environment, log: (line: string) => void): () =>
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };
 
-export const gitWorkplaces = (clock: Clock): Workplaces => new GitLaneRepo(clock);
+export const gitWorkplaces = (clock: Clock): Workplaces => new GitWorkplaces(clock);
 
 export const restoreBytes = (): ByteCount => brand<number, 'ByteCount'>(CONTEXT_BUDGET_BYTES);
 

@@ -19,6 +19,7 @@
         "@stateforge-labs/recap-view": "workspace:*",
         "@stateforge-labs/session-ledger": "workspace:*",
         "@stateforge-labs/session-ledger-sqlite": "workspace:*",
+        "@stateforge-labs/workplaces-git": "workspace:*",
       },
     },
     "desktop": {
@@ -71,6 +72,22 @@
         "typescript": "6.0.3",
       },
     },
+    "packages/workplaces-git": {
+      "name": "@stateforge-labs/workplaces-git",
+      "dependencies": {
+        "@stateforge-labs/session-ledger": "workspace:*",
+        "isomorphic-git": "1.44.4",
+      },
+      "devDependencies": {
+        "@ast-grep/cli": "0.45.3",
+        "@types/node": "24.7.0",
+        "@typescript/native-preview": "7.0.0-dev.20260707.2",
+        "dependency-cruiser": "18.5.0",
+        "oxlint": "1.85.0",
+        "oxlint-tsgolint": "7.0.2003",
+        "typescript": "6.0.3",
+      },
+    },
     "tab-recap": {
       "name": "herdr-tab-recap",
       "version": "3.7.9",
@@ -81,8 +98,8 @@
         "@stateforge-labs/recap-view": "workspace:*",
         "@stateforge-labs/session-ledger": "workspace:*",
         "@stateforge-labs/session-ledger-sqlite": "workspace:*",
+        "@stateforge-labs/workplaces-git": "workspace:*",
         "drizzle-orm": "0.45.4",
-        "isomorphic-git": "1.44.4",
       },
       "devDependencies": {
         "@ast-grep/cli": "0.45.3",
@@ -90,6 +107,7 @@
         "@typescript/native-preview": "7.0.0-dev.20260707.2",
         "dependency-cruiser": "18.5.0",
         "herdr-desktop-mods": "workspace:*",
+        "isomorphic-git": "1.44.4",
         "oxlint": "1.85.0",
         "oxlint-tsgolint": "7.0.2003",
         "typescript": "6.0.3",
@@ -177,6 +195,8 @@
     "@stateforge-labs/session-ledger": ["@stateforge-labs/session-ledger@workspace:packages/session-ledger"],
 
     "@stateforge-labs/session-ledger-sqlite": ["@stateforge-labs/session-ledger-sqlite@workspace:packages/session-ledger-sqlite"],
+
+    "@stateforge-labs/workplaces-git": ["@stateforge-labs/workplaces-git@workspace:packages/workplaces-git"],
 
     "@types/node": ["@types/node@24.7.0", "", { "dependencies": { "undici-types": "~7.14.0" } }, "sha512-IbKooQVqUBrlzWTi79E8Fw78l8k1RNtlDDNWsFZs7XonuQSJ8oNYfEeclhprUldXISRMLzBpILuKgPlIxm+/Yw=="],
 

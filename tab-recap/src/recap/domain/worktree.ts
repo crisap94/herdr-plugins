@@ -1,7 +1,6 @@
 import { ok, type Result } from '@stateforge-labs/session-ledger';
 import { parseCount } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
-import { parseDirectory } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { SessionKey } from './ids.ts';
 import type { FollowedSession } from './lane.ts';
@@ -9,7 +8,6 @@ import type { ParseFailure } from '@stateforge-labs/session-ledger';
 import type { PorcelainReading } from './porcelain.ts';
 import { endsTurn } from './status.ts';
 import type { LaneStatus } from './status.ts';
-import { parseText } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Duration, Instant } from '@stateforge-labs/session-ledger';
 
@@ -24,33 +22,6 @@ export interface WorktreeStatus {
     readonly tracked: Count;
     readonly untracked: Count | null;
     readonly at: Instant;
-}
-
-export interface WorktreeWatch {
-    readonly root: Directory;
-    readonly gitDir: Directory;
-    readonly commonDir: Directory;
-}
-
-export function parseWorktreeWatch(input: unknown): Result<WorktreeWatch, ParseFailure> {
-    const raw = parseText(input);
-    if (raw.kind === 'err') {
-        return raw;
-    }
-    const [top, gitDir, commonDir] = raw.value.split('\n').map((line) => line.trim());
-    const root = parseDirectory(top);
-    if (root.kind === 'err') {
-        return root;
-    }
-    const git = parseDirectory(gitDir);
-    if (git.kind === 'err') {
-        return git;
-    }
-    const common = parseDirectory(commonDir);
-    if (common.kind === 'err') {
-        return common;
-    }
-    return ok({ root: root.value, gitDir: git.value, commonDir: common.value });
 }
 
 export type WorktreeSwitch = 'on' | 'off';

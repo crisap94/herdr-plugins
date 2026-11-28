@@ -30,7 +30,7 @@ import { present } from '#src/view-model/present.ts';
 import { registryWith } from '#test/fakes/transcript-registry.ts';
 import { pathOrNull } from '#test/fakes/agent-kind.ts';
 import { cursor, memoryStore, recordOps, runIdOf, runsOf, verdictOf, type RunInput } from '#test/db/support.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { seenLane } from '#test/support/seen.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';

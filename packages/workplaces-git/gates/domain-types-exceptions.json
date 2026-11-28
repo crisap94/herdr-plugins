@@ -1,0 +1,9 @@
+[
+  {
+    "class": "callback",
+    "file": "src/git-workplaces.ts",
+    "function": "repoOf",
+    "parameter": "cwd",
+    "reason": "callback: the LaneRepo port of packages/session-ledger/src/ports/legacy.ts, frozen, fixes repoOf(cwd: string)"
+  }
+]

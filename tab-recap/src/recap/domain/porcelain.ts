@@ -1,8 +1,6 @@
 import type { Count } from '@stateforge-labs/session-ledger';
-import type { Text } from '@stateforge-labs/session-ledger';
+import type { AheadCount, BranchName } from '@stateforge-labs/workplaces-git';
 
-export type BranchName = Text;
-export type AheadCount = Count | null;
 export type TrackedCount = Count;
 export type UntrackedCount = Count;
 
