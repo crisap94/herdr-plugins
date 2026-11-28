@@ -70,7 +70,6 @@
     ],
     "UP": [],
     "HOST": [
-      "agent-sdk/**",
       "claude-code/**",
       "desktop/**",
       "openspec/changes/claude-code-host/**",

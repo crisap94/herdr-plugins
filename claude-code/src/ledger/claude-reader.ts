@@ -1,4 +1,5 @@
-import { claudeProjectsRoot, compactBoundary, compactionFailed, compactSummary, awaySummary, humanPrompt, locateClaudeTranscript, readClaudeRecords, type ClaudeRecord } from '@stateforge-labs/harness-adapters/claude';
+import * as claude from '@stateforge-labs/harness-adapters/claude';
+import type { ClaudeRecord } from '@stateforge-labs/harness-adapters/claude';
 import { readJsonl } from '@stateforge-labs/harness-adapters/jsonl';
 import {
     instant,
@@ -21,6 +22,8 @@ import {
     type Text,
     type Unknown,
 } from '@stateforge-labs/session-ledger';
+
+const AWAY_SUBTYPE = claude.ClaudeSystemSubtype.enum['away_summary'];
 
 export interface ClaudeReaderOptions {
     readonly root?: string;
@@ -61,7 +64,7 @@ const unreadable = (failure: unknown): Unknown => {
 const instantOf = (at: number | null): Instant | undefined => (at === null ? undefined : instant(at));
 
 const entriesOf = (record: ClaudeRecord): readonly Entry[] => {
-    const prompt = humanPrompt(record);
+    const prompt = claude.humanPrompt(record);
     if (prompt !== null) {
         const at = instantOf(record.at);
         return [{ role: 'user', text: textOf(prompt), ...(at === undefined ? {} : { at }) }];
@@ -82,23 +85,33 @@ const entriesOf = (record: ClaudeRecord): readonly Entry[] => {
     });
 };
 
+const awayOf = (record: ClaudeRecord): string | null => (record.kind === 'system' && record.subtype === AWAY_SUBTYPE ? record.content : null);
+
+const compactedOf = (record: ClaudeRecord): string | null => {
+    if (record.kind !== 'user' || !record['isCompactSummary']) {
+        return null;
+    }
+    const text = record.text.trim();
+    return text === '' ? null : text;
+};
+
 const notesOf = (record: ClaudeRecord): readonly AgentNote[] => {
-    const away = awaySummary(record);
-    const summary = compactSummary(record);
+    const away = awayOf(record);
+    const compacted = compactedOf(record);
     const at = record.at === null ? null : instant(record.at);
     return [
         ...(away === null ? [] : [{ kind: 'away_summary' as const, at, text: textOf(away) }]),
-        ...(summary === null ? [] : [{ kind: 'compaction' as const, at, text: textOf(summary) }]),
+        ...(compacted === null ? [] : [{ kind: 'compaction' as const, at, text: textOf(compacted) }]),
     ];
 };
 
 const marksOf = (record: ClaudeRecord): readonly Mark[] => {
     const at = record.at === null ? null : instant(record.at);
-    const boundary = compactBoundary(record);
+    const boundary = claude.compactBoundary(record);
     if (boundary !== null) {
         return [{ kind: 'compacted', at }];
     }
-    return compactionFailed(record) ? [{ kind: 'compaction-failed', at }] : [];
+    return claude.compactionFailed(record) ? [{ kind: 'compaction-failed', at }] : [];
 };
 
 const growthOf = (raw: boolean): Grew => {
@@ -116,7 +129,7 @@ export function claudeReader(options: ClaudeReaderOptions): SessionReader {
                 return notFound('a session id');
             }
             try {
-                const found = locateClaudeTranscript(session.session, options.root ?? claudeProjectsRoot());
+                const found = claude.locateClaudeTranscript(session.session, options.root ?? claude.claudeProjectsRoot());
                 if (found === null || !isSourcePath(found.path)) {
                     return notFound(session.session);
                 }
@@ -128,9 +141,9 @@ export function claudeReader(options: ClaudeReaderOptions): SessionReader {
         read: async (source, was, budget: Count): Promise<Chunk | Unknown> => {
             try {
                 const read = readJsonl(source, was.cursor, budget);
-                const { records } = readClaudeRecords(read.lines);
+                const { records } = claude.readClaudeRecords(read.lines);
                 const prompts = records.flatMap((record) => {
-                    const prompt = humanPrompt(record);
+                    const prompt = claude.humanPrompt(record);
                     return prompt === null ? [] : [prompt];
                 });
                 const last = prompts.at(-1);

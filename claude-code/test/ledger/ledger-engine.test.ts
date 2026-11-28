@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import { openStore } from '@stateforge-labs/session-ledger-sqlite';
 import { instant, isUnknown, parseScopeId, UNREAD, type RecapRequest, type Writer } from '@stateforge-labs/session-ledger';
 import { count, followed, key, scope, session, text, usd } from '@stateforge-labs/session-ledger/testkit';
-import { claudeReader, createLedgerEngine, createSessionLedger } from '../src/index.ts';
-import { HISTORY, openLedgerStore } from '../src/store/index.ts';
+import { claudeReader } from '../../src/ledger/claude-reader.ts';
+import { createLedgerEngine } from '../../src/ledger/ledger-engine.ts';
+import { createSessionLedger } from '../../src/ledger/session-hooks.ts';
+import { HISTORY, openLedgerStore } from '../../src/ledger/store/index.ts';
 
 const folders: string[] = [];
 const SESSION = 'aaaaaaaa-0000-4000-8000-000000000001';

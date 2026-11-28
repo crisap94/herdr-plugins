@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { createEngine, type Engine, type LedgerEvent } from '@stateforge-labs/session-ledger';
 import { createEngineWorld, restore, type EngineCall, type FakeEngine } from '@stateforge-labs/session-ledger/testkit';
-import { hostCases } from '../testkit/index.ts';
+import { hostCases } from '../support/host-cases.ts';
 
 const recording = (engine: Engine): FakeEngine => {
     const log: EngineCall[] = [];

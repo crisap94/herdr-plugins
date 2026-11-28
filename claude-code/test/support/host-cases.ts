@@ -7,7 +7,7 @@ import {
     type HookInput,
     type HookOutput,
     type SessionLedger,
-} from '../src/index.ts';
+} from '../../src/ledger/session-hooks.ts';
 
 export interface HostCase {
     readonly id: string;

@@ -8,7 +8,7 @@ import { handleOf } from '@stateforge-labs/session-ledger-sqlite/driver';
 import { instant } from '@stateforge-labs/session-ledger';
 import { agentKind, count, cursorAt, key, runConformance, scope, sourcePath, storeCases, text, usd, type StoreUnderTest, type Subject } from '@stateforge-labs/session-ledger/testkit';
 import { sessionKeyOf } from '@stateforge-labs/session-ledger';
-import { HISTORY, openLedgerStore, type LedgerStore } from '../src/store/index.ts';
+import { HISTORY, openLedgerStore, type LedgerStore } from '../../src/ledger/store/index.ts';
 
 const folders: string[] = [];
 
