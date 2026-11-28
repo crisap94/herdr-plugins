@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WORKSITE_UNAVAILABLE, worksiteTextOf } from '#src/recap/render/worksite.ts';
-import { byteBudgetOf } from '#src/recap/domain/byte-budget.ts';
+import { byteBudgetOf } from '@stateforge-labs/session-ledger';
 import { FORBIDDEN } from '#src/recap/domain/forbidden-words.ts';
 import type { WorksiteSnapshot } from '#src/recap/domain/worksite.ts';
 import { brand } from '@stateforge-labs/session-ledger';

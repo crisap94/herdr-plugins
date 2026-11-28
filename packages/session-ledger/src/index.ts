@@ -129,3 +129,16 @@ export { type CompactionId, parseCompactionId, parseDecisionId, placementOf } fr
 export { parseTokenAmount, type TokenAmount } from './recap/domain/token-amount.ts';
 export { parseUsd, usdOf } from './recap/domain/usd.ts';
 export { KEEP_NEWEST_RANGE, keepNewestOf, NEXT_HOURS_RANGE, nextHoursOf, positiveCount, prunedWriterView } from './recap/domain/writer-view.ts';
+export { type ForbiddenPatterns, type ForbiddenVocabulary, forbiddenPatternsOf } from './recap/domain/forbidden-words.ts';
+export { type ByteBudget, byteBudgetOf, fits, type Fitting, parseByteBudget, parseFitting } from './recap/domain/byte-budget.ts';
+export { compareIds, HANDOFF_GROUP_IDS, type HandoffEntry, type HandoffGroup, type HandoffGroupId } from './recap/restore/handoff-content.ts';
+export { fitGroups, type FittedHandoff, type GroupsFit, type GroupsShown, type GroupsText } from './recap/restore/handoff-budget.ts';
+export { groupedFactsOf, type Grouped, type GroupedFacts, type Grouping } from './recap/restore/handoff-groups.ts';
+export { HANDOFF_CLOSED_SHOWN, HANDOFF_CLOSED_WINDOW_MS, HANDOFF_DONE_SHOWN, HANDOFF_LINKS_SHOWN } from './recap/restore/handoff-limits.ts';
+export { groupLinesOf, OMITTED_KINDS, type OmittedCounts, type OmittedKind, omittedTotal } from './recap/restore/handoff-markdown.ts';
+export { cleanHandoffText, type HandoffText, parseHandoffText } from './recap/restore/handoff-sanitize.ts';
+export { type Forbidden, vetHandoffText } from './recap/restore/handoff-vetting.ts';
+export type { RestoreBody, RestoreContent, RestoreNothing } from './recap/restore/restore-content.ts';
+export { fitRestore } from './recap/restore/restore-markdown.ts';
+export { restoreContentOf, restoreTextOf } from './recap/restore/restore-text.ts';
+export { utcMinuteOf } from './recap/restore/utc-minute.ts';

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import { textOf as asText } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import type { ClosedLaneRecord } from '#src/ports/closed-lanes.ts';
 import { serializeClosedListing } from '#src/recap/render/closed-listing.ts';
 import { freshnessTextOf } from '#src/recap/render/freshness.ts';
@@ -36,7 +37,7 @@ const selectorsOf = (ascii: string): string => Array.from(ascii, (char) => Strin
 
 test('a zero-width character inside a forbidden word is removed, so the word is whole and vetting withholds it', () => {
     assert.equal(cleanHandoffText(asText('her\u{200B}dr lane')), 'herdr lane');
-    assert.equal((vetHandoffText(cleanHandoffText(asText('her\u{200B}dr lane'))).kind === 'err'), true);
+    assert.equal((vetHandoffText(cleanHandoffText(asText('her\u{200B}dr lane')), FORBIDDEN_PATTERNS).kind === 'err'), true);
 });
 
 test('a byte order mark between letters is removed, not read as a space', () => {
@@ -64,7 +65,7 @@ test('the whole tag block is removed, including the code points Unicode leaves u
 
 test('a combining grapheme joiner inside a forbidden word is removed, so the word is whole and vetting withholds it', () => {
     assert.equal(cleanHandoffText(asText('her\u{34F}dr lane')), 'herdr lane');
-    assert.equal((vetHandoffText(cleanHandoffText(asText('her\u{34F}dr lane'))).kind === 'err'), true);
+    assert.equal((vetHandoffText(cleanHandoffText(asText('her\u{34F}dr lane')), FORBIDDEN_PATTERNS).kind === 'err'), true);
 });
 
 test('variation selectors and the variation selectors supplement are removed', () => {

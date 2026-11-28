@@ -1,5 +1,6 @@
 import {
     brand,
+    byteBudgetOf,
     countOf,
     parseMilliseconds,
     instant,
@@ -7,6 +8,7 @@ import {
     NO_SECTIONS,
     parseRestoreText,
     parseText,
+    restoreTextOf,
     textOf,
     type ByteCount,
     type Clock,
@@ -17,6 +19,7 @@ import {
     type Workplaces,
     type Writer,
 } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from './forbidden-words.ts';
 import { noticing } from '../../tab-recap/src/adapters/harness/confinement-notice.ts';
 import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/src/adapters/harness/library.ts';
 import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
@@ -25,12 +28,9 @@ import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
 import { clean } from '../../tab-recap/src/recap/application/compaction-brief.ts';
 import { guidanceOf } from '../../tab-recap/src/recap/application/compaction-message.ts';
 import { sectionsOfOpen } from '../../tab-recap/src/recap/domain/ledger-view.ts';
-import { restoreContentOf } from '../../tab-recap/src/recap/application/restore-text.ts';
-import { byteBudgetOf } from '../../tab-recap/src/recap/domain/byte-budget.ts';
 import { effortOf } from '../../tab-recap/src/recap/domain/effort.ts';
 import { recapLanguageOfSetting } from '../../tab-recap/src/i18n/index.ts';
 import type { Locale } from '../../tab-recap/src/i18n/index.ts';
-import { fitRestore } from '../../tab-recap/src/recap/render/restore-markdown.ts';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -114,11 +114,7 @@ export const gitWorkplaces = (clock: Clock): Workplaces => new GitLaneRepo(clock
 
 export const restoreBytes = (): ByteCount => brand<number, 'ByteCount'>(CONTEXT_BUDGET_BYTES);
 
-export function restoreText(facts: RestoreFacts): RestoreText {
-    const content = restoreContentOf(facts);
-    const fitted = content.kind === 'content' ? fitRestore(content, byteBudgetOf(countOf(CONTEXT_BUDGET_BYTES))) : null;
-    return must(parseRestoreText(fitted?.kind === 'text' ? fitted.text : ''));
-}
+export const restoreText = (facts: RestoreFacts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(CONTEXT_BUDGET_BYTES)), FORBIDDEN_PATTERNS)));
 
 const EMPTY = textOf('');
 

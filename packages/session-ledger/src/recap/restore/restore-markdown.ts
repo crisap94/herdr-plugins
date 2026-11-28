@@ -1,9 +1,9 @@
 import type { ByteBudget } from '#src/recap/domain/byte-budget.ts';
-import { textOf } from '@stateforge-labs/session-ledger';
-import type { RestoreBody } from '#src/recap/domain/restore-content.ts';
+import { textOf } from '#src/recap/domain/text.ts';
 import type { FittedHandoff } from './handoff-budget.ts';
 import { fitGroups } from './handoff-budget.ts';
 import { groupLinesOf, omittedTotal } from './handoff-markdown.ts';
+import type { RestoreBody } from './restore-content.ts';
 import { utcMinuteOf } from './utc-minute.ts';
 
 export function fitRestore(body: RestoreBody, budget: ByteBudget): FittedHandoff {

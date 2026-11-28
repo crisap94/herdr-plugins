@@ -11,11 +11,12 @@ import { NOTE_LIMIT } from '#src/recap/application/compaction-message.ts';
 import { CLOSED_SHOWN_MS, taskFactsOf } from '@stateforge-labs/session-ledger';
 import type { TaskFacts } from '@stateforge-labs/session-ledger';
 import type { Fact, TaskId } from '@stateforge-labs/session-ledger';
-import { FORBIDDEN_PHRASES, FORBIDDEN_WORDS } from '#src/recap/domain/forbidden-words.ts';
-import type { HandoffBody, HandoffContent, HandoffEntry, HandoffGroup, HandoffGroupId } from '#src/recap/domain/handoff-content.ts';
-import { HANDOFF_GROUP_IDS } from '#src/recap/domain/handoff-content.ts';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import { FORBIDDEN_PATTERNS, FORBIDDEN_PHRASES, FORBIDDEN_WORDS } from '#src/recap/domain/forbidden-words.ts';
+import type { HandoffEntry, HandoffGroup, HandoffGroupId } from '@stateforge-labs/session-ledger';
+import type { HandoffBody, HandoffContent } from '#src/recap/domain/handoff-content.ts';
+import { HANDOFF_GROUP_IDS } from '@stateforge-labs/session-ledger';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import type { Freshness } from '#src/recap/domain/freshness.ts';
 import type { WorksiteSnapshot } from '#src/recap/domain/worksite.ts';
 import { fact } from './fakes/fact-at.ts';
@@ -243,7 +244,7 @@ test('forbidden words across every template of the shared list are withheld from
         const body = bodyOf(buildHandoffContent(inputOf(taskOf([fact('g1', 'goal', 'the goal', NOW - 2_000), fact('x1', 'next', `call it ${sample} now`, NOW - 1_000)]))));
         assert.deepEqual(textsOf(body, 'next'), [], sample);
         assert.equal(body.withheld, 1, sample);
-        assert.equal((vetHandoffText(cleanHandoffText(asText(`call it ${sample} now`))).kind === 'err'), true, sample);
+        assert.equal((vetHandoffText(cleanHandoffText(asText(`call it ${sample} now`)), FORBIDDEN_PATTERNS).kind === 'err'), true, sample);
     }
 });
 

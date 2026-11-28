@@ -1,6 +1,6 @@
-import { byteBudgetOf } from '#src/recap/domain/byte-budget.ts';
+import { byteBudgetOf } from '@stateforge-labs/session-ledger';
 import type { HandoffBody } from '#src/recap/domain/handoff-content.ts';
-import type { FittedHandoff } from '#src/recap/render/handoff-budget.ts';
+import type { FittedHandoff } from '@stateforge-labs/session-ledger';
 import { fitHandoff } from '#src/recap/render/handoff-budget.ts';
 import type { FreshnessBlock } from '#src/recap/render/freshness.ts';
 import type { HandoffReference } from '#src/recap/render/handoff-markdown.ts';

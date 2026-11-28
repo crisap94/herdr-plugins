@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { must } from '@stateforge-labs/session-ledger';
 import type { FactId } from '@stateforge-labs/session-ledger';
 import { countOf, parseCount } from '@stateforge-labs/session-ledger';
-import type { HandoffEntry } from '#src/recap/domain/handoff-content.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import type { HandoffEntry } from '@stateforge-labs/session-ledger';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import type { HandoffFit } from '#src/recap/render/handoff-budget.ts';
 import { freshnessTextOf } from '#src/recap/render/freshness.ts';
 import type { HandoffParts } from '#src/recap/render/handoff-markdown.ts';
@@ -16,7 +17,7 @@ import type { HandoffParts } from '#src/recap/render/handoff-markdown.ts';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SCANNED = ['bin', 'docs', 'src', 'test'];
 const BRAND_MODULES = {
-    HandoffText: 'src/recap/domain/handoff-sanitize.ts',
+    HandoffText: null,
     FreshnessBlock: 'src/recap/render/freshness.ts',
     WorksiteBlock: 'src/recap/render/worksite.ts',
 } as const;
@@ -36,7 +37,8 @@ for (const brand of Object.keys(BRAND_MODULES) as BrandName[]) {
             const source = readFileSync(join(ROOT, file), 'utf8');
             return castsOf(brand).some((pattern) => pattern.test(source));
         });
-        assert.deepEqual(casting, [BRAND_MODULES[brand]]);
+        const owner = BRAND_MODULES[brand];
+        assert.deepEqual(casting, owner === null ? [] : [owner]);
     });
 }
 
@@ -81,7 +83,7 @@ const rawFit = (note: string): HandoffFit => ({
 
 const rawForbidden = (raw: string): boolean =>
     // @ts-expect-error
-    (vetHandoffText(raw).kind === 'err');
+    (vetHandoffText(raw, FORBIDDEN_PATTERNS).kind === 'err');
 
 test('raw text is not accepted where sanitized text or a renderer block is required', () => {
     assert.equal(rawEntry('plain', 'why').text, 'plain');

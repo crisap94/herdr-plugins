@@ -5,7 +5,7 @@ import type { Fact, TaskId } from '@stateforge-labs/session-ledger';
 import type { HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
-import { HANDOFF_CLOSED_WINDOW_MS } from './handoff-limits.ts';
+import { HANDOFF_CLOSED_WINDOW_MS } from '@stateforge-labs/session-ledger';
 import { resolveClosedLane } from './closed-lane-source.ts';
 import type { ClosedSourceDeps } from './closed-lane-source.ts';
 import type { ClosedView } from './closed-view.ts';

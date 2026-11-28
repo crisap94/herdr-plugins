@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN_PHRASES, FORBIDDEN_WORDS } from '#src/recap/domain/forbidden-words.ts';
-import { cleanHandoffText } from '#src/recap/domain/handoff-sanitize.ts';
-import { vetHandoffText } from '#src/recap/domain/handoff-vetting.ts';
+import { FORBIDDEN_PATTERNS, FORBIDDEN_PHRASES, FORBIDDEN_WORDS } from '#src/recap/domain/forbidden-words.ts';
+import { cleanHandoffText } from '@stateforge-labs/session-ledger';
+import { vetHandoffText } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 
 const SAMPLES = ['recap', 'recaps', 'plugin', 'plugins', 'herdr', 'tab', 'tabs', 'tab-recap', 'recap column'];
 
-const isForbidden = (raw: string): boolean => vetHandoffText(cleanHandoffText(textOf(raw))).kind === 'err';
+const isForbidden = (raw: string): boolean => vetHandoffText(cleanHandoffText(textOf(raw)), FORBIDDEN_PATTERNS).kind === 'err';
 
 test('every template of the shared list is forbidden in its own words', () => {
     for (const template of [...FORBIDDEN_WORDS, ...FORBIDDEN_PHRASES]) {

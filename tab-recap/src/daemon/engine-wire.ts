@@ -21,7 +21,9 @@ import type { Backends } from './backends.ts';
 import { loadSettings } from './config.ts';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 import { checkedLedger, checkedRecords } from '#src/ports/guarded-reads.ts';
-import { restoreTextOf } from '#src/recap/application/restore-text.ts';
+import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
+import { byteBudgetOf, countOf, restoreTextOf } from '@stateforge-labs/session-ledger';
+import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 
@@ -79,7 +81,7 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
         },
         restore: {
             bytes: (): undefined => undefined,
-            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts))),
+            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(HANDOFF_BUDGET_BYTES)), FORBIDDEN_PATTERNS))),
         },
         curate: curation.request,
         afterRun: curation.afterRun,
