@@ -9,7 +9,7 @@ import { causeOf, failureCauseOf, parseFailureCause, parseThrown } from '@statef
 import { ANCHOR_CHARS } from '@stateforge-labs/session-ledger';
 import { anchorQuotedIn } from '@stateforge-labs/session-ledger';
 import { keptGrouping } from '@stateforge-labs/session-ledger';
-import { awaitedNames, backgroundItem, holdingDetail, joinedDetail, keptDetail, overridingDetail, backgroundLabel, backgroundTool, flightDetail, flightOf, flightReason, foregroundOf, holdsLane, NO_RUNNING, NOT_AWAITING, NOTHING_IN_FLIGHT, observedFrom, runningCount, unreadable, ceilingOf } from '@stateforge-labs/session-ledger';
+import { awaitedNames, backgroundItem, holdingDetail, joinedDetail, keptDetail, overridingDetail, backgroundLabel, backgroundTool, flightDetail, flightOf, flightReason, foregroundOf, holdsSession, NO_RUNNING, NOT_AWAITING, NOTHING_IN_FLIGHT, observedFrom, runningCount, unreadable, ceilingOf } from '@stateforge-labs/session-ledger';
 import { apply, sweepOf, fold, foldSwept } from '@stateforge-labs/session-ledger';
 import { DEFAULT_PIPELINE, parsePipeline, pipelineOf, PIPELINES, retriesTargeted } from '@stateforge-labs/session-ledger';
 import { pieceOf, QUOTE_CHARS, quotedIn } from '@stateforge-labs/session-ledger';
@@ -126,10 +126,10 @@ test('a flight holds its lane and says why', () => {
     assert.equal(backgroundLabel(textOf('l')), 'l');
     assert.deepEqual(foregroundOf(runningCount(countOf(0)), why), { kind: 'none' });
     const running = flightOf(observedFrom(runningCount(countOf(2)), [item], why), NOT_AWAITING);
-    assert.equal(holdsLane(running, ceilingOf(false)), true);
+    assert.equal(holdsSession(running, ceilingOf(false)), true);
     assert.equal(flightDetail(running, ceilingOf(false)), '2 running');
     const waiting = flightOf(NOTHING_IN_FLIGHT, { kind: 'on', names: awaitedNames(textOf('ci')) });
-    assert.equal(holdsLane(waiting, ceilingOf(true)), false);
+    assert.equal(holdsSession(waiting, ceilingOf(true)), false);
     assert.equal(flightDetail(waiting, ceilingOf(true)), 'ceiling-overrides-wait (awaiting ci)');
     assert.equal(flightDetail(flightOf(unreadable(why), NOT_AWAITING), ceilingOf(false)), 'busy');
     assert.equal(holdingDetail(waiting), 'awaiting ci');

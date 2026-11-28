@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseGatePercent } from '@stateforge-labs/session-ledger';
 import { gateOf as gateFrom } from '@stateforge-labs/session-ledger/compaction-timing';
 import type { GateFacts } from '@stateforge-labs/session-ledger';
-import { awaitedNames, backgroundItem, backgroundLabel, backgroundTool, flightDetail, flightOf, flightReason, holdsLane, NOT_AWAITING, NOTHING_IN_FLIGHT, observedFrom, runningCount, unreadable, ceilingOf } from '@stateforge-labs/session-ledger';
+import { awaitedNames, backgroundItem, backgroundLabel, backgroundTool, flightDetail, flightOf, flightReason, holdsSession, NOT_AWAITING, NOTHING_IN_FLIGHT, observedFrom, runningCount, unreadable, ceilingOf } from '@stateforge-labs/session-ledger';
 import type { Awaiting, BackgroundItem, Flight } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { countOf } from '@stateforge-labs/session-ledger';
@@ -44,10 +44,10 @@ test('the cheap gates still come first', () => {
     assert.equal(gateFrom(lane({ flight: flight(1, [], NOT_AWAITING), share: parseGatePercent(31) })).gate, 'below-minimum');
 });
 
-test('holdsLane is the one place the rule lives', () => {
-    assert.equal(holdsLane(flightOf(NOTHING_IN_FLIGHT, NOT_AWAITING), ceilingOf(false)), false);
-    assert.equal(holdsLane(flightOf(NOTHING_IN_FLIGHT, waitingOn('a')), ceilingOf(false)), true);
-    assert.equal(holdsLane(flightOf(NOTHING_IN_FLIGHT, waitingOn('a')), ceilingOf(true)), false);
+test('holdsSession is the one place the rule lives', () => {
+    assert.equal(holdsSession(flightOf(NOTHING_IN_FLIGHT, NOT_AWAITING), ceilingOf(false)), false);
+    assert.equal(holdsSession(flightOf(NOTHING_IN_FLIGHT, waitingOn('a')), ceilingOf(false)), true);
+    assert.equal(holdsSession(flightOf(NOTHING_IN_FLIGHT, waitingOn('a')), ceilingOf(true)), false);
 });
 
 test('the detail says what held the lane, what the ceiling overrode, and what kept running', () => {

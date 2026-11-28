@@ -32,7 +32,7 @@ function agentOf(agent: InputAgent): Text {
 function tasksOf(input: RecapInput): Text {
     const idOf = new Map(input.agents.map((agent) => [agent.key, agent.id]));
     const tasks = input.tasks.flatMap((task) => {
-        const agents = task.lanes.flatMap((key) => idOf.get(key) ?? []);
+        const agents = task.sessions.flatMap((key) => idOf.get(key) ?? []);
         return agents.length === 0 ? [] : [`\n${element('task', { id: textOf(task.id), name: task.name === '' ? null : textOf(task.name), agents: textOf(agents.join(' ')) })}`];
     });
     return textOf(input.agents.length < 2 || tasks.length === 0 ? '' : `${NEST}${element('current_tasks', {}, textOf(`${tasks.join('')}${NEST}`))}`);

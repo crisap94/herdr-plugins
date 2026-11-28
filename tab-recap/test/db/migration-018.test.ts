@@ -5,7 +5,7 @@ import { openDatabase } from '#src/adapters/db/open.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { migrate } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
-import { LANE_STATUSES } from '@stateforge-labs/session-ledger';
+import { SESSION_STATUSES } from '@stateforge-labs/session-ledger';
 
 test('migration 18 upgrades a v17 store with a decision: the row reads as not recorded, the readable view shows the column, and only the three statuses are accepted', () => {
     const old = openDatabase(fsPathOf(IN_MEMORY), MIGRATIONS.slice(0, 17));
@@ -16,7 +16,7 @@ test('migration 18 upgrades a v17 store with a decision: the row reads as not re
     migrate(db, MIGRATIONS);
     assert.equal(db.prepare('SELECT lane_status FROM autocompact_decision').get()?.['lane_status'], null);
     assert.equal(db.prepare('SELECT lane_status FROM autocompact_decision_readable').get()?.['lane_status'], null);
-    for (const [index, status] of LANE_STATUSES.entries()) {
+    for (const [index, status] of SESSION_STATUSES.entries()) {
         db.prepare("INSERT INTO autocompact_decision (id, tab_id, pane, agent, at, mode, share, tokens, window, gate, verdict, answers, lane_status) VALUES (?, 'w1:t1', 'w1:p2', 'claude', 2, 'on', 60, 600000, 1000000, 'ask', 'compact', '{}', ?)").run(Uint8Array.from({ length: 16 }, (_, at) => (at === 15 ? index + 2 : 0)), status);
     }
     assert.throws(() => db.exec("UPDATE autocompact_decision SET lane_status = 'blocked'"), /CHECK/);

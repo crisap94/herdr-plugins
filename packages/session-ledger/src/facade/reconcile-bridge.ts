@@ -39,15 +39,15 @@ export type Reconciled = 'reconciled' | 'unchanged';
 export type Owing = 'due' | 'waiting';
 
 export interface Reconcile {
-    task(round: Round, lanes: readonly SessionCursor[], why: CurateWhy): Promise<Reconciled>;
+    task(round: Round, sessions: readonly SessionCursor[], why: CurateWhy): Promise<Reconciled>;
     due(event: RecapWritten): Owing;
     settle(scope: ScopeId): void;
 }
 
 const byTime = (a: Entry, b: Entry): Count => count((a.at ?? 0) - (b.at ?? 0));
 
-const tailOf = (readers: TranscriptRegistry) => async (lanes: readonly SessionCursor[]): Promise<readonly Entry[]> => {
-    const read = await Promise.all(lanes.filter((seat) => seat.transcript !== '').map(async (seat) => {
+const tailOf = (readers: TranscriptRegistry) => async (sessions: readonly SessionCursor[]): Promise<readonly Entry[]> => {
+    const read = await Promise.all(sessions.filter((seat) => seat.transcript !== '').map(async (seat) => {
         const reader = readers.readerFor(agentKindOf(seat.agent));
         const chunk = reader === undefined ? null : await reader.read(sourcePathOf(seat.transcript), UNREAD, count(TAIL_BYTES));
         return chunk === null || isUnknown(chunk) ? [] : chunk.entries;
@@ -93,7 +93,7 @@ export const reconcilingOver = (plugs: EnginePlugs, bridge: CurateBridge, storie
     };
     const reconciling = new Reconciling(deps);
     return {
-        task: async (round: Round, lanes: readonly SessionCursor[], why: CurateWhy): Promise<Reconciled> => ((await reconciling.task(tabOf(round.scope), { id: note(round.task.id), name: note(round.task.name), lanes: round.task.sessions.map(paneOf) }, lanes, why)) ? 'reconciled' : 'unchanged'),
+        task: async (round: Round, sessions: readonly SessionCursor[], why: CurateWhy): Promise<Reconciled> => ((await reconciling.task(tabOf(round.scope), { id: note(round.task.id), name: note(round.task.name), sessions: round.task.sessions.map(paneOf) }, sessions, why)) ? 'reconciled' : 'unchanged'),
         due: (event: RecapWritten): Owing => (reconciling.due(event) ? 'due' : 'waiting'),
         settle: (scope: ScopeId): void => { reconciling.settle(tabOf(scope)); },
     };

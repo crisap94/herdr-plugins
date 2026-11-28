@@ -15,7 +15,7 @@ import type { Store } from '#src/adapters/db/database.ts';
 import { memoryStore, must } from './support.ts';
 import { idOf } from '#src/adapters/db/typeid.ts';
 import { decode } from '#src/adapters/db/checked-fact-codec.ts';
-import { parseLaneStatusAtDecision } from '@stateforge-labs/session-ledger';
+import { parseSessionStatusAtDecision } from '@stateforge-labs/session-ledger';
 import { listingOf as listing } from '#src/recap/application/autocompact-listing.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Probability } from '@stateforge-labs/session-ledger';
@@ -24,7 +24,7 @@ const tallyOf = (record: Readonly<Record<string, number>>): AnswerTally => new M
 
 const decision = (over: Partial<DecisionDraft> = {}): DecisionDraft => ({
     scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(1_000), mode: 'shadow', share: countOf(61), tokens: mustParsed(parseCount(610_000)), window: mustParsed(parseCount(1_000_000)), gate: 'ask', verdict: 'compact',
-    askedVerdict: 'compact', answers: tallyOf({ closes_request: 0.95, stuck: 0.01 }), coverage: null, decider: textOf('jev · jev-1.13.0'), costUsd: mustParsed(parseUsd(0.000031)), tookMs: duration(550), why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, laneStatus: null, ...over,
+    askedVerdict: 'compact', answers: tallyOf({ closes_request: 0.95, stuck: 0.01 }), coverage: null, decider: textOf('jev · jev-1.13.0'), costUsd: mustParsed(parseUsd(0.000031)), tookMs: duration(550), why: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, sessionStatus: null, ...over,
 });
 
 function seeded(): Store {
@@ -198,17 +198,17 @@ test('the unchecked reason is set exactly when the outcome is unchecked', () => 
 
 test('the status a lane had at a decision round-trips; a decision that recorded none reads as null', () => {
     const store = seeded();
-    for (const [at, laneStatus] of [[10, 'idle'], [20, 'done'], [30, 'working'], [40, null]] as const) store.decisions.record(decision({ at: instant(at), laneStatus }));
-    assert.deepEqual(store.decisions.newest(mustParsed(parseCount(4))).map((each) => each.laneStatus), [null, 'working', 'done', 'idle']);
+    for (const [at, sessionStatus] of [[10, 'idle'], [20, 'done'], [30, 'working'], [40, null]] as const) store.decisions.record(decision({ at: instant(at), sessionStatus }));
+    assert.deepEqual(store.decisions.newest(mustParsed(parseCount(4))).map((each) => each.sessionStatus), [null, 'working', 'done', 'idle']);
 });
 
 test('a decision that recorded no status lists as a dash', () => {
     const store = seeded();
-    store.decisions.record(decision({ at: instant(1_000), laneStatus: null }));
+    store.decisions.record(decision({ at: instant(1_000), sessionStatus: null }));
     const line = listing(store.decisions.newest(mustParsed(parseCount(1))), { since: instant(0), costUsd: mustParsed(parseUsd(0)) }, instant(1_001), textOf('UTC'))[1] ?? '';
     assert.match(line, /w1:p1\s+—\s+61 %/);
 });
 
 test('a stored lane status that is not one of the three reads as null', () => {
-    assert.deepEqual([parseLaneStatusAtDecision('done'), parseLaneStatusAtDecision('bogus'), parseLaneStatusAtDecision(null)], ['done', null, null]);
+    assert.deepEqual([parseSessionStatusAtDecision('done'), parseSessionStatusAtDecision('bogus'), parseSessionStatusAtDecision(null)], ['done', null, null]);
 });

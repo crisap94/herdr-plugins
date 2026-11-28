@@ -18,7 +18,7 @@ import { tabId, agentKind } from '#test/support/ids.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
 import { keptGrouping } from '@stateforge-labs/session-ledger';
-import type { PlacedLane, TaskShape } from '@stateforge-labs/session-ledger';
+import type { PlacedSession, TaskShape } from '@stateforge-labs/session-ledger';
 import type { RecapTask } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import { present, presentBar } from '#src/view-model/present.ts';
@@ -45,7 +45,7 @@ const sections = (goal: string, rest: Partial<typeof NO_SECTIONS> = {}): typeof 
 const taskOf = (id: string, name: string, lanes: readonly string[], goal = id): RecapTask => ({ id: textOf(id), name: textOf(name), sessions: lanes.map((lane) => paneIdOf(lane)), sections: sections(goal), markdown: textOf(`## Goal\n${goal}`) });
 const shape = (id: string, name: string, lanes: readonly string[]): TaskShape => ({ id: textOf(id), name: textOf(name), sessions: lanes.map((lane) => paneIdOf(lane)) });
 
-const lanesIn = (place: string | null, ...panes: readonly string[]): PlacedLane[] => panes.map((pane) => ({ key: paneIdOf(pane), place: place === null ? null : textOf(place) }));
+const lanesIn = (place: string | null, ...panes: readonly string[]): PlacedSession[] => panes.map((pane) => ({ key: paneIdOf(pane), place: place === null ? null : textOf(place) }));
 const PAY = '/work/pay';
 const DOCS = '/work/docs';
 
@@ -97,7 +97,7 @@ test('the document lists the current tasks only when the tab has several lanes, 
     assert.ok(!messageText(one).includes('<current_tasks>') && !instructions(one).includes('<ledger task='), 'one agent: no grouping');
     const many = requestOf({
         agents: [agentOf('a1', { cwd: brand<string, 'Directory'>('/r/pay'), repo: brand<string, 'Directory'>('/r/pay'), branch: textOf('feat/v2'), files: [textOf('src/client.ts')] }), agentOf('a2', { kind: brand<string, 'HarnessKind'>('codex'), cwd: brand<string, 'Directory'>('/tmp') })],
-        tasks: [{ id: textOf('t1'), name: textOf('Payments'), lanes: [brand<string, 'SessionKey'>('w1:p1')] }],
+        tasks: [{ id: textOf('t1'), name: textOf('Payments'), sessions: [brand<string, 'SessionKey'>('w1:p1')] }],
         ledgers: [{ task: textOf('t1'), facts: [] }],
     });
     const text = messageText(many);
@@ -151,7 +151,7 @@ test('a tab with two lanes in two places: the request carries each lane\'s hints
     const recap = storeRead(store.records.readRecap(tabId('w1:t1')));
     assert.deepEqual(recap?.tasks.map((task) => [task.id, task.name, task.sessions, task.sections?.goal]), [['t1', 'pay', ['w1:p1'], 'pay v2'], ['t2', 'docs', ['w1:p2'], 'docs']], 'no grouping yet: one task per place, named by its folder');
     assert.match(firstTask(recap).markdown, /^## Goal\npay v2\n\n## Now\n- wiring/);
-    assert.deepEqual(request.input.tasks, [{ id: 't1', name: 'pay', lanes: ['w1:p1'] }, { id: 't2', name: 'docs', lanes: ['w1:p2'] }], 'and the grouping is told to the writer');
+    assert.deepEqual(request.input.tasks, [{ id: 't1', name: 'pay', sessions: ['w1:p1'] }, { id: 't2', name: 'docs', sessions: ['w1:p2'] }], 'and the grouping is told to the writer');
 });
 
 test('a tab with ONE lane is not told about tasks, but is still described: the answer is one unnamed task', async () => {
@@ -166,7 +166,7 @@ test('the second run: the grouping is kept and goes back to the writer; an add n
     const seeded = { ...blankRecap(tabId('w1:t1')), at: instant(1), lanes: [], tasks: [taskOf('t1', 'Payments', ['w1:p1'], 'a'), taskOf('t2', 'Docs', ['w1:p2'], 'b')] };
     seed(store, seeded);
     const { requests } = await run([JSON.stringify({ ops: [op('done', 'wrote the intro', 't2'), { op: 'close', id: 'f1', why: 'done' }] })], ['w1:p1', 'w1:p2'], store);
-    assert.deepEqual(requests[0]?.input.tasks, [{ id: 't1', name: 'Payments', lanes: ['w1:p1'] }, { id: 't2', name: 'Docs', lanes: ['w1:p2'] }]);
+    assert.deepEqual(requests[0]?.input.tasks, [{ id: 't1', name: 'Payments', sessions: ['w1:p1'] }, { id: 't2', name: 'Docs', sessions: ['w1:p2'] }]);
     assert.deepEqual(requests[0].input.ledgers.map((ledger) => [ledger.task, ledger.facts.map((fact) => fact.id)]), [['t1', ['f1']], ['t2', ['f2']]]);
     const recap = storeRead(store.records.readRecap(tabId('w1:t1')));
     assert.deepEqual(recap?.tasks.map((task) => [task.id, task.name, task.sessions, task.sections?.goal, task.sections?.done]), [['t1', 'Payments', ['w1:p1'], '', []], ['t2', 'Docs', ['w1:p2'], 'b', ['wrote the intro']]]);

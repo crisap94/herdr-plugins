@@ -92,7 +92,7 @@ test('a done lane is decided as well, and each decision stores the status its la
     const idle = world();
     idle.share = 70;
     await idle.service.consider(lane());
-    assert.deepEqual([rows(done)[0]?.verdict, rows(done)[0]?.laneStatus, rows(idle)[0]?.laneStatus], ['compact', 'done', 'idle']);
+    assert.deepEqual([rows(done)[0]?.verdict, rows(done)[0]?.sessionStatus, rows(idle)[0]?.sessionStatus], ['compact', 'done', 'idle']);
 });
 
 test('not safe means wait and an unsure answer is undecided; neither is requested', { timeout: 30_000 }, async () => {

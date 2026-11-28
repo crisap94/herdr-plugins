@@ -31,7 +31,7 @@ import type {
     InputTranscript,
     JobContract,
     KeepNewest,
-    LaneHint,
+    SessionHint,
     Located,
     Mark,
     NextHours,
@@ -59,7 +59,7 @@ type Holds<T extends true> = T;
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 export type SessionNames = [CallKind, Entry, AgentNote, Mark, Chunk, Located, RunningCount, FlightReason, AwaitedNames, BackgroundTool, BackgroundLabel, BackgroundItem, Foreground, Awaiting, Observed, Flight, WindowSource, ContextUse];
-export type ModelNames = [InputAgent, LaneHint, TaskGroup, InputNote, InputTranscript, InputFact, InputLedger, InputCandidate, RecapInput, RefusedOperation, Correction, RecapRequest, Written, JobContract, Writer, Enumerated, Enumerator, Curated, Curator, CuratorMode];
+export type ModelNames = [InputAgent, SessionHint, TaskGroup, InputNote, InputTranscript, InputFact, InputLedger, InputCandidate, RecapInput, RefusedOperation, Correction, RecapRequest, Written, JobContract, Writer, Enumerated, Enumerator, Curated, Curator, CuratorMode];
 export type SettingNames = [PositiveCount, KeepNewest, NextHours, HiddenCounts, PrunedWriterView, WriterView, Pipeline, Debounce, CloseEvidence, StoryRepair];
 export type EnvironmentNames = [Forge, WebBase, RepoResult];
 

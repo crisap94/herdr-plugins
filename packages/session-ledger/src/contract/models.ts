@@ -8,7 +8,7 @@ export type Flagged = Brand<boolean, 'Flagged'>;
 
 export type Several = Brand<boolean, 'Several'>;
 
-export interface InputAgent extends LaneHint {
+export interface InputAgent extends SessionHint {
     readonly id: Text;
     readonly kind: HarnessKind;
     readonly label: Text;
@@ -16,7 +16,7 @@ export interface InputAgent extends LaneHint {
     readonly source: 'transcript' | 'screen';
 }
 
-export interface LaneHint {
+export interface SessionHint {
     readonly cwd: Directory | null;
     readonly repo: Directory | null;
     readonly branch: Text | null;
@@ -26,7 +26,7 @@ export interface LaneHint {
 export interface TaskGroup {
     readonly id: Text;
     readonly name: Text;
-    readonly lanes: readonly SessionKey[];
+    readonly sessions: readonly SessionKey[];
 }
 
 export interface InputNote extends AgentNote {

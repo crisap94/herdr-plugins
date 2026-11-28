@@ -10,7 +10,7 @@ import { lanesOf, type Board } from '#src/recap/domain/board.ts';
 import { type ScopeId, type SessionKey, parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import { READY } from '#src/recap/domain/status.ts';
-import { parseLaneStatusAtDecision } from '@stateforge-labs/session-ledger';
+import { parseSessionStatusAtDecision } from '@stateforge-labs/session-ledger';
 import { parseHarnessKind, parseScopeId, parseSessionKey } from '@stateforge-labs/session-ledger';
 import type { Candidate, CompactionActivity, RecapReadiness, SafePointEvent, SessionSignals } from '@stateforge-labs/session-ledger/compaction-timing';
 import { flightReason, unreadable, type Observed } from '@stateforge-labs/session-ledger';
@@ -116,7 +116,7 @@ export function wireAutocompact(parts: AutocompactParts): SafePointWatch {
     const flight = new TranscriptInFlight(parts.transcripts);
     const read = parts.config ?? loadSettings;
     return new SafePointWatch({
-        policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseLaneStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(Date.now() - process.uptime() * 1000),
+        policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseSessionStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(Date.now() - process.uptime() * 1000),
         ledger: store.ledger, sessions: signalsOf(store), activity: activityOf(parts), decisions: store.decisions, request: (ask) => { store.requests.requestCompact({ tab: must(parseTabId(ask.scope)), pane: must(parsePaneId(ask.key)), note: ask.note === null ? null : textOf(ask.note), origin: 'auto' }); },
         recaps: readinessOf(parts),
         now: () => instant(Date.now()), log: (line) => { parts.log(line); },

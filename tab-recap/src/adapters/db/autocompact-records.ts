@@ -38,7 +38,7 @@ const NEWEST_COLUMNS = {
     costMicroUsd: autocompactDecision.costMicroUsd, tookMs: autocompactDecision.tookMs, why: autocompactDecision.why,
     askedVerdict: autocompactDecision.askedVerdict, coverageOutcome: autocompactDecision.coverageOutcome, uncheckedReason: autocompactDecision.uncheckedReason,
     coverageMissing: autocompactDecision.coverageMissing, coverageMs: autocompactDecision.coverageMs, coverageCostMicroUsd: autocompactDecision.coverageCostMicroUsd,
-    compactionId: autocompactDecision.compactionId, laneStatus: autocompactDecision.laneStatus,
+    compactionId: autocompactDecision.compactionId, sessionStatus: autocompactDecision.sessionStatus,
 };
 
 function missingOf(outcome: CoverageVerdict, coverage: AnswerTally | null): Count | null {
@@ -66,7 +66,7 @@ export class DecisionLedgerRepository implements DecisionLedger {
                 id, tabId: d.scope, pane: d.key, agent: d.agent, at: d.at, mode: d.mode, share: d.share, tokens: d.tokens, window: d.window,
                 gate: d.gate, verdict: d.verdict, answers: JSON.stringify(Object.fromEntries(d.answers)), coverage: d.coverage === null ? null : JSON.stringify(Object.fromEntries(d.coverage)),
                 decider: d.decider, costMicroUsd: Math.round(d.costUsd * MICRO), tookMs: d.tookMs, why: d.why,
-                askedVerdict: d.askedVerdict, laneStatus: d.laneStatus, requested: 0,
+                askedVerdict: d.askedVerdict, sessionStatus: d.sessionStatus, requested: 0,
             }).run();
             this.orm.delete(autocompactSkip).where(and(eq(autocompactSkip.tabId, d.scope), eq(autocompactSkip.pane, d.key))).run();
         });

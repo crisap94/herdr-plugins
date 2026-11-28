@@ -82,8 +82,8 @@ test('a compacted mark becomes a lane mark, and an unknown time waits for the la
         marks: [{ kind: 'compacted', at: null, tokensBefore: brand<number, 'Count'>(10) }, { kind: 'compaction-failed', at: instant(5) }],
     };
     const lane = { key: brand<string, 'SessionKey'>('p1') };
-    assert.deepEqual(marksOf([{ lane, chunk }], NOW, ADVANCED), [{ key: 'p1', at: NOW, cursor: 4, tokensBefore: 10 }]);
-    assert.deepEqual(marksOf([{ lane, chunk }], NOW, NOT_ADVANCED), []);
+    assert.deepEqual(marksOf([{ session: lane, chunk }], NOW, ADVANCED), [{ key: 'p1', at: NOW, cursor: 4, tokensBefore: 10 }]);
+    assert.deepEqual(marksOf([{ session: lane, chunk }], NOW, NOT_ADVANCED), []);
 });
 
 const laneOf = (pane: string): FollowedSession => ({ key: brand<string, 'SessionKey'>(pane), scope: brand<string, 'ScopeId'>('tab-1'), workspace: brand<string, 'WorkspaceId'>('w1'), agent: brand<string, 'HarnessKind'>('claude'), status: 'working', session: null, cwd: null, title: null, since: null });
@@ -94,7 +94,7 @@ test('the recap input numbers agents by index and keeps the newest note of each 
         { kind: 'compaction', at: instant(1), text: textOf('first') }, { kind: 'compaction', at: instant(2), text: textOf('second') },
     ] };
     const world = { scope: text('tab-1'), repos: {} as never, now: NOW, tasks: [], facts: [], writerView: FULL_WRITER_VIEW };
-    const built = await inputOf([{ lane: laneOf('p1'), cursor, chunk, fresh: FRESH }, { lane: laneOf('p2'), cursor, chunk, fresh: SEEN_BEFORE }], world);
+    const built = await inputOf([{ session: laneOf('p1'), cursor, chunk, fresh: FRESH }, { session: laneOf('p2'), cursor, chunk, fresh: SEEN_BEFORE }], world);
     assert.deepEqual(built.input.agents.map((agent) => agent.id), ['a1', 'a2']);
     assert.deepEqual(built.input.transcripts.map((one) => one.agent), ['a1', 'a2']);
     assert.deepEqual(built.input.notes.filter((note) => note.agent === 'a1').map((note) => [note.kind, note.text]), [['away_summary', 'Recap text'], ['compaction', 'second']]);

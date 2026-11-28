@@ -18,8 +18,8 @@ import type { AutocompactPercent, Count, DecisionId, Duration, Instant, Probabil
 export type { Awaiting, BackgroundItem, ContextUse, WindowSource } from './engine-port.ts';
 
 export type RegisteredKind = 'claude' | 'codex' | 'opencode';
-export type LaneKind = RegisteredKind | HarnessKind;
-export type AutocompactKinds = readonly LaneKind[];
+export type SessionKind = RegisteredKind | HarnessKind;
+export type AutocompactKinds = readonly SessionKind[];
 
 export type Milliseconds = Brand<number, 'Milliseconds'>;
 export type CeilingPolicy = 'overrides-check' | 'blocked-by-check';
@@ -48,12 +48,12 @@ export interface Policy {
     readonly missedFacts: MissedFacts;
 }
 
-export type LaneStatusAtDecision = 'idle' | 'done' | 'working';
+export type SessionStatusAtDecision = 'idle' | 'done' | 'working';
 
 export type SkipGate = 'below-minimum' | 'busy' | 'in-flight' | 'cooldown' | 'unchanged' | 'no-context' | 'coverage-backoff';
 
 export interface GateInput {
-    readonly kind: LaneKind;
+    readonly kind: SessionKind;
     readonly kinds: AutocompactKinds;
     readonly shadowKinds: readonly RegisteredKind[];
     readonly busy: 'busy' | 'free';
@@ -128,7 +128,7 @@ export interface Decision {
     readonly costUsd: Usd;
     readonly tookMs: Duration | null;
     readonly why: Text | null;
-    readonly laneStatus: LaneStatusAtDecision | null;
+    readonly sessionStatus: SessionStatusAtDecision | null;
     readonly coverageOutcome: CoverageOutcome | null;
     readonly coverageMs: Duration | null;
     readonly coverageCostUsd: Usd | null;

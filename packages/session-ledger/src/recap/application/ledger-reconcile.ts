@@ -42,7 +42,7 @@ export interface ReconcileClock {
 export interface CurateTarget {
     readonly id: Text;
     readonly name: Text;
-    readonly lanes: readonly SessionKey[];
+    readonly sessions: readonly SessionKey[];
 }
 
 export interface ReconcileParts {
@@ -173,7 +173,7 @@ export interface ReconcilingDeps {
     readonly zone: () => Text;
     readonly language: () => Text;
     readonly rubric: Text;
-    readonly tail?: (lanes: readonly SessionCursor[]) => Promise<readonly Entry[]>;
+    readonly tail?: (sessions: readonly SessionCursor[]) => Promise<readonly Entry[]>;
     readonly every?: () => Count;
     readonly repair?: () => RepairMode;
     log(line: Text): void;
@@ -205,7 +205,7 @@ export class Reconciling {
         return brand<boolean, 'Wanted'>(fresh && !this.running.has(key) && (last === undefined || now - last >= GAP_MS));
     }
 
-    async task(scope: ScopeId, task: CurateTarget, lanes: readonly SessionCursor[], why: CurateWhy): Promise<Ran> {
+    async task(scope: ScopeId, task: CurateTarget, sessions: readonly SessionCursor[], why: CurateWhy): Promise<Ran> {
         const { deps } = this;
         const [key, now] = [textOf(`${scope}\u0000${task.id}`), deps.clock()];
         const writer = deps.writer();
@@ -216,7 +216,7 @@ export class Reconciling {
         this.lastRun.set(key, now);
         this.running.add(key);
         try {
-            const mine = lanes.filter((seat) => task.lanes.length === 0 || task.lanes.some((member) => member === seat.key));
+            const mine = sessions.filter((seat) => task.sessions.length === 0 || task.sessions.some((member) => member === seat.key));
             const tail = await deps.tail(mine);
             const parts = { writer, stories: deps.stories, language: deps.language(), rubric: deps.rubric, clock: { now, zone: deps.zone() }, ...(deps.repair === undefined ? {} : { repair: deps.repair }), log: (line: Text): void => { deps.log(line); } };
             await reconcileTask(parts, { scope, key: task.id, name: task.name, facts, tail, agents: mine.flatMap((lane) => [lane.agent, lane.title ?? '']).filter((name) => name !== '').map((name) => textOf(name.toLowerCase())) });

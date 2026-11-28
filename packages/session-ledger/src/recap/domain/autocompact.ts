@@ -4,7 +4,7 @@ import { REGISTERED_KINDS, kindsWith, registeredKindOf } from '#src/recap/domain
 import type { RegisteredKind } from '#src/recap/domain/registered-kinds.ts';
 import { brand, type Brand } from '#src/recap/domain/brand.ts';
 import { isSection, type Section } from '#src/recap/domain/fact.ts';
-import { holdsLane, type Flight, ceilingOf } from '#src/recap/domain/in-flight.ts';
+import { holdsSession, type Flight, ceilingOf } from '#src/recap/domain/in-flight.ts';
 import type { Duration, Instant, Milliseconds } from '#src/recap/domain/time.ts';
 import { must } from '#src/protocol/result.ts';
 import { parseHarnessKind, type HarnessKind } from './timing-ids.ts';
@@ -119,8 +119,8 @@ export function parseCooldownMs(raw: unknown, style: AutocompactStyle): Cooldown
     return brand<number, 'Milliseconds'>(text !== '' && Number.isInteger(ms) && ms >= 0 ? ms : STYLE_NUMBERS[style].cooldownMs);
 }
 
-export type LaneKind = RegisteredKind | HarnessKind;
-export type AutocompactKinds = readonly LaneKind[];
+export type SessionKind = RegisteredKind | HarnessKind;
+export type AutocompactKinds = readonly SessionKind[];
 
 export function parseAutocompactKinds(raw: unknown): AutocompactKinds {
     const text = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
@@ -195,11 +195,11 @@ export function jevFrom(get: JevSettingReader): JevSettings {
     return { url: parseJevUrl(get('TAB_RECAP_JEV_URL')), model: parseJevModel(get('TAB_RECAP_JEV_MODEL')) };
 }
 
-export const LANE_STATUSES = ['idle', 'done', 'working'] as const;
-export type LaneStatusAtDecision = (typeof LANE_STATUSES)[number];
+export const SESSION_STATUSES = ['idle', 'done', 'working'] as const;
+export type SessionStatusAtDecision = (typeof SESSION_STATUSES)[number];
 
-export function parseLaneStatusAtDecision(raw: unknown): LaneStatusAtDecision | null {
-    return LANE_STATUSES.find((status) => status === raw) ?? null;
+export function parseSessionStatusAtDecision(raw: unknown): SessionStatusAtDecision | null {
+    return SESSION_STATUSES.find((status) => status === raw) ?? null;
 }
 
 export const SKIP_GATES = ['below-minimum', 'busy', 'in-flight', 'cooldown', 'unchanged', 'no-context', 'coverage-backoff'] as const;
@@ -211,7 +211,7 @@ export type GateSameness = 'same' | 'changed';
 export type GateCoverage = 'backing-off' | 'open';
 
 export interface GateFacts {
-    readonly kind: LaneKind;
+    readonly kind: SessionKind;
     readonly kinds: AutocompactKinds;
     readonly shadowKinds: readonly RegisteredKind[];
     readonly busy: GateBusy;
@@ -249,7 +249,7 @@ export function gateFrom(input: GateFacts): GateDecision {
         if (input.unchanged === 'same') return 'unchanged';
         const backoff = backoffGate(input);
         if (backoff !== null) return backoff;
-        if (input.flight !== null && holdsLane(input.flight, ceilingOf(input.share >= input.ceiling))) return 'in-flight';
+        if (input.flight !== null && holdsSession(input.flight, ceilingOf(input.share >= input.ceiling))) return 'in-flight';
         return input.share >= input.ceiling ? 'ceiling' : 'ask';
     })();
     return { gate, recordOnly };

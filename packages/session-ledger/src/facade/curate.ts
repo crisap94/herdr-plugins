@@ -166,9 +166,9 @@ const curateTask = async (round: Round, marks: Marks): Promise<void> => {
     }
 };
 
-const oneTask = async (round: Round, marks: Marks, reconciling: Reconcile, lanes: readonly SessionCursor[]): Promise<Reconciled> => {
+const oneTask = async (round: Round, marks: Marks, reconciling: Reconcile, sessions: readonly SessionCursor[]): Promise<Reconciled> => {
     try {
-        const reconciled = await reconciling.task(round, lanes, 'open');
+        const reconciled = await reconciling.task(round, sessions, 'open');
         await curateTask(round, marks);
         return reconciled;
     } catch (error) {

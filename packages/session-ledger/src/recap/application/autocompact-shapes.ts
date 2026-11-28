@@ -33,11 +33,11 @@ export interface Marks {
     readonly lastDecisionAt: Instant | null;
 }
 
-export interface LanePolicy extends Omit<Policy, 'mode'> {
+export interface SessionPolicy extends Omit<Policy, 'mode'> {
     readonly mode: DecisionMode;
 }
 
-export function policyForLane(policy: Policy, agent: HarnessKind): LanePolicy | null {
+export function policyForSession(policy: Policy, agent: HarnessKind): SessionPolicy | null {
     if (policy.mode === 'off') return null;
     const registered = registeredKindOf(textOf(agent));
     const shadowed = registered !== null && policy.shadowKinds.includes(registered);
@@ -73,6 +73,6 @@ export function coverageBackoffActive(input: BackoffFacts): CoverageHold {
 
 export type Eligibility = 'eligible' | 'ineligible';
 
-export function idleEligibility(policy: LanePolicy | null, placed: Placement, use: ContextUse | null): Eligibility {
+export function idleEligibility(policy: SessionPolicy | null, placed: Placement, use: ContextUse | null): Eligibility {
     return policy === null || policy.mode !== 'on' || !placed.candidate.ready || !policy.kinds.includes(placed.agent) || use === null || shareOf(use) < policy.minimum ? 'ineligible' : 'eligible';
 }

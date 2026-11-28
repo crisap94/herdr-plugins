@@ -1,7 +1,7 @@
 import { err, ok } from '#src/protocol/result.ts';
 import type { Result } from '#src/protocol/result.ts';
-import { parseLaneStatusAtDecision, SKIP_GATES } from '#src/recap/domain/autocompact.ts';
-import type { CheckedFact, LaneStatusAtDecision, SkipGate, UncheckedReason } from '#src/recap/domain/autocompact.ts';
+import { parseSessionStatusAtDecision, SKIP_GATES } from '#src/recap/domain/autocompact.ts';
+import type { CheckedFact, SessionStatusAtDecision, SkipGate, UncheckedReason } from '#src/recap/domain/autocompact.ts';
 import { parseCompactionId, parseDecisionId, parseHarnessKind, parseScopeId, parseSessionKey } from '#src/recap/domain/timing-ids.ts';
 import type { HarnessKind, CompactionId, DecisionId, SessionKey, ScopeId } from '#src/recap/domain/timing-ids.ts';
 import type { Count } from '#src/recap/domain/count.ts';
@@ -86,7 +86,7 @@ export interface DecisionDraft {
     readonly costUsd: Usd;
     readonly tookMs: Duration | null;
     readonly why: Text | null;
-    readonly laneStatus: LaneStatusAtDecision | null;
+    readonly sessionStatus: SessionStatusAtDecision | null;
     readonly coverageOutcome: CoverageVerdict | null;
     readonly coverageMs: Duration | null;
     readonly coverageCostUsd: Usd | null;
@@ -149,7 +149,7 @@ interface Row {
 const isRow = (input: unknown): input is Row => typeof input === 'object' && input !== null;
 
 type Placement = Pick<SkipRow, 'scope' | 'key' | 'agent' | 'at'>;
-type DecisionLocator = Pick<StoredDecisionRow, 'id' | 'compactionId' | 'scope' | 'key' | 'agent' | 'at' | 'laneStatus'>;
+type DecisionLocator = Pick<StoredDecisionRow, 'id' | 'compactionId' | 'scope' | 'key' | 'agent' | 'at' | 'sessionStatus'>;
 type DecisionReading = Pick<StoredDecisionRow, 'mode' | 'share' | 'tokens' | 'window' | 'gate' | 'verdict' | 'askedVerdict'>;
 type DecisionEvidence = Pick<StoredDecisionRow, 'answers' | 'coverage' | 'decider' | 'costUsd' | 'tookMs'>;
 type DecisionCoverage = Pick<StoredDecisionRow, 'coverageOutcome' | 'coverageMs' | 'coverageCostUsd' | 'why'>;
@@ -210,9 +210,9 @@ function locatorOf(row: Row): Result<DecisionLocator, ParseFailure> {
     if (compactionId.kind === 'err') return compactionId;
     const placement = placementOf(row);
     if (placement.kind === 'err') return placement;
-    const laneStatus = row.laneStatus === null ? null : parseLaneStatusAtDecision(row.laneStatus);
-    if (row.laneStatus !== null && laneStatus === null) return err({ kind: 'out-of-range' });
-    return ok({ id: id.value, compactionId: compactionId.value, ...placement.value, laneStatus });
+    const sessionStatus = row.sessionStatus === null ? null : parseSessionStatusAtDecision(row.sessionStatus);
+    if (row.sessionStatus !== null && sessionStatus === null) return err({ kind: 'out-of-range' });
+    return ok({ id: id.value, compactionId: compactionId.value, ...placement.value, sessionStatus });
 }
 
 function readingOf(row: Row): Result<DecisionReading, ParseFailure> {

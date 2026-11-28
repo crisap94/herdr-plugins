@@ -1,6 +1,6 @@
 [
   { "export": "InputAgent", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
-  { "export": "LaneHint", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
+  { "export": "SessionHint", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
   { "export": "TaskGroup", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
   { "export": "InputNote", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
   { "export": "InputTranscript", "origin": "packages/session-ledger/src/ports/recap-input.ts" },
