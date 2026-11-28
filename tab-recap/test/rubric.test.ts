@@ -4,7 +4,8 @@ import { RUBRIC, rubricText } from '#src/adapters/job/prompts/rubric.ts';
 import { instructions } from '#src/adapters/job/prompts/recap-prompt.ts';
 import { checkIds, examplesOf, RUBRIC_TEXT } from '#test/rubric.ts';
 import { requestOf } from '#test/support.ts';
-import { textOf } from '@stateforge-labs/session-ledger';
+import { RUBRIC_TEXT as ENGINE_RUBRIC, rubricTextOf, textOf } from '@stateforge-labs/session-ledger';
+import { TAB_WORDS } from '#src/adapters/job/prompts/scope-words.ts';
 
 const SECTIONS = ['goal', 'now', 'needs', 'done', 'decisions', 'next', 'rules', 'links'];
 
@@ -31,4 +32,9 @@ test('a check edited in the file reaches the instructions with no other edit (th
     assert.match(rubricText(textOf(edited)).items, /\*\*I1 atomic\*\* — one fact only\./);
     assert.equal(rubricText(textOf(edited)).sections, RUBRIC.sections);
     assert.match(rubricText(textOf(RUBRIC_TEXT)).whole, /read-back/);
+});
+
+test('the engine rubric text, filled with the tab words, equals the rubric file byte for byte', () => {
+    assert.equal(rubricTextOf(TAB_WORDS), RUBRIC_TEXT);
+    assert.ok(ENGINE_RUBRIC.includes('{{thread}}') && !ENGINE_RUBRIC.includes('lane'));
 });

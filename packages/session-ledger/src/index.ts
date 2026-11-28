@@ -147,3 +147,8 @@ export { sectionsOfOpen } from './recap/domain/sections-of-open.ts';
 export { languageNameOf, languageSettingOf, type Locale, recapLanguageOfSetting } from './i18n/language.ts';
 export { DEFAULT_EFFORT, type Effort, effortOf, EFFORTS, parseEffort } from './recap/domain/effort.ts';
 export { type ConfinementCell, type ConfinementNoticeLine, type ConfinementState, confinementNotice, type CostBasis, parseConfinementNoticeLine } from './recap/domain/confinement-notice.ts';
+export { recapInstructions } from './recap/prompts/recap-instructions.ts';
+export { RECONCILE_LINES } from './recap/prompts/reconcile-lines.ts';
+export { partText, RUBRIC, type Rubric, rubricOf, rubricText, RUBRIC_TEXT, rubricTextOf } from './recap/prompts/rubric-text.ts';
+export { filledWith, type ScopeWords } from './recap/prompts/scope-words.ts';
+export { type WriterAsk, writerAsk } from './recap/prompts/writer-ask.ts';

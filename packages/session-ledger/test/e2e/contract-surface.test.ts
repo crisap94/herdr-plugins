@@ -81,8 +81,11 @@ const ROOT_VALUES = [
     'READBACK',
     'RECAP_CAUSES',
     'RECONCILE_EVERY',
+    'RECONCILE_LINES',
     'REGISTERED_KINDS',
     'REGISTERED_NAMES',
+    'RUBRIC',
+    'RUBRIC_TEXT',
     'RecapJob',
     'Reconciling',
     'SCREEN_PREFIX',
@@ -182,6 +185,7 @@ const ROOT_VALUES = [
     'extractPiped',
     'factIdOf',
     'failureCauseOf',
+    'filledWith',
     'fitGroups',
     'fitRestore',
     'fits',
@@ -329,6 +333,7 @@ const ROOT_VALUES = [
     'parseTokenAmount',
     'parseUsd',
     'parseWatchMode',
+    'partText',
     'pendingOf',
     'pick',
     'pieceOf',
@@ -340,6 +345,7 @@ const ROOT_VALUES = [
     'prunedWriterView',
     'quoted',
     'quotedIn',
+    'recapInstructions',
     'recapLanguageOfSetting',
     'recapRunningOf',
     'recappedOf',
@@ -356,6 +362,9 @@ const ROOT_VALUES = [
     'restoreTextOf',
     'retriesTargeted',
     'retryFor',
+    'rubricOf',
+    'rubricText',
+    'rubricTextOf',
     'runningCount',
     'runningOf',
     'said',
@@ -415,6 +424,7 @@ const ROOT_VALUES = [
     'wordJaccard',
     'wordTokensOf',
     'wordsOf',
+    'writerAsk',
     'writerContext',
     'writerFacts',
     'wrongLanguage',
@@ -444,7 +454,7 @@ function errorsOf(rootNames: readonly string[], seeded: ReadonlyMap<string, stri
     return ts.getPreEmitDiagnostics(program).map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('the root exports exactly the 405 values', () => {
+test('the root exports exactly the 415 values', () => {
     assert.deepEqual(Object.keys(root).toSorted(), ROOT_VALUES);
 });
 

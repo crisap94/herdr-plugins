@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { InputFact } from '../../packages/session-ledger/src/ports/recap-input.ts';
 import type { RecapRequest } from '../../packages/session-ledger/src/ports/summarizer.ts';
-import { instructions } from '../../tab-recap/src/adapters/job/prompts/recap-instructions.ts';
+import { instructions } from '../../tab-recap/src/adapters/job/prompts/recap-prompt.ts';
 import { anchorSource } from '../../packages/session-ledger/src/recap/application/anchor-source.ts';
 import { localTime } from '../../packages/session-ledger/src/recap/application/local-time.ts';
 import { parseAnswer } from '../../packages/session-ledger/src/recap/application/ops-answer.ts';

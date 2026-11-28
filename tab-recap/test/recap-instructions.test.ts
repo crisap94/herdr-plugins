@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { Correction, RecapRequest } from '@stateforge-labs/session-ledger';
 import type { InputFact } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
-import { instructions } from '#src/adapters/job/prompts/recap-instructions.ts';
+import { instructions } from '#src/adapters/job/prompts/recap-prompt.ts';
 import { brand } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { positiveCount } from '@stateforge-labs/session-ledger';

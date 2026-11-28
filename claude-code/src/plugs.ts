@@ -25,6 +25,7 @@ import {
     type Writer,
 } from '@stateforge-labs/session-ledger';
 import { FORBIDDEN_PATTERNS } from './forbidden-words.ts';
+import { SESSION_WORDS } from './scope-words.ts';
 import { noticing } from '../../tab-recap/src/adapters/harness/confinement-notice.ts';
 import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/src/adapters/harness/library.ts';
 import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
@@ -97,7 +98,7 @@ function timeoutOf(env: Environment): number {
 export function claudeWriter(runtime: HarnessRuntime, env: Environment, log: (line: string) => void): Writer {
     const acknowledged = given(env, SETTINGS.claudePolicyAck)?.trim().toLowerCase() === 'on';
     const harness = noticing(new LibraryHarnessPort(markedRuntime(runtime), LIBRARY_IDS.claude, must(parseMilliseconds(timeoutOf(env))), undefined, acknowledged ? 'acknowledged' : 'unacknowledged'), log);
-    return new RecapWriter(harness, { model: must(parseText(given(env, SETTINGS.model) ?? '')), effort: effortOf(given(env, SETTINGS.effort)) });
+    return new RecapWriter(harness, { model: must(parseText(given(env, SETTINGS.model) ?? '')), effort: effortOf(given(env, SETTINGS.effort)) }, 'text', SESSION_WORDS);
 }
 
 export function onceWriter(env: Environment, log: (line: string) => void): () => Writer {

@@ -11,7 +11,7 @@ The recap writer turns one writer input (the fact ledger of a tab plus the new t
 
 | Piece | Plugin code used unchanged |
 |---|---|
-| System prompt | `instructions(request)` in `tab-recap/src/adapters/job/prompts/recap-instructions.ts` |
+| System prompt | `recapInstructions(request, words)` in `packages/session-ledger/src/recap/prompts/recap-instructions.ts`, called through `instructions(request)` in `tab-recap/src/adapters/job/prompts/recap-prompt.ts` |
 | User document | `writerContext(request, TRANSCRIPT_BUDGET)` in `packages/session-ledger/src/recap/application/writer-context.ts` |
 | Parser | `parseAnswer(text, resolving)` in `packages/session-ledger/src/recap/application/ops-answer.ts`, after `unfenced` from `prompts/recap-prompt.ts` |
 | Gates | `LEDGER_GATES` through `judge(gates, ops, ground, now)` in `packages/session-ledger/src/recap/application/ops-gating.ts` (it also applies the kept operations to the ledger and reports ledger refusals as gate `L`) |

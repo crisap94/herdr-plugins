@@ -3,7 +3,7 @@ import { textOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { instructions } from '#src/adapters/job/prompts/recap-instructions.ts';
+import { instructions } from '#src/adapters/job/prompts/recap-prompt.ts';
 import type { InputCandidate } from '@stateforge-labs/session-ledger';
 import type { Entry } from '@stateforge-labs/session-ledger';
 import { CONTEXT_CHARS, reconcileRequest } from '@stateforge-labs/session-ledger';

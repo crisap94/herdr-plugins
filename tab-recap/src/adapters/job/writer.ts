@@ -2,11 +2,11 @@ import type { BackendHarness, HarnessAsk, HarnessChoice } from '#src/ports/harne
 import type { RecapRequest, Written } from '@stateforge-labs/session-ledger';
 import type { LegacyWriter as Writer } from '@stateforge-labs/session-ledger';
 import { isUnknown } from '@stateforge-labs/session-ledger';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import type { ScopeWords, Text } from '@stateforge-labs/session-ledger';
 import type { JobAnswer } from '#src/recap/domain/job.ts';
-import { TRANSCRIPT_BUDGET, writerContext } from '@stateforge-labs/session-ledger';
-import { instructions } from './prompts/recap-instructions.ts';
-import { fittedAsk, unfencedText } from './prompts/recap-prompt.ts';
+import { writerAsk } from '@stateforge-labs/session-ledger';
+import { unfencedText } from './prompts/recap-prompt.ts';
+import { TAB_WORDS } from './prompts/scope-words.ts';
 import { jobContractOf } from '@stateforge-labs/session-ledger';
 import type { JobContract } from '@stateforge-labs/session-ledger';
 
@@ -16,17 +16,19 @@ export class RecapWriter implements Writer {
     private readonly harness: BackendHarness;
     private readonly settings: HarnessChoice;
     private readonly answer: JobAnswer;
+    private readonly words: ScopeWords;
 
-    constructor(harness: BackendHarness, settings: HarnessChoice, answer: JobAnswer = 'text') {
+    constructor(harness: BackendHarness, settings: HarnessChoice, answer: JobAnswer = 'text', words: ScopeWords = TAB_WORDS) {
         this.harness = harness;
         this.settings = settings;
         this.answer = answer;
+        this.words = words;
         this.backend = harness.label(settings);
         this.contract = jobContractOf(harness.id);
     }
 
     async write(request: RecapRequest): Promise<Written> {
-        const asked: HarnessAsk = this.harness.limit === null ? { instructions: instructions(request), input: textOf(writerContext(request, TRANSCRIPT_BUDGET)) } : fittedAsk(request, this.harness.limit);
+        const asked: HarnessAsk = writerAsk(request, this.harness.limit, this.words);
         const call: HarnessAsk = this.answer === 'schema' && this.harness.structured === 'schema' ? { ...asked, answer: { kind: 'schema', schema: 'writer' } } : asked;
         const ran = await this.harness.run(call, this.settings);
         return isUnknown(ran) ? ran : { kind: 'written', text: unfencedText(ran.text), costUsd: ran.costUsd };
