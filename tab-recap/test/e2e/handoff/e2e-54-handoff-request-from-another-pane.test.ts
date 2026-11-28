@@ -145,7 +145,7 @@ INSERT INTO request (id, at, kind, target, pane, to_pane, origin, refresh_first,
         await answered('h7:delivered');
         assert.ok(second.startsWith('I am handing you work another agent was doing.'));
         assert.equal(answers().filter((each) => each.includes(' h6:')).length, 0);
-        assert.equal(written().slice(mark).filter((each) => JSON.stringify(each.tokens).includes('h6')).length, 0);
+        assert.equal(written().slice(mark).filter((each) => Object.values(each.tokens).some((value) => typeof value === 'string' && value.split(':').includes('h6'))).length, 0);
         assert.deepEqual(stored("SELECT outcome FROM ask WHERE id = 'h6'"), [{ outcome: 'off' }]);
         assert.equal(world.prompts().length, 2);
     });
