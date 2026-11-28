@@ -1,0 +1,369 @@
+{
+  "full": {
+    "written": {
+      "kind": "written",
+      "text": "{\"ops\":[]}",
+      "costUsd": 0.02
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "high",
+      "model": "sonnet"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 90000
+    }
+  },
+  "defaults": {
+    "written": {
+      "kind": "written",
+      "text": "{\"ops\":[]}",
+      "costUsd": 0.02
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "medium",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  },
+  "effortDefault": {
+    "written": {
+      "kind": "written",
+      "text": "{\"ops\":[]}",
+      "costUsd": 0.02
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "harness-default",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  },
+  "noticed": {
+    "written": {
+      "kind": "written",
+      "text": "{\"ops\":[]}",
+      "costUsd": 0
+    },
+    "lines": [
+      "harness claude: builtins emulated, mcp unmeasured; cost unreported"
+    ],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "medium",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  },
+  "unacknowledged": {
+    "written": {
+      "kind": "unknown",
+      "why": {
+        "why": "failed",
+        "code": 1,
+        "detail": "claude is not acknowledged: set TAB_RECAP_CLAUDE_POLICY_ACK=on to let the recap run on the Claude login, or choose another backend"
+      }
+    },
+    "lines": [],
+    "called": false,
+    "options": null
+  },
+  "unmeasured": {
+    "written": {
+      "kind": "written",
+      "text": "{\"ops\":[]}",
+      "costUsd": 0.02
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "harness-default",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": true,
+      "timeoutMs": 180000
+    }
+  },
+  "timeout": {
+    "written": {
+      "kind": "unknown",
+      "why": {
+        "why": "timeout",
+        "after": 180000
+      }
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "medium",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  },
+  "exited": {
+    "written": {
+      "kind": "unknown",
+      "why": {
+        "why": "failed",
+        "code": 3,
+        "detail": "exit: boom xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "medium",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  },
+  "aborted": {
+    "written": {
+      "kind": "unknown",
+      "why": {
+        "why": "failed",
+        "code": 1,
+        "detail": "aborted: stopped"
+      }
+    },
+    "lines": [],
+    "called": true,
+    "id": "claude",
+    "request": {
+      "instructions": "You keep a ledger of facts about ONE coding session. The session may hold several coding agents working side by side.\nThe operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.\n\nInput: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed\nwith the reason), when it was first and last seen (HH:MM), its why, its reference and its anchor. What is NEW is in each <transcript>.\n<agent_note> = the agent's own summary: a hint, the transcript wins. Times are HH:MM: give each new fact the time it happened.\nName agents by label.\n\nAnswer with ONLY one JSON object: no other text, no code fence. Operations on the ledger:\n{\"ops\": [\n  {\"op\": \"add\", \"section\": \"done\", \"text\": \"...\", \"why\": null, \"ref\": null, \"at\": \"HH:MM\", \"agent\": \"a1\", \"anchor\": \"...\"},\n  {\"op\": \"update\", \"id\": \"f12\", \"text\": \"...\", \"why\": null},\n  {\"op\": \"close\", \"id\": \"f3\", \"why\": \"done\"}\n]}\n- add what is new. \"at\" is the time of the turn it came from, as written in the transcript; \"agent\" the agent's id, when it is one agent's work.\n- every add has an \"anchor\": at most 120 characters copied word for word from a turn, a tool call or an agent note of this input that the fact comes from. Copy, never paraphrase: an add whose anchor is not in the input is refused.\n- update what changed: the same fact, now worded differently, with a new why, or in another state of progress.\n- close what finished (\"done\"), turned out wrong (\"wrong\"), was replaced (\"superseded\") or was answered (\"answered\"; only a question waiting on the operator, a \"needs\" fact).\n- an update may carry an \"anchor\" too, the quote that shows the change. A close never does.\n- never add a fact that is in the ledger: update it. A fact closed less than two hours ago is not added again either.\n- a decision always has a \"why\": the reason, in your own words. On an add or an update of anything else \"why\" is null. On a close it is the reason code.\n- a \"now\" fact you do not carry forward (update it, or add its next state) is closed for you: now is only what is under way at this moment.\n- when nothing changed, answer {\"ops\": []}.\n\ngoal      — what the operator wants, in one short sentence (one line, one open at a time)\nnow       — what the agents are doing right now (the column shows the newest 3)\nneeds     — what the operator must answer or approve before work can go on (the column shows the newest 3)\ndone      — what is finished, newest first (the column shows the newest 5)\ndecisions — choices made, and why when it is not obvious (the column shows the newest 3)\nnext      — what comes next (the column shows the newest 5)\nlinks     — files, branches, merge requests, commands, hosts worth keeping (the column shows the newest 6)\nrules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest 5)\n\nWrite every text and why in English. Keep the JSON keys and the words add, update, close in English.\n\nHow to write:\n- Plain everyday words. Short sentences in the present tense, 16 words or fewer per text, 24 per why.\n- Name real things: file names, branch names, merge request numbers, commands, error messages.\n- No filler, no hedging, no jargon. One fact per line, never the same fact twice.\n- \"links\" are names that resolve (!number, #number, a commit SHA, a branch name, a file path) or a full URL copied from the transcript, never descriptions.\n- Write every reference as the transcript does: the column turns !252, a SHA, `feat/x`, `src/a.ts` and URLs into clickable links.\n- Never invent facts that are not in the inputs.\n\nEvery fact you add or update must pass these checks, each with a pass and a fail example:\n- **I1 atomic** — the item states one fact, action or decision.\n  - pass: \"Merged !256 after both pipelines went green.\"\n  - fail: \"Merged !256, restarted the daemon and updated the docs.\"\n- **I2 stands alone** — the item is understood without the transcript: no unresolved it / this / that / the issue.\n  - pass: \"`ci/test.sh` still fails on the second run.\"\n  - fail: \"It still fails on the second run.\"\n- **I3 specific** — the item names a file, command, reference, value, version, error or person-role.\n  - pass: \"Run `bash ci/lint.sh` on feat/retry before merging.\"\n  - fail: \"Improve the settings.\"\n- **I4 supported** — the run's input contains what the item says.\n  - pass: \"Pipeline for !256 is green.\" (the input shows it)\n  - fail: \"Deployed to production.\" (the input never mentions a deploy)\n- **I5 about the work** — the subject is the work, never the agent or the plugin. In `now`, a session label before a colon (`a1: waiting for the pipeline`) only says whose session it is and is not the subject; `a1 is waiting` is.\n  - pass: \"The research report is written to docs/report.md.\"\n  - fail: \"claude completed the research and wrote its report.\"\n- **I6 new** — the item is not a rewording of another item kept in the same recap.\n  - pass: \"Both pipelines for !256 are green.\"\n  - fail: \"Both pipelines for !256 are green, as checked.\" (next to the item above)\n- **I7 still true** — nothing later in the input contradicts the item.\n  - pass: \"Node db-2 has not rejoined the cluster.\" (still so at the end of the input)\n  - fail: \"Node db-2 has not rejoined the cluster.\" (a later turn says it is Ready)\n\nEach section has a check of its own:\n- **S-goal** — an outcome the operator wants, not an activity; it changes only when the operator changes it.\n  - pass: \"Ship retries for the upload client.\"\n  - fail: \"Working on the upload client.\"\n- **S-now** — an activity in progress at recap time, with the agent's label when several agents work.\n  - pass: \"a1: running the migration test on a copy of the database.\"\n  - fail: \"Tests were run earlier today.\"\n- **S-needs** — something the operator can answer: a question or a choice, and what it blocks.\n  - pass: \"Choose retry count 3 or 5; the client change waits on it.\"\n  - fail: \"Consider the retry count.\"\n- **S-done** — a checkable result (an artifact, a number, a state), not effort.\n  - pass: \"1.9.0 is tagged and the release pipeline is green.\"\n  - fail: \"Spent the morning on the release.\"\n- **S-decisions** — the choice and its why, and the rejected option when there was one; not a done item.\n  - pass: \"Leave the unrelated db session alone: it is not part of this task.\"\n  - fail: \"Leave the unrelated db session alone.\"\n- **S-next** — an action with its object, that an agent can start.\n  - pass: \"Rebase feat/retry on main and rerun `ci/test.sh`.\"\n  - fail: \"Continue.\"\n- **S-rules** — a standing instruction of the operator, valid beyond the current step.\n  - pass: \"Never push to main without asking.\"\n  - fail: \"Run the tests now.\"\n- **S-links** — a reference that resolves: `!n`, `#n`, a SHA, a branch, a path or a URL.\n  - pass: \"src/upload/retry.ts\"\n  - fail: \"the thing from before\"\n\nAn operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it\npasses, or leave it out of your answer. Never send the same operation again.",
+      "input": "<recap_input version=\"2\">\n<tab id=\"w1:t1\" now=\"2026-10-06T03:05:00Z\" zone=\"UTC\">\n<agent id=\"a1\" kind=\"claude\" label=\"\" pane=\"w1:p1\"/>\n</tab>\n<ledger/>\n<transcript agent=\"a1\">\n  <turn role=\"user\" at=\"03:00\">Fix the cart total</turn>\n  <turn role=\"agent\" at=\"03:01\">I changed the rounding in cart.ts</turn>\n</transcript>\n</recap_input>",
+      "effort": "medium",
+      "model": "haiku"
+    },
+    "options": {
+      "credential": {
+        "mode": "login-store",
+        "acknowledgePolicy": true
+      },
+      "tools": {
+        "builtins": "off",
+        "mcp": [],
+        "settings": "none",
+        "strict": false
+      },
+      "env": {
+        "kind": "inherit",
+        "transformed": {
+          "HOME": "/home/someone",
+          "PATH": "/usr/bin",
+          "OPENAI_API_KEY": "k",
+          "KEPT": "yes",
+          "SESSION_LEDGER_WRITER": "1"
+        }
+      },
+      "cwd": {
+        "private": "delete"
+      },
+      "persist": false,
+      "timeoutMs": 180000
+    }
+  }
+}
