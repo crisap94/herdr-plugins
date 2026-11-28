@@ -11,8 +11,14 @@ export interface ForbiddenPatterns {
     readonly phrases: RegExp;
 }
 
+type PatternFlags = 'iu' | 'giu';
+
+const NOTHING = '[^\\s\\S]';
+
+function patternOf(entries: readonly Text[], flags: PatternFlags): RegExp {
+    return new RegExp(entries.length === 0 ? NOTHING : `\\b(${entries.join('|')})\\b`, flags);
+}
+
 export function forbiddenPatternsOf(vocabulary: ForbiddenVocabulary): ForbiddenPatterns {
-    const wordAlternation = `\\b(${vocabulary.words.join('|')})\\b`;
-    const phraseAlternation = `\\b(${vocabulary.phrases.join('|')})\\b`;
-    return { word: new RegExp(wordAlternation, 'iu'), words: new RegExp(wordAlternation, 'giu'), phrases: new RegExp(phraseAlternation, 'giu') };
+    return { word: patternOf(vocabulary.words, 'iu'), words: patternOf(vocabulary.words, 'giu'), phrases: patternOf(vocabulary.phrases, 'giu') };
 }

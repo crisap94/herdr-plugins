@@ -14,6 +14,12 @@ test('a line with a refused word or phrase is named, unless the conversation use
     assert.deepEqual(forbiddenIn(textOf('fix the build'), NOTHING, FORBIDDEN), []);
 });
 
+test('an empty vocabulary refuses nothing', () => {
+    const none = forbiddenPatternsOf({ words: [], phrases: [] });
+    assert.deepEqual(forbiddenIn(textOf('fix the gizmo and the blue sprocket'), NOTHING, none), []);
+    assert.equal(cleanSections({ ...NO_SECTIONS, goal: textOf('Reduce the widget noise') }, NOTHING, none).goal, 'Reduce the widget noise');
+});
+
 test('sections keep the lines that pass, and a refused goal is left out', () => {
     const sections = { ...NO_SECTIONS, goal: textOf('Ship the cart'), decisions: [textOf('Keep SQLite'), textOf('The widget shows 3 lines')], next: [textOf('Ask the gizmo')], rules: [textOf('Never push to main')] };
     assert.deepEqual(cleanSections(sections, NOTHING, FORBIDDEN), { ...NO_SECTIONS, goal: 'Ship the cart', decisions: ['Keep SQLite'], rules: ['Never push to main'] });
