@@ -1,12 +1,12 @@
-import { languageNameOf } from '#src/i18n/index.ts';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
-import { SECTIONS } from '@stateforge-labs/session-ledger';
-import type { I18nSection as Section } from '@stateforge-labs/session-ledger';
-import { CAPS, MAX_WORDS } from '@stateforge-labs/session-ledger';
-import type { RecapRequest } from '@stateforge-labs/session-ledger';
-import { WHY_WORDS } from '@stateforge-labs/session-ledger';
-import { RECONCILE_LINES } from './reconcile-instructions.ts';
-import { RUBRIC } from './rubric.ts';
+import { languageNameOf } from '#src/i18n/language.ts';
+import { SECTIONS } from '#src/i18n/sections.ts';
+import { WHY_WORDS } from '#src/recap/application/ops-answer.ts';
+import { CAPS, MAX_WORDS } from '#src/recap/domain/shape.ts';
+import { textOf, type Text } from '#src/recap/domain/text.ts';
+import type { RecapRequest } from '#src/ports/summarizer.ts';
+import { RECONCILE_LINES } from './reconcile-lines.ts';
+import { rubricOf } from './rubric-text.ts';
+import { filledWith, type ScopeWords } from './scope-words.ts';
 
 function languageLines(request: Pick<RecapRequest, 'language' | 'previousLanguage' | 'notInLanguage'>): readonly Text[] {
     const { language, previousLanguage: previous } = request;
@@ -30,18 +30,14 @@ const SHAPE = [
     ']}',
 ];
 
-const sectionLine = (section: Section): Text => {
-    const size = section.id === 'goal' ? 'one line, one open at a time' : `the column shows the newest ${CAPS[section.id]}`;
-    return textOf(`${section.id.padEnd(10)}— ${section.hint} (${size})`);
-};
-
-export function instructions(request: Pick<RecapRequest, 'language' | 'previousLanguage' | 'notInLanguage' | 'input' | 'retry' | 'closeEvidence'>): Text {
+export function recapInstructions(request: Pick<RecapRequest, 'language' | 'previousLanguage' | 'notInLanguage' | 'input' | 'retry' | 'closeEvidence'>, words: ScopeWords): Text {
     if (request.retry !== undefined) {
-        return correctionInstructions(request);
+        return correctionInstructions(request, words);
     }
+    const rubric = rubricOf(words);
     const tasks = request.input.ledgers.length > 1;
-    return textOf([
-        'You keep a ledger of facts about ONE terminal tab. The tab may hold several coding agents working side by side.',
+    return filledWith(textOf([
+        'You keep a ledger of facts about ONE {{scope}}. The {{unit}} may hold several coding agents working side by side.',
         'The operator reads the newest facts at a glance, often on a phone, so each must be short and easy to read.',
         '',
         'Input: <recap_input>. <ledger> lists the facts so far: each <fact> has an id (f1, f2, …), its section, its state (open, or closed',
@@ -66,7 +62,7 @@ export function instructions(request: Pick<RecapRequest, 'language' | 'previousL
         '- when nothing changed, answer {"ops": []}.',
         ...(tasks ? ['- the ledger has one <ledger task="…"> per task: give an add the "task" it belongs to ("task": "t2"); an update or close goes to the fact\'s own task.'] : []),
         '',
-        ...SECTIONS.map(sectionLine),
+        ...SECTIONS.map((section) => textOf(`${section.id.padEnd(10)}— ${section.hint} (${section.id === 'goal' ? 'one line, one open at a time' : `the column shows the newest ${CAPS[section.id]}`})`)),
         `rules      — standing constraints the operator stated and still wants kept, never drawn (the column shows the newest ${CAPS.rules})`,
         '',
         ...languageLines(request),
@@ -79,19 +75,19 @@ export function instructions(request: Pick<RecapRequest, 'language' | 'previousL
         '- Never invent facts that are not in the inputs.',
         '',
         'Every fact you add or update must pass these checks, each with a pass and a fail example:',
-        RUBRIC.items,
+        rubric.items,
         '',
         'Each section has a check of its own:',
-        RUBRIC.sections,
+        rubric.sections,
         '',
         'An operation that fails a rule is sent back once, alone, in a <correction_input>: the operation and why. Fix each one so it',
         'passes, or leave it out of your answer. Never send the same operation again.',
-    ].join('\n'));
+    ].join('\n')), words);
 }
 
-function correctionInstructions(request: Pick<RecapRequest, 'language' | 'previousLanguage' | 'input' | 'retry'>): Text {
-    return textOf([
-        'Some operations you answered on the ledger of a terminal tab were refused by rules checked in code. Input: one <correction_input>.',
+function correctionInstructions(request: Pick<RecapRequest, 'language' | 'previousLanguage' | 'input' | 'retry'>, words: ScopeWords): Text {
+    return filledWith(textOf([
+        'Some operations you answered on the ledger of a {{scope}} were refused by rules checked in code. Input: one <correction_input>.',
         'Each <refused> holds the operation as you gave it and, for every rule that refused it, the rule\'s id and why. <ledger> shows the facts the operations name',
         '(an id is that fact\'s id in your first document). Nothing else is repeated: the rest of your answer was accepted.',
         '',
@@ -107,5 +103,5 @@ function correctionInstructions(request: Pick<RecapRequest, 'language' | 'previo
         '',
         ...languageLines({ language: request.language, previousLanguage: request.previousLanguage }),
         `Plain everyday words, ${MAX_WORDS} words or fewer per text, ${WHY_WORDS} per why. Never invent facts.`,
-    ].join('\n'));
+    ].join('\n')), words);
 }

@@ -7,7 +7,7 @@ import { HarnessCurator } from '#src/adapters/job/curator.ts';
 import { HarnessPortDecider } from '#src/adapters/job/decider.ts';
 import { HarnessEnumerator } from '#src/adapters/job/enumerator.ts';
 import { RecapWriter } from '#src/adapters/job/writer.ts';
-import { instructions } from '#src/adapters/job/prompts/recap-instructions.ts';
+import { instructions } from '#src/adapters/job/prompts/recap-prompt.ts';
 import type { Question } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import type { BackendHarness, HarnessAsk, HarnessChoice, HarnessRun } from '#src/ports/harness.ts';

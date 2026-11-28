@@ -1,7 +1,7 @@
 import { READBACK as QUESTIONS } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
-import { RUBRIC } from './rubric-text.ts';
+import { RUBRIC } from './rubric.ts';
 import type { AnchorCheck, AnchorChecks, JudgeTask } from '#src/ports/judge.ts';
 import { ANCHORS_PER_CHECK } from '#src/recap/application/judge-anchors.ts';
 
