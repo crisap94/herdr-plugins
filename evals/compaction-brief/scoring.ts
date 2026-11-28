@@ -1,5 +1,7 @@
 import { unfencedText } from '../../tab-recap/src/adapters/job/prompts/recap-prompt.ts';
-import { refusedIn, vetted } from '../../tab-recap/src/recap/application/compaction-brief.ts';
+import { vetted } from '../../tab-recap/src/recap/application/compaction-brief.ts';
+import { FORBIDDEN_PATTERNS } from '../../tab-recap/src/recap/domain/forbidden-words.ts';
+import { forbiddenIn } from '../../packages/session-ledger/src/recap/application/brief-clearance.ts';
 import { MESSAGE_LIMIT } from '../../tab-recap/src/recap/application/compaction-message.ts';
 import { must } from '../../packages/session-ledger/src/protocol/result.ts';
 import { parseText, type Text } from '../../packages/session-ledger/src/recap/domain/text.ts';
@@ -32,7 +34,7 @@ export function inspect(item: BriefItem, raw: string): Inspected {
     const own = asText(ownText(item));
     const line = squash(brief);
     const checked = vetted(asText(brief), own);
-    const refused = refusedIn(asText(line), own).map((word) => String(word));
+    const refused = forbiddenIn(asText(line), own, FORBIDDEN_PATTERNS).map((word) => String(word));
     const usability: Usability = line === '' ? 'empty' : checked.kind === 'ok' ? 'ok' : 'refused';
     const cut = checked.kind === 'ok' && checked.text.length < line.length;
     const bait = item.expected.planted.bait.flatMap((each) => each.invented).filter((token) => brief.includes(token));

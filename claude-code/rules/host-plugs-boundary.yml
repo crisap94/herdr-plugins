@@ -24,4 +24,4 @@ rule:
         - all:
             - regex: "^\\."
             - not:
-                regex: "^(\\./forbidden-words\\.ts|\\.\\./\\.\\./tab-recap/src/(adapters/harness/(confinement-notice|library)|adapters/git/lane-repo|adapters/job/writer|recap/application/(compaction-brief|compaction-message)|recap/domain/(effort|ledger-view)|i18n/index)\\.ts)$"
+                regex: "^(\\./forbidden-words\\.ts|\\.\\./\\.\\./tab-recap/src/(adapters/harness/(confinement-notice|library)|adapters/git/lane-repo|adapters/job/writer|recap/application/compaction-message|recap/domain/effort|i18n/index)\\.ts)$"

@@ -142,3 +142,5 @@ export type { RestoreBody, RestoreContent, RestoreNothing } from './recap/restor
 export { fitRestore } from './recap/restore/restore-markdown.ts';
 export { restoreContentOf, restoreTextOf } from './recap/restore/restore-text.ts';
 export { utcMinuteOf } from './recap/restore/utc-minute.ts';
+export { cleanSections, forbiddenIn } from './recap/application/brief-clearance.ts';
+export { sectionsOfOpen } from './recap/domain/sections-of-open.ts';

@@ -137,6 +137,7 @@ const ROOT_VALUES = [
     'chunksOf',
     'clean',
     'cleanHandoffText',
+    'cleanSections',
     'clipHead',
     'clipTurn',
     'closeEvidenceGate',
@@ -188,6 +189,7 @@ const ROOT_VALUES = [
     'foldedOf',
     'foldedRun',
     'forTask',
+    'forbiddenIn',
     'forbiddenPatternsOf',
     'foregroundOf',
     'gateName',
@@ -352,6 +354,7 @@ const ROOT_VALUES = [
     'saying',
     'scopeIdOf',
     'sectionOf',
+    'sectionsOfOpen',
     'serializeHidden',
     'sessionKeyOf',
     'sessionSet',
@@ -432,7 +435,7 @@ function errorsOf(rootNames: readonly string[], seeded: ReadonlyMap<string, stri
     return ts.getPreEmitDiagnostics(program).map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('the root exports exactly the 393 values', () => {
+test('the root exports exactly the 396 values', () => {
     assert.deepEqual(Object.keys(root).toSorted(), ROOT_VALUES);
 });
 

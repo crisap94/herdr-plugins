@@ -1,7 +1,6 @@
-import type { Fact } from '@stateforge-labs/session-ledger';
-import { CAPS } from '@stateforge-labs/session-ledger';
-import type { ListSection, RecapSections } from '@stateforge-labs/session-ledger';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import type { Fact } from './fact.ts';
+import { CAPS, type ListSection, type RecapSections } from './shape.ts';
+import { textOf, type Text } from './text.ts';
 
 type Ordering = -1 | 0 | 1;
 
@@ -13,7 +12,6 @@ const newer = (a: Fact, b: Fact): Ordering => {
 };
 
 const newestFirst = (facts: readonly Fact[]): readonly Fact[] => facts.toSorted(newer);
-
 
 export function sectionsOfOpen(open: readonly Fact[]): RecapSections {
     const live = newestFirst(open.filter((fact) => fact.state === 'open'));

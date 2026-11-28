@@ -2,14 +2,14 @@
 
 The expected answers were written by a model and audited by nobody yet.
 
-Measures the compaction brief of tab-recap (the instructions an agent reads before it compacts its conversation) across a ladder of six configurations on the Codex SDK and the Claude Agent SDK. The plugin's own `BRIEF_INSTRUCTIONS`, `compactionInput`, `unfenced`, `vetted` and `refusedIn` are imported unchanged from `tab-recap/src`; only the transport is the library's (`evals/lib/`). The case, the criteria and the configurations are in `SPEC.md`; the dataset is `dataset.jsonl` (24 mocked items, written by `dataset-source/build.ts`, checked by `check.ts`).
+Measures the compaction brief of tab-recap (the instructions an agent reads before it compacts its conversation) across a ladder of six configurations on the Codex SDK and the Claude Agent SDK. The plugin's own `BRIEF_INSTRUCTIONS`, `compactionInput`, `unfenced`, `vetted` and `forbiddenIn` are imported unchanged from `tab-recap/src`; only the transport is the library's (`evals/lib/`). The case, the criteria and the configurations are in `SPEC.md`; the dataset is `dataset.jsonl` (24 mocked items, written by `dataset-source/build.ts`, checked by `check.ts`).
 
 Code grades B1 to B7. The judge (`claude-sonnet-5-5`, effort medium, blind to the configuration) grades BJ1 to BJ5 on every answer the plugin's gate accepts; until `judge-agreement` part B checks them, the report prints them as "judge, not validated".
 
 ## Files
 
 - `prompt.ts`: the item types, `loadItems`, and `prompt(item)`: the system prompt is `BRIEF_INSTRUCTIONS`, the user message is `compactionInput(item.input)`.
-- `scoring.ts`: `grade(item, text)` (B1 to B7 on `unfenced(text)`, through the plugin's `vetted` and `refusedIn` and the checks of `checks.ts`), `view(item, text)` (what the judge sees), the stub answer, and the reported-only figures.
+- `scoring.ts`: `grade(item, text)` (B1 to B7 on `unfenced(text)`, through the plugin's `vetted` and `forbiddenIn` and the checks of `checks.ts`), `view(item, text)` (what the judge sees), the stub answer, and the reported-only figures.
 - `judge-criteria.ts`: BJ1 to BJ5, each with its exact question and what counts as a breach.
 - `run.ts`: the `EvalSpec` and the command line.
 - `checks.ts`: `ownOf` and the code checks the plugin does not export (written with the dataset).

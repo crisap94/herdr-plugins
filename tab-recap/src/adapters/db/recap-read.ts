@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { and, asc, desc, eq, exists, gte, isNotNull, or, sql } from 'drizzle-orm';
 import { renderRecap } from '@stateforge-labs/session-ledger';
-import { sectionsOfOpen } from '#src/recap/domain/ledger-view.ts';
+import { sectionsOfOpen } from '@stateforge-labs/session-ledger';
 import { type ScopeId, parseAgentKind, parsePaneId } from '#src/recap/domain/ids.ts';
 import { recapRunningOf } from '@stateforge-labs/session-ledger';
 import { sourcePathOf } from '@stateforge-labs/session-ledger';

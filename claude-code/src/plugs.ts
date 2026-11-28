@@ -1,5 +1,6 @@
 import {
     brand,
+    cleanSections,
     byteBudgetOf,
     countOf,
     parseMilliseconds,
@@ -9,6 +10,7 @@ import {
     parseRestoreText,
     parseText,
     restoreTextOf,
+    sectionsOfOpen,
     textOf,
     type ByteCount,
     type Clock,
@@ -25,9 +27,7 @@ import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/sr
 import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
 import { GitLaneRepo } from '../../tab-recap/src/adapters/git/lane-repo.ts';
 import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
-import { clean } from '../../tab-recap/src/recap/application/compaction-brief.ts';
 import { guidanceOf } from '../../tab-recap/src/recap/application/compaction-message.ts';
-import { sectionsOfOpen } from '../../tab-recap/src/recap/domain/ledger-view.ts';
 import { effortOf } from '../../tab-recap/src/recap/domain/effort.ts';
 import { recapLanguageOfSetting } from '../../tab-recap/src/i18n/index.ts';
 import type { Locale } from '../../tab-recap/src/i18n/index.ts';
@@ -122,6 +122,6 @@ export function briefOf(open: readonly Fact[], lastRun: object | null): string {
     if (lastRun === null) {
         return '';
     }
-    const sections = clean(sectionsOfOpen(open), EMPTY);
+    const sections = cleanSections(sectionsOfOpen(open), EMPTY, FORBIDDEN_PATTERNS);
     return JSON.stringify(sections) === JSON.stringify(NO_SECTIONS) ? '' : guidanceOf({ sections, web: null, note: null });
 }
