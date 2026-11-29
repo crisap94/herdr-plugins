@@ -160,18 +160,27 @@ export function stageUnit(options: Options, dir: string, built: Map<string, stri
 }
 
 export function packedFiles(stage: string, out: string): { readonly tarball: string; readonly files: readonly string[] } {
-    const packed = spawnSync('npm', ['pack', '--json', '--pack-destination', resolve(out)], { cwd: stage, encoding: 'utf8' });
+    const packed = spawnSync(process.execPath, ['pm', 'pack', '--quiet', '--ignore-scripts', '--destination', resolve(out)], { cwd: stage, encoding: 'utf8' });
     if (packed.error !== undefined) {
-        throw new NotCovered(`cannot run npm: ${packed.error.message}`);
+        throw new NotCovered(`cannot run bun: ${packed.error.message}`);
     }
     if (packed.status !== 0) {
-        throw new Refused(`npm pack refused ${stage}:\n${packed.stderr}`);
+        throw new Refused(`bun pm pack refused ${stage}:\n${packed.stderr}`);
     }
-    const [report] = JSON.parse(packed.stdout) as { filename: string; files: { path: string }[] }[];
-    if (report === undefined) {
-        throw new Refused('npm pack reported nothing');
+    const name = packed.stdout.trim().split('\n').at(-1)?.replace(/^.*\//u, '');
+    if (name === undefined || name === '') {
+        throw new Refused('bun pm pack reported nothing');
     }
-    return { tarball: join(out, report.filename.replace(/^.*\//u, '')), files: report.files.map((file) => file.path) };
+    const tarball = join(resolve(out), name);
+    const listed = spawnSync('tar', ['-tzf', tarball], { encoding: 'utf8' });
+    if (listed.error !== undefined) {
+        throw new NotCovered(`cannot run tar: ${listed.error.message}`);
+    }
+    if (listed.status !== 0) {
+        throw new Refused(`cannot list ${tarball}:\n${listed.stderr}`);
+    }
+    const files = listed.stdout.split('\n').filter((entry) => entry !== '' && !entry.endsWith('/')).map((entry) => entry.replace(/^package\//u, ''));
+    return { tarball, files };
 }
 
 export function pack(options: Options, dir: string): string {

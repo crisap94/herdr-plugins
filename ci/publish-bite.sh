@@ -2,7 +2,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-for tool in bun node npm tar git; do
+for tool in bun node tar git; do
     command -v "$tool" >/dev/null 2>&1 || { echo "publish-bite: 3 — NOT COVERED: no $tool on PATH" >&2; exit 3; }
 done
 [ -x "$REPO/node_modules/.bin/tsc" ] || { echo "publish-bite: 3 — NOT COVERED: run 'bun install' at the repository root" >&2; exit 3; }
