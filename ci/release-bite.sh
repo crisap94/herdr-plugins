@@ -78,6 +78,23 @@ expect fail "an unknown changelog:: label" mr "changelog::added,changelog::nope"
 expect fail "a section left as the template's comment" mr "changelog::added" $'## What changes for the user\n<!-- say it -->\n\n## Why\nBecause.'
 expect fail "a missing Why section" mr "changelog::added" $'## What changes for the user\nA key.'
 expect fail "an empty description" mr "changelog::added" ""
+printf '{"demo-lib":{"dir":"packages/demo-lib","needs":[]},"demo-app":{"dir":"packages/demo-app","needs":["demo-lib"]}}\n' > "$scratch/units.json"
+unit_mr() { UNITS_JSON="$scratch/units.json" CHANGED_FILES="$1" mr "$2" "$good"; }
+expect pass "a unit kind label with a unit file changed" unit_mr "packages/demo-lib/src/a.ts" "changelog::added,changelog::demo-lib::fixed"
+expect pass "a unit kind plus breaking" unit_mr "packages/demo-lib/package.json" "changelog::internal,changelog::demo-lib::added,changelog::demo-lib::breaking"
+expect pass "tab-recap labels alone when no unit file changed" unit_mr $'tab-recap/src/a.ts\npackages/demo-lib/test/a.test.ts\nCHANGELOG.md' "changelog::added"
+expect pass "a unit label without any unit file changed" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::internal"
+expect pass "two units, one label each" unit_mr $'packages/demo-lib/README.md\npackages/demo-app/LICENSE' "changelog::fixed,changelog::demo-lib::fixed,changelog::demo-app::internal"
+expect fail "a label for an unknown unit" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::nope::fixed"
+expect fail "an unknown kind for a known unit" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::wat"
+expect fail "two kinds for one unit" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::fixed,changelog::demo-lib::added"
+expect fail "a unit file changed with no unit label" unit_mr "packages/demo-lib/src/deep/a.ts" "changelog::added"
+expect fail "a unit file changed with another unit's label" unit_mr $'packages/demo-lib/src/a.ts' "changelog::added,changelog::demo-app::fixed"
+expect fail "one of two changed units lacks its label" unit_mr $'packages/demo-lib/src/a.ts\npackages/demo-app/package.json' "changelog::added,changelog::demo-lib::fixed"
+expect fail "breaking for a unit with no kind" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::breaking"
+expect fail "a unit label with a third part" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::fixed::x"
+expect fail "a unit label with no plugin kind" unit_mr "packages/demo-lib/src/a.ts" "changelog::demo-lib::fixed"
+expect pass "a path that only shares the unit's prefix is not the unit" unit_mr "packages/demo-library/src/a.ts" "changelog::added"
 
 repo="$scratch/repo"; mkdir -p "$repo" && cp -R "$plugin" "$repo/demo" && cp "$scratch/CHANGELOG.md" "$repo/CHANGELOG.md" && cd "$repo" || exit 3
 mkdir -p demo/bin && echo 'export {};' > demo/bin/run.ts

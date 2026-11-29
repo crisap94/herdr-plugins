@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 labels=",${CI_MERGE_REQUEST_LABELS:-},"
 description="${CI_MERGE_REQUEST_DESCRIPTION:-}"
 failures=0
@@ -10,8 +11,21 @@ for kind in added changed fixed internal; do
     case "$labels" in *",changelog::$kind,"*) kinds=$((kinds + 1)) ;; esac
 done
 [ "$kinds" -eq 1 ] || fail "needs exactly one label of changelog::added | changelog::changed | changelog::fixed | changelog::internal (found $kinds)"
-stray="$(printf '%s' "${CI_MERGE_REQUEST_LABELS:-}" | tr ',' '\n' | grep '^changelog::' | grep -vxE 'changelog::(added|changed|fixed|internal|breaking)' || true)"
-[ -z "$stray" ] || fail "unknown label(s): $(printf '%s' "$stray" | tr '\n' ' ')(changelog:: takes added, changed, fixed, internal and breaking)"
+stray="$(printf '%s' "${CI_MERGE_REQUEST_LABELS:-}" | tr ',' '\n' | grep '^changelog::' | grep -vxE 'changelog::(added|changed|fixed|internal|breaking|[^:]+::[^:]+)' || true)"
+[ -z "$stray" ] || fail "unknown label(s): $(printf '%s' "$stray" | tr '\n' ' ')(changelog:: takes added, changed, fixed, internal and breaking, and changelog::<unit>:: a kind of its own)"
+
+command -v bun >/dev/null || { echo "check-mr: 3 — NOT COVERED: no bun" >&2; exit 3; }
+units_file="${UNITS_JSON:-$HERE/units.json}"
+[ -f "$units_file" ] || { echo "check-mr: 3 — NOT COVERED: no $units_file" >&2; exit 3; }
+if [ "${CHANGED_FILES+set}" = set ]; then
+    changed="$CHANGED_FILES"
+elif [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+    changed="$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA"...HEAD)" || { fail "cannot list the changed files against $CI_MERGE_REQUEST_DIFF_BASE_SHA (the job needs GIT_DEPTH 0)"; changed=""; }
+else
+    changed=""
+fi
+unit_problems="$(CHANGED="$changed" bun -e 'const { loadUnits, unitLabelProblems } = await import(process.argv[1]); const units = loadUnits(process.argv[2]); for (const problem of unitLabelProblems(process.argv[3].split(",").filter(Boolean), units, (process.env.CHANGED ?? "").split("\n").filter(Boolean))) console.log(problem);' "$HERE/units.ts" "$units_file" "${CI_MERGE_REQUEST_LABELS:-}")" || fail "the unit labels could not be checked"
+while IFS= read -r line; do [ -z "$line" ] || fail "$line"; done <<< "$unit_problems"
 
 filled() {
     printf '%s\n' "$description" | awk -v want="$1" '

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { withJsonVersion, withRelease } from '../apply-release.ts';
 import { bumpOf, bumped, entryOf, latestTag, optionsOf, release, releaseUnit, renderSection, report } from '../next-release.ts';
 import type { Get, MergeRequest } from '../next-release.ts';
-import { loadUnits } from '../units.ts';
+import { loadUnits, publishedPaths, unitLabelProblems } from '../units.ts';
 import type { UnitMode, Units } from '../units.ts';
 
 const mr = (iid: number, title: string, labels: readonly string[], extra: Partial<MergeRequest> = {}): MergeRequest =>
@@ -234,4 +234,17 @@ test('a unit with no tag reports first, a plugin with no tag is still an error, 
 test('a null-iid entry renders with no (!...)', () => {
     const section = renderSection('1.0.1', '2026-11-28', [{ iid: null, title: 'Depends on x 1.0.1', kind: 'changed', breaking: false }]);
     assert.equal(section, '### [1.0.1] — 2026-11-28\n\n#### Changed\n\n- Depends on x 1.0.1');
+});
+
+test('unit labels: a known unit and kind, one kind per unit, and a kind for every unit whose published files changed', () => {
+    const real = loadUnits();
+    assert.deepEqual(publishedPaths(real['session-ledger'] ?? { dir: '', needs: [] }), ['packages/session-ledger/src', 'packages/session-ledger/package.json', 'packages/session-ledger/README.md', 'packages/session-ledger/LICENSE']);
+    assert.deepEqual(unitLabelProblems(['changelog::fixed'], real, ['tab-recap/src/a.ts', 'packages/session-ledger/test/a.test.ts', 'packages/session-ledger-sqlite-x/src/a.ts']), []);
+    assert.deepEqual(unitLabelProblems(['changelog::session-ledger::fixed', 'changelog::session-ledger::breaking'], real, ['packages/session-ledger/src/a.ts']), []);
+    assert.match(unitLabelProblems([], real, ['packages/recap-view/README.md'])[0] ?? '', /^recap-view: .*packages\/recap-view\/src.*needs one of changelog::recap-view::added/);
+    assert.match(unitLabelProblems(['changelog::nope::fixed'], real, [])[0] ?? '', /not a unit/);
+    assert.match(unitLabelProblems(['changelog::recap-view::wat'], real, [])[0] ?? '', /not a kind/);
+    assert.match(unitLabelProblems(['changelog::recap-view::fixed', 'changelog::recap-view::added'], real, [])[0] ?? '', /one kind only/);
+    assert.match(unitLabelProblems(['changelog::recap-view::breaking'], real, [])[0] ?? '', /breaking needs one of/);
+    assert.equal(unitLabelProblems(['changelog::recap-view::fixed'], real, ['packages/session-ledger/src/a.ts']).length, 1);
 });
