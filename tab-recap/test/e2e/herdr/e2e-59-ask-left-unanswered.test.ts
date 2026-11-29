@@ -7,7 +7,7 @@ import { AskBookRepository } from '#src/adapters/db/ask-ledger.ts';
 import { openDatabase } from '#src/adapters/db/open.ts';
 import { ASK_KEEP_MS } from '#src/daemon/timing.ts';
 import type { AskBook } from '#src/ports/ask-ledger.ts';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
@@ -16,7 +16,7 @@ import { rid } from '../../fakes/ask-ledger.ts';
 
 const NOW = 5_000_000_000_000;
 const DAY = 24 * 60 * 60_000;
-const coordinator = must(parseToolName('coordinator'));
+const coordinator = must(toolName('coordinator'));
 
 describe('asks left unanswered while the daemon keeps running', () => {
     const fixture = scratch('tab-recap-e2e-asks-');

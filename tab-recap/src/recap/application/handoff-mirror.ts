@@ -4,11 +4,8 @@ import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import { handoff, HANDOFF_EVENTS, HANDOFF_STAGES } from '#src/protocol/exchanges/handoff.ts';
-import { failureStage, terminalStage } from '#src/protocol/exchange.ts';
-import { parseRequestId, parseWireText, refuse } from '#src/protocol/primitives.ts';
+import { answerWrite, failureStage, requestId, terminalStage, wireText, type TokenWrite } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
-import { answerWrite } from '#src/protocol/responder.ts';
-import type { TokenWrite } from '#src/protocol/tokens.ts';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
@@ -56,7 +53,7 @@ export interface HandoffMirrorDeps {
     readonly log: HandoffLog;
 }
 
-export const askKeyOf = (route: Route): AskKey => ({ exchange: HANDOFF_EXCHANGE, id: must(parseRequestId(route.id, 'token-safe')), pane: route.source });
+export const askKeyOf = (route: Route): AskKey => ({ exchange: HANDOFF_EXCHANGE, id: must(requestId(route.id, 'token-safe')), pane: route.source });
 
 const REPORT_BOUND_MS = 5_000;
 const HANDOFF_ANSWER_TTL = uncheckedMilliseconds(HANDOFF_ANSWER_TTL_MS);
@@ -113,8 +110,8 @@ export class HandoffMirror {
         if (this.deps.sharing() !== 'on') {
             return;
         }
-        const staged = parseWireText(stage);
-        const write = staged.kind === 'err' ? refuse(staged.error, 'TokenValue') : answerWrite(handoff, must(parseRequestId(route.id, 'token-safe')), staged.value);
+        const staged = wireText(stage);
+        const write = staged.kind === 'err' ? staged : answerWrite(handoff, must(requestId(route.id, 'token-safe')), staged.value);
         if (write.kind === 'ok') {
             this.report(route.source, write.value);
         }

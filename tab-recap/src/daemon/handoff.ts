@@ -12,7 +12,7 @@ import type { Workplaces } from '@stateforge-labs/session-ledger';
 import type { TranscriptRegistry } from '@stateforge-labs/session-ledger';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import type { HandoffAskRecord, RequestPort } from '#src/ports/requests.ts';
-import { requestId, type RequestId } from '#src/protocol/primitives.ts';
+import { requestId, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { HandoffFlow, unrendered, type HandoffRun } from '#src/recap/application/handoff-flow.ts';
 import { HandoffConfirmation } from '#src/recap/application/handoff-confirmation.ts';

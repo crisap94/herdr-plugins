@@ -1,4 +1,3 @@
-import { parseExchangeVersion } from './primitives.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { exchangeVersion, must } from '@stateforge-labs/herdr-sdk/pane-tokens';
 
-export const KINDS_VERSION = must(parseExchangeVersion(2));
+export const KINDS_VERSION = must(exchangeVersion(2));

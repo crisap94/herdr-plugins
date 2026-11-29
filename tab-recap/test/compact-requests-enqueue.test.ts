@@ -9,7 +9,7 @@ import { wireOf } from './fakes/wire-tokens.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 import type { AnsweredPane, CompactAsk } from '#src/ports/requests.ts';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
 import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
@@ -23,7 +23,7 @@ import { boardSeeded, seenLane } from '#test/support/seen.ts';
 const lane = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[lane.pane, lane]]) });
 const flush = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
-const coordinator = must(parseToolName('coordinator'));
+const coordinator = must(toolName('coordinator'));
 
 class CrashingLedger extends MemoryAskLedger {
     override withdraw(): void { }

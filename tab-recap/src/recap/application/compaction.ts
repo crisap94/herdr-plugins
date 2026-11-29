@@ -7,7 +7,7 @@ import type { CompactionFinish } from '#src/ports/compaction-records.ts';
 import type { CompactAsk } from '#src/ports/requests.ts';
 import { finalAnswerOf, parseAskId } from '#src/recap/domain/compact-request.ts';
 import { linkAsk } from './compaction-asks.ts';
-import { failureStage } from '#src/protocol/exchange.ts';
+import { answerStage, failureStage, type AnswerStage } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { COMPACT_EVENTS, COMPACT_FAILURES, COMPACT_STAGES, type CompactFailure } from '#src/protocol/exchanges/compact.ts';
 import { laneBusyRefusal, laneClosedRefusal, splitByClaim, type Asked, type Refusal } from './compaction-lanes.ts';
 import { LANE_CLOSED, type ClosePoint } from '#src/recap/domain/lane-closed.ts';
@@ -25,7 +25,6 @@ import { Trail } from './compaction-trail.ts';
 import type { HarnessKind, CompactionId, SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
-import { parseAnswerStage, type AnswerStage } from '#src/protocol/primitives.ts';
 import { must } from '@stateforge-labs/session-ledger';
 
 
@@ -102,7 +101,7 @@ export class Compactor {
         const [pane, agent] = [lane.pane, lane.agent];
         const { compaction } = this.deps.messages();
         this.deps.claims.join(pane, request);
-        this.answerOne(request, pane, must(parseAnswerStage(COMPACT_STAGES.queued)));
+        this.answerOne(request, pane, must(answerStage(COMPACT_STAGES.queued)));
         if (request.origin !== 'auto') {
             void this.tell(must(parseText(compaction.title(must(parseText(agent))))), must(parseText(compaction.joined(must(parseText(agent)), request.note === null ? 'absent' : 'present'))));
         }
@@ -123,7 +122,7 @@ export class Compactor {
             const id = this.deps.compactions.begin({ tab, pane, agent: lane.agent, stage: refusal.stage, at: this.deps.now(), why: textOf(refusal.why), origin, answer: request?.answer ?? null });
             linkAsk(this.deps.asks, request, pane, must(parseText(id)));
             if (refusal.closedAt === undefined) this.deps.events?.lane(pane, COMPACT_EVENTS.failed, textOf(`${id}:${refusal.why}`));
-            this.answer(request, pane, must(parseAnswerStage(failureStage(refusal.reason))));
+            this.answer(request, pane, must(answerStage(failureStage(refusal.reason))));
         } else {
             trail.end(refusal.stage, { why: refusal.why }, refusal.reason);
         }
@@ -156,7 +155,7 @@ export class Compactor {
     }
 
     private ended(request: CompactAsk, pane: SessionKey, id: CompactionId, end: CompactionFinish, reason: CompactFailure | null): void {
-        this.answer(request, pane, must(parseAnswerStage(finalAnswerOf(end.stage, reason))));
+        this.answer(request, pane, must(answerStage(finalAnswerOf(end.stage, reason))));
         if (end.why === textOf(LANE_CLOSED)) return;
         this.deps.events?.lane(pane, end.stage === 'compacted' ? COMPACT_EVENTS.done : COMPACT_EVENTS.failed, textOf(end.stage === 'compacted' ? id : `${id}:${end.why ?? end.stage}`));
     }
@@ -164,7 +163,7 @@ export class Compactor {
     private opened(lane: FollowedSession, tab: ScopeId, request: CompactAsk): Trail {
         const pane = lane.pane;
         const id = this.begun(request, { tab, pane, agent: lane.agent, stage: this.deps.brief.enabled() === 'present' ? 'briefing' : 'compacting', writer: this.deps.brief.job() });
-        this.answer(request, pane, must(parseAnswerStage(COMPACT_STAGES.running)));
+        this.answer(request, pane, must(answerStage(COMPACT_STAGES.running)));
         this.deps.events?.lane(pane, COMPACT_EVENTS.running, textOf(id));
         return new Trail(this.deps.compactions, id, () => this.deps.now(), (end, reason) => { this.ended(request, pane, id, end, reason); });
     }
@@ -228,11 +227,11 @@ export class Compactor {
         const { compaction } = this.deps.messages();
         const pane = request.pane === null || request.pane === '' ? null : request.pane;
         if (request.origin === 'auto' && pane !== null && this.deps.listsPane(pane) === 'absent') {
-            this.answer(request, pane, must(parseAnswerStage(failureStage(COMPACT_FAILURES.skipped))));
+            this.answer(request, pane, must(answerStage(failureStage(COMPACT_FAILURES.skipped))));
             this.deps.log(must(parseText(compaction.laneClosed(null, must(parseText(pane)), 'before-writer'))));
             return;
         }
-        if (pane !== null) this.answer(request, pane, must(parseAnswerStage(failureStage(COMPACT_FAILURES.noTarget))));
+        if (pane !== null) this.answer(request, pane, must(answerStage(failureStage(COMPACT_FAILURES.noTarget))));
         await this.tell(must(parseText(compaction.title(must(parseText(request.tab))))), must(parseText(compaction.nothing)));
     }
 
@@ -259,7 +258,7 @@ export class Compactor {
             await Promise.all(ready.map(({ lane, placement }) => this.compact(lane, tab, request, placement)));
         } catch (error) {
             for (const lane of owned) {
-                this.answer(request, lane.pane, must(parseAnswerStage(failureStage(COMPACT_FAILURES.error))));
+                this.answer(request, lane.pane, must(answerStage(failureStage(COMPACT_FAILURES.error))));
             }
             throw error;
         } finally {

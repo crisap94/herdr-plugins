@@ -1,12 +1,11 @@
 import type { AskEntry, AskIdentity, AskKey, AskBook, AskDraft, AskSighting, Requester } from '#src/ports/ask-ledger.ts';
-import { parseRequestId } from '#src/protocol/primitives.ts';
-import type { ExchangeName, RequestId } from '#src/protocol/primitives.ts';
+import { requestId, type ExchangeName, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 
-export const rid = (raw: string): RequestId => must(parseRequestId(raw, 'legacy-length'));
+export const rid = (raw: string): RequestId => must(requestId(raw, 'legacy-length'));
 
 const keyOf = (exchange: ExchangeName, requester: Requester, id: string): string => `${exchange}\u0000${requester}\u0000${id}`;
 

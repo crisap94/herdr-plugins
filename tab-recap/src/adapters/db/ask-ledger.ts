@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { and, asc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { parseAskEntry } from '#src/ports/ask-ledger.ts';
 import type { AskBook, AskDraft, AskEntry, AskIdentity, AskKey, AskSighting, Requester } from '#src/ports/ask-ledger.ts';
-import type { ExchangeName, RequestId } from '#src/protocol/primitives.ts';
+import { type ExchangeName, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { outcomeText } from '#src/recap/domain/ask-outcome.ts';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';

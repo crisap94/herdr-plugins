@@ -6,7 +6,7 @@ import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { EVENT_TOKEN, EVENT_TTL_MS, eventValue, seqOf } from '#src/recap/domain/event-token.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { WorkspaceTokenMap, WorkspaceTokenReporter } from '#src/ports/workspace-tokens.ts';
-import { parseTokenName, parseTokenValue } from '#src/protocol/primitives.ts';
+import { tokenName, tokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds, uncheckedTokenValue, type SessionKey, type WorkspaceId } from '#src/recap/domain/ids.ts';
 import { parseMilliseconds } from '@stateforge-labs/session-ledger';
@@ -30,7 +30,7 @@ type DaemonKind = 'daemon-started' | 'daemon-stopping';
 interface Counter { readonly base: Instant; readonly n: Count; readonly at: Instant }
 type Carried = { readonly target: 'pane'; readonly id: SessionKey } | { readonly target: 'workspace'; readonly id: WorkspaceId };
 const KEEP_MS = 3_600_000;
-const EVENT_NAME = must(parseTokenName(EVENT_TOKEN));
+const EVENT_NAME = must(tokenName(EVENT_TOKEN));
 const WORKSPACE_TTL = must(parseMilliseconds(EVENT_TTL_MS));
 const PANE_TTL = uncheckedMilliseconds(EVENT_TTL_MS);
 
@@ -92,7 +92,7 @@ export class EventStream implements LaneEvents {
 
     private async write(to: Carried, kind: EventKind, seq: Text, detail: Text | null): Promise<void> {
         const value = eventValue(seq, kind, detail);
-        const done = to.target === 'pane' ? await this.deps.tokens.report(to.id, new Map([[EVENT_NAME, uncheckedTokenValue(value)]]), PANE_TTL) : await this.deps.workspaces.reportWorkspace(to.id, new Map([[EVENT_NAME, must(parseTokenValue(value))]]), WORKSPACE_TTL);
+        const done = to.target === 'pane' ? await this.deps.tokens.report(to.id, new Map([[EVENT_NAME, uncheckedTokenValue(value)]]), PANE_TTL) : await this.deps.workspaces.reportWorkspace(to.id, new Map([[EVENT_NAME, must(tokenValue(value))]]), WORKSPACE_TTL);
         if (isUnknown(done)) {
             this.deps.log(textOf(`event ${kind} on ${to.id}: not written (${saying(done.why)})`));
         }

@@ -1,19 +1,12 @@
-import { CAPABILITY_TOKEN } from '#src/protocol/capability.ts';
+import { answerToken, buildRegistry, ownerTable, tokenName, type Exchange, type OwnerTable, type Registry, type TokenName } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import { CAPABILITY_TOKEN } from '#src/protocol/owner.ts';
 import { EXCHANGES } from '#src/protocol/exchanges/index.ts';
-import { answerToken } from '#src/protocol/exchange.ts';
-import type { Exchange } from '#src/protocol/exchange.ts';
-import { ownerTable } from '#src/protocol/owners.ts';
-import type { OwnerTable } from '#src/protocol/owners.ts';
-import { buildRegistry } from '#src/protocol/registry.ts';
-import type { Registry } from '#src/protocol/registry.ts';
-import { parseTokenName } from '#src/protocol/primitives.ts';
-import type { TokenName } from '#src/protocol/primitives.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { API_TOKEN, NEEDS_TOKEN, RECAP_TOKEN, SHARE_TOKEN } from './lane-token-names.ts';
 import { EVENT_TOKEN } from './event-token.ts';
 import { LEASE } from './typing-lease.ts';
 
-const FIXED_OWN_NAMES: readonly TokenName[] = [API_TOKEN, SHARE_TOKEN, RECAP_TOKEN, NEEDS_TOKEN, EVENT_TOKEN, LEASE].map((raw) => must(parseTokenName(raw)));
+const FIXED_OWN_NAMES: readonly TokenName[] = [API_TOKEN, SHARE_TOKEN, RECAP_TOKEN, NEEDS_TOKEN, EVENT_TOKEN, LEASE].map((raw) => must(tokenName(raw)));
 
 export const REGISTRY: Registry = must(buildRegistry(EXCHANGES, [...FIXED_OWN_NAMES, CAPABILITY_TOKEN]));
 

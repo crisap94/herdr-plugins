@@ -6,7 +6,7 @@ import { HandoffQueueRepository } from '#src/adapters/db/handoff-queue.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { AskDraft } from '#src/ports/ask-ledger.ts';
 import type { HandoffAsk } from '#src/ports/requests.ts';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
@@ -14,7 +14,7 @@ import { parseText } from '@stateforge-labs/session-ledger';
 import { memoryStore } from './db/support.ts';
 import { rid } from './fakes/ask-ledger.ts';
 
-const ask: AskDraft = { exchange: HANDOFF_EXCHANGE, requester: must(parseToolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: null };
+const ask: AskDraft = { exchange: HANDOFF_EXCHANGE, requester: must(toolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: null };
 
 const request: HandoffAsk = { tab: tabId('w1:t1'), pane: paneId('w1:p1'), toPane: paneId('w1:p2'), note: null, refresh: 'as-is', source: { kind: 'live' }, answer: must(parseText('h1')) };
 

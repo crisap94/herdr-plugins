@@ -17,7 +17,7 @@ import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
 import type { Milliseconds } from '@stateforge-labs/session-ledger';
 import type { Shape } from '#src/recap/domain/board.ts';
 import { causeOf } from '@stateforge-labs/session-ledger';
-import { parseTokenName, type TokenName } from '#src/protocol/primitives.ts';
+import { tokenName, type TokenName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { EVENT_TOKEN } from '#src/recap/domain/event-token.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { unknown, exitCodeOf } from '@stateforge-labs/session-ledger';
@@ -37,7 +37,7 @@ export const COLUMN_ENTRYPOINT = 'column';
 export const SETUP_ENTRYPOINT = 'setup';
 
 const MODAL_SIZE = '96%';
-const WORKSPACE_WRITABLE: readonly TokenName[] = [must(parseTokenName(EVENT_TOKEN))];
+const WORKSPACE_WRITABLE: readonly TokenName[] = [must(tokenName(EVENT_TOKEN))];
 const RESIZE = must(parseText('resize'));
 const CLOSE = must(parseText('close'));
 

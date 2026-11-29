@@ -1,7 +1,7 @@
 import { AsyncQueue } from '#src/recap/application/async-queue.ts';
 import { parseCount } from '@stateforge-labs/session-ledger';
 import { instant, type Instant, type Milliseconds } from '@stateforge-labs/session-ledger';
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
 import type { Count } from '@stateforge-labs/session-ledger';

@@ -1,4 +1,4 @@
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { WorkspaceId } from '#src/recap/domain/ids.ts';
 import type { Milliseconds } from '@stateforge-labs/session-ledger';
 import type { Unknown } from '@stateforge-labs/session-ledger';

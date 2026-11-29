@@ -10,7 +10,7 @@ import { paneId } from '#test/support/ids.ts';
 import type { AskEntry, AskDraft } from '#src/ports/ask-ledger.ts';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
 import type { HandoffId } from '#src/recap/domain/ids.ts';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { HandoffExchangeResponder, withdrawAsked, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
 import type { HandoffOffer } from '#src/recap/domain/handoff-ask.ts';
@@ -25,7 +25,7 @@ import { boardSeeded, seenLane } from '#test/support/seen.ts';
 
 const HID = handoffIdOf(new Uint8Array(16).fill(7));
 
-const ask = (held: HandoffId | null): AskEntry => ({ exchange: HANDOFF_EXCHANGE, requester: must(parseToolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: held === null ? null : textOf(held), outcome: null });
+const ask = (held: HandoffId | null): AskEntry => ({ exchange: HANDOFF_EXCHANGE, requester: must(toolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: held === null ? null : textOf(held), outcome: null });
 
 const lanes = ['w1:p1', 'w1:p2', 'w2:p7'].map((pane) => laneFrom(seenLane({ paneId: pane, tabId: pane.replace(':p', ':t'), workspaceId: pane.split(':')[0] ?? '', agent: 'claude', status: 'idle' })));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map(lanes.map((lane) => [lane.pane, lane])) });

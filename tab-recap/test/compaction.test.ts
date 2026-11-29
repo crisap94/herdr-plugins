@@ -31,7 +31,7 @@ import { stageOf } from './fakes/wire-tokens.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Board } from '#src/recap/domain/board.ts';
-import { parseToolName, type AnswerStage, type RequestId } from '#src/protocol/primitives.ts';
+import { toolName, type AnswerStage, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { countOf } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -258,7 +258,7 @@ test('a request that joins a running compaction is settled in the ask ledger whe
     const handler = new CompactRequestQueue({
         enabled: (): Presence => 'present', board: (): Board => emptyBoard(), requests: { requestCompact: (): void => undefined }, asks, tokens: new RecordingTokens(), now: (): Instant => instant(NOW), log: (): void => undefined,
     });
-    asks.record({ exchange: COMPACT_EXCHANGE, requester: must(parseToolName('coordinator')), id: rid('r1'), pane: paneId('w1:p1'), at: instant(NOW), ref: null });
+    asks.record({ exchange: COMPACT_EXCHANGE, requester: must(toolName('coordinator')), id: rid('r1'), pane: paneId('w1:p1'), at: instant(NOW), ref: null });
     const compaction = flow({ ...world, answerTo: (id, pane, stage): void => { handler.answer(id, pane, stageOf(stage)); } }, 'focused', 'w1:p1', { documents: [], answer: 'Keep the schema.', covered: true }, [[compacted]]);
     await Promise.all([
         compaction.run({ tab: tabId('w1:t1'), pane: paneId('w1:p1'), note: null, origin: 'auto' }),

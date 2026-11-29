@@ -8,7 +8,7 @@ import { PROTOCOL } from '@stateforge-labs/herdr-sdk';
 import { resetHerdrClients } from '#src/adapters/herdr/client.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { notesOf } from '#src/recap/domain/coordination.ts';
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { paneId } from '#test/support/ids.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 

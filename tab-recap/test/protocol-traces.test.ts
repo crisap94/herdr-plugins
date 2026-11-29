@@ -1,11 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { observe, request } from '#src/protocol/requester.ts';
-import type { AnswerState } from '#src/protocol/requester.ts';
-import type { Taken } from '#src/protocol/responder.ts';
-import { parseRequestId } from '#src/protocol/primitives.ts';
-import type { ExchangeName, RequestId, ToolName } from '#src/protocol/primitives.ts';
-import type { Registry } from '#src/protocol/registry.ts';
+import { observe, request, requestId, type AnswerState, type ExchangeName, type Registry, type RequestId, type Taken, type ToolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { answer, handoffLike, parsedOf, registryOf, take, toolOf, unwrap } from './fakes/protocol-exchanges.ts';
 import type { SeenCheck } from './fakes/protocol-exchanges.ts';
 import { FakeTokenMap } from './fakes/token-map.ts';
@@ -16,7 +11,7 @@ const requestToken = 'handoff-req-alpha';
 
 const answerToken = 'tab-recap-handoff';
 
-const idOf = (raw: string): RequestId => unwrap(parseRequestId(raw, 'token-safe'));
+const idOf = (raw: string): RequestId => unwrap(requestId(raw, 'token-safe'));
 
 const ask = (map: FakeTokenMap, raw: string): void => {
     map.apply(unwrap(request(handoffLike, toolOf('alpha'), parsedOf(handoffLike, raw))));

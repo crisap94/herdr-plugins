@@ -1,6 +1,6 @@
 import type { Store } from '#src/adapters/db/database.ts';
 import type { FleetPaneTokens } from '#src/ports/fleet-source.ts';
-import { parseWireText, type WireText } from '#src/protocol/primitives.ts';
+import { wireText, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { CompactRequestQueue } from '#src/recap/application/compact-requests.ts';
 import { notesOf } from '#src/recap/domain/coordination.ts';
 import type { SessionKey } from '#src/recap/domain/ids.ts';
@@ -45,8 +45,8 @@ export function wireWorktrees(store: Store, log: (line: Text) => void): Worktree
 const wireMap = (tokens: FleetPaneTokens): ReadonlyMap<WireText, WireText> => {
     const wire = new Map<WireText, WireText>();
     for (const [name, raw] of tokens) {
-        const key = parseWireText(name);
-        const value = parseWireText(raw);
+        const key = wireText(name);
+        const value = wireText(raw);
         if (key.kind === 'ok' && value.kind === 'ok') {
             wire.set(key.value, value.value);
         }

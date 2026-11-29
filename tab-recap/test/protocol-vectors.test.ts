@@ -4,18 +4,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXCHANGES } from '../src/protocol/exchanges/index.ts';
-import type { Exchange } from '../src/protocol/exchange.ts';
+import { answerToken, answerValue, badIdValue, buildRegistry, idTextOf, observe, parseRequest, requestId, serializeRequest, tokenValue, type Exchange, type IdGrammar, type Refusal, type Registry, type RequestFields, type RequestId, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { stageOf } from './fakes/wire-tokens.ts';
-import { answerToken, answerValue, badIdValue, parseRequest, serializeRequest } from '../src/protocol/exchange.ts';
-import { buildRegistry } from '../src/protocol/registry.ts';
-import type { Registry } from '../src/protocol/registry.ts';
-import { observe } from '../src/protocol/requester.ts';
 import { answer, take } from './fakes/protocol-exchanges.ts';
 import type { SeenCheck } from './fakes/protocol-exchanges.ts';
-import { idGrammarOf } from '../src/protocol/codec.ts';
-import type { ParsedValue } from '../src/protocol/codec.ts';
-import { parseIdText, parseRequestId, parseTokenValue } from '../src/protocol/primitives.ts';
-import type { Refusal, RequestId, TokenValue } from '../src/protocol/primitives.ts';
 import type { Result } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { snapshotOf } from './fakes/token-map.ts';
@@ -39,7 +31,7 @@ type Vector = {
     readonly answerToken: string;
     readonly timing: Readonly<Record<string, number>>;
     readonly requests: readonly { readonly raw: string; readonly expect: unknown }[];
-    readonly serializes: readonly { readonly value: ParsedValue; readonly expect: unknown }[];
+    readonly serializes: readonly { readonly value: RequestFields; readonly expect: unknown }[];
     readonly answers: readonly { readonly id: string; readonly stage: string; readonly expect: unknown }[];
     readonly badIds: readonly { readonly rawId: string; readonly expect: string }[];
     readonly traces: readonly Trace[];
@@ -56,7 +48,7 @@ const loadVector = (exchange: Exchange): Vector =>
 
 const refusedOf = (error: Refusal): Refused => ({ kind: 'refused', reason: error.reason, subject: error.subject });
 
-const parsedOf = (result: Result<ParsedValue, Refusal>): unknown =>
+const parsedOf = (result: Result<RequestFields, Refusal>): unknown =>
     result.kind === 'ok' ? { kind: 'parsed', id: result.value.id, note: result.value.note ?? null } : refusedOf(result.error);
 
 const valueOf = (result: Result<TokenValue, Refusal>): unknown =>
@@ -85,7 +77,15 @@ const takeStep = (replay: Replay, trace: Trace, expect: TakeExpect): void => {
     }
 };
 
-const requestIdOf = (exchange: Exchange, raw: string): RequestId => must(parseRequestId(raw, must(idGrammarOf(exchange.request))));
+const idGrammarOf = (exchange: Exchange): IdGrammar => {
+    const first = exchange.request[0];
+    if (first?.kind !== 'id') {
+        throw new Error(`${exchange.name} has no id field`);
+    }
+    return first.grammar;
+};
+
+const requestIdOf = (exchange: Exchange, raw: string): RequestId => must(requestId(raw, idGrammarOf(exchange)));
 
 const observeStep = (exchange: Exchange, replay: Replay, trace: Trace, step: { readonly id: string; readonly expect: unknown }): void => {
     const observed = observe(exchange, snapshotOf(replay.tokens), requestIdOf(exchange, step.id));
@@ -125,7 +125,7 @@ for (const exchange of EXCHANGES) {
 
     test(`${exchange.name}: request values parse as published`, () => {
         for (const item of vector.requests) {
-            assert.deepEqual(parsedOf(parseRequest(exchange, must(parseTokenValue(item.raw)))), item.expect, JSON.stringify(item.raw));
+            assert.deepEqual(parsedOf(parseRequest(exchange, must(tokenValue(item.raw)))), item.expect, JSON.stringify(item.raw));
         }
     });
 
@@ -137,13 +137,13 @@ for (const exchange of EXCHANGES) {
 
     test(`${exchange.name}: answers are id and stage, cut and refused as published`, () => {
         for (const item of vector.answers) {
-            assert.deepEqual(valueOf(answerValue(exchange, parseIdText(item.id), stageOf(item.stage))), item.expect, JSON.stringify(item));
+            assert.deepEqual(valueOf(answerValue(exchange, idTextOf(item.id), stageOf(item.stage))), item.expect, JSON.stringify(item));
         }
     });
 
     test(`${exchange.name}: bad ids are answered as published`, () => {
         for (const item of vector.badIds) {
-            assert.equal(badIdValue(parseIdText(item.rawId)), item.expect, JSON.stringify(item.rawId));
+            assert.equal(badIdValue(idTextOf(item.rawId)), item.expect, JSON.stringify(item.rawId));
         }
     });
 

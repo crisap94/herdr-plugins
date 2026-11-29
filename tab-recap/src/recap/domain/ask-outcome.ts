@@ -1,5 +1,6 @@
 import { EXCHANGES } from '#src/protocol/exchanges/index.ts';
-import { failureStage, isFailureStage, type FailureStage } from '#src/protocol/exchange.ts';
+import type { ReasonWord } from '#src/protocol/reasons.ts';
+import { failureStage, isFailureStage, type FailureStage } from '@stateforge-labs/herdr-sdk/pane-tokens';
 
 const PLAIN_OUTCOMES = ['done', 'settled', 'off', 'interrupted'] as const;
 
@@ -32,6 +33,6 @@ export function parseAskOutcome(text: unknown): AskOutcome | null {
 
 export const outcomeOf = parseAskOutcome;
 
-export type OutcomeText = FailureStage | PlainAskOutcome['kind'];
+export type OutcomeText = FailureStage<ReasonWord> | PlainAskOutcome['kind'];
 
 export function outcomeText(outcome: AskOutcome): OutcomeText { return outcome.kind === 'failed' ? failureStage(outcome.reason) : outcome.kind; }

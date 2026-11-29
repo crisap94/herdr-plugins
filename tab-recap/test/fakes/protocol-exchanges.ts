@@ -1,16 +1,7 @@
-import { buildRegistry } from '#src/protocol/registry.ts';
+import { answerStage, answerWrite, buildRegistry, capabilityValueTyped, defineExchange, exchangeName, exchangeVersion, fieldName, flagText, requestPrefix, takeRequests, timingMs, timingName, tokenName, toolName, wireText, type Exchange, type ExchangeName, type ExchangeVersion, type OptIn, type Refusal, type Registry, type RequestFields, type RequestId, type Taking, type TokenMap, type TokenName, type TokenValue, type TokenWrite, type ToolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import { CAPABILITY_TOKEN, OWNER } from '#src/protocol/owner.ts';
 import { wireOf } from './wire-tokens.ts';
-import type { Registry } from '#src/protocol/registry.ts';
-import { defineExchange, parseRequest } from '#src/protocol/exchange.ts';
-import type { Exchange } from '#src/protocol/exchange.ts';
-import { CAPABILITY_TOKEN, capabilityValueTyped } from '#src/protocol/capability.ts';
-import { answerWrite, takeRequests } from '#src/protocol/responder.ts';
-import type { Taking } from '#src/protocol/responder.ts';
-import type { TokenMap, TokenWrite } from '#src/protocol/tokens.ts';
-import { parseAnswerStage, parseExchangeName, parseExchangeVersion, parseFieldName, parseFlagText, parseRequestPrefix, parseTimingMs, parseTimingName, parseTokenName, parseToolName, parseTokenValue, parseWireText, refuse } from '#src/protocol/primitives.ts';
-import type { ExchangeName, ExchangeVersion, OptIn, Refusal, RequestId, TokenName, TokenValue, ToolName } from '#src/protocol/primitives.ts';
 import type { Result } from '@stateforge-labs/session-ledger';
-import type { ParsedValue } from '#src/protocol/codec.ts';
 
 export function unwrap<T, E>(result: Result<T, E>): T {
     if (result.kind === 'err') {
@@ -26,51 +17,59 @@ export function take(registry: Registry, tokens: TokenMap, seen: SeenCheck): Tak
 }
 
 export function answer(exchange: Exchange, id: RequestId, stage: string): Result<TokenWrite, Refusal> {
-    const text = parseWireText(stage);
-    return text.kind === 'err' ? refuse(text.error, 'TokenValue') : answerWrite(exchange, id, text.value);
+    const text = wireText(stage);
+    return text.kind === 'err' ? text : answerWrite(exchange, id, text.value);
 }
 
 export function capabilityValue(exchanges: readonly Exchange[], kindsVersion: ExchangeVersion, isOn: (setting: OptIn) => boolean = () => true): Result<TokenValue, Refusal> {
     return capabilityValueTyped(exchanges, kindsVersion, (setting) => (isOn(setting) ? 'on' : 'off'));
 }
 
-export const nameOf = (raw: string): TokenName => unwrap(parseTokenName(raw));
+export const nameOf = (raw: string): TokenName => unwrap(tokenName(raw));
 
-export const toolOf = (raw: string): ToolName => unwrap(parseToolName(raw));
+export const toolOf = (raw: string): ToolName => unwrap(toolName(raw));
 
-export const parsedOf = (exchange: Exchange, raw: string): ParsedValue => unwrap(parseRequest(exchange, unwrap(parseTokenValue(raw))));
+export const parsedOf = (exchange: Exchange, raw: string): RequestFields => {
+    const taken = take(registryOf([exchange]), { [`${exchange.requestPrefix}probe`]: raw }, () => false).taken[0];
+    if (taken === undefined) {
+        throw new Error(`refused: ${raw}`);
+    }
+    return taken.value;
+};
 
 export const compactLike: Exchange = defineExchange({
-    name: unwrap(parseExchangeName('compact')),
-    version: unwrap(parseExchangeVersion(1)),
-    requestPrefix: unwrap(parseRequestPrefix('compact-req-')),
+    owner: OWNER,
+    name: unwrap(exchangeName('compact')),
+    version: unwrap(exchangeVersion(1)),
+    requestPrefix: unwrap(requestPrefix('compact-req-')),
     request: [
         { kind: 'id', grammar: 'legacy-length' },
-        { kind: 'rest', name: unwrap(parseFieldName('note')), presence: 'optional', maxChars: null },
+        { kind: 'rest', name: unwrap(fieldName('note')), optional: true, maxChars: null },
     ],
-    answerStages: ['queued', 'running', 'done'].map((stage) => unwrap(parseAnswerStage(stage))),
+    answerStages: ['queued', 'running', 'done'].map((stage) => unwrap(answerStage(stage))),
     failureReasons: ['bad-id', 'interrupted', 'error'],
     events: [],
     optIn: null,
     timing: {},
-    answerFit: 'truncate',
+    truncatesAnswer: true,
 });
 
 export const handoffLike: Exchange = defineExchange({
-    name: unwrap(parseExchangeName('handoff')),
-    version: unwrap(parseExchangeVersion(1)),
-    requestPrefix: unwrap(parseRequestPrefix('handoff-req-')),
+    owner: OWNER,
+    name: unwrap(exchangeName('handoff')),
+    version: unwrap(exchangeVersion(1)),
+    requestPrefix: unwrap(requestPrefix('handoff-req-')),
     request: [
         { kind: 'id', grammar: 'token-safe' },
-        { kind: 'word', name: unwrap(parseFieldName('target')), presence: 'required' },
-        { kind: 'flag', name: unwrap(parseFieldName('urgent')), text: unwrap(parseFlagText('urgent')) },
+        { kind: 'word', name: unwrap(fieldName('target')), optional: false },
+        { kind: 'flag', name: unwrap(fieldName('urgent')), text: unwrap(flagText('urgent')) },
     ],
-    answerStages: ['queued', 'running', 'done'].map((stage) => unwrap(parseAnswerStage(stage))),
+    answerStages: ['queued', 'running', 'done'].map((stage) => unwrap(answerStage(stage))),
     failureReasons: ['bad-id', 'interrupted', 'error'],
     events: [],
     optIn: null,
-    timing: { [unwrap(parseTimingName('deadline-ms'))]: unwrap(parseTimingMs(60000)) },
-    answerFit: 'whole',
+    timing: { [unwrap(timingName('deadline-ms'))]: unwrap(timingMs(60000)) },
+    truncatesAnswer: false,
 });
 
 export const registryOf = (exchanges: readonly Exchange[]): Registry => unwrap(buildRegistry(exchanges, [CAPABILITY_TOKEN]));

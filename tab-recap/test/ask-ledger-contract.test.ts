@@ -7,7 +7,7 @@ import { IN_MEMORY } from '@stateforge-labs/session-ledger-sqlite/unstable/conne
 import { openDatabase } from '#src/adapters/db/open.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import type { AskBook } from '#src/ports/ask-ledger.ts';
-import { parseExchangeName, parseToolName } from '#src/protocol/primitives.ts';
+import { exchangeName, toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
@@ -22,9 +22,9 @@ const sqlite = (): AskBook => {
 
 const implementations: readonly (readonly [string, () => AskBook])[] = [['SQLite', sqlite], ['in-memory double', (): AskBook => new MemoryAskLedger()]];
 
-const coordinator = must(parseToolName('coordinator'));
-const reviewer = must(parseToolName('reviewer'));
-const handoff = must(parseExchangeName('handoff'));
+const coordinator = must(toolName('coordinator'));
+const reviewer = must(toolName('reviewer'));
+const handoff = must(exchangeName('handoff'));
 const DONE: AskOutcome = { kind: 'done' };
 
 for (const [name, make] of implementations) {

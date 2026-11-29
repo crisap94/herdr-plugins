@@ -10,12 +10,8 @@ import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import { must } from '@stateforge-labs/session-ledger';
-import { failureStage, isFailureStage } from '#src/protocol/exchange.ts';
+import { answerWrite, failureStage, isFailureStage, takeRequests, wireText, type Refused, type RequestId, type TokenWrite, type ToolName, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { compact, COMPACT_FAILURES, COMPACT_STAGES } from '#src/protocol/exchanges/compact.ts';
-import { parseWireText, type RequestId, type ToolName, type WireText } from '#src/protocol/primitives.ts';
-import { answerWrite, takeRequests } from '#src/protocol/responder.ts';
-import type { Refused } from '#src/protocol/responder.ts';
-import type { TokenWrite } from '#src/protocol/tokens.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
@@ -113,7 +109,7 @@ export class CompactRequestQueue {
         const lane = this.deps.board().lanes.get(pane);
         if (lane === undefined) {
             this.remember(incoming);
-            this.finish(id, pane, must(parseWireText(failureStage(COMPACT_FAILURES.notALane))));
+            this.finish(id, pane, must(wireText(failureStage(COMPACT_FAILURES.notALane))));
             return;
         }
         this.remember(incoming);
@@ -124,7 +120,7 @@ export class CompactRequestQueue {
             this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (${error instanceof Error ? error.message : String(error)})`)));
             return;
         }
-        this.finish(id, pane, must(parseWireText(COMPACT_STAGES.queued)));
+        this.finish(id, pane, must(wireText(COMPACT_STAGES.queued)));
     }
 
     private finish(id: RequestId, pane: SessionKey, stage: WireText): void {
