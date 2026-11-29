@@ -314,6 +314,7 @@ publish:dry-run:
         - "packages/*/src/**/*"
         - "packages/*/package.json"
         - "packages/*/README.md"
+        - "packages/*/LICENSE"
         - ci/pack-unit.ts
         - "ci/pack/**/*"
         - ci/publish-smoke.sh
