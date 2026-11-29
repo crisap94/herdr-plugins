@@ -72,9 +72,9 @@ helpers, the domain, the ports, i18n and the plug adapters (db, git, transcripts
 tab-recap's `gates/run.sh lint` and `gates/run.sh test` scan only `tab-recap/`, and the repository's CI runs them only there (this folder has its own `claude-code` job): oxlint, the
 domain-types ratchet, the module graph, the lane map and the engine manifest do not cover this folder (listed in its README).
 
-The core has four files: `payload.ts` (a hook payload to a host event or a typed refusal), `compose.ts` (the plugs: tab-recap's
-SQLite store opened and migrated at `<state>/ledger.db`, the Claude transcript reader rooted at the grandparent of
-`transcript_path`, `RecapWriter` over the claude `LibraryHarness` with every run's environment carrying
+The core has four files: `payload.ts` (a hook payload to a host event or a typed refusal), `compose.ts` (the plugs: the SQLite
+store opened and migrated at `<state>/ledger.db`, the Claude transcript reader rooted at the grandparent of
+`transcript_path`, the Claude writer of `claude-writer.ts` on the harness runtime with every run's environment carrying
 `SESSION_LEDGER_WRITER=1`, the real git repo lookup the daemon uses, the clock, the language read like tab-recap's),
 `lock.ts` (a per-session lock file created exclusively, stolen from a dead or overlong holder, and a dirty marker) and
 `runner.ts` (lock or mark dirty, settle, `engine.refresh`, rerun while dirty up to 3 rounds, release, errors to a log file).
@@ -160,7 +160,7 @@ The engine moved to `packages/session-ledger` with a contract facade, and the le
 `FollowedSession` are gone. The host follows:
 
 - It imports the engine through `@stateforge-labs/session-ledger` only (`createEngine`, contract types, the `parse*` helpers) and
-  reuses `agent-sdk-session-ledger` for the SQLite store (`openLedgerStore`) and the Claude reader (`claudeReader`).
+  keeps the SQLite store (`openLedgerStore`) and the Claude reader (`claudeReader`) under `src/ledger/`.
 - A restore is `Engine.compacted(scope, key)`: `settings.restoreText` renders the facts and `settings.restoreBytes` holds the
   9,000-byte fit that keeps the context under the hook cap.
 - The hook and the read commands open a `reading` engine: the records are sealed, no transcript reader is given and the writer
@@ -168,7 +168,7 @@ The engine moved to `packages/session-ledger` with a contract facade, and the le
   `line` and the `PreCompact` line are read through the recap's tasks, as `compacted` does, because `history(scope, key)` is
   keyed by the task key.
 - The runner follows the session in its own engine, then refreshes the scope.
-- Boundary: `host-facade-boundary` allows only `node:`, the root export and agent-sdk in `src/`. `src/plugs.ts` holds the
-  remaining tab-recap imports (the Claude writer, the git workplaces, the two renderers, the language helper) under
-  `host-plugs-boundary`, a closed list. The exception ends when the engine exports a writer and the renderers.
+- Boundary: `host-facade-boundary` allows only `node:`, the root exports of the engine, its sqlite store, recap-view and
+  workplaces-git, and the runtime, claude, jsonl and text entries of harness-adapters in `src/`. No file of `src/` names tab-recap;
+  the Claude writer is `src/claude-writer.ts`.
 

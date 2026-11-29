@@ -2,9 +2,8 @@
 
 The second host of the session-ledger engine. A Claude Code session that runs outside herdr gets a ledger kept for it, driven by
 Claude Code hooks, and gets its facts back after a compaction. It reaches the engine only through the session-ledger facade
-(`@stateforge-labs/session-ledger`: `createEngine`, `Engine`), and it reuses the store and the Claude transcript reader of
-`agent-sdk-session-ledger`. Its one file that names tab-recap is `src/plugs.ts`: the recap writer over the claude harness, the
-git workplaces, the restore and brief renderers and the language setting.
+(`@stateforge-labs/session-ledger`: `createEngine`, `Engine`), keeps its own SQLite ledger and Claude transcript reader under
+`src/ledger/`, and builds its own Claude writer on the harness runtime. It names no tab-recap file.
 
 Status: experimental, ported onto the typed engine API. The change is `openspec/changes/claude-code-host`. It is a Claude Code plugin named
 `session-ledger`, with the hooks, the launcher and a terminal command for the human. It has not been run against a real Claude
@@ -18,7 +17,7 @@ Code session (see "Not checked live"). Nothing here is installed or enabled anyw
 | `PostCompact` (async) | the same: the transcript reader finds the compaction boundary |
 | `SessionStart` with `compact` or `resume` | puts the session's open facts back into the context, as first-person notes that name no tool (`additionalContext`) |
 | `SessionStart` with `startup`, `clear` or `fork` | nothing (the matcher does not even start it) |
-| `PreCompact` | nothing, unless `SESSION_LEDGER_PRECOMPACT=on`: then one line of instructions for the compaction, built from the open facts by tab-recap's compaction template, with no model call |
+| `PreCompact` | nothing, unless `SESSION_LEDGER_PRECOMPACT=on`: then one line of instructions for the compaction, built from the open facts by recap-view's `guidanceOf`, with no model call |
 
 The model never hears about the plugin. The restore text is first person and names no tool, plugin, recap, tab or ledger. There
 is no tool, skill or slash command for the model. The human's command is not in the plugin's `bin/` folder, because Claude Code
@@ -27,7 +26,7 @@ puts that folder on the Bash tool's `PATH`.
 ## Try it locally
 
 ```bash
-cd ../tab-recap && bun install --frozen-lockfile        # the engine's dependencies, once
+bun install --frozen-lockfile                            # the workspace dependencies, once, at the repo root
 claude --plugin-dir <repo>/claude-code                    # an interactive session with the hooks loaded
 <repo>/claude-code/scripts/session-ledger show            # in the same folder, after a turn: the ledger, read-only
 ```
@@ -56,12 +55,11 @@ rerun. Restores, `PreCompact`, `show` and `line` read the ledger and make no mod
 | Question | Answer |
 | --- | --- |
 | Language and runtime | TypeScript on Bun (>= 1.4.4, as tab-recap), no build step |
-| How it reaches the engine | the root export of `@stateforge-labs/session-ledger` and `agent-sdk-session-ledger` (workspace packages, declared in `package.json`). No relative path climbs out of this folder from `src/`, except in `src/plugs.ts` |
-| The one exception | `src/plugs.ts` imports a closed list of tab-recap files: the Claude writer (`RecapWriter` over `LibraryHarnessPort`), `GitLaneRepo`, `restoreContentOf` and `fitRestore`, `clean` and `guidanceOf`, `sectionsOfOpen`, the language helper and the effort and byte budget helpers. The engine does not export a contract writer or the renderers yet; when it does, the file shrinks to nothing |
-| Type check | `bash gates/run.sh typecheck` (`bun run typecheck`): `tsgo` over `tsconfig.json` with the strict flags of `agent-sdk` |
-| Tests | `bash gates/run.sh test` (`bun run test`): `bun test --isolate test/`, `node:test` style, over fixture payloads and scratch folders only, with the fake writer of tab-recap's tests; no real `claude`, model or herdr |
-| House rules | `bash gates/run.sh lint` (`bun run lint`) runs the boundary rules in `rules/` (`host-facade-boundary` on `src` except `plugs.ts`, `host-plugs-boundary` on `plugs.ts` with its closed list, `host-test-boundary` on `test`), each of which must bite its bad probe and pass its good one, and tab-recap's rules `recap-no-comments`, `recap-vocabulary`, `recap-no-suppression`, `recap-sqlite-readonly`, `recap-write-transactions`, `recap-no-drizzle-transaction` and `recap-never-types` over `src` and `test` |
-| Everything | `bash gates/run.sh lint`, `test` and `typecheck`. CI runs them in the `unit:claude-code` job of `.gitlab-ci.yml`, and `tab-recap/gates/run.sh test` runs this folder's tests after agent-sdk's |
+| How it reaches the engine | the root exports of `@stateforge-labs/session-ledger`, `@stateforge-labs/session-ledger-sqlite`, `@stateforge-labs/recap-view` and `@stateforge-labs/workplaces-git`, and the `/runtime`, `/claude`, `/jsonl` and `/text` entries of `@stateforge-labs/harness-adapters` (declared in `package.json`). No relative path climbs out of this folder from `src/` or `test/` |
+| Type check | `bash gates/run.sh typecheck` (`bun run typecheck`): `tsgo` over `tsconfig.json` with the strict flags of the packages |
+| Tests | `bash gates/run.sh test` (`bun run test`): `bun test --isolate test/`, `node:test` style, over fixture payloads and scratch folders only, with the golden writer of the engine's test kit; no real `claude`, model or herdr |
+| House rules | `bash gates/run.sh lint` (`bun run lint`) runs the boundary rules in `rules/` (`host-facade-boundary` on `src`, `host-test-boundary` on `test`), each of which must bite its bad probe and pass its good one, and tab-recap's rules `recap-no-comments`, `recap-vocabulary`, `recap-no-suppression`, `recap-sqlite-readonly`, `recap-write-transactions`, `recap-no-drizzle-transaction` and `recap-never-types` over `src` and `test` |
+| Everything | `bash gates/run.sh lint`, `test` and `typecheck`. CI runs them in the `unit:claude-code` job of `.gitlab-ci.yml`, and `tab-recap/gates/run.sh test` runs this folder's tests |
 
 **Not covered here.** oxlint, the domain-types ratchet and the dependency-cruiser module graph run for tab-recap and the packages,
 not for this folder. The rules above are the ones applied, and they check direct imports only.
@@ -113,21 +111,23 @@ removes `CLAUDE_CODE_ENTRYPOINT` from their environment, and they carry the mark
 | File | Does |
 | --- | --- |
 | `src/payload.ts` | `parsePayload(text)`: a Claude Code hook payload (JSON on stdin) to a host event: `session`, `records` (`transcript_path`), `cwd`, `name` (`hook_event_name`), and `source` (SessionStart), `trigger` and `instructions` (PreCompact), `trigger` and `compactText` (PostCompact), `lastMessage` (Stop). Malformed input, a non-object, an unknown event, a missing or wrong field give a typed refusal, never a throw |
-| `src/compose.ts` | the engine for this host through the facade `createEngine`: the store (`openLedgerStore` of agent-sdk at `<state>/ledger.db`, which creates and migrates it for the runner and only reads it, never creating, migrating or backing it up, for a `reading` engine), the Claude transcript reader (`claudeReader`, rooted at the grandparent of `transcript_path`), the writer, the clock, the ids, the workplaces and the language, all plugs in `HostPlugs`. A `reading` engine seals the records (no run is written), has no transcript reader and a writer that refuses, so `compacted` never calls a model in a hook |
-| `src/plugs.ts` | the tab-recap side: `claudeWriter` (the marked runtime, the policy acknowledgement), `languageOf`, `gitWorkplaces`, `restoreText` and `restoreBytes` (the 9,000-byte fit as the engine's `settings.restoreText` and `settings.restoreBytes`), `briefOf` (the `PreCompact` line) |
+| `src/compose.ts` | the engine for this host through the facade `createEngine`: the store (`openLedgerStore` of `src/ledger/store` at `<state>/ledger.db`, which creates and migrates it for the runner and only reads it, never creating, migrating or backing it up, for a `reading` engine), the Claude transcript reader (`claudeReader`, rooted at the grandparent of `transcript_path`), the writer, the clock, the ids, the workplaces and the language, all plugs in `HostPlugs`. A `reading` engine seals the records (no run is written), has no transcript reader and a writer that refuses, so `compacted` never calls a model in a hook |
+| `src/claude-writer.ts` | the Claude writer on the harness runtime: `claudeWriter` (the marked runtime, the policy acknowledgement), `onceWriter`, `lazyRuntime` |
+| `src/settings.ts` | the settings read from the environment, `languageOf`, `gitWorkplaces`, `restoreText` and `restoreBytes` (the 9,000-byte fit as the engine's `settings.restoreText` and `settings.restoreBytes`), `briefOf` (the `PreCompact` line) |
+| `src/ledger/` | the Claude transcript reader (`claude-reader.ts`), the SQLite store (`store/`), and the Agent SDK hook handlers and ledger engine (`session-hooks.ts`, `ledger-engine.ts`) |
 | `src/lock.ts` | the per-session lock file (pid, start time, a token), taken with an exclusive create, stolen when the holder is dead or held too long, released only by its own holder; and the dirty marker |
 | `src/runner.ts` | `runAfterStop`: take the lock or mark dirty and return; settle; refresh; rerun while dirty, bounded; release; errors to the log, never thrown |
 | `.claude-plugin/plugin.json`, `hooks/hooks.json` | the plugin: its name and the four hooks, each `sh "${CLAUDE_PLUGIN_ROOT}/scripts/hook" <event>` |
 | `scripts/hook` | the POSIX sh launcher: silent exit 0 inside herdr (`HERDR_ENV=1`), in a writer run, for a run not known to be interactive, for `PreCompact` unless on, without bun; else `bun src/main.ts <event>` with stderr to the log, and exit 0 whatever happens |
 | `src/main.ts`, `src/hook.ts` | stdin payload to an answer: start the runner, print the restore JSON, print the `PreCompact` line, or nothing. Any error goes to the log |
-| `src/start-runner.ts`, `src/run.ts`, `src/runner-plugs.ts` | the detached runner: its own process group, stdio to the log; it notes the session, follows it in the engine, then runs `runAfterStop` with the real writer. The harness runtime is loaded lazily by tab-recap's `lazyRuntime` |
+| `src/start-runner.ts`, `src/run.ts`, `src/runner-plugs.ts` | the detached runner: its own process group, stdio to the log; it notes the session, follows it in the engine, then runs `runAfterStop` with the real writer. The harness runtime is loaded lazily by `lazyRuntime` in `src/claude-writer.ts` |
 | `src/read.ts` | the ledger opened for reading behind the facade (a `reading` engine), for the restore, the brief and the commands; nothing is opened when the ledger file is absent |
 | `src/sessions.ts` | `<state>/sessions/<session>.json`: the folder and transcript of each followed session, for `show` |
 | `scripts/session-ledger`, `src/cli.ts`, `src/show.ts` | the human's command: `show [--session <id>]` (the newest session started in this folder) and `line`. Exit 0, 1 nothing kept, 2 usage, 3 no bun |
 
 ### Limits found while building it
 
-- **The transcript reader** is tab-recap's `ClaudeTranscripts`, which finds `<root>/<any project folder>/<session>.jsonl`. Rooted at
+- **The transcript reader** is `ClaudeTranscripts` in `src/ledger/claude-reader.ts`, which finds `<root>/<any project folder>/<session>.jsonl`. Rooted at
   the grandparent of `transcript_path`, it finds the hook's file only when that file is named after the session id (it is, for
   every captured payload). When several project folders hold a file of that name it takes the newest by mtime, which may not be
   `transcript_path`. Subagent transcripts are not read.
@@ -144,7 +144,7 @@ removes `CLAUDE_CODE_ENTRYPOINT` from their environment, and they carry the mark
   missing the start time is not kept and a reused pid looks alive until that process exits.
 - **A `Stop` that marks the session dirty** after the runner's last round, when the runner already ran its 3 rounds, is left
   for the next `Stop`.
-- **The writer runtime** is a plug: `claudeWriter(runtime, env, log)` takes it, and `src/runner-plugs.ts` passes tab-recap's `lazyRuntime()`.
+- **The writer runtime** is a plug: `claudeWriter(runtime, env, log)` takes it, and `src/runner-plugs.ts` passes `lazyRuntime()` of `src/claude-writer.ts`.
 - **Open facts** of a session are read through its recap's tasks (the engine's `history(scope, key)` is keyed by the task key, which is not the session key), the same way the engine's `compacted` finds them.
 - **`show` finds a session** only after its first `Stop` (the runner writes the sessions index), and only from the exact folder
   the session started in; `--session <id>` works from anywhere.
@@ -153,7 +153,7 @@ removes `CLAUDE_CODE_ENTRYPOINT` from their environment, and they carry the mark
 
 - The service: the later version replaces the per-hook runner with a long-lived service, without changing the hooks.
 - opencode and codex hosts.
-- Marketplace packaging. The plugin imports the workspace packages and `../tab-recap/src`. A marketplace install copies only
+- Marketplace packaging. The plugin imports only the workspace packages. A marketplace install copies only
   this folder, so it needs a bundle first (one file built from `src/run.ts`, `src/main.ts` and `src/cli.ts`).
 
 ## Not checked live

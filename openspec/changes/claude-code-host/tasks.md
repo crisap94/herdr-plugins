@@ -22,7 +22,7 @@ touches `claude-code/` ends with that folder's own tests and type check passing.
 
 ## 2. The host's core (C2)
 
-- [x] 2.1 `claude-code/` with `package.json` (workspace dependencies on the engine and agent-sdk), `tsconfig.json` (agent-sdk's strict flags), `gates/` and the
+- [x] 2.1 `claude-code/` with `package.json` (workspace dependencies on the engine, its sqlite store, recap-view and workplaces-git), `tsconfig.json` (the strict flags of the packages), `gates/` and the
       README: how it is built and checked, which tab-recap gates do not cover it, the owner defaults, how a headless run is told
       (design D5). Verify: `bun run typecheck` passes.
 - [x] 2.2 `src/payload.ts` over the captured Claude payloads (copied to `claude-code/test/fixtures/payloads`, with hand-written
