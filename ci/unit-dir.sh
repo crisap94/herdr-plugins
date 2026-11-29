@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mode=dir
 case "${1:-}" in --id) mode=id; shift ;; --needs) mode=needs; shift ;; esac
