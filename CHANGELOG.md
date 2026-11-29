@@ -523,21 +523,3 @@ First public release.
 [1.1.0]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v1.0.1...tab-recap-v1.1.0
 [1.0.1]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v1.0.0...tab-recap-v1.0.1
 [1.0.0]: https://github.com/crisap94/herdr-plugins/releases/tag/tab-recap-v1.0.0
-
-## session-ledger
-
-### [Unreleased]
-
-[Unreleased]: https://gitlab.devel.crisaac.dev/stateforge/plugins/herdr-plugins/-/compare/session-ledger-v0.1.0...HEAD
-
-## session-ledger-sqlite
-
-### [Unreleased]
-
-[Unreleased]: https://gitlab.devel.crisaac.dev/stateforge/plugins/herdr-plugins/-/compare/session-ledger-sqlite-v0.1.0...HEAD
-
-## recap-view
-
-### [Unreleased]
-
-[Unreleased]: https://gitlab.devel.crisaac.dev/stateforge/plugins/herdr-plugins/-/compare/recap-view-v0.1.0...HEAD
