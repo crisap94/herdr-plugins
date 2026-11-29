@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { loadUnits } from './units.ts';
 
 const sameVersion = (text: string, version: string): string => text.replace(/^version = "[^"]*"/m, `version = "${version}"`);
 
@@ -20,6 +21,18 @@ function partOf(lines: readonly string[], plugin: string): readonly [number, num
     }
     const next = lines.findIndex((line, at) => at > start && line.startsWith('## '));
     return [start, next < 0 ? lines.length : next];
+}
+
+function withNewUnit(changelog: string, unit: string, version: string, section: string): string {
+    const first = changelog.split('\n').find((line) => line.startsWith('[Unreleased]: '));
+    if (first === undefined || !first.includes('/compare/')) {
+        throw new Error(`CHANGELOG has no '## ${unit}' and no [Unreleased] compare link to take the repository address from`);
+    }
+    const base = first.slice('[Unreleased]: '.length).replace(/\/compare\/.*$/, '');
+    const tag = `${unit}-v${version}`;
+    const head = changelog.replace(/\n+$/, '');
+    const added = [`## ${unit}`, '', '### [Unreleased]', '', ...section.split('\n'), '', `[Unreleased]: ${base}/compare/${tag}...HEAD`, `[${version}]: ${base}/releases/tag/${tag}`];
+    return `${head}\n\n${added.join('\n')}\n`;
 }
 
 export function withRelease(changelog: string, plugin: string, version: string, section: string, previous: string): string {
@@ -46,8 +59,20 @@ export function withRelease(changelog: string, plugin: string, version: string, 
     return out.join('\n').replace(/\n{3,}(?=### \[)/g, '\n\n');
 }
 
+export function withUnitRelease(changelog: string, unit: string, version: string, section: string, previous: string): string {
+    return changelog.split('\n').includes(`## ${unit}`) ? withRelease(changelog, unit, version, section, previous) : withNewUnit(changelog, unit, version, section);
+}
+
 function edit(file: string, change: (text: string) => string): void {
     writeFileSync(file, change(readFileSync(file, 'utf8')));
+}
+
+function isUnit(dir: string): boolean {
+    return Object.hasOwn(loadUnits(process.env.UNITS_JSON), basename(resolve(dir)));
+}
+
+function pluginId(dir: string, toml: string): string {
+    return existsSync(toml) ? readFileSync(toml, 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '' : basename(resolve(dir));
 }
 
 function main(): void {
@@ -55,10 +80,20 @@ function main(): void {
     if (dir === undefined || version === undefined || sectionFile === undefined || previous === undefined) {
         throw new Error('usage: apply-release.ts <plugin-dir> <version> <section-file> <previous-tag>');
     }
-    const plugin = readFileSync(join(dir, 'herdr-plugin.toml'), 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '';
-    edit(join(dir, 'herdr-plugin.toml'), (text) => sameVersion(text, version));
+    const toml = join(dir, 'herdr-plugin.toml');
+    const unit = !existsSync(toml);
+    if (unit && !isUnit(dir)) {
+        process.stderr.write(`apply-release: 3 — NOT COVERED: ${basename(resolve(dir))} is not a unit in units.json\n`);
+        process.exitCode = 3;
+        return;
+    }
+    const plugin = pluginId(dir, toml);
+    if (!unit) {
+        edit(toml, (text) => sameVersion(text, version));
+    }
     edit(join(dir, 'package.json'), (text) => withJsonVersion(text, version));
-    edit(join(dir, '..', 'CHANGELOG.md'), (text) => withRelease(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
+    const apply = unit ? withUnitRelease : withRelease;
+    edit(unit ? 'CHANGELOG.md' : join(dir, '..', 'CHANGELOG.md'), (text) => apply(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
 }
 
 if (import.meta.main) {

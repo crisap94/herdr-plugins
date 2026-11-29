@@ -100,6 +100,41 @@ mr_exit() { UNITS_JSON="$1" CHANGED_FILES="" CI_MERGE_REQUEST_LABELS="$2" CI_MER
 [ "$(mr_exit "$scratch/absent.json" "bug")" = "1" ] || { echo "bite: a refusal already found must end with exit 1 even when units.json is missing" >&2; wrong=$((wrong + 1)); }
 [ "$(mr_exit "$scratch/units.json" "changelog::added")" = "0" ] || { echo "bite: a check-mr with a present units.json and good labels must end with exit 0" >&2; wrong=$((wrong + 1)); }
 
+exit_of() { "$@" >/dev/null 2>&1; echo $?; }
+unit_root="$scratch/u"; mkdir -p "$unit_root/packages/demo-lib" "$unit_root/packages/demo-app" "$unit_root/packages/stray"
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > "$unit_root/packages/demo-lib/package.json"
+printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > "$unit_root/packages/demo-app/package.json"
+printf '{"name":"@x/stray","version":"0.1.0"}\n' > "$unit_root/packages/stray/package.json"
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n' > "$unit_root/CHANGELOG.md"
+export UNITS_JSON="$scratch/units.json"
+[ "$(bash "$HERE/unit-dir.sh" demo-lib)" = "packages/demo-lib" ] && [ "$(bash "$HERE/unit-dir.sh" tab-recap)" = "tab-recap" ] && [ "$(bash "$HERE/unit-dir.sh" --id packages/demo-app)" = "demo-app" ] || { echo "bite: unit-dir.sh must print a unit's dir, tab-recap for tab-recap, and a dir's unit id" >&2; wrong=$((wrong + 1)); }
+[ "$(exit_of bash "$HERE/unit-dir.sh" nope)" = "3" ] && [ "$(exit_of bash "$HERE/unit-dir.sh" --id packages/stray)" = "3" ] || { echo "bite: unit-dir.sh must end with exit 3 for an id or a dir that is not in units.json" >&2; wrong=$((wrong + 1)); }
+[ "$(bash "$HERE/unit-dir.sh" --needs demo-app)" = "demo-lib" ] && [ -z "$(bash "$HERE/unit-dir.sh" --needs demo-lib)" ] && [ "$(exit_of bash "$HERE/unit-dir.sh" --needs nope)" = "3" ] || { echo "bite: unit-dir.sh --needs must list a unit's needs, nothing for the core, and end with exit 3 for an unknown unit" >&2; wrong=$((wrong + 1)); }
+[ "$(exit_of bash "$HERE/unit-dir.sh")" = "2" ] || { echo "bite: unit-dir.sh without an argument must be a usage error (exit 2)" >&2; wrong=$((wrong + 1)); }
+[ "$(UNITS_JSON="$scratch/absent.json" exit_of bash "$HERE/unit-dir.sh" demo-lib)" = "3" ] || { echo "bite: unit-dir.sh without units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+unit_version() { PLUGIN_DIR="$unit_root/packages/$1" bash "$HERE/check-version.sh"; }
+expect pass "a unit whose package.json holds a semantic version" unit_version demo-lib
+printf '{"name":"@x/demo-lib","version":"0.1"}\n' > "$unit_root/packages/demo-lib/package.json"
+expect fail "a unit whose package.json version is not semver" unit_version demo-lib
+printf '{"name":"@x/demo-lib"}\n' > "$unit_root/packages/demo-lib/package.json"
+expect fail "a unit whose package.json has no version" unit_version demo-lib
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > "$unit_root/packages/demo-lib/package.json"
+[ "$(PLUGIN_DIR="$unit_root/packages/stray" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a package.json outside units.json must end check-version with exit 3, not pass as a plugin" >&2; wrong=$((wrong + 1)); }
+[ "$(PLUGIN_DIR="$unit_root/packages/none" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a directory with no manifest and no package.json must end check-version with exit 3" >&2; wrong=$((wrong + 1)); }
+printf '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)' > "$scratch/unit-section.md"
+[ "$(cd "$unit_root" && UNITS_JSON="$scratch/units.json" exit_of bun "$HERE/apply-release.ts" packages/stray 0.2.0 "$scratch/unit-section.md" stray-v0.1.0)" = "3" ] || { echo "bite: apply-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+(cd "$unit_root" && UNITS_JSON="$scratch/units.json" bun "$HERE/apply-release.ts" packages/demo-lib 0.2.0 "$scratch/unit-section.md" demo-lib-v0.1.0 >/dev/null 2>&1)
+[ "$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version)' "$unit_root/packages/demo-lib/package.json")" = "0.2.0" ] && [ "$(grep -c '^### \[0.2.0\] — 2026-11-13$' "$unit_root/CHANGELOG.md")" = "1" ] || { echo "bite: apply-release on a unit must set package.json and the unit's section in the CHANGELOG at the root" >&2; wrong=$((wrong + 1)); }
+grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-lib-v0.2.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit must move only that unit's [Unreleased] link" >&2; wrong=$((wrong + 1)); }
+mkdir -p "$unit_root/packages/demo-new"
+printf '{"name":"@x/demo-new","version":"0.1.0"}\n' > "$unit_root/packages/demo-new/package.json"
+printf '{"demo-new":{"dir":"packages/demo-new","needs":[]}}\n' > "$scratch/units-new.json"
+printf '### [0.1.0] — 2026-11-14\n\n#### Added\n\n- first\n' > "$scratch/new-section.md"
+(cd "$unit_root" && UNITS_JSON="$scratch/units-new.json" bun "$HERE/apply-release.ts" packages/demo-new 0.1.0 "$scratch/new-section.md" "" >/dev/null 2>&1)
+grep -qx '## demo-new' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-new-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[0.1.0\]: https://example.invalid/r/releases/tag/demo-new-v0.1.0' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit with no section must create it at the end of the CHANGELOG, with the repository address of the first [Unreleased] link" >&2; wrong=$((wrong + 1)); }
+[ "$(CHANGELOG="$unit_root/CHANGELOG.md" bash "$HERE/release-notes.sh" demo-new 0.1.0 2>/dev/null)" = "$(printf '#### Added\n\n- first')" ] || { echo "bite: the notes of a unit's first release must read back from the section apply-release created" >&2; wrong=$((wrong + 1)); }
+unset UNITS_JSON
+
 repo="$scratch/repo"; mkdir -p "$repo" && cp -R "$plugin" "$repo/demo" && cp "$scratch/CHANGELOG.md" "$repo/CHANGELOG.md" && cd "$repo" || exit 3
 mkdir -p demo/bin && echo 'export {};' > demo/bin/run.ts
 printf 'id = "demo"\nname = "Demo"\nversion = "1.1.0"\nmin_herdr_version = "0.9.0"\n\n[[actions]]\nid = "go"\ncommand = ["bun", "bin/run.ts", "go"]\n' > demo/herdr-plugin.toml
@@ -208,6 +243,21 @@ lookup_exit() { PUSH_URL="$scratch/no-such-remote.git" bash "$HERE/release-publi
 [ "$(lookup_exit)" = "3" ] || { echo "bite: a remote that cannot be asked must end with exit 3 before any push" >&2; wrong=$((wrong + 1)); }
 FAKE_LIST='{"iid":7}' expect fail "an open merge request answer that is not a list" publish
 [ -z "$(remote_refs)" ] || { echo "bite: a release was pushed although the open merge request answer was not a list" >&2; wrong=$((wrong + 1)); }
+core_open='[{"iid":8,"source_branch":"release/demo-lib-v0.1.0","source_project_id":1,"target_project_id":1}]'
+dependent() { bash "$HERE/release-publish.sh" demo-app 0.1.1 demo-app-v0.1.0; }
+: > "$CURL_LOG"
+waited="$(FAKE_LIST="$core_open" BLOCKED_BY="release/demo-lib-v" dependent 2>&1; echo "exit $?")"
+{ [ "${waited##*exit }" = "0" ] && printf '%s' "$waited" | grep -q "waits for the demo-lib release" && [ -z "$(remote_refs)" ] && ! grep -q "POST " "$CURL_LOG"; } || { echo "bite: a dependent must say it waits for the demo-lib release, push nothing and open nothing while the core release merge request is open" >&2; wrong=$((wrong + 1)); }
+: > "$CURL_LOG"
+FAKE_LIST='[{"iid":8,"source_branch":"release/demo-lib-sqlite-v0.1.0","source_project_id":1,"target_project_id":1},{"iid":9,"source_branch":"release/demo-lib-v0.1.0","source_project_id":5,"target_project_id":1}]' BLOCKED_BY="release/demo-lib-v" UNITS_JSON="$scratch/units.json" expect pass "a sibling unit's release and a fork's branch do not block a dependent" dependent
+[ "$(remote_refs)" = "refs/heads/release/demo-app-v0.1.1" ] || { echo "bite: a dependent that nothing blocks must push its own release branch: $(remote_refs)" >&2; wrong=$((wrong + 1)); }
+expect pass "a unit's release merge request also carries changelog::<unit>::internal" grep -q "POST .*merge_requests .*labels=land,changelog::internal,changelog::demo-app::internal" "$CURL_LOG"
+git --git-dir="$scratch/remote.git" update-ref -d refs/heads/release/demo-app-v0.1.1
+: > "$CURL_LOG"
+FAKE_LIST="$core_open" expect pass "a release without BLOCKED_BY ignores another release's merge request" dependent
+[ "$(remote_refs)" = "refs/heads/release/demo-app-v0.1.1" ] || { echo "bite: without BLOCKED_BY a release must not wait for another release merge request" >&2; wrong=$((wrong + 1)); }
+git --git-dir="$scratch/remote.git" update-ref -d refs/heads/release/demo-app-v0.1.1
+: > "$CURL_LOG"
 FAKE_LIST='[{"iid":9,"source_branch":"release/demo-v1.0.0","source_project_id":5,"target_project_id":1}]' expect pass "a merge request from a fork does not count as the release merge request" publish
 [ "$(remote_refs)" = "refs/heads/release/demo-v1.1.0" ] || { echo "bite: a merge request from a fork blocked the release" >&2; wrong=$((wrong + 1)); }
 git --git-dir="$scratch/remote.git" update-ref -d refs/heads/release/demo-v1.1.0
@@ -373,20 +423,88 @@ prep_next '{"previous":"demo-v1.1.0","version":null,"bump":null,"section":null,"
 [ "$(prep_with demo)" = "0" ] && asked_for demo || { echo "bite: another plugin directory must be worked out for its own plugin id (next-release asked with --plugin demo)" >&2; wrong=$((wrong + 1)); }
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13","merged":1}'
 [ "$(prep_with tab-recap)" = "1" ] || { echo "bite: a previous tag of another plugin must not count as this plugin's version (exit 1)" >&2; wrong=$((wrong + 1)); }
-cp "$HERE/apply-release.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" ci/
+cp "$HERE/apply-release.ts" "$HERE/units.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" ci/
 printf '# Changelog\n\n## demo\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-v1.1.0...HEAD\n[1.1.0]: https://example.invalid/r/compare/demo-v1.0.0...demo-v1.1.0\n\n## tab-recap\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- other\n\n[Unreleased]: https://example.invalid/r/compare/tab-recap-v1.1.0...HEAD\n' > CHANGELOG.md
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13\n\n#### Added\n\n- a demo thing (!5)","merged":1}'
 [ "$(prep_with demo)" = "0" ] && grep -qx 'version = "1.2.0"' demo/herdr-plugin.toml && grep -q '"version": "1.2.0"' demo/package.json && grep -qx 'version = "1.1.0"' tab-recap/herdr-plugin.toml \
     && [ "$(CHANGELOG=CHANGELOG.md bash ci/release-notes.sh demo 1.2.0 2>/dev/null)" = "$(printf '#### Added\n\n- a demo thing (!5)')" ] \
     || { echo "bite: a dry run for another plugin directory must write that plugin's manifest, package.json and changelog part, and leave tab-recap alone" >&2; wrong=$((wrong + 1)); }
-rm -rf demo CHANGELOG.md ci/apply-release.ts ci/check-version.sh ci/release-notes.sh && git checkout --quiet -- .
+rm -rf demo CHANGELOG.md ci/apply-release.ts ci/units.ts ci/check-version.sh ci/release-notes.sh && git checkout --quiet -- .
 [ "$(prep_with nowhere)" = "3" ] || { echo "bite: a plugin directory without a manifest must end with exit 3" >&2; wrong=$((wrong + 1)); }
-for bad in tab-recap/ci ../tab-recap . ..; do
+for bad in tab-recap/ci ../tab-recap . .. packages/a/b packages/.. packages/../tab-recap; do
     [ "$(prep_with "$bad")" = "2" ] || { echo "bite: the plugin directory $bad is not a folder directly under the repository root and must be refused as a usage error (exit 2)" >&2; wrong=$((wrong + 1)); }
 done
 [ -z "$(git status --porcelain)" ] || { echo "bite: the plugin directory cases left changes behind in the scratch repository" >&2; wrong=$((wrong + 1)); }
+export UNITS_JSON="$scratch/units.json"
+mkdir -p packages/demo-lib packages/demo-app packages/stray
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > packages/demo-lib/package.json
+printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > packages/demo-app/package.json
+printf '{"name":"@x/stray","version":"0.1.0"}\n' > packages/stray/package.json
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-app-v0.0.9...demo-app-v0.1.0\n' > CHANGELOG.md
+cp "$HERE/apply-release.ts" "$HERE/units.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" "$HERE/unit-dir.sh" ci/
+git add -A && git commit --quiet -m "unit fixtures" && git push --quiet origin main || exit 3
+prep_next '{"previous":"demo-lib-v0.1.0","version":null,"bump":null,"section":null,"merged":0}'
+[ "$(prep_with packages/demo-lib)" = "0" ] && asked_for demo-lib || { echo "bite: a unit directory must be worked out for its own unit id (next-release asked with --plugin demo-lib)" >&2; wrong=$((wrong + 1)); }
+prep_next '{"version":null,"first":true}'
+first="$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" DRY_RUN=1 bash ci/prepare-release.sh packages/demo-lib 2>&1; echo "exit $?")"
+{ [ "${first##*exit }" = "0" ] && printf '%s' "$first" | grep -q "demo-lib has no tag yet: the first release is by hand"; } || { echo "bite: a unit with no tag must say its first release is by hand and exit 0, not 3" >&2; wrong=$((wrong + 1)); }
+[ "$(prep_with packages/stray)" = "3" ] || { echo "bite: a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+[ "$(prep_with packages/nowhere)" = "3" ] || { echo "bite: a packages directory with no package.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+prep_next '{"previous":"demo-lib-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- a lib fix (!6)","merged":1}'
+[ "$(prep_with packages/demo-lib)" = "0" ] && grep -q '"version": "0.1.1"' packages/demo-lib/package.json && grep -q '"version":"0.1.0"' packages/demo-app/package.json && grep -qx 'version = "1.1.0"' tab-recap/herdr-plugin.toml \
+    && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-lib-v0.1.1...HEAD' CHANGELOG.md && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD' CHANGELOG.md \
+    || { echo "bite: a dry run for a unit must write that unit's package.json and changelog part and leave the other unit and tab-recap alone" >&2; wrong=$((wrong + 1)); }
+git checkout --quiet -- .
+prep_next '{"previous":"demo-lib-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- a lib fix (!6)","merged":1}'
+[ "$(prep_with packages/demo-app)" = "1" ] || { echo "bite: a previous tag of another unit must not count as this unit's version (exit 1)" >&2; wrong=$((wrong + 1)); }
+printf '#!/usr/bin/env bash\necho "$BLOCKED_BY|$*" > "%s"\n' "$scratch/publish-args" > ci/release-publish.sh
+real() { RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh "$@" > /dev/null 2>&1; echo $?; }
+prep_next '{"previous":"demo-app-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- an app fix (!7)","merged":1}'
+rm -f "$scratch/publish-args"
+[ "$(real packages/demo-app)" = "0" ] && [ "$(cat "$scratch/publish-args")" = "release/demo-lib-v|demo-app 0.1.1 demo-app-v0.1.0" ] && [ "$(git log -1 --format=%s)" = "demo-app: release 0.1.1" ] && git show --stat --format= HEAD | grep -q "packages/demo-app/package.json" || { echo "bite: a dependent unit's release must commit its package.json and changelog and hand release-publish BLOCKED_BY=release/demo-lib-v" >&2; wrong=$((wrong + 1)); }
+git reset --quiet --hard origin/main
+prep_next '{"previous":"demo-lib-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- a lib fix (!6)","merged":1}'
+rm -f "$scratch/publish-args"
+[ "$(real packages/demo-lib)" = "0" ] && [ "$(cat "$scratch/publish-args")" = "|demo-lib 0.1.1 demo-lib-v0.1.0" ] || { echo "bite: the core unit has no needs, so its release must carry no BLOCKED_BY" >&2; wrong=$((wrong + 1)); }
+git reset --quiet --hard origin/main
+rm -f ci/release-publish.sh
+unset UNITS_JSON
 echo "unpushed" > unpushed.txt && git add -A && git commit --quiet -m "a commit main has not carried" && prep_next '{"previous":"tab-recap-v1.1.0","version":null,"bump":null,"section":null,"merged":0}'
 [ "$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh >/dev/null 2>&1; echo $?)" = "1" ] || { echo "bite: a pipeline whose commit is not the tip of origin/main must refuse (exit 1)" >&2; wrong=$((wrong + 1)); }
+cd "$repo" || exit 3
+
+ur="$scratch/unit-repo"; mkdir -p "$ur/packages/demo-lib" "$ur/packages/demo-app" "$ur/packages/stray" && cd "$ur" || exit 3
+git init --quiet -b main . && git config user.name bite && git config user.email bite@example.invalid || exit 3
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > packages/demo-lib/package.json
+printf '{"name":"@x/demo-app","version":"0.0.0"}\n' > packages/demo-app/package.json
+printf '{"name":"@x/stray","version":"0.1.0"}\n' > packages/stray/package.json
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.0.0...HEAD\n' > CHANGELOG.md
+git add -A && git commit --quiet -m "lib release"; lib_commit="$(git rev-parse HEAD)"
+printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > packages/demo-app/package.json
+git add -A && git commit --quiet -m "app version"
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-02\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-app-v0.0.9...demo-app-v0.1.0\n' > CHANGELOG.md
+git add -A && git commit --quiet -m "app changelog"; app_commit="$(git rev-parse HEAD)"
+unit_tag() { PLUGIN_DIR="$ur/packages/$1" CI_COMMIT_SHA="$app_commit" UNITS_JSON="$scratch/units.json" bash "$HERE/tag-release.sh"; }
+unit_check() { env -u CI_API_V4_URL PLUGIN_DIR="$ur/packages/$1" MAIN_REF=main UNITS_JSON="$scratch/units.json" bash "$HERE/check-release.sh" "$2"; }
+: > "$CURL_LOG"
+expect pass "a unit's first release is tagged" unit_tag demo-lib
+grep -q "POST .*repository/tags tag_name=demo-lib-v0.1.0 ref=$lib_commit " "$CURL_LOG" || { echo "bite: a unit's tag must sit on the commit that set its version and its changelog link, not on a later commit that touched the shared CHANGELOG" >&2; wrong=$((wrong + 1)); }
+expect pass "a unit whose changelog link came after its package.json is tagged" unit_tag demo-app
+grep -q "POST .*repository/tags tag_name=demo-app-v0.1.0 ref=$app_commit " "$CURL_LOG" || { echo "bite: a unit's tag must sit on the newer of the package.json commit and the changelog link commit" >&2; wrong=$((wrong + 1)); }
+: > "$CURL_LOG"
+FAKE_TAG_CODE=200 expect pass "a unit tag that exists already" unit_tag demo-lib
+expect fail "no tag created for a unit tag that exists already" grep -q "POST .*repository/tags" "$CURL_LOG"
+[ "$(PLUGIN_DIR="$ur/packages/stray" CI_COMMIT_SHA="$app_commit" UNITS_JSON="$scratch/units.json" exit_of bash "$HERE/tag-release.sh")" = "3" ] || { echo "bite: tag-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+git tag -a demo-lib-v0.1.0 "$lib_commit" -m x && git tag -a demo-app-v0.1.0 "$app_commit" -m x
+expect pass "a good unit tag" unit_check demo-lib demo-lib-v0.1.0
+expect pass "a good unit tag whose manifest is a package.json alone" unit_check demo-app demo-app-v0.1.0
+git tag -a demo-lib-v0.1.1 "$lib_commit" -m x
+unit_out="$(unit_check demo-lib demo-lib-v0.1.1 2>&1)"
+printf '%s' "$unit_out" | grep -q "the manifest says 0.1.0, the tag says 0.1.1" || { echo "bite: a unit tag that disagrees with the unit's package.json must be refused for that reason" >&2; wrong=$((wrong + 1)); }
+git tag -a demo-lib-v0.1.0-rc1 "$lib_commit" -m x
+expect fail "a unit tag with a suffix" unit_check demo-lib demo-lib-v0.1.0-rc1
+expect fail "another unit's tag on this unit's directory" unit_check demo-lib demo-app-v0.1.0
+[ "$(PLUGIN_DIR="$ur/packages/stray" MAIN_REF=main UNITS_JSON="$scratch/units.json" exit_of bash "$HERE/check-release.sh" stray-v0.1.0)" = "3" ] || { echo "bite: check-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
 cd "$repo" || exit 3
 
 clean() { local script="$1"; shift; env -i PATH="$PATH" HOME="$HOME" LC_ALL=C CI_MERGE_REQUEST_LABELS="$labels" CI_MERGE_REQUEST_DESCRIPTION="$good" bash "$script" "$@" 2>&1; echo "exit $?"; }
