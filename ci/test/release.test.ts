@@ -258,7 +258,15 @@ test('apply on a unit edits its package.json and its own section of the root CHA
         writeFileSync(join(root, 'CHANGELOG.md'), changelog.replace('## tab-recap', '## core'));
         writeFileSync(join(root, 'section.md'), '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)\n');
         const script = join(import.meta.dirname, '..', 'apply-release.ts');
-        const ran = spawnSync(process.execPath, [script, 'packages/core', '0.2.0', join(root, 'section.md'), 'core-v0.1.0'], { cwd: root, encoding: 'utf8' });
+        writeFileSync(join(root, 'units.json'), JSON.stringify({ core: { dir: 'packages/core', needs: [] } }));
+        const run = (dir: string): ReturnType<typeof spawnSync<string>> => spawnSync(process.execPath, [script, dir, '0.2.0', join(root, 'section.md'), 'core-v0.1.0'], { cwd: root, encoding: 'utf8', env: { ...process.env, UNITS_JSON: join(root, 'units.json') } });
+        mkdirSync(join(root, 'packages', 'stray'), { recursive: true });
+        writeFileSync(join(root, 'packages', 'stray', 'package.json'), '{"name":"@x/stray","version":"0.1.0"}\n');
+        const refused = run('packages/stray');
+        assert.equal(refused.status, 3);
+        assert.match(refused.stderr, /stray is not a unit in units\.json/);
+        assert.equal(JSON.parse(readFileSync(join(root, 'packages', 'stray', 'package.json'), 'utf8')).version, '0.1.0');
+        const ran = run('packages/core');
         assert.equal(ran.status, 0, ran.stderr);
         assert.equal(JSON.parse(readFileSync(join(root, 'packages', 'core', 'package.json'), 'utf8')).version, '0.2.0');
         const written = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');

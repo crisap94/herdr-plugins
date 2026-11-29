@@ -122,7 +122,8 @@ printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > "$unit_root/packages/demo-
 [ "$(PLUGIN_DIR="$unit_root/packages/stray" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a package.json outside units.json must end check-version with exit 3, not pass as a plugin" >&2; wrong=$((wrong + 1)); }
 [ "$(PLUGIN_DIR="$unit_root/packages/none" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a directory with no manifest and no package.json must end check-version with exit 3" >&2; wrong=$((wrong + 1)); }
 printf '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)' > "$scratch/unit-section.md"
-(cd "$unit_root" && bun "$HERE/apply-release.ts" packages/demo-lib 0.2.0 "$scratch/unit-section.md" demo-lib-v0.1.0 >/dev/null 2>&1)
+[ "$(cd "$unit_root" && UNITS_JSON="$scratch/units.json" exit_of bun "$HERE/apply-release.ts" packages/stray 0.2.0 "$scratch/unit-section.md" stray-v0.1.0)" = "3" ] || { echo "bite: apply-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+(cd "$unit_root" && UNITS_JSON="$scratch/units.json" bun "$HERE/apply-release.ts" packages/demo-lib 0.2.0 "$scratch/unit-section.md" demo-lib-v0.1.0 >/dev/null 2>&1)
 [ "$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version)' "$unit_root/packages/demo-lib/package.json")" = "0.2.0" ] && [ "$(grep -c '^### \[0.2.0\] — 2026-11-13$' "$unit_root/CHANGELOG.md")" = "1" ] || { echo "bite: apply-release on a unit must set package.json and the unit's section in the CHANGELOG at the root" >&2; wrong=$((wrong + 1)); }
 grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-lib-v0.2.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit must move only that unit's [Unreleased] link" >&2; wrong=$((wrong + 1)); }
 unset UNITS_JSON
@@ -415,13 +416,13 @@ prep_next '{"previous":"demo-v1.1.0","version":null,"bump":null,"section":null,"
 [ "$(prep_with demo)" = "0" ] && asked_for demo || { echo "bite: another plugin directory must be worked out for its own plugin id (next-release asked with --plugin demo)" >&2; wrong=$((wrong + 1)); }
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13","merged":1}'
 [ "$(prep_with tab-recap)" = "1" ] || { echo "bite: a previous tag of another plugin must not count as this plugin's version (exit 1)" >&2; wrong=$((wrong + 1)); }
-cp "$HERE/apply-release.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" ci/
+cp "$HERE/apply-release.ts" "$HERE/units.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" ci/
 printf '# Changelog\n\n## demo\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-v1.1.0...HEAD\n[1.1.0]: https://example.invalid/r/compare/demo-v1.0.0...demo-v1.1.0\n\n## tab-recap\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- other\n\n[Unreleased]: https://example.invalid/r/compare/tab-recap-v1.1.0...HEAD\n' > CHANGELOG.md
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13\n\n#### Added\n\n- a demo thing (!5)","merged":1}'
 [ "$(prep_with demo)" = "0" ] && grep -qx 'version = "1.2.0"' demo/herdr-plugin.toml && grep -q '"version": "1.2.0"' demo/package.json && grep -qx 'version = "1.1.0"' tab-recap/herdr-plugin.toml \
     && [ "$(CHANGELOG=CHANGELOG.md bash ci/release-notes.sh demo 1.2.0 2>/dev/null)" = "$(printf '#### Added\n\n- a demo thing (!5)')" ] \
     || { echo "bite: a dry run for another plugin directory must write that plugin's manifest, package.json and changelog part, and leave tab-recap alone" >&2; wrong=$((wrong + 1)); }
-rm -rf demo CHANGELOG.md ci/apply-release.ts ci/check-version.sh ci/release-notes.sh && git checkout --quiet -- .
+rm -rf demo CHANGELOG.md ci/apply-release.ts ci/units.ts ci/check-version.sh ci/release-notes.sh && git checkout --quiet -- .
 [ "$(prep_with nowhere)" = "3" ] || { echo "bite: a plugin directory without a manifest must end with exit 3" >&2; wrong=$((wrong + 1)); }
 for bad in tab-recap/ci ../tab-recap . .. packages/a/b packages/.. packages/../tab-recap; do
     [ "$(prep_with "$bad")" = "2" ] || { echo "bite: the plugin directory $bad is not a folder directly under the repository root and must be refused as a usage error (exit 2)" >&2; wrong=$((wrong + 1)); }
@@ -433,7 +434,7 @@ printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > packages/demo-lib/package.
 printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > packages/demo-app/package.json
 printf '{"name":"@x/stray","version":"0.1.0"}\n' > packages/stray/package.json
 printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-app-v0.0.9...demo-app-v0.1.0\n' > CHANGELOG.md
-cp "$HERE/apply-release.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" "$HERE/unit-dir.sh" ci/
+cp "$HERE/apply-release.ts" "$HERE/units.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" "$HERE/unit-dir.sh" ci/
 git add -A && git commit --quiet -m "unit fixtures" && git push --quiet origin main || exit 3
 prep_next '{"previous":"demo-lib-v0.1.0","version":null,"bump":null,"section":null,"merged":0}'
 [ "$(prep_with packages/demo-lib)" = "0" ] && asked_for demo-lib || { echo "bite: a unit directory must be worked out for its own unit id (next-release asked with --plugin demo-lib)" >&2; wrong=$((wrong + 1)); }
@@ -491,7 +492,8 @@ git tag -a demo-lib-v0.1.0 "$lib_commit" -m x && git tag -a demo-app-v0.1.0 "$ap
 expect pass "a good unit tag" unit_check demo-lib demo-lib-v0.1.0
 expect pass "a good unit tag whose manifest is a package.json alone" unit_check demo-app demo-app-v0.1.0
 git tag -a demo-lib-v0.1.1 "$lib_commit" -m x
-expect fail "a unit tag that disagrees with the unit's package.json" unit_check demo-lib demo-lib-v0.1.1
+unit_out="$(unit_check demo-lib demo-lib-v0.1.1 2>&1)"
+printf '%s' "$unit_out" | grep -q "the manifest says 0.1.0, the tag says 0.1.1" || { echo "bite: a unit tag that disagrees with the unit's package.json must be refused for that reason" >&2; wrong=$((wrong + 1)); }
 git tag -a demo-lib-v0.1.0-rc1 "$lib_commit" -m x
 expect fail "a unit tag with a suffix" unit_check demo-lib demo-lib-v0.1.0-rc1
 expect fail "another unit's tag on this unit's directory" unit_check demo-lib demo-app-v0.1.0

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { loadUnits } from './units.ts';
 
 const sameVersion = (text: string, version: string): string => text.replace(/^version = "[^"]*"/m, `version = "${version}"`);
 
@@ -50,6 +51,14 @@ function edit(file: string, change: (text: string) => string): void {
     writeFileSync(file, change(readFileSync(file, 'utf8')));
 }
 
+function isUnit(dir: string): boolean {
+    return Object.hasOwn(loadUnits(process.env.UNITS_JSON), basename(resolve(dir)));
+}
+
+function pluginId(dir: string, toml: string): string {
+    return existsSync(toml) ? readFileSync(toml, 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '' : basename(resolve(dir));
+}
+
 function main(): void {
     const [dir, version, sectionFile, previous] = process.argv.slice(2);
     if (dir === undefined || version === undefined || sectionFile === undefined || previous === undefined) {
@@ -57,7 +66,12 @@ function main(): void {
     }
     const toml = join(dir, 'herdr-plugin.toml');
     const unit = !existsSync(toml);
-    const plugin = unit ? basename(resolve(dir)) : readFileSync(toml, 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '';
+    if (unit && !isUnit(dir)) {
+        process.stderr.write(`apply-release: 3 — NOT COVERED: ${basename(resolve(dir))} is not a unit in units.json\n`);
+        process.exitCode = 3;
+        return;
+    }
+    const plugin = pluginId(dir, toml);
     if (!unit) {
         edit(toml, (text) => sameVersion(text, version));
     }
