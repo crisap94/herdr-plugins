@@ -439,3 +439,12 @@ test('every npm publish names its tarball with a ./ path, so npm does not read o
     }
     assert.ok(seen > 0);
 });
+
+test('every image variable names an exact version: no latest and no floating minor', () => {
+    const parsed = Bun.YAML.parse(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8')) as Readonly<{ variables: Readonly<Record<string, string>> }>;
+    const images = Object.entries(parsed.variables).filter(([name]) => name.endsWith('_IMAGE'));
+    assert.ok(images.length >= 4);
+    for (const [name, image] of images) {
+        assert.match(image, /:v?\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/u, `${name} is ${image}`);
+    }
+});
