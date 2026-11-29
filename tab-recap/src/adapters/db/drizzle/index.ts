@@ -9,3 +9,4 @@ export * from './requests.ts';
 export * from './autocompact.ts';
 export * from './views-compaction.ts';
 export * from './tab-host.ts';
+export * from './merged-store.ts';
