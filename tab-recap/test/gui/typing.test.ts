@@ -2,11 +2,11 @@ import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FakeApi } from './support/fake-api.ts';
 import { fleet } from './support/fixture.ts';
-import { reset, world } from './support/herdr.ts';
+import { launched, reset, world } from './support/herdr.ts';
 import type { Mounted } from './support/mount.ts';
 import { loadGui, storage } from './support/register.ts';
 import { Session, SHOP, SHOP_PATH, live, sees, waitFor, words } from './support/serve.ts';
-import { byId, click, inputState, text } from './support/tree.ts';
+import { byId, click, hasHandler, inputState, mouseDown, text } from './support/tree.ts';
 
 const client = await loadGui<{ api: { forget(): void } }>('api.js');
 const session = new Session();
@@ -18,7 +18,7 @@ const NEED = 'Which effort should the curator default to';
 beforeEach(() => { reset(); storage.map.clear(); client.api.forget(); fleet(); });
 afterEach(async () => { await session.end(); });
 
-const popup = (): Promise<Mounted> => session.open({ role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', lanes: LANES });
+const popup = (api = true): Promise<Mounted> => session.open({ role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', api, lanes: LANES });
 const compactions = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.startsWith(`${COMPACT}?`)).map((call) => call.path);
 const replies = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.includes('/reply?')).map((call) => call.path);
 const write = (view: Mounted, id: string, value: string): void => { const state = inputState(view.render(), id); state.set_value(value); state.fire('change', view.cx); };
@@ -78,11 +78,19 @@ test('while the first click is out Compact is a disabled spinner, so a second cl
     assert.equal(compactions(api).length, 1);
 });
 
-test('without the daemon the click says it is not reachable and the popup stays', async () => {
-    const view = await popup();
-    click(byId(view.render(), 'go'), view.cx);
-    await waitFor(() => sees(view, 'refusal'), 'the refusal');
-    assert.equal(text(byId(view.render(), 'refusal')), 'The daemon is not reachable');
+test('without the daemon API the Compact button is disabled and it has no click', async () => {
+    const view = await popup(false);
+    assert.equal(live(view, 'go'), false);
+    assert.equal(hasHandler(byId(view.render(), 'go'), 'on_click'), false);
+    assert.equal(sees(view, 'refusal'), false);
+});
+
+test('a lane chip opens the popup with the api mode of the store, so the daemon serves it live', async () => {
+    await session.serve();
+    const view = await session.open({ role: 'brief', tab: SHOP });
+    await waitFor(() => live(view, 'send'), 'a live Send button');
+    mouseDown(byId(view.render(), 'lane-0'), view.cx);
+    assert.equal(launched(0)['props'] !== undefined && (launched(0)['props'] as Record<string, unknown>)['api'], true);
 });
 
 test('Send posts the typed reply for the need and its lane, announces it and the answered need leaves the card', async () => {
@@ -110,10 +118,10 @@ test('a refused reply shows its reason on the card, keeps the text and the need,
 
 test('an empty reply is refused by the daemon and shown as such', async () => {
     const { api, view } = await brief();
-    api.failing.reply = { status: 400, error: 'empty-reply' };
     click(byId(view.render(), 'send'), view.cx);
     await waitFor(() => text(view.render()).includes('Write a reply first'), 'the refusal');
-    assert.equal(replies(api).length, 1);
+    assert.deepEqual(replies(api), [`${REPLY}?pane=w1%3Ap1&text=`]);
+    assert.ok(text(view.render()).includes(NEED));
 });
 
 test('while a reply is out Send is a disabled spinner, so a second click sends nothing more', async () => {

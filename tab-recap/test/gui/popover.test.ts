@@ -11,7 +11,7 @@ const SHOP = 'w1:t1';
 const ICON = 'mods/tab-recap/icons/';
 
 const PROPS = {
-    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, tab: SHOP, terminal: 'w1:p1',
+    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, tab: SHOP, terminal: 'w1:p1', api: false,
     lanes: [{ terminal: 'w1:p1', name: 'lane w1:p1', status: 'blocked' }, { terminal: 'w1:p2', name: 'lane w1:p2', status: 'working' }],
 };
 
@@ -71,7 +71,7 @@ test('a popup whose window is already gone does not break the next toggle', asyn
 });
 
 test('the popover role shows the title, the hint line and the live Compact control', async () => {
-    const view = await mount({ role: 'compact', name: 'orchestrator', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1' });
+    const view = await mount({ role: 'compact', name: 'orchestrator', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', api: true });
     const tree = view.render();
     assert.match(text(tree), /Compact orchestrator/);
     assert.match(text(tree), /50% of 200k used, past the 40% hint/);

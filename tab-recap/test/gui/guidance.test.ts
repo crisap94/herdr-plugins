@@ -21,7 +21,7 @@ beforeEach(() => { reset(); storage.map.clear(); client.api.forget(); fleet(); }
 afterEach(async () => { await session.end(); });
 
 const popup = (lanes = TWO): Promise<Mounted> => session.open({
-    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', lanes,
+    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', api: true, lanes,
 });
 
 const asks = (api: FakeApi, route = 'compact-message'): string[] => api.calls.filter((call) => call.path.includes(route)).map((call) => call.path);

@@ -53,9 +53,10 @@ export default class Popover {
     cx.notify();
   }
 
-  goButton(t) {
-    if (this.busy) return btn(t, TEXT.compactBtn, { id: "go", primary: true, icon: ICON.working, spin: SPIN_MS, busy: true, tip: TEXT.replying });
-    return btn(t, TEXT.compactBtn, { id: "go", primary: true, disabled: !ACTIONS_ENABLED.compact, tip: ACTIONS_ENABLED.compact ? undefined : TEXT.disabled, onClick: (_e, cx) => this.send(cx) });
+  goButton(t, p) {
+    if (this.busy) return btn(t, TEXT.compactBtn, { id: "go", primary: true, icon: ICON.working, spin: SPIN_MS, busy: true, tip: TEXT.compactStarting });
+    const live = ACTIONS_ENABLED.compact && p.api === true;
+    return btn(t, TEXT.compactBtn, { id: "go", primary: true, disabled: !live, tip: live ? undefined : ACTIONS_ENABLED.compact ? TEXT.markNeedsApi : TEXT.disabled, onClick: (_e, cx) => this.send(cx) });
   }
 
   hintLine(t, p) {
@@ -78,7 +79,7 @@ export default class Popover {
       .child(h_flex().justify_between().items_center().text_size(SIZE.hint)
         .child(div().text_color(t.dim).child(TEXT.counter(this.count, NOTE_MAX)))
         .child(h_flex().gap(SIZE.gap).child(btn(t, TEXT.cancel, { id: "cancel", onClick: shut }))
-          .child(this.goButton(t))))
+          .child(this.goButton(t, p))))
       .when(this.refusal !== null, (e) => e.child(div().id("refusal").text_size(SIZE.text).text_color(t.blocked).child(TEXT.doneErrors[this.refusal])))
       .child(guidanceSection(t, this.guide));
   }

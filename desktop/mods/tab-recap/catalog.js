@@ -58,6 +58,7 @@ export const MESSAGES = {
     replySent: "Reply sent",
     compactQueued: "Compaction started",
     replying: "Sending the reply",
+    compactStarting: "Starting the compaction",
     replyNeedsId: "this need has no id to answer",
     doneErrors: {
       closed: "Already closed", notNeed: "Not a need", unknownTab: "That tab is gone", unknownNeed: "That need is gone",
@@ -272,6 +273,7 @@ export const MESSAGES = {
     replySent: "Respuesta enviada",
     compactQueued: "Compactación iniciada",
     replying: "Enviando la respuesta",
+    compactStarting: "Iniciando la compactación",
     replyNeedsId: "este pendiente no tiene id para responder",
     doneErrors: {
       closed: "Ya estaba cerrado", notNeed: "No es un pendiente", unknownTab: "Esa pestaña ya no existe", unknownNeed: "Ese pendiente ya no existe",

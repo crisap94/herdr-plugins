@@ -195,6 +195,11 @@ export class FakeApi {
         if (this.fail(res, 'reply')) {
             return;
         }
+        const text = query.get('text');
+        if (text === null || text.trim() === '') {
+            res.writeHead(400, JSON_TYPE).end(JSON.stringify({ error: text === null ? 'bad-request' : 'empty-reply' }));
+            return;
+        }
         this.replied.push(`${tab}:${id}:${query.get('pane') ?? ''}:${query.get('text') ?? ''}`);
         this.close(tab, id);
         res.writeHead(202, JSON_TYPE).end(JSON.stringify({ replied: true, id }));

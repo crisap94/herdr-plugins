@@ -10,7 +10,7 @@ const tabPath = (tab) => `${ROUTE.tabs}${encodeURIComponent(tab)}`;
 
 export const compactRoute = (tab, terminal, note) => `${tabPath(tab)}${ROUTE.compactRun}?${queryOf({ pane: terminal, note })}`;
 
-export const replyRoute = (tab, terminal, need, text) => `${tabPath(tab)}${ROUTE.needs}${encodeURIComponent(need)}${ROUTE.reply}?${queryOf({ pane: terminal, text })}`;
+export const replyRoute = (tab, terminal, need, text) => `${tabPath(tab)}${ROUTE.needs}${encodeURIComponent(need)}${ROUTE.reply}?${queryOf({ pane: terminal })}&text=${encodeURIComponent(text ?? "")}`;
 
 export function typingReason(res) {
   if (res?.ok) return null;

@@ -21,6 +21,7 @@ test('Compact posts the lane and its note to the daemon route, and no note at al
 
 test('Reply posts the lane and the text to the need route, with the text escaped', () => {
     assert.equal(replyRoute('w1:t1', 'w1:p1', 'fct_1', 'Use Postgres: (prod_db) & more'), '/v1/tabs/w1%3At1/needs/fct_1/reply?pane=w1%3Ap1&text=Use%20Postgres%3A%20(prod_db)%20%26%20more');
+    assert.equal(replyRoute('w1:t1', 'w1:p1', 'fct_1', ''), '/v1/tabs/w1%3At1/needs/fct_1/reply?pane=w1%3Ap1&text=');
 });
 
 test('a refusal from the daemon becomes the short reason the overlay shows', () => {
