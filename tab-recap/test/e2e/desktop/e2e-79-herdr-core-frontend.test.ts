@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FakeFault, FakeHcCore, later } from '@stateforge-labs/herdr-sdk/core/test-kit';
-import { isUnknown, must, parseCount } from '@stateforge-labs/session-ledger';
+import { FakeFault, FakeHcCore, later, type Seen } from '@stateforge-labs/herdr-sdk/core/test-kit';
+import { compactCommand } from '@stateforge-labs/harness-adapters';
+import { compactionLine, parseCompactionPiece, type CompactionLine } from '#src/recap/domain/compaction-plan.ts';
+import { duration, isUnknown, must, parseCount, parseMilliseconds, textOf } from '@stateforge-labs/session-ledger';
 import { desktopFrontend } from '#src/adapters/desktop/frontend.ts';
 import { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
 import type { Frontend } from '#src/ports/frontend.ts';
@@ -216,19 +218,101 @@ test('the agent status of a pane is read from the roster, and an unknown pane is
     assert.equal((await fleet.agents().status(paneId('t99'))).kind, 'unknown');
 });
 
-test('what a desktop app lacks answers plainly, typing stays unreachable, and none of it reaches the core', { timeout: 30_000 }, async () => {
+test('what a desktop app lacks answers plainly, and none of it reaches the core', { timeout: 30_000 }, async () => {
     const asked = core.seen.length;
     assert.equal((await fleet.open()).kind, 'unknown');
     assert.equal((await fleet.layout(tabId('tb1'))).kind, 'unknown');
     assert.deepEqual(await fleet.closeEvery(), { kind: 'closed', closed: 0, failed: 0 });
     assert.deepEqual(await fleet.close(), { kind: 'done' });
     assert.equal((await fleet.notify()).kind, 'unknown');
-    assert.deepEqual(await fleet.read(), { kind: 'tokens', tokens: new Map() });
-    const agents = fleet.agents();
-    for (const done of [await agents.prompt(), await agents.typeLine(), await agents.askNote()]) {
-        assert.ok(done.kind === 'unknown' && done.why.why === 'unreachable');
-    }
+    assert.deepEqual(await fleet.read(paneId('tb1')), { kind: 'tokens', tokens: new Map() });
+    const note = await fleet.agents().askNote();
+    assert.ok(note.kind === 'unknown' && note.why.why === 'unreachable');
     assert.equal(core.seen.length, asked);
+});
+
+const TYPING = new Set(['terminal.keys', 'terminal.send', 'terminal.wait']);
+const GUIDANCE = 'Keep going: finish (the form) and run the tests in foo_bar.ts';
+const claudeLine = (guidance: string): CompactionLine => compactionLine(must(parseCompactionPiece(`${compactCommand('claude')} `)), must(parseCompactionPiece(guidance)));
+const codexLine = (): CompactionLine => compactionLine(must(parseCompactionPiece(compactCommand('codex'))));
+const BEHAVIOR = { enterDelay: duration(20) };
+const typed = (): Seen[] => core.seen.filter((call) => TYPING.has(call.method));
+const callsOf = (): unknown[] => typed().map((call) => [call.method, call.params]);
+
+function answering(): void {
+    for (const method of TYPING) { core.on(method, () => ({})); }
+    core.seen.length = 0;
+}
+
+test('a compaction line keys its command word one key per character, then pastes the guidance with one send, and never keys the guidance', { timeout: 30_000 }, async () => {
+    answering();
+    const sent = await fleet.agents().typeLine(paneId('t2'), claudeLine(GUIDANCE), BEHAVIOR);
+    assert.deepEqual(sent, { kind: 'sent' });
+    assert.deepEqual(callsOf(), [
+        ['terminal.keys', { terminal: 't2', keys: ['/', 'c', 'o', 'm', 'p', 'a', 'c', 't', 'space'] }],
+        ['terminal.send', { terminal: 't2', text: GUIDANCE }],
+    ]);
+    const keyed = new Set(typed().filter((call) => call.method === 'terminal.keys').flatMap((call) => call.params['keys'] as string[]));
+    for (const character of [':', '(', ')', '_']) { assert.ok(!keyed.has(character), character); }
+});
+
+test('a line that is only a command word is keyed, then Enter is pressed as its own keys call after the delay', { timeout: 30_000 }, async () => {
+    answering();
+    assert.deepEqual(await fleet.agents().typeLine(paneId('t2'), codexLine(), BEHAVIOR), { kind: 'sent' });
+    assert.deepEqual(callsOf(), [
+        ['terminal.keys', { terminal: 't2', keys: ['/', 'c', 'o', 'm', 'p', 'a', 'c', 't'] }],
+        ['terminal.keys', { terminal: 't2', keys: ['enter'] }],
+    ]);
+});
+
+test('a blocked program refuses the paste and nothing more is keyed after it', { timeout: 30_000 }, async () => {
+    answering();
+    core.on('terminal.send', () => { throw new FakeFault(-32000, 'blocked', 'blocked'); });
+    assert.deepEqual(await fleet.agents().typeLine(paneId('t2'), claudeLine(GUIDANCE), BEHAVIOR), { kind: 'blocked' });
+    assert.deepEqual(typed().map((call) => call.method), ['terminal.keys', 'terminal.send']);
+});
+
+test('a first piece that hc cannot key, or a line break, is refused before anything reaches the core', { timeout: 30_000 }, async () => {
+    answering();
+    for (const line of [compactionLine(must(parseCompactionPiece('/compact!'))), compactionLine(must(parseCompactionPiece('/compact ')), must(parseCompactionPiece('one\ntwo')))]) {
+        const refused = await fleet.agents().typeLine(paneId('t2'), line, BEHAVIOR);
+        assert.ok(refused.kind === 'unknown' && refused.why.why === 'unreadable');
+    }
+    assert.deepEqual(typed(), []);
+});
+
+test('a core that fails the paste leaves the line unknown, and the next line goes through', { timeout: 30_000 }, async () => {
+    answering();
+    core.on('terminal.send', () => { throw new FakeFault(-32000, 'unavailable', 'unavailable'); });
+    const lost = await fleet.agents().typeLine(paneId('t2'), claudeLine(GUIDANCE), BEHAVIOR);
+    assert.ok(lost.kind === 'unknown' && lost.why.why === 'failed');
+    answering();
+    assert.deepEqual(await fleet.agents().typeLine(paneId('t2'), claudeLine(GUIDANCE), BEHAVIOR), { kind: 'sent' });
+});
+
+test('a prompt is one send; a stance that refuses a stall only types when the agent is idle, and a mismatch is blocked', { timeout: 30_000 }, async () => {
+    answering();
+    const agents = fleet.agents();
+    assert.deepEqual(await agents.prompt(paneId('t2'), textOf('restore it'), undefined, { stall: 'accepts-stall' }), { kind: 'sent' });
+    assert.deepEqual(await agents.prompt(paneId('t2'), textOf('hand it over'), undefined, { stall: 'refuses-stall' }), { kind: 'sent' });
+    assert.deepEqual(callsOf(), [
+        ['terminal.send', { terminal: 't2', text: 'restore it' }],
+        ['terminal.send', { terminal: 't2', text: 'hand it over', if: 'idle' }],
+    ]);
+    core.on('terminal.send', () => { throw new FakeFault(-32000, 'status_mismatch', 'status_mismatch'); });
+    assert.deepEqual(await agents.prompt(paneId('t2'), textOf('hand it over'), undefined, { stall: 'refuses-stall' }), { kind: 'blocked' });
+});
+
+test('a prompt that waits sends first, then waits in seconds; a wait that is only a check-in is sent for a stance that accepts a stall and refused for one that does not', { timeout: 30_000 }, async () => {
+    answering();
+    const agents = fleet.agents();
+    const wait = { until: [], timeout: must(parseMilliseconds(2500)) };
+    assert.deepEqual(await agents.prompt(paneId('t2'), textOf('go'), wait, { stall: 'refuses-stall' }), { kind: 'sent' });
+    core.on('terminal.wait', () => ({ ended: false, status: 'working' }));
+    assert.deepEqual(await agents.prompt(paneId('t2'), textOf('go'), wait, { stall: 'accepts-stall' }), { kind: 'sent' });
+    const refused = await agents.prompt(paneId('t2'), textOf('go'), wait, { stall: 'refuses-stall' });
+    assert.ok(refused.kind === 'unknown' && refused.why.why === 'timeout');
+    assert.deepEqual(typed().filter((call) => call.method === 'terminal.wait').map((call) => call.params), [{ terminal: 't2', timeout: 2.5 }, { terminal: 't2', timeout: 2.5 }, { terminal: 't2', timeout: 2.5 }]);
 });
 
 test('a core that answers nonsense leaves the snapshot unknown', { timeout: 30_000 }, async () => {

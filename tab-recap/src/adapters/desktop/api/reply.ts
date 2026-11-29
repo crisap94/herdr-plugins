@@ -3,7 +3,7 @@ import type { Text } from '@stateforge-labs/session-ledger';
 
 export type ApiStatus = 200 | 202 | 204 | 400 | 401 | 403 | 404 | 405 | 409 | 413 | 429 | 500 | 503;
 
-export type ApiFailure = 'unauthorized' | 'bad-host' | 'not-found' | 'method-not-allowed' | 'payload-too-large' | 'unknown-tab' | 'too-many-leases' | 'bad-request' | 'internal' | 'unknown-need' | 'not-a-need' | 'not-open' | 'note-too-long' | 'unknown-pane' | 'handoff-refused' | 'unavailable';
+export type ApiFailure = 'unauthorized' | 'bad-host' | 'not-found' | 'method-not-allowed' | 'payload-too-large' | 'unknown-tab' | 'too-many-leases' | 'bad-request' | 'internal' | 'unknown-need' | 'not-a-need' | 'not-open' | 'note-too-long' | 'unknown-pane' | 'handoff-refused' | 'unavailable' | 'reply-too-long' | 'empty-reply' | 'typing-busy' | 'blocked';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 

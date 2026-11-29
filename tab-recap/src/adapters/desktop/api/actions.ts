@@ -5,9 +5,9 @@ import { MESSAGE_LIMIT, NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { parsePaneId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import type { ApiCall, ApiContext, Handler } from './call.ts';
-import { API_FROM_PARAM, API_NOTE_PARAM, API_PANE_PARAM, API_TO_PARAM } from '../constants.ts';
-import type { DesktopEngine } from '../engine.ts';
-import { sendFailure, sendJson } from './reply.ts';
+import { API_FROM_PARAM, API_NOTE_PARAM, API_PANE_PARAM, API_TEXT_PARAM, API_TO_PARAM } from '../constants.ts';
+import type { DesktopEngine, ReplyRefusal } from '../engine.ts';
+import { sendFailure, sendJson, type ApiStatus } from './reply.ts';
 import { withTab } from './tab.ts';
 
 const failed = (call: ApiCall, lost: Unknown): void => {
@@ -51,6 +51,33 @@ export const compactHandler: Handler = withTab((tab, call, context) => {
     const made = engine.compactMessage(tab, pane, must(parseText(call.url.searchParams.get(API_NOTE_PARAM) ?? '')));
     if (made.kind === 'refused') { return sendFailure(call.response, made.reason === 'unknown-pane' ? 404 : 400, made.reason); }
     sendJson(call.response, 200, must(parseText(JSON.stringify({ kind: 'guidance', model: false, text: made.text, limit: MESSAGE_LIMIT, noteLimit: NOTE_LIMIT }))));
+});
+
+export const compactStartHandler: Handler = withTab((tab, call, context) => {
+    const engine = enginePresent(call, context);
+    const pane = paneOf(call, API_PANE_PARAM);
+    if (engine === null) { return; }
+    if (pane === null) { return sendFailure(call.response, 400, 'bad-request'); }
+    const started = engine.compact(tab, pane, must(parseText(call.url.searchParams.get(API_NOTE_PARAM) ?? '')));
+    if (started.kind === 'refused') { return sendFailure(call.response, started.reason === 'unknown-pane' ? 404 : 400, started.reason); }
+    sendJson(call.response, 202, must(parseText('{"queued":true}')));
+});
+
+const replyStatus = (reason: ReplyRefusal): ApiStatus => {
+    if (reason === 'unknown-need' || reason === 'unknown-pane') { return 404; }
+    return reason === 'reply-too-long' || reason === 'empty-reply' ? 400 : 409;
+};
+
+export const replyHandler: Handler = withTab(async (tab, call, context, params) => {
+    const engine = enginePresent(call, context);
+    const id = parseNonEmptyText(decoded(params[1]));
+    const pane = paneOf(call, API_PANE_PARAM);
+    if (engine === null) { return; }
+    if (id.kind === 'err' || pane === null || !call.url.searchParams.has(API_TEXT_PARAM)) { return sendFailure(call.response, 400, 'bad-request'); }
+    const sent = await engine.reply(tab, pane, id.value, must(parseText(call.url.searchParams.get(API_TEXT_PARAM) ?? '')));
+    if (sent.kind === 'replied') { return sendJson(call.response, 202, must(parseText(JSON.stringify({ replied: true, id: sent.id })))); }
+    if (sent.kind === 'unknown') { return failed(call, sent); }
+    sendFailure(call.response, replyStatus(sent.reason), sent.reason);
 });
 
 export const handoffHandler: Handler = withTab(async (tab, call, context) => {

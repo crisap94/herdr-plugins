@@ -72,7 +72,7 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 ## 11. Later phases (see `roadmap.md`)
 
 - [ ] 11.1 P3 notices: the daemon appends notices and the mod posts toasts. The bus topic `notice` exists and has no producer.
-- [ ] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply.
+- [ ] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply. (the daemon and API side is built here; the task is ticked with the mod's buttons, after the live proof of 6.2 passes)
 - [ ] 11.3 P5 settings and diagnostics.
 - [ ] 11.4 P6 coverage: codex, opencode and hermes session lookup, locale, multi-task headers, remote machines.
 - [ ] 11.5 P7 install: one installer step, then `openspec archive gui-port`.

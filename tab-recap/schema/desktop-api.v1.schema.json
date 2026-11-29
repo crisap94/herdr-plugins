@@ -83,6 +83,15 @@
         "id": { "type": "string", "minLength": 1 }
       }
     },
+    "replied": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["replied", "id"],
+      "properties": {
+        "replied": { "const": true },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    },
     "compactMessage": {
       "type": "object",
       "additionalProperties": false,
@@ -109,7 +118,7 @@
       "additionalProperties": false,
       "required": ["error"],
       "properties": {
-        "error": { "enum": ["unauthorized", "bad-host", "not-found", "method-not-allowed", "payload-too-large", "unknown-tab", "too-many-leases", "bad-request", "internal", "unknown-need", "not-a-need", "not-open", "note-too-long", "unknown-pane", "handoff-refused", "unavailable"] },
+        "error": { "enum": ["unauthorized", "bad-host", "not-found", "method-not-allowed", "payload-too-large", "unknown-tab", "too-many-leases", "bad-request", "internal", "unknown-need", "not-a-need", "not-open", "note-too-long", "unknown-pane", "handoff-refused", "unavailable", "reply-too-long", "empty-reply", "typing-busy", "blocked"] },
         "detail": { "type": "string" }
       }
     }

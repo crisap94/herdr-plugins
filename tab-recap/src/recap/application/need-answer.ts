@@ -45,6 +45,10 @@ export class AnsweredByHand {
         this.deps = deps;
     }
 
+    check(tab: ScopeId, id: NonEmptyText): NeedRefusal | null {
+        return refusalOf(factOf(this.deps.ledger, tab, id));
+    }
+
     answer(tab: ScopeId, id: NonEmptyText): NeedAnswer {
         const fact = factOf(this.deps.ledger, tab, id);
         const refusal = refusalOf(fact);

@@ -5,7 +5,7 @@ import type { PaneTokens } from '#src/ports/pane-tokens.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds, uncheckedTokenName, uncheckedTokenValue, uncheckedPaneId, type SessionKey } from '#src/recap/domain/ids.ts';
-import { parseText, type Text } from '@stateforge-labs/session-ledger';
+import { parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { duration, parseMilliseconds, type Duration, type Instant, type Milliseconds } from '@stateforge-labs/session-ledger';
 import { LEASE_TTL_MS } from '#src/recap/domain/typing-lease.ts';
 
@@ -22,6 +22,7 @@ export interface PaneTypingLeaseDeps {
     readonly now: () => Instant;
     readonly pause: (span: Duration) => Promise<void>;
     readonly log: (line: Text) => void;
+    readonly owner?: NonEmptyText;
 }
 
 const unreachable = { why: 'unreachable', detail: 'herdr cannot take or read it' } as const;
@@ -42,7 +43,7 @@ export class PaneTypingLease {
             },
         };
         this.lease = createTypingLease({
-            owner: mustOwner(owner(TOOL)),
+            owner: mustOwner(owner(deps.owner === undefined ? TOOL : String(deps.owner))),
             tokens: store,
             clock: { now: () => deps.now(), pause: (ms) => deps.pause(duration(uncheckedMilliseconds(ms))) },
             onEvent: (event: LeaseEvent): void => {
