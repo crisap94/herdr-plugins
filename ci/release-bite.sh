@@ -532,7 +532,7 @@ extracted="$(bun -e 'const y = Bun.YAML.parse(require("fs").readFileSync(process
 paths="$(printf '%s\n' "$extracted" | sed -n 1p)"
 stale="$(printf '%s\n' "$extracted" | sed -n 's/^stale //p')"
 [ -z "$stale" ] || { echo "bite: these jobs still call a tab-recap/ci forwarder: $stale" >&2; wrong=$((wrong + 1)); }
-[ "$paths" = "ci/check-mr.sh ci/check-release.sh ci/prepare-release.sh ci/release-notes.sh ci/tag-release.sh" ] || { echo "bite: the GitLab release jobs and merge-request-notes must call exactly ci/check-mr.sh, ci/prepare-release.sh, ci/tag-release.sh, ci/check-release.sh and ci/release-notes.sh (found: $paths)" >&2; wrong=$((wrong + 1)); }
+[ "$paths" = "ci/check-mr.sh ci/check-release.sh ci/prepare-release.sh ci/release-notes.sh ci/tag-release.sh ci/unit-dir.sh" ] || { echo "bite: the GitLab release jobs and merge-request-notes must call exactly ci/check-mr.sh, ci/prepare-release.sh, ci/tag-release.sh, ci/check-release.sh, ci/release-notes.sh and ci/unit-dir.sh (found: $paths)" >&2; wrong=$((wrong + 1)); }
 for path in $paths; do
     [ -f "$HERE/../$path" ] || { echo "bite: $path is called by the pipeline but does not exist" >&2; wrong=$((wrong + 1)); }
 done

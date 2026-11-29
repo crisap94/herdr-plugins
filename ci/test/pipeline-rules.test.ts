@@ -336,6 +336,25 @@ test('path rules 7: the default branch, a tag, a schedule and a web run ask for 
     assert.ok(jobsThatRun(tag, []).includes('release-notes'));
 });
 
+test('release-notes and release run on the plugin tag and on each unit tag, and on no other tag', () => {
+    const base: Env = { CI_PIPELINE_SOURCE: 'push', CI_DEFAULT_BRANCH: 'main' };
+    for (const tag of ['tab-recap-v3.7.9', 'session-ledger-v0.1.0', 'session-ledger-sqlite-v0.1.0', 'recap-view-v0.1.0']) {
+        const running = jobsThatRun({ ...base, CI_COMMIT_TAG: tag }, []);
+        assert.ok(running.includes('release-notes') && running.includes('release'), tag);
+    }
+    for (const tag of ['workplaces-git-v0.1.0', 'agent-sdk-v1.0.0', 'v1.0.0']) {
+        const running = jobsThatRun({ ...base, CI_COMMIT_TAG: tag }, []);
+        assert.equal(running.includes('release-notes') || running.includes('release'), false, tag);
+    }
+});
+
+test('release-notes resolves the unit directory from the tag and passes the id and version to the notes', () => {
+    const script = pipeline().jobs.get('release-notes')?.script ?? [];
+    assert.ok(script.includes('id="${CI_COMMIT_TAG%-v*}"'));
+    assert.ok(script.includes('PLUGIN_DIR="$(bash ci/unit-dir.sh "$id")" bash ci/check-release.sh "$CI_COMMIT_TAG"'));
+    assert.ok(script.some((line) => line.startsWith('bash ci/release-notes.sh "$id" "${CI_COMMIT_TAG##*-v}"')));
+});
+
 test('the install smoke runs in a merge request that touches a package.json or the plugin manifest', () => {
     assert.ok(checked(MERGE_REQUEST, ['packages/recap-view/package.json']).includes('install-smoke'));
     assert.ok(checked(MERGE_REQUEST, ['tab-recap/herdr-plugin.toml']).includes('install-smoke'));

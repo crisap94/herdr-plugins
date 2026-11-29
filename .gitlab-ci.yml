@@ -374,12 +374,14 @@ release-notes:
   needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
   variables:
     GIT_DEPTH: "0"
+  timeout: 15 minutes
   rules:
-    - if: $CI_COMMIT_TAG =~ /^tab-recap-v/
+    - if: $CI_COMMIT_TAG =~ /^(tab-recap|session-ledger|session-ledger-sqlite|recap-view)-v/
   script:
     - git fetch --quiet origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH" "+refs/tags/*:refs/tags/*"
-    - bash ci/check-release.sh "$CI_COMMIT_TAG"
-    - bash ci/release-notes.sh tab-recap "${CI_COMMIT_TAG#tab-recap-v}" > notes.md
+    - id="${CI_COMMIT_TAG%-v*}"
+    - PLUGIN_DIR="$(bash ci/unit-dir.sh "$id")" bash ci/check-release.sh "$CI_COMMIT_TAG"
+    - bash ci/release-notes.sh "$id" "${CI_COMMIT_TAG##*-v}" > notes.md
     - cat notes.md
   artifacts:
     paths: [notes.md]
@@ -390,8 +392,9 @@ release:
   needs:
     - job: release-notes
       artifacts: true
+  timeout: 15 minutes
   rules:
-    - if: $CI_COMMIT_TAG =~ /^tab-recap-v/
+    - if: $CI_COMMIT_TAG =~ /^(tab-recap|session-ledger|session-ledger-sqlite|recap-view)-v/
   script:
     - echo "releasing $CI_COMMIT_TAG"
   release:
