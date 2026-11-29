@@ -21,5 +21,13 @@ gate() {
 gate "oxlint (type-aware, over ci/: the house rules)" bun --bun node_modules/.bin/oxlint --type-aware ci
 gate "the root linter bites (a seeded rule violation and a seeded floating promise fail oxlint)" bash ci/test/bite/lint-bite.sh
 
+publish_bite() {
+    bash ci/publish-bite.sh
+    status=$?
+    [ "$status" -ne 3 ] || { echo "publish-bite: 3 — NOT COVERED here (it needs node, npm and the registry): publish:dry-run and publish.yml run it"; return 0; }
+    return "$status"
+}
+gate "the publish chain bites (the real packages pack and install, and every seeded fault is refused)" publish_bite
+
 [ "$failures" -eq 0 ] && { echo "root lint: clean"; exit 0; }
 echo "root lint: $failures finding(s)"; exit 1
