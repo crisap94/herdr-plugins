@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -34,17 +34,18 @@ function git(cwd: string, args: readonly string[]): string {
     return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function manifestChange(branch: string, before: Readonly<Record<string, unknown>>, afterChange: Readonly<Record<string, unknown>>): Run {
+function manifestChange(branch: string, before: Readonly<Record<string, unknown>>, afterChange: Readonly<Record<string, unknown>>, manifest = 'package.json'): Run {
     const repo = mkdtempSync(join(SCRATCH, 'repo-'));
     git(repo, ['init', '-q', '-b', 'main']);
+    mkdirSync(dirname(join(repo, manifest)), { recursive: true });
     git(repo, ['config', 'user.email', 'check-track@example.invalid']);
     git(repo, ['config', 'user.name', 'check-track']);
     git(repo, ['config', 'commit.gpgsign', 'false']);
-    writeFileSync(join(repo, 'package.json'), `${JSON.stringify(before, null, 2)}\n`);
+    writeFileSync(join(repo, manifest), `${JSON.stringify(before, null, 2)}\n`);
     git(repo, ['add', '.']);
     git(repo, ['commit', '-q', '-m', 'base']);
     git(repo, ['checkout', '-q', '-b', 'work']);
-    writeFileSync(join(repo, 'package.json'), `${JSON.stringify(afterChange, null, 2)}\n`);
+    writeFileSync(join(repo, manifest), `${JSON.stringify(afterChange, null, 2)}\n`);
     git(repo, ['commit', '-q', '-am', 'change']);
     const env: Record<string, string | undefined> = { ...process.env, TRACKS_FILE: TRACKS, TRACK_BASE: 'main' };
     delete env['CHANGED_FILES'];
@@ -147,6 +148,26 @@ test('rule 5: dependency fields only on the deps lane, version only on a release
     const scripts = { ...BASE_MANIFEST, scripts: { test: 'bun test --bail' } };
     assert.equal(manifestChange('track/CI-x', BASE_MANIFEST, scripts).status, 0);
     assert.equal(manifestChange('track/ENG-x', BASE_MANIFEST, scripts).status, 1);
+});
+
+test('rule 5a: a release branch may set the version of a published unit manifest and a track branch may not', () => {
+    const before = { ...BASE_MANIFEST, version: '0.0.0' };
+    const released = { ...before, version: '0.1.0' };
+    for (const unit of ['session-ledger', 'session-ledger-sqlite', 'recap-view']) {
+        const manifest = `packages/${unit}/package.json`;
+        const ok = manifestChange(`release/${unit}-v0.1.0`, before, released, manifest);
+        assert.equal(ok.status, 0, ok.stderr);
+        for (const track of ['track/FND-x', 'track/ENG-x', 'track/CI-x']) {
+            const refused = manifestChange(track, before, released, manifest);
+            assert.equal(refused.status, 1, `${track} ${unit}`);
+        }
+    }
+    const other = manifestChange('release/session-ledger-v0.1.0', before, released, 'packages/workplaces-git/package.json');
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /release branch edits only the release files/u);
+    const scripts = manifestChange('release/session-ledger-v0.1.0', before, { ...before, scripts: { test: 'x' } }, 'packages/session-ledger/package.json');
+    assert.equal(scripts.status, 1);
+    assert.match(scripts.stderr, /changes scripts of a package\.json/u);
 });
 
 test('rule 5b: a deps branch may remove or add a whole manifest, other branches may not, and a version change on an existing manifest stays refused', () => {

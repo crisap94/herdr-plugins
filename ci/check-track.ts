@@ -21,7 +21,14 @@ const RETIRED_LANE_BRANCH = /^lane\//u;
 const B_LANE = /^B[1-8]$/u;
 const PLUGIN = 'tab-recap/';
 const CROSSES = 'track-scope::crosses';
-const RELEASE_FILES: readonly string[] = ['CHANGELOG.md', 'tab-recap/package.json', 'tab-recap/herdr-plugin.toml'];
+const RELEASE_FILES: readonly string[] = [
+    'CHANGELOG.md',
+    'tab-recap/package.json',
+    'tab-recap/herdr-plugin.toml',
+    'packages/session-ledger/package.json',
+    'packages/session-ledger-sqlite/package.json',
+    'packages/recap-view/package.json',
+];
 const DEPENDENCY_FIELDS: readonly string[] = ['dependencies', 'devDependencies', 'peerDependencies', 'workspaces'];
 const RULED_FIELDS: readonly string[] = [...DEPENDENCY_FIELDS, 'version', 'scripts', 'exports'];
 const DEFAULT_OWNER = 'FND';
