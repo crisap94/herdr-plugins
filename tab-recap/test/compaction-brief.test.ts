@@ -7,7 +7,7 @@ import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
 import { cleanSections } from '@stateforge-labs/session-ledger';
 import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import { BriefDesk, FORBIDDEN, vetted } from '#src/recap/application/compaction-brief.ts';
-import { MESSAGE_LIMIT as BRIEF_LIMIT } from '#src/recap/application/compaction-message.ts';
+import { MESSAGE_LIMIT as BRIEF_LIMIT } from '@stateforge-labs/recap-view';
 import type { BriefWriter } from '#src/ports/compaction-briefs.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
 import { duration } from '@stateforge-labs/session-ledger';

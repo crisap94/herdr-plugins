@@ -9,15 +9,15 @@ import { Trail } from '#src/recap/application/compaction-trail.ts';
 import { laneFrom, type FollowedSession } from '#src/recap/domain/lane.ts';
 import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
-import { parseText } from '@stateforge-labs/session-ledger';
 import { parseCompactionId } from '#src/recap/domain/ids.ts';
+import { parseProse } from '@stateforge-labs/recap-view';
 import { must } from '@stateforge-labs/session-ledger';
 import type { HookAnswer, HookCall } from '#src/wire/hooks/contract.ts';
 import type { Mark } from '@stateforge-labs/session-ledger';
 import { compactionDeps, compacted, NOW, typingFleet, type Fleet } from '#test/fakes/compaction-fleet.ts';
 import { seenLane } from '#test/support/seen.ts';
 
-const TEXT = { material: { sections: NO_SECTIONS, web: null, note: must(parseText('keep the schema')) }, brief: null };
+const TEXT = { material: { sections: NO_SECTIONS, web: null, note: parseProse('keep the schema') }, brief: null };
 const FACTS = 'open fact one';
 const isRestoreText = (text: string): text is RestoreText => typeof text === 'string';
 

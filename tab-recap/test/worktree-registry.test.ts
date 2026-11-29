@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unknown } from '@stateforge-labs/session-ledger';
-import type { GitDirWatch, GitDirWatcher, StatusRead, WorktreeLocator, WorktreeLookup, WorktreeProbe, WorktreeStatusWriter } from '#src/ports/worktree-status.ts';
+import type { GitDirWatch, GitDirWatcher, StatusRead, WorktreeLocator, WorktreeProbe, WorktreeStatusWriter } from '#src/ports/worktree-status.ts';
 import { WorktreeRegistry } from '#src/recap/application/worktree-registry.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Board } from '#src/recap/domain/board.ts';
@@ -18,7 +18,8 @@ import { parseText } from '@stateforge-labs/session-ledger';
 import { duration, instant } from '@stateforge-labs/session-ledger';
 import type { PorcelainReading } from '#src/recap/domain/porcelain.ts';
 import type { Instant } from '@stateforge-labs/session-ledger';
-import type { StatusTier, WorktreeStatus, WorktreeSwitch, WorktreeWatch } from '#src/recap/domain/worktree.ts';
+import type { StatusTier, WorktreeStatus, WorktreeSwitch } from '#src/recap/domain/worktree.ts';
+import type { WorktreeLookup, WorktreeWatch } from '@stateforge-labs/workplaces-git';
 import { seenLane } from '#test/support/seen.ts';
 
 const dir = (path: string): Directory => must(parseDirectory(path));

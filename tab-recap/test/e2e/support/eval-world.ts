@@ -7,7 +7,7 @@ import { openDatabase } from '#src/adapters/db/open.ts';
 import { ids } from '#src/adapters/db/uuid7.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { cursor, recordOps } from '#test/db/support.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 import { tabId } from '#test/support/ids.ts';
 import { oneTask, withFacts } from '#test/support.ts';

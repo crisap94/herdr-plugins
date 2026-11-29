@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { stateDirOf } from './compose.ts';
-import { systemClock } from './plugs.ts';
+import { systemClock } from './settings.ts';
 import { fileLog } from './runner.ts';
 import { stdinText } from './stdin.ts';
 import { lineAnswer, showAnswer, USAGE } from './show.ts';

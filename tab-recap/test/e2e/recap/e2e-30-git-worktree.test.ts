@@ -10,7 +10,7 @@ import { hyperlink } from '@stateforge-labs/recap-view/unstable/hyperlink.ts';
 import { plain, visibleLength, wrap } from '@stateforge-labs/recap-view/unstable/wrap.ts';
 import { scratchStore } from '#src/adapters/db/scratch.ts';
 import { FsGitDirWatcher } from '#src/adapters/git/dir-watch.ts';
-import { GitLaneRepo } from '#src/adapters/git/lane-repo.ts';
+import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { GitWorktreeLocator, GitWorktreeProbe } from '#src/adapters/git/worktree-status.ts';
 import { GitWorksite } from '#src/adapters/git/worksite.ts';
 import { SystemClock } from '#src/adapters/os/system-clock.ts';
@@ -33,7 +33,7 @@ import { oneTask } from '#test/support.ts';
 import { laneRecord, viewRecord } from '#test/support/tab-view-records.ts';
 import { tokenEntries } from '#test/fakes/token-entries.ts';
 import { tabId } from '#test/support/ids.ts';
-import { AUTHOR, makeLinked, makeRepo, scratch, stage, unstage, type Fixture } from '../../fixtures/git-repo.ts';
+import { AUTHOR, makeLinked, makeRepo, scratch, stage, unstage, type Fixture } from '@stateforge-labs/workplaces-git/testkit';
 
 const fs = { promises: fsp };
 const clock = new SystemClock();
@@ -190,7 +190,7 @@ describe('a lane works in a git repository with a linked worktree', () => {
 
 describe('the worksite section and the lane web come from the repository', () => {
     let repo: Fixture;
-    const repos = new GitLaneRepo(clock);
+    const repos = new GitWorkplaces(clock);
     const reader = new GitWorksite();
     const CURSOR: SessionCursor = { key: paneId('w1:p1'), agent: agentKind('claude'), transcript: sourcePathOf('session.jsonl'), cursor: cursorOf(10), tail: null, title: null, lastPrompt: null, harnessRecap: null };
 
@@ -336,7 +336,7 @@ describe('the references of a recap are drawn as links', () => {
         const secret = ['not', 'a', 'real', 'secret'].join('-');
         try {
             await addRemote({ fs, dir: shop.root, remote: 'origin', url: `https://${user}:${secret}@gitlab.example/acme/shop.git` });
-            const webs = new LaneWebs(new GitLaneRepo(clock));
+            const webs = new LaneWebs(new GitWorkplaces(clock));
             await webs.refresh(laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', session: 's', cwd: shop.root })));
             const found = webs.of(paneId('w1:p1'));
             assert.equal(found?.base, BASE);

@@ -2,6 +2,7 @@ const { readdirSync } = require('node:fs');
 const { join } = require('node:path');
 
 const ledger = '^\\.\\./packages/session-ledger/src/';
+const workplaces = '^\\.\\./packages/workplaces-git/src/';
 const graphRules = join(__dirname, 'rules', 'graph');
 const fragments = readdirSync(graphRules).filter((name) => name.endsWith('.cjs')).toSorted().flatMap((name) => require(join(graphRules, name)));
 
@@ -16,7 +17,7 @@ module.exports = {
       name: 'domain-pure',
       severity: 'error',
       from: { path: '^src/recap/domain/(?!gates/)' },
-      to: { pathNot: ['^src/recap/domain/', '^src/protocol/', ledger] },
+      to: { pathNot: ['^src/recap/domain/', '^src/protocol/', ledger, workplaces] },
     },
     {
       name: 'domain-gates-pure',

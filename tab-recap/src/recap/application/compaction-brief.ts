@@ -3,7 +3,7 @@ import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import { forbiddenIn } from '@stateforge-labs/session-ledger';
 import { FORBIDDEN, FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
-import { MESSAGE_LIMIT as BRIEF_LIMIT } from './compaction-message.ts';
+import { MESSAGE_LIMIT as BRIEF_LIMIT } from '@stateforge-labs/recap-view';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';

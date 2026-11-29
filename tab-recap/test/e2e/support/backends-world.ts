@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { must, parseDirectory, unknown } from '@stateforge-labs/session-ledger';
 import { Backends } from '#src/daemon/backends.ts';
 import type { HarnessList } from '#src/ports/harnesses.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { causeOf } from '#test/fakes/cause.ts';
 import { fakeRuntime } from '#test/fakes/harness-runtime.ts';
 import { agentKind } from '#test/support/ids.ts';

@@ -9,11 +9,8 @@ import { parsePresence } from '#src/recap/domain/presence.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
-import { TIMEOUT_MS } from './constants.ts';
-import { handleOf, notARepository, openRepo, unreadable, withinBudget } from './reach.ts';
-import type { Handle } from './reach.ts';
-import { lastCommitOf } from './reach-history.ts';
-import { changesOf } from './reach-status.ts';
+import { changesOf, handleOf, lastCommitOf, notARepository, openRepo, TIMEOUT_MS, unreadable, withinBudget } from '@stateforge-labs/workplaces-git';
+import type { Handle } from '@stateforge-labs/workplaces-git';
 
 const okOrNull = <T, E>(result: Result<T, E>): T | null => (result.kind === 'ok' ? result.value : null);
 

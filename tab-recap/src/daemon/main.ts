@@ -4,7 +4,7 @@ import type { BriefRetention } from '@stateforge-labs/session-ledger';
 import { daemonTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
 import type { Store } from '#src/adapters/db/database.ts';
-import { GitLaneRepo } from '#src/adapters/git/lane-repo.ts';
+import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { frontendFor } from '#src/adapters/frontend.ts';
 import type { FlushTab, Frontend } from '#src/ports/frontend.ts';
@@ -117,7 +117,7 @@ function wire(root: Directory, { fleet, session }: Frontend, store: Store): Wire
     const events = new EventStream({ tokens: fleet, workspaces: fleet, enabled: herdrEventsPresence, startedAt: instant(Date.now() - process.uptime() * 1000), log });
     const backends = new Backends(root, { herdr: fleet, path: new PathHarnessDirectory(AUTO_PATH_KINDS) }, fleet, log, lazyRuntime());
     const transcripts = daemonTranscriptRegistry(fleet, screenWanted);
-    const repos = new GitLaneRepo(clock);
+    const repos = new GitWorkplaces(clock);
     const curation = curationOf({ store, curator: () => backends.curator(), transcripts, clock, log });
     const box: Box = { informer: null, autocompact: null };
     const board = (): Board => box.informer?.current ?? emptyBoard();

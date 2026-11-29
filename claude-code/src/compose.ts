@@ -1,5 +1,6 @@
 import { basename, dirname, join } from 'node:path';
-import { claudeReader, openLedgerStore } from 'agent-sdk-session-ledger';
+import { claudeReader } from './ledger/claude-reader.ts';
+import { openLedgerStore } from './ledger/store/index.ts';
 import {
     brand,
     createEngine,
@@ -29,8 +30,8 @@ import {
     type Writer,
     type ByteCount,
 } from '@stateforge-labs/session-ledger';
-import { given, SETTINGS } from './plugs.ts';
-import type { Environment } from './plugs.ts';
+import { given, SETTINGS } from './settings.ts';
+import type { Environment } from './settings.ts';
 import type { HookSession } from './payload.ts';
 
 export const LEDGER_FILE = 'ledger.db';

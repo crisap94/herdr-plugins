@@ -92,7 +92,6 @@ test('the floor job runs the tab-recap unit only', () => {
 type Rule = Readonly<{ if?: string; changes?: readonly string[]; exists?: readonly string[] }>;
 type PipelineJob = Readonly<{ stage?: string; extends?: string; needs?: readonly (string | Readonly<{ job: string }>)[]; rules?: readonly Rule[] }>;
 type Env = Readonly<Record<string, string>>;
-type Scripted = Readonly<{ script?: readonly string[] }>;
 
 const UNIT_JOBS: readonly string[] = [
     'unit:root',
@@ -102,10 +101,10 @@ const UNIT_JOBS: readonly string[] = [
     'unit:session-ledger',
     'unit:session-ledger-sqlite',
     'unit:recap-view',
+    'unit:workplaces-git',
     'unit:desktop',
-    'unit:agent-sdk',
 ];
-const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view'];
+const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view', 'unit:workplaces-git'];
 const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test', 'unit:tab-recap:floor'];
 const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:tag', 'release-notes', 'release'];
 const MERGE_REQUEST: Env = {
@@ -251,7 +250,7 @@ test('path rules 1: a package README runs that package, the plugin and track-sco
 test('path rules 2: the ledger runs the packages and the plugin but not the root or the smoke', () => {
     assert.deepEqual(
         checked(MERGE_REQUEST, ['packages/session-ledger/src/index.ts']),
-        sorted(PACKAGE_JOBS, ['unit:agent-sdk'], PLUGIN_JOBS, MERGE_REQUEST_JOBS),
+        sorted(PACKAGE_JOBS, PLUGIN_JOBS, MERGE_REQUEST_JOBS),
     );
 });
 
@@ -281,13 +280,13 @@ test('path rules 4b: the eval harness runs the plugin lint, which type-checks it
 });
 
 test('path rules 4c: a gates folder of any unit runs the root unit, which holds the drift test, besides its own unit', () => {
-    for (const file of ['packages/recap-view/gates/rules.sh', 'desktop/gates/rules.sh', 'agent-sdk/gates/rules.sh', 'tab-recap/gates/rules.sh', 'packages/session-ledger-sqlite/gates/rules.sh']) {
+    for (const file of ['packages/recap-view/gates/rules.sh', 'desktop/gates/rules.sh', 'tab-recap/gates/rules.sh', 'packages/session-ledger-sqlite/gates/rules.sh']) {
         assert.ok(checked(MERGE_REQUEST, [file]).includes('unit:root'), file);
     }
 });
 
-test('path rules 4d: the sqlite ledger runs the agent-sdk unit, and .oxlintrc.json runs the root unit', () => {
-    assert.ok(checked(MERGE_REQUEST, ['packages/session-ledger-sqlite/src/index.ts']).includes('unit:agent-sdk'));
+test('path rules 4d: the sqlite ledger runs its own unit, and .oxlintrc.json runs the root unit', () => {
+    assert.ok(checked(MERGE_REQUEST, ['packages/session-ledger-sqlite/src/index.ts']).includes('unit:session-ledger-sqlite'));
     assert.ok(checked(MERGE_REQUEST, ['.oxlintrc.json']).includes('unit:root'));
 });
 
@@ -319,8 +318,8 @@ test('the install smoke runs in a merge request that touches a package.json or t
     assert.ok(checked(MERGE_REQUEST, ['tab-recap/herdr-plugin.toml']).includes('install-smoke'));
 });
 
-test('path rules 8: desktop and agent-sdk files run the three plugin jobs, which import their contract and testkit', () => {
-    for (const file of ['desktop/src/contract.ts', 'agent-sdk/src/testkit.ts']) {
+test('path rules 8: the desktop contract runs the three plugin jobs, which import their contract and testkit', () => {
+    for (const file of ['desktop/src/contract.ts']) {
         const running = checked(MERGE_REQUEST, [file]);
         for (const name of PLUGIN_JOBS) assert.ok(running.includes(name), `${file}: ${name}`);
     }
@@ -335,13 +334,3 @@ test('path rules 10: the codemod move maps run the plugin test and floor jobs th
     assert.ok(running.includes('unit:tab-recap:test'));
     assert.ok(running.includes('unit:tab-recap:floor'));
 });
-
-test('the agent-sdk unit type-checks as well as lints and tests', () => {
-    const script = (pipelineScript('unit:agent-sdk'));
-    assert.ok(script.includes('bash agent-sdk/gates/run.sh typecheck'));
-});
-
-function pipelineScript(name: string): readonly string[] {
-    const parsed = Bun.YAML.parse(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8')) as Readonly<Record<string, Scripted>>;
-    return parsed[name]?.script ?? [];
-}

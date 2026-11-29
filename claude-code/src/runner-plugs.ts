@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { followedOf, openingOf, randomIds } from './compose.ts';
 import type { HostPlugs } from './compose.ts';
-import { gitWorkplaces, languageOf, onceWriter, restoreBytes, restoreText, systemClock } from './plugs.ts';
-import type { Environment } from './plugs.ts';
+import { onceWriter } from './claude-writer.ts';
+import { gitWorkplaces, languageOf, restoreBytes, restoreText, systemClock } from './settings.ts';
+import type { Environment } from './settings.ts';
 import { LOCK_DIR, processAlive, processStartOf, SessionLock } from './lock.ts';
 import type { HookSession } from './payload.ts';
 import { SETTLE_MS, sleepFor } from './runner.ts';

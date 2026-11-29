@@ -17,7 +17,7 @@ import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import type { CoverageFlow, Briefed, Checked } from './compaction-coverage.ts';
 import { blockedByCoverage } from './coverage-verdict.ts';
 import type { CompactionPorts } from './compaction-deps.ts';
-import type { Material } from './compaction-message.ts';
+import type { CompactionMaterial } from '@stateforge-labs/recap-view';
 import { Briefing } from './compaction-briefing.ts';
 import { Sender, type Placed, type Placement } from './compaction-send.ts';
 import { scopeOf } from './compaction-targets.ts';
@@ -196,7 +196,7 @@ export class Compactor {
         await this.typed({ lane, tab, request, trail }, material, verified.checked.brief);
     }
 
-    private async typed(at: TypedAt, material: Material, brief: Briefed): Promise<void> {
+    private async typed(at: TypedAt, material: CompactionMaterial, brief: Briefed): Promise<void> {
         const { lane, tab, request, trail } = at;
         trail.to('compacting', { brief: brief.text === null ? 'template' : 'written', ...(brief.why === null ? {} : { templateWhy: brief.why }) });
         if (this.briefing.listed(lane) === 'absent') {

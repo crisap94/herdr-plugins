@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { forgetClosedTabs } from '#src/daemon/retention.ts';
-import { scratch, type Fixture } from '#test/fixtures/git-repo.ts';
+import { scratch, type Fixture } from '@stateforge-labs/workplaces-git/testkit';
 import { closedDaysOf } from '#test/fakes/closed-days.ts';
 import { add } from '../support/engine-world.ts';
 import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { init, resolveRef, setConfig } from 'isomorphic-git';
 import { GitWorksite } from '#src/adapters/git/worksite.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
-import { makeRepo, scratch, stage, unstage } from './fixtures/git-repo.ts';
+import { makeRepo, scratch, stage, unstage } from '@stateforge-labs/workplaces-git/testkit';
 
 const fs = { promises: fsp };
 const reader = new GitWorksite();

@@ -2,7 +2,7 @@ import { watch } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
-import type { WorktreeWatch } from '#src/recap/domain/worktree.ts';
+import type { WorktreeWatch } from '@stateforge-labs/workplaces-git';
 import type { GitDirWatch, GitDirWatcher } from '#src/ports/worktree-status.ts';
 
 type Accepts = 'git-dir' | 'refs';

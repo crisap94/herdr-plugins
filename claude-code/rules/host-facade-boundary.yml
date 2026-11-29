@@ -2,16 +2,15 @@ id: host-facade-boundary
 language: typescript
 severity: error
 message: >-
-  claude-code src/ imports a bare specifier only from node:, @stateforge-labs/session-ledger (root export) or agent-sdk-session-ledger
-  (root export); never a relative path that climbs with `..`, never a string that names tab-recap/ or packages/session-ledger.
+  claude-code src/ imports a bare specifier only from node:, @stateforge-labs/session-ledger (root export),
+  @stateforge-labs/session-ledger-sqlite (root and /driver), @stateforge-labs/recap-view, @stateforge-labs/workplaces-git or
+  @stateforge-labs/harness-adapters (/runtime, /claude, /jsonl and /text); never a relative path that climbs with `..`, never a
+  string that names tab-recap/ or packages/, never an import that names agent-sdk.
 note: >-
-  The one file that reaches tab-recap is src/plugs.ts, held by the rule host-plugs-boundary. The engine is reached through the
-  session-ledger facade only.
+  No file of src/ reaches tab-recap. The engine is reached through the session-ledger root export only.
 files:
   - "**/src/**"
   - "**/probes/host-facade-boundary/**"
-ignores:
-  - "**/src/plugs.ts"
 rule:
   any:
     - all:
@@ -21,7 +20,7 @@ rule:
             stopBy: end
         - regex: "^[^./]"
         - not:
-            regex: "^(node:[a-z:/_]+|@stateforge-labs/session-ledger|agent-sdk-session-ledger)$"
+            regex: "^(node:[a-z:/_]+|@stateforge-labs/(session-ledger|session-ledger-sqlite|session-ledger-sqlite/driver|recap-view|workplaces-git|harness-adapters/runtime|harness-adapters/claude|harness-adapters/jsonl|harness-adapters/text))$"
     - all:
         - kind: string_fragment
         - inside:
@@ -30,4 +29,10 @@ rule:
         - regex: "^\\.\\."
     - all:
         - kind: string_fragment
-        - regex: "tab-recap/|packages/session-ledger"
+        - inside:
+            kind: import_statement
+            stopBy: end
+        - regex: "agent-sdk"
+    - all:
+        - kind: string_fragment
+        - regex: "tab-recap/|packages/"

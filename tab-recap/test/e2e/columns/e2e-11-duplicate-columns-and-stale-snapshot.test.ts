@@ -1,7 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { herdrGate, type HerdrGate } from '../support/herdr-gate.ts';
 import { columnsWorld, COLUMN_PANE, MUTATING, type Cells, type ColumnsWorld, type PaneSpec, type TabSpec } from '../support/columns-world.ts';
 

@@ -63,7 +63,6 @@ unit:root:
         - tab-recap/gates/**/*
         - packages/*/gates/**/*
         - desktop/gates/**/*
-        - agent-sdk/gates/**/*
         - claude-code/gates/**/*
         - bun.lock
         - package.json
@@ -85,7 +84,6 @@ unit:root:
         - tab-recap/**/*
         - packages/**/*
         - desktop/**/*
-        - agent-sdk/**/*
         - claude-code/**/*
         - ci/**/*
         - evals/**/*
@@ -108,7 +106,6 @@ unit:root:
         - tab-recap/**/*
         - packages/**/*
         - desktop/**/*
-        - agent-sdk/**/*
         - claude-code/**/*
         - ci/codemod/**/*
         - bun.lock
@@ -133,7 +130,6 @@ unit:root:
         - tab-recap/**/*
         - packages/**/*
         - desktop/**/*
-        - agent-sdk/**/*
         - claude-code/**/*
         - ci/codemod/**/*
         - bun.lock
@@ -205,6 +201,25 @@ unit:root:
     - bash packages/recap-view/gates/run.sh lint
     - bash packages/recap-view/gates/run.sh test
 
+"unit:workplaces-git":
+  extends: .unit
+  stage: check
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - packages/workplaces-git/**/*
+        - packages/session-ledger/**/*
+        - bun.lock
+        - package.json
+        - bunfig.toml
+        - tsconfig.json
+        - .gitlab-ci.yml
+        - ci/lib/**/*
+  script:
+    - bash packages/workplaces-git/gates/run.sh lint
+    - bash packages/workplaces-git/gates/run.sh test
+
 "unit:desktop":
   extends: .unit
   stage: check
@@ -225,29 +240,6 @@ unit:root:
     - bash desktop/gates/run.sh lint
     - bash desktop/gates/run.sh test
 
-"unit:agent-sdk":
-  extends: .unit
-  stage: check
-  rules:
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - agent-sdk/**/*
-        - packages/session-ledger/**/*
-        - packages/session-ledger-sqlite/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
-        - ci/lib/**/*
-      exists:
-        - agent-sdk/gates/run.sh
-  script:
-    - bash agent-sdk/gates/run.sh lint
-    - bash agent-sdk/gates/run.sh test
-    - bash agent-sdk/gates/run.sh typecheck
-
 "unit:claude-code":
   extends: .unit
   stage: check
@@ -256,11 +248,12 @@ unit:root:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - claude-code/**/*
-        - agent-sdk/**/*
         - tab-recap/src/**/*
         - tab-recap/test/**/*
         - packages/session-ledger/**/*
         - packages/session-ledger-sqlite/**/*
+        - packages/recap-view/**/*
+        - packages/workplaces-git/**/*
         - bun.lock
         - package.json
         - bunfig.toml
@@ -309,7 +302,7 @@ release:prepare:
   extends: .tools
   stage: release
   resource_group: release-prepare
-  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", install-smoke]
+  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
   variables:
     GIT_DEPTH: "0"
   allow_failure:
@@ -324,7 +317,7 @@ release:tag:
   stage: release
   allow_failure:
     exit_codes: 1
-  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", install-smoke]
+  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
   variables:
     GIT_DEPTH: "0"
   rules:
@@ -336,7 +329,7 @@ release:tag:
 release-notes:
   extends: .tools
   stage: release
-  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", install-smoke]
+  needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
   variables:
     GIT_DEPTH: "0"
   rules:

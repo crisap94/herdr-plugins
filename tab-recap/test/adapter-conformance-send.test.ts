@@ -5,13 +5,13 @@ import { Trail } from '#src/recap/application/compaction-trail.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { NO_SECTIONS } from '@stateforge-labs/session-ledger';
 import { duration, instant } from '@stateforge-labs/session-ledger';
-import { parseText } from '@stateforge-labs/session-ledger';
 import { parseCompactionId } from '#src/recap/domain/ids.ts';
+import { parseProse } from '@stateforge-labs/recap-view';
 import { must } from '@stateforge-labs/session-ledger';
 import { compacted, compactionDeps, failed, NOW, typingFleet } from '#test/fakes/compaction-fleet.ts';
 import { seenLane } from '#test/support/seen.ts';
 
-const TEXT = { material: { sections: NO_SECTIONS, web: null, note: must(parseText('keep the schema')) }, brief: null };
+const TEXT = { material: { sections: NO_SECTIONS, web: null, note: parseProse('keep the schema') }, brief: null };
 
 const trailOf = (ends: unknown[] = []): Trail => new Trail({ begin: () => must(parseCompactionId('cmp_t0')), advance: () => undefined, finish: (_id, end) => { ends.push(end); } }, must(parseCompactionId('cmp_t0')), () => instant(NOW));
 

@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { spawned } from './support/spawn.ts';
-import { fakeOutput, fakeRuntime } from '../../tab-recap/test/fakes/harness-runtime.ts';
-import { requestOf } from '../../tab-recap/test/support.ts';
+import { fakeOutput, fakeRuntime, requestOf } from './support/fakes.ts';
 import { composeEngine, followedOf, ledgerPathOf, openingOf, recordsMatchSession, stateDirOf } from '../src/compose.ts';
-import { claudeWriter, languageOf, markedRuntime, WRITER_MARKER, WRITER_MARKER_VALUE } from '../src/plugs.ts';
+import { claudeWriter, markedRuntime } from '../src/claude-writer.ts';
+import { languageOf, WRITER_MARKER, WRITER_MARKER_VALUE } from '../src/settings.ts';
 import { SESSION, TURNS, tempHost } from './support/host.ts';
 
 const REFRESH_TURNS = join(import.meta.dirname, 'support', 'refresh-turns.ts');

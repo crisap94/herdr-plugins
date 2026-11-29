@@ -72,9 +72,9 @@ function scratchTree(change: (root: string) => void): readonly string[] {
     }
 }
 
-test('the six units hold gates/config.json: the agent-sdk, the desktop, the plugin and the three packages', () => {
+test('the five units hold gates/config.json: the desktop, the plugin and the three packages', () => {
     const units = unitsOf(repository);
-    ['agent-sdk', 'desktop', 'tab-recap', 'packages/recap-view', 'packages/session-ledger', 'packages/session-ledger-sqlite'].forEach((unit) => assert.ok(units.includes(unit), `${unit} has no gates/config.json`));
+    ['desktop', 'tab-recap', 'packages/recap-view', 'packages/session-ledger', 'packages/session-ledger-sqlite', 'packages/workplaces-git'].forEach((unit) => assert.ok(units.includes(unit), `${unit} has no gates/config.json`));
 });
 
 test('every SYNCED runner file is present and byte-identical in every unit', () => {

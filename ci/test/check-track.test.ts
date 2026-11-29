@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -46,6 +46,30 @@ function manifestChange(branch: string, before: Readonly<Record<string, unknown>
     git(repo, ['checkout', '-q', '-b', 'work']);
     writeFileSync(join(repo, 'package.json'), `${JSON.stringify(afterChange, null, 2)}\n`);
     git(repo, ['commit', '-q', '-am', 'change']);
+    const env: Record<string, string | undefined> = { ...process.env, TRACKS_FILE: TRACKS, TRACK_BASE: 'main' };
+    delete env['CHANGED_FILES'];
+    delete env['CI_MERGE_REQUEST_LABELS'];
+    const result = spawnSync(process.execPath, [SCRIPT, branch], { cwd: repo, encoding: 'utf8', env });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function manifestWhole(branch: string, kind: 'removed' | 'added'): Run {
+    const repo = mkdtempSync(join(SCRATCH, 'repo-'));
+    git(repo, ['init', '-q', '-b', 'main']);
+    git(repo, ['config', 'user.email', 'check-track@example.invalid']);
+    git(repo, ['config', 'user.name', 'check-track']);
+    git(repo, ['config', 'commit.gpgsign', 'false']);
+    mkdirSync(join(repo, 'pkg'));
+    const file = join(repo, 'pkg', 'package.json');
+    writeFileSync(join(repo, 'README.md'), 'x\n');
+    if (kind === 'removed') writeFileSync(file, `${JSON.stringify(BASE_MANIFEST, null, 2)}\n`);
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '-q', '-m', 'base']);
+    git(repo, ['checkout', '-q', '-b', 'work']);
+    if (kind === 'removed') rmSync(file);
+    else writeFileSync(file, `${JSON.stringify(BASE_MANIFEST, null, 2)}\n`);
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'change']);
     const env: Record<string, string | undefined> = { ...process.env, TRACKS_FILE: TRACKS, TRACK_BASE: 'main' };
     delete env['CHANGED_FILES'];
     delete env['CI_MERGE_REQUEST_LABELS'];
@@ -123,6 +147,20 @@ test('rule 5: dependency fields only on the deps lane, version only on a release
     const scripts = { ...BASE_MANIFEST, scripts: { test: 'bun test --bail' } };
     assert.equal(manifestChange('track/CI-x', BASE_MANIFEST, scripts).status, 0);
     assert.equal(manifestChange('track/ENG-x', BASE_MANIFEST, scripts).status, 1);
+});
+
+test('rule 5b: a deps branch may remove or add a whole manifest, other branches may not, and a version change on an existing manifest stays refused', () => {
+    for (const kind of ['removed', 'added'] as const) {
+        const ok = manifestWhole('track/FND-deps-x', kind);
+        assert.equal(ok.status, 0, ok.stderr);
+        const refused = manifestWhole('track/FND-x', kind);
+        assert.equal(refused.status, 1);
+        assert.match(refused.stderr, /changes .*version.* of a package\.json/u);
+    }
+    const bumped = { ...BASE_MANIFEST, version: '1.0.1' };
+    const stays = manifestChange('track/FND-deps-x', BASE_MANIFEST, bumped);
+    assert.equal(stays.status, 1);
+    assert.match(stays.stderr, /changes .*version.* of a package\.json/u);
 });
 
 test('rule 6: with the crossing label a foreign path passes and is printed', () => {

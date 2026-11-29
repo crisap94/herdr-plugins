@@ -10,7 +10,7 @@ import type { AskBook } from '#src/ports/ask-ledger.ts';
 import { parseToolName } from '#src/protocol/primitives.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { paneId } from '#test/support/ids.ts';
 import { rid } from '../../fakes/ask-ledger.ts';
 

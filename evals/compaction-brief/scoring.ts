@@ -2,7 +2,7 @@ import { unfencedText } from '../../tab-recap/src/adapters/job/prompts/recap-pro
 import { vetted } from '../../tab-recap/src/recap/application/compaction-brief.ts';
 import { FORBIDDEN_PATTERNS } from '../../tab-recap/src/recap/domain/forbidden-words.ts';
 import { forbiddenIn } from '../../packages/session-ledger/src/recap/application/brief-clearance.ts';
-import { MESSAGE_LIMIT } from '../../tab-recap/src/recap/application/compaction-message.ts';
+import { MESSAGE_LIMIT } from '../../packages/recap-view/src/compaction-message.ts';
 import { must } from '../../packages/session-ledger/src/protocol/result.ts';
 import { parseText, type Text } from '../../packages/session-ledger/src/recap/domain/text.ts';
 import { unparsed } from '../lib/scoring.ts';

@@ -2,18 +2,16 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { instant, must, parseText, type Instant, type RecapRequest } from '@stateforge-labs/session-ledger';
-import { NO_REPOS } from '../../../tab-recap/test/support.ts';
+import { NO_REPOS } from './fakes.ts';
 import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { randomIds } from '../../src/compose.ts';
 import type { HostPlugs } from '../../src/compose.ts';
-import { restoreBytes, restoreText } from '../../src/plugs.ts';
+import { restoreBytes, restoreText } from '../../src/settings.ts';
 import type { HookSession } from '../../src/payload.ts';
 
 export const SESSION = '00000000-0000-4000-8000-000000000001';
 
-const TAB_RECAP_FIXTURES = join(import.meta.dirname, '..', '..', '..', 'tab-recap', 'test', 'fixtures');
-
-export const TURNS: readonly string[] = readFileSync(join(TAB_RECAP_FIXTURES, 'replay-claude.jsonl'), 'utf8').split('\n').filter((line) => line !== '');
+export const TURNS: readonly string[] = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'replay-claude.jsonl'), 'utf8').split('\n').filter((line) => line !== '');
 
 const timeOf = (line: string): number => Date.parse((JSON.parse(line) as { timestamp: string }).timestamp);
 

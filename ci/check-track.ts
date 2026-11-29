@@ -186,9 +186,13 @@ function changedFields(path: string): readonly string[] {
     return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field])).toSorted();
 }
 
-function fieldAllowed(field: string): boolean {
+function wholeManifestChange(path: string): boolean {
+    return branch.kind === 'track' && branch.deps && (baseText(path) === null || !existsSync(path));
+}
+
+function fieldAllowed(field: string, whole: boolean): boolean {
     if (DEPENDENCY_FIELDS.includes(field)) return branch.kind === 'track' && branch.deps;
-    if (field === 'version') return branch.kind === 'release';
+    if (field === 'version') return branch.kind === 'release' || whole;
     if (field === 'scripts' || field === 'exports') return isTrack('FND') || isTrack('CI');
     return true;
 }
@@ -215,7 +219,8 @@ function verdictOf(path: string): Verdict {
         return { path, problem: lockedAllows(path) ? null : 'locked', foreign: false };
     }
     const fields = isManifest(path) ? changedFields(path) : [];
-    const refused = fields.filter((field) => !fieldAllowed(field));
+    const whole = isManifest(path) && wholeManifestChange(path);
+    const refused = fields.filter((field) => !fieldAllowed(field, whole));
     if (refused.length > 0) return { path, problem: `changes ${refused.join(', ')} of a package.json`, foreign: false };
     const onlyRuled = isManifest(path) && fields.every((field) => RULED_FIELDS.includes(field));
     if (branch.kind === 'release') return { path, problem: RELEASE_FILES.includes(path) ? null : 'a release branch edits only the release files', foreign: false };

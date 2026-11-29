@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { instant, must, parseText, type Instant } from '@stateforge-labs/session-ledger';
-import { NO_REPOS } from '../../../tab-recap/test/support.ts';
+import { NO_REPOS } from './fakes.ts';
 import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { composeEngine, followedOf, randomIds } from '../../src/compose.ts';
 import { TURNS } from './host.ts';

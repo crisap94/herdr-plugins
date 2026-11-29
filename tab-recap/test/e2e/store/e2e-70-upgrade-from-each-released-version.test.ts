@@ -18,7 +18,7 @@ import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { paneIdOf, tabIdOf } from '#src/recap/domain/ids.ts';
 import { checkedLedger, checkedRecords } from '#src/ports/guarded-reads.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { tabId } from '#test/support/ids.ts';
 import { cursor, must, openFixture, recordOps, shapeOf, storeRead } from '#test/db/support.ts';
 import { ids } from '#src/adapters/db/uuid7.ts';

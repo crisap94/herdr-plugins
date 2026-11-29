@@ -9,11 +9,11 @@ import { FORBIDDEN } from './support/words.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { ledgerPathOf } from '../src/compose.ts';
 import { answerOf, contextJson } from '../src/hook.ts';
-import { briefOf, CONTEXT_BUDGET_BYTES, restoreText } from '../src/plugs.ts';
+import { briefOf, CONTEXT_BUDGET_BYTES, restoreText } from '../src/settings.ts';
 import type { HookAnswer, HookDeps } from '../src/hook.ts';
 import type { HookSession } from '../src/payload.ts';
 import { LOG_FILE } from '../src/runner.ts';
-import { fact } from '../../tab-recap/test/fakes/fact-at.ts';
+import { fact } from './support/fakes.ts';
 import { keptLedger, payloadOf } from './support/ledger.ts';
 
 const MAIN = join(import.meta.dirname, '..', 'src', 'main.ts');

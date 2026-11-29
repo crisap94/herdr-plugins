@@ -1,7 +1,7 @@
 import { must } from '@stateforge-labs/session-ledger';
 import { type Unknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
-import { MESSAGE_LIMIT, NOTE_LIMIT } from '#src/recap/application/compaction-message.ts';
+import { MESSAGE_LIMIT, NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { parsePaneId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import type { ApiCall, ApiContext, Handler } from './call.ts';

@@ -2,8 +2,8 @@ id: host-test-boundary
 language: typescript
 severity: error
 message: >-
-  claude-code test/ never imports tab-recap/src or a package source by path; it goes through the host's own src, the session-ledger
-  root export, or the fixtures and fakes under tab-recap/test.
+  claude-code test/ never imports tab-recap, agent-sdk, a package source or testkit by path, nor climbs four folders; it goes
+  through the host's own src and test/support, and the root and testkit exports of the workspace packages.
 files:
   - "**/test/**"
   - "**/probes/host-test-boundary/**"
@@ -13,4 +13,4 @@ rule:
     - inside:
         kind: import_statement
         stopBy: end
-    - regex: "tab-recap/src/|packages/[^/]+/src/"
+    - regex: "tab-recap|agent-sdk|packages/[^/]+/(src|testkit)/|^(\\.\\./){4,}"

@@ -7,16 +7,9 @@ import { bumped, NO_COUNTS, perfLine } from '#src/recap/domain/perf.ts';
 import { notesKey } from '#src/recap/domain/pane-notes.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { duration } from '@stateforge-labs/session-ledger';
-import { parseWorktreeSwitch, parseWorktreeWatch } from '#src/recap/domain/worktree.ts';
+import { parseWorktreeSwitch } from '#src/recap/domain/worktree.ts';
 
 const count = (n: number): Count => must(parseCount(n));
-
-test('parseWorktreeWatch: the three lines of rev-parse; a missing line is refused', () => {
-    const found = must(parseWorktreeWatch('/w/repo\n/w/repo/.git\n/w/repo/.git\n'));
-    assert.deepEqual([found.root, found.gitDir, found.commonDir], ['/w/repo', '/w/repo/.git', '/w/repo/.git']);
-    assert.equal(parseWorktreeWatch('/w/repo\n/w/repo/.git\n').kind, 'err');
-    assert.equal(parseWorktreeWatch(null).kind, 'err');
-});
 
 test('parseWorktreeSwitch: off in any case, anything else is on', () => {
     assert.deepEqual(['off', ' OFF ', 'on', undefined, 'maybe'].map((raw) => must(parseWorktreeSwitch(raw))), ['off', 'off', 'on', 'on', 'on']);

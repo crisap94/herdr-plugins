@@ -18,8 +18,8 @@ own hooks. Building that host is also what proves the boundary: it reaches the c
 - A new top-level folder `claude-code/` beside `tab-recap/`: a launcher run by Claude Code hooks (`SessionStart` on `compact`
   and `resume` returns the restore text as `additionalContext`; `Stop` starts a detached runner that refreshes the ledger;
   `PostCompact` reports the compaction), with its own SQLite file and a small local payload parser. It reaches the engine only
-  through the session-ledger facade `createEngine` and reuses agent-sdk's store and Claude transcript reader; its one file that
-  names tab-recap is `src/plugs.ts`, for the writer and the renderers.
+  through the session-ledger facade `createEngine`, keeps its own store and Claude transcript reader under `src/ledger/`, and
+  builds its own Claude writer on the harness runtime; it names no tab-recap file.
 - One new noun in `tab-recap/CONTEXT.md`: **Restore text**.
 
 ## Out of scope

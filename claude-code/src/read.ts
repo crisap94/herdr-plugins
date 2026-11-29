@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { must, parseText, type Clock, type Engine, type Records, type Writer } from '@stateforge-labs/session-ledger';
 import { composeEngine, ledgerPathOf, randomIds } from './compose.ts';
 import type { Composed, HostPlugs } from './compose.ts';
-import { gitWorkplaces, restoreBytes, restoreText } from './plugs.ts';
+import { gitWorkplaces, restoreBytes, restoreText } from './settings.ts';
 
 export interface ReadEngine {
     readonly engine: Pick<Engine, 'follow' | 'compacted'>;

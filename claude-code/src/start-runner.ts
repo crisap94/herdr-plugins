@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Environment } from './plugs.ts';
+import type { Environment } from './settings.ts';
 import { HOOK_SETTINGS } from './hook.ts';
 import type { HookSession } from './payload.ts';
 import { LOG_FILE } from './runner.ts';

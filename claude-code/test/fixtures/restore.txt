@@ -1,0 +1,13 @@
+These are my notes on where my work stood, last brought up to date at 2026-01-01 00:00Z. They can lag behind what happened after that: I check them against the worktree before I rely on them.
+
+## Goal
+- 2026-01-01 00:00Z Ship the cart rewrite
+
+## Now
+- 2025-12-31 23:59Z Running the checkout tests
+
+## Decisions
+- 2025-12-31 23:59Z Use sqlite, it needs no server
+
+## Next
+- 2025-12-31 23:59Z Open the merge request

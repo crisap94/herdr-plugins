@@ -10,7 +10,7 @@ import { parseRoot, parseVersion, type Running } from '#src/daemon/slots.ts';
 import { viewersOf } from '#src/daemon/view/viewers.ts';
 import { slot } from '#src/daemon/slots/view.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
-import { scratch } from '#test/fixtures/git-repo.ts';
+import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { memoryStore } from '#test/db/support.ts';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 

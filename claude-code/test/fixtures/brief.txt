@@ -1,0 +1,1 @@
+When you summarize this conversation, keep these, most important first: (1) What I want: Ship the cart rewrite (2) Decisions we made, and why: Use sqlite, it needs no server. (3) Unfinished work and next steps: Running the checkout tests; Open the merge request. Drop raw command output, the details of steps that are finished, and dead ends we already resolved.
