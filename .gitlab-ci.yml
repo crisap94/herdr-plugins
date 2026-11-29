@@ -292,7 +292,10 @@ install-smoke:
     - bash ci/install-smoke.sh
 
 merge-request-notes:
+  extends: .tools
   stage: check
+  variables:
+    GIT_DEPTH: "0"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
   script:
