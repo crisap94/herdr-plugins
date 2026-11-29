@@ -47,6 +47,7 @@ expect_refused "a dependent range that is not the core's version" recap-view "se
 expect_refused "a private flag that survives" session-ledger "sed -i 's#\"type\": \"module\"#\"private\": true, \"type\": \"module\"#' package/package.json" private
 expect_refused "a subpath missing from dist" session-ledger "rm package/dist/compaction-timing/index.js" missing
 expect_refused "a declaration missing from dist" session-ledger-sqlite "rm package/dist/driver.d.ts" nodts
+expect_refused "a stray test/ file in the tarball" session-ledger "mkdir -p package/test && echo x > package/test/a.test.ts" stray
 empty="$scratch/empty"; mkdir -p "$empty"
 exits 3 "a smoke test with no tarballs" bash "$HERE/publish-smoke.sh" "$empty"
 exits 3 "a smoke test with no folder" bash "$HERE/publish-smoke.sh"

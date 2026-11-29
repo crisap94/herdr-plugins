@@ -56,6 +56,10 @@ JS
 mkdir -p "$scratch/manifests"
 for unit in "${NAMES[@]}"; do tar -xzOf "${TARBALL[$unit]}" package/package.json > "$scratch/manifests/$unit.json" || fail "cannot read the manifest of the $unit tarball"; done
 bun "$scratch/hygiene.mjs" "$scratch"/manifests/*.json || fail "a staged manifest is not publishable"
+for unit in "${NAMES[@]}"; do
+    stray="$(tar -tzf "${TARBALL[$unit]}" | grep -v -E '^package/(package\.json|README\.md|LICENSE|dist/.*)?$')" || true
+    [ -z "$stray" ] || fail "the $unit tarball holds files outside dist: $stray"
+done
 pin="$(bun "$scratch/pin.mjs" "${TARBALL[session-ledger]}" "${TARBALL[session-ledger-sqlite]}" "${TARBALL[recap-view]}")" || fail "could not write the smoke package.json"
 printf '%s\n' "$pin" > "$scratch/package.json"
 (cd "$scratch" && bun install >install.log 2>&1) || { cat "$scratch/install.log" >&2; fail "bun install of the three tarballs failed"; }
@@ -94,7 +98,7 @@ for (const spec of refused) {
         console.error(`should be refused but imported: ${spec}`);
         bad++;
     } catch (error) {
-        const resolution = error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' || /not (exported|defined)|cannot find/i.test(error.message);
+        const resolution = error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' || /not (exported|defined)|cannot find package/i.test(error.message);
         if (!resolution) {
             console.error(`refused for the wrong reason: ${spec}: ${error.message}`);
             bad++;
