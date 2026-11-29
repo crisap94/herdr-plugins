@@ -90,7 +90,7 @@ test('the floor job runs the tab-recap unit only', () => {
 });
 
 type Rule = Readonly<{ if?: string; changes?: readonly string[]; exists?: readonly string[] }>;
-type PipelineJob = Readonly<{ stage?: string; extends?: string; needs?: readonly (string | Readonly<{ job: string }>)[]; rules?: readonly Rule[] }>;
+type PipelineJob = Readonly<{ stage?: string; extends?: string; parallel?: Readonly<{ matrix?: readonly Readonly<Record<string, readonly string[]>>[] }>; timeout?: string; script?: readonly string[]; needs?: readonly (string | Readonly<{ job: string }>)[]; rules?: readonly Rule[] }>;
 type Env = Readonly<Record<string, string>>;
 
 const UNIT_JOBS: readonly string[] = [
@@ -106,7 +106,7 @@ const UNIT_JOBS: readonly string[] = [
 ];
 const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view', 'unit:workplaces-git'];
 const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test', 'unit:tab-recap:floor'];
-const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:tag', 'release-notes', 'release'];
+const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:prepare:dependents', 'release:tag', 'release-notes', 'release'];
 const MERGE_REQUEST: Env = {
     CI_PIPELINE_SOURCE: 'merge_request_event',
     CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'track/CI-1-example',
@@ -231,6 +231,29 @@ test('the release jobs need every unit job they used to need, and the install sm
     for (const name of ['release:prepare', 'release:tag', 'release-notes']) {
         assert.deepEqual((jobs.get(name)?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)).toSorted(), wanted, name);
     }
+});
+
+function matrixOf(name: string): readonly string[] {
+    return (pipeline().jobs.get(name)?.parallel?.matrix ?? []).flatMap((entry) => entry['UNIT_DIR'] ?? []);
+}
+
+test('release:prepare and release:tag are matrices over the plugin and the published units', () => {
+    assert.deepEqual(matrixOf('release:prepare'), ['tab-recap', 'packages/session-ledger']);
+    assert.deepEqual(matrixOf('release:tag'), ['tab-recap', 'packages/session-ledger', 'packages/session-ledger-sqlite', 'packages/recap-view']);
+    const { jobs } = pipeline();
+    assert.ok((jobs.get('release:prepare')?.script ?? []).includes('bash ci/prepare-release.sh "$UNIT_DIR"'));
+    assert.ok((jobs.get('release:tag')?.script ?? []).includes('PLUGIN_DIR="$UNIT_DIR" bash ci/tag-release.sh'));
+});
+
+test('release:prepare:dependents covers the dependents of the core and waits for the core tag job', () => {
+    const { jobs } = pipeline();
+    assert.deepEqual(matrixOf('release:prepare:dependents'), ['packages/session-ledger-sqlite', 'packages/recap-view']);
+    const needs = jobs.get('release:prepare:dependents')?.needs ?? [];
+    const tag = needs.find((need) => typeof need !== 'string' && need.job === 'release:tag');
+    assert.ok(tag !== undefined && typeof tag !== 'string');
+    assert.deepEqual((tag as { parallel?: { matrix?: readonly Record<string, readonly string[]>[] } }).parallel?.matrix, [{ UNIT_DIR: ['packages/session-ledger'] }]);
+    const script = jobs.get('release:prepare:dependents')?.script ?? [];
+    assert.ok(script.indexOf('git fetch --quiet --tags origin') >= 0 && script.indexOf('git fetch --quiet --tags origin') < script.indexOf('bash ci/prepare-release.sh "$UNIT_DIR"'));
 });
 
 test('the old plugin jobs and the package bridge are gone', () => {

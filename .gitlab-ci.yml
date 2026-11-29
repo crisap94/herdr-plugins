@@ -305,6 +305,10 @@ release:prepare:
   extends: .tools
   stage: release
   resource_group: release-prepare
+  timeout: 20 minutes
+  parallel:
+    matrix:
+      - UNIT_DIR: [tab-recap, packages/session-ledger]
   needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
   variables:
     GIT_DEPTH: "0"
@@ -313,11 +317,15 @@ release:prepare:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
   script:
-    - bash ci/prepare-release.sh
+    - bash ci/prepare-release.sh "$UNIT_DIR"
 
 release:tag:
   extends: .tools
   stage: release
+  timeout: 20 minutes
+  parallel:
+    matrix:
+      - UNIT_DIR: [tab-recap, packages/session-ledger, packages/session-ledger-sqlite, packages/recap-view]
   allow_failure:
     exit_codes: 1
   needs: ["unit:tab-recap:lint", "unit:tab-recap:test", "unit:tab-recap:floor", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
@@ -327,7 +335,38 @@ release:tag:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
   script:
     - git fetch --quiet --tags origin
-    - bash ci/tag-release.sh
+    - PLUGIN_DIR="$UNIT_DIR" bash ci/tag-release.sh
+
+release:prepare:dependents:
+  extends: .tools
+  stage: release
+  resource_group: release-prepare
+  timeout: 20 minutes
+  parallel:
+    matrix:
+      - UNIT_DIR: [packages/session-ledger-sqlite, packages/recap-view]
+  needs:
+    - job: release:tag
+      parallel:
+        matrix:
+          - UNIT_DIR: [packages/session-ledger]
+    - "unit:tab-recap:lint"
+    - "unit:tab-recap:test"
+    - "unit:tab-recap:floor"
+    - "unit:session-ledger"
+    - "unit:session-ledger-sqlite"
+    - "unit:recap-view"
+    - "unit:workplaces-git"
+    - install-smoke
+  variables:
+    GIT_DEPTH: "0"
+  allow_failure:
+    exit_codes: 1
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+  script:
+    - git fetch --quiet --tags origin
+    - bash ci/prepare-release.sh "$UNIT_DIR"
 
 release-notes:
   extends: .tools
