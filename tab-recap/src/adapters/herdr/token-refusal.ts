@@ -1,6 +1,6 @@
 import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
 import { unknown, type Unknown } from '@stateforge-labs/session-ledger';
-import type { TokenName } from '#src/protocol/primitives.ts';
+import { type TokenName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { causeOf } from '@stateforge-labs/session-ledger';
 import { unownedName } from '#src/recap/domain/lane-tokens.ts';

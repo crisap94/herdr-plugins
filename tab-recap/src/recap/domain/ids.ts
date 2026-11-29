@@ -4,6 +4,7 @@ import type { ScopeId } from '@stateforge-labs/session-ledger';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 import { parseHarnessKind, parseNonEmptyText, parseScopeId, parseSessionKey } from '@stateforge-labs/session-ledger';
 import type { ParseFailure } from '@stateforge-labs/session-ledger';
+import { brand as paneBrand } from '@stateforge-labs/herdr-sdk/core';
 
 export type HandoffId = Brand<string, 'HandoffId'>;
 export type WorkspaceId = Brand<string, 'WorkspaceId'>;
@@ -85,9 +86,9 @@ export const uncheckedAgentKind = brand<string, 'HarnessKind'>;
 
 export const uncheckedWorkspaceId = brand<string, 'WorkspaceId'>;
 
-export const uncheckedTokenName = brand<string, 'TokenName'>;
+export const uncheckedTokenName = paneBrand<string, 'TokenName'>;
 
-export const uncheckedTokenValue = brand<string, 'TokenValue'>;
+export const uncheckedTokenValue = paneBrand<string, 'TokenValue'>;
 
 export { parseCompactionId, parseDecisionId } from '@stateforge-labs/session-ledger';
 export const parsePaneId = parseSessionKey;

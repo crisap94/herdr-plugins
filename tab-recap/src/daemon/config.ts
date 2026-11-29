@@ -41,8 +41,7 @@ import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger'
 import { parseAgentKind, uncheckedAgentKind, type HarnessKind } from '#src/recap/domain/ids.ts';
 import { capabilityOf } from '#src/recap/domain/lane-tokens.ts';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
-import type { OptIn, TokenValue } from '#src/protocol/primitives.ts';
-import type { Setting } from '#src/protocol/capability.ts';
+import { type OptIn, type Setting, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { numberIn, type NumberRange } from '#src/recap/domain/number-in.ts';
 import type { CompactionSettings, Glow, Models, SettingGet, SettingName, SettingReader, Settings } from './settings.ts';
 

@@ -11,7 +11,7 @@ import { must } from '@stateforge-labs/session-ledger';
 import { backoffMs } from '#src/recap/domain/backoff.ts';
 import { countOf, type Count } from '@stateforge-labs/session-ledger';
 import type { LaneTokenMap, LaneTokenReporter } from '#src/ports/lane-tokens.ts';
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import type { LaneEvents } from './lane-events.ts';

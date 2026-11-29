@@ -1,8 +1,7 @@
-import { capabilityValueTyped, type SettingCheck } from '#src/protocol/capability.ts';
+import { capabilityValueTyped, type SettingCheck, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { EXCHANGES } from '#src/protocol/exchanges/index.ts';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
 import { KINDS_VERSION } from '#src/protocol/kinds.ts';
-import type { TokenValue } from '#src/protocol/primitives.ts';
 import { must } from '@stateforge-labs/session-ledger';
 
 export const PROTOCOL_VERSION = '1';

@@ -10,7 +10,7 @@ import { instant } from '@stateforge-labs/session-ledger';
 import { uncheckedPaneId } from '#src/recap/domain/ids.ts';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
 import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { type Instant } from '@stateforge-labs/session-ledger';
@@ -20,7 +20,7 @@ import { boardSeeded, seenLane } from '#test/support/seen.ts';
 const lane = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[lane.pane, lane]]) });
 
-const seen = (asks: MemoryAskLedger, tool: string, id: string): boolean => asks.seen(COMPACT_EXCHANGE, must(parseToolName(tool)), rid(id)) === 'seen';
+const seen = (asks: MemoryAskLedger, tool: string, id: string): boolean => asks.seen(COMPACT_EXCHANGE, must(toolName(tool)), rid(id)) === 'seen';
 
 test('a request is remembered only after it is queued: a refused queue leaves it free to be asked again', () => {
     const asks = new MemoryAskLedger();

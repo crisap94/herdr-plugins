@@ -24,7 +24,7 @@ import type { Presence } from '#src/recap/domain/presence.ts';
 import type { CompactionPlanner } from '#src/ports/compaction-plans.ts';
 import type { DecisionBriefs } from '#src/ports/autocompact-briefs.ts';
 import type { AskBook } from '#src/ports/ask-ledger.ts';
-import type { AnswerStage, RequestId } from '#src/protocol/primitives.ts';
+import { type AnswerStage, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 
 export interface BriefPort { enabled(): Presence; job(): Text | null; write(document: Text, own: Text, correction?: Text): Promise<Written> }
 

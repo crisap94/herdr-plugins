@@ -1,12 +1,10 @@
 import type { AskEntry, AskBook } from '#src/ports/ask-ledger.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { HandoffAskQueue, HandoffAsker } from '#src/ports/requests.ts';
-import { idGrammarOf } from '#src/protocol/codec.ts';
+import { answerWrite, idTextOf, requestId, takeRequests, terminalStage, toolName, wireText, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
-import { parseRequest, terminalStage } from '#src/protocol/exchange.ts';
-import { parseIdText, parseRequestId, parseToolName, parseWireText, refuse, type WireText } from '#src/protocol/primitives.ts';
+import { HANDOFF_ID_GRAMMAR } from '#src/protocol/owner.ts';
 import { must } from '@stateforge-labs/session-ledger';
-import { answerWrite, takeRequests } from '#src/protocol/responder.ts';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import { failureCauseOf, parseThrown } from '@stateforge-labs/session-ledger';
@@ -34,7 +32,7 @@ interface IncomingRequest {
     readonly refresh: RefreshAsk;
 }
 
-const GRAMMAR = must(idGrammarOf(handoff.request));
+const GRAMMAR = HANDOFF_ID_GRAMMAR;
 
 const PREFIX = handoff.requestPrefix;
 
@@ -51,10 +49,11 @@ export interface HandoffExchangeDeps {
 
 function unparsedOf(tokens: TokenEntries, asks: AskBook): readonly Unparsed[] {
     return [...tokens].flatMap(([name, raw]): Unparsed[] => {
-        const tool = name.startsWith(PREFIX) ? parseToolName(name.slice(PREFIX.length)) : null;
-        const id = parseRequestId(parseIdText(raw), GRAMMAR);
-        const wire = parseWireText(raw);
-        const parsed = wire.kind === 'ok' && parseRequest(handoff, wire.value).kind === 'ok';
+        const tool = name.startsWith(PREFIX) ? toolName(name.slice(PREFIX.length)) : null;
+        const id = requestId(idTextOf(raw), GRAMMAR);
+        const wire = wireText(raw);
+        const named = wireText(name);
+        const parsed = wire.kind === 'ok' && named.kind === 'ok' && takeRequests(REGISTRY, new Map([[named.value, wire.value]]), () => 'fresh').taken.length > 0;
         if (tool === null || tool.kind === 'err' || id.kind === 'err' || parsed || asks.seen(HANDOFF_EXCHANGE, tool.value, id.value) === 'seen') {
             return [];
         }
@@ -79,8 +78,8 @@ export class HandoffExchangeResponder {
     onPaneTokens(pane: SessionKey, tokens: TokenEntries): void {
         const wire = new Map<WireText, WireText>();
         for (const [name, raw] of tokens) {
-            const key = parseWireText(name);
-            const value = parseWireText(raw);
+            const key = wireText(name);
+            const value = wireText(raw);
             if (key.kind === 'ok' && value.kind === 'ok') wire.set(key.value, value.value);
         }
         const taking = takeRequests(REGISTRY, wire, (exchange, requester, request) => (this.deps.asks.seen(exchange, requester, request) === 'seen' ? 'seen' : 'fresh'));
@@ -125,8 +124,8 @@ export class HandoffExchangeResponder {
     }
 
     private queue(source: FollowedSession, target: SessionKey, tool: Text, id: Text, refresh: RefreshAsk): void {
-        const key = { exchange: HANDOFF_EXCHANGE, id: must(parseRequestId(id, GRAMMAR)), pane: source.pane };
-        const requester = must(parseToolName(tool));
+        const key = { exchange: HANDOFF_EXCHANGE, id: must(requestId(id, GRAMMAR)), pane: source.pane };
+        const requester = must(toolName(tool));
         const route: Route = { source: source.pane, target, id };
         try {
             this.deps.queue.queueHandoff({ ...key, requester, at: this.deps.now(), ref: null }, { tab: source.tab, pane: source.pane, toPane: target, note: null, refresh: refresh === 'refresh' ? 'refresh-first' : 'as-is', source: { kind: 'live' }, answer: id });
@@ -139,16 +138,16 @@ export class HandoffExchangeResponder {
 
     private refuse(pane: SessionKey, tool: Text, id: Text, reason: HandoffRefusal): void {
         this.remember(pane, tool, id, { kind: 'settled' });
-        const stage = parseWireText(terminalStage({ kind: 'refused', reason }));
-        const write = stage.kind === 'err' ? refuse(stage.error, 'TokenValue') : answerWrite(handoff, must(parseRequestId(id, GRAMMAR)), stage.value);
+        const stage = wireText(terminalStage({ kind: 'refused', reason }));
+        const write = stage.kind === 'err' ? stage : answerWrite(handoff, must(requestId(id, GRAMMAR)), stage.value);
         if (write.kind === 'ok') {
             void reportWrite(this.deps.tokens, this.deps.log, pane, write.value);
         }
     }
 
     private remember(pane: SessionKey, tool: Text, id: Text, outcome: AskOutcome): void {
-        const key = { exchange: HANDOFF_EXCHANGE, id: must(parseRequestId(id, GRAMMAR)), pane };
-        this.deps.asks.record({ ...key, requester: must(parseToolName(tool)), at: this.deps.now(), ref: null });
+        const key = { exchange: HANDOFF_EXCHANGE, id: must(requestId(id, GRAMMAR)), pane };
+        this.deps.asks.record({ ...key, requester: must(toolName(tool)), at: this.deps.now(), ref: null });
         this.deps.asks.settle(key, outcome);
     }
 }

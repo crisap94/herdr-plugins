@@ -1,7 +1,6 @@
+import { answerStage, defineExchange, eventName, exchangeName, exchangeVersion, fieldName, flagText, must, optIn, requestPrefix, timingMs, timingName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { HANDOFF_FAILURES, HANDOFF_REFUSALS, HANDOFF_UNSUPPORTED } from '../reasons.ts';
-import type { Exchange } from '../exchange.ts';
-import { parseAnswerStage, parseEventName, parseExchangeName, parseExchangeVersion, parseFieldName, parseFlagText, parseOptIn, parseRequestPrefix, parseTimingMs, parseTimingName } from '../primitives.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { HANDOFF_ID_GRAMMAR, OWNER } from '../owner.ts';
 
 export const HANDOFF_STAGES = { queued: 'queued', running: 'running', delivered: 'delivered' } as const;
 
@@ -14,22 +13,23 @@ export const HANDOFF_EVENTS = {
     failed: 'handoff-failed',
 } as const;
 
-export const handoff = {
-    name: must(parseExchangeName('handoff')),
-    version: must(parseExchangeVersion(1)),
-    requestPrefix: must(parseRequestPrefix('handoff-req-')),
+export const handoff = defineExchange({
+    owner: OWNER,
+    name: must(exchangeName('handoff')),
+    version: must(exchangeVersion(1)),
+    requestPrefix: must(requestPrefix('handoff-req-')),
     request: [
-        { kind: 'id', grammar: 'token-safe' },
-        { kind: 'word', name: must(parseFieldName('workspace')), presence: 'required', shape: 'pane-part' },
-        { kind: 'word', name: must(parseFieldName('pane')), presence: 'required', shape: 'pane-part' },
-        { kind: 'flag', name: must(parseFieldName('refresh')), text: must(parseFlagText('refresh')) },
+        { kind: 'id', grammar: HANDOFF_ID_GRAMMAR },
+        { kind: 'word', name: must(fieldName('workspace')), optional: false, shape: 'pane-part' },
+        { kind: 'word', name: must(fieldName('pane')), optional: false, shape: 'pane-part' },
+        { kind: 'flag', name: must(fieldName('refresh')), text: must(flagText('refresh')) },
     ],
-    answerStages: Object.values(HANDOFF_STAGES).map((stage) => must(parseAnswerStage(stage))),
+    answerStages: Object.values(HANDOFF_STAGES).map((stage) => must(answerStage(stage))),
     refusalReasons: HANDOFF_REFUSALS,
     unsupportedReasons: HANDOFF_UNSUPPORTED,
     failureReasons: HANDOFF_FAILURES,
-    events: Object.values(HANDOFF_EVENTS).map((event) => must(parseEventName(event))),
-    optIn: must(parseOptIn('TAB_RECAP_HANDOFF_REQUESTS')),
-    timing: { [must(parseTimingName('deadline-ms'))]: must(parseTimingMs(200_000)) },
-    answerFit: 'whole',
-} as const satisfies Exchange;
+    events: Object.values(HANDOFF_EVENTS).map((event) => must(eventName(event))),
+    optIn: must(optIn('TAB_RECAP_HANDOFF_REQUESTS')),
+    timing: { [must(timingName('deadline-ms'))]: must(timingMs(200_000)) },
+    truncatesAnswer: false,
+});

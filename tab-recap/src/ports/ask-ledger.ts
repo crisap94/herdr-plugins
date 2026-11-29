@@ -1,7 +1,6 @@
 import { err, ok } from '@stateforge-labs/session-ledger';
 import type { Result } from '@stateforge-labs/session-ledger';
-import { parseExchangeName, parseRequestId, parseToolName } from '#src/protocol/primitives.ts';
-import type { ExchangeName, RequestId, Refusal, ToolName } from '#src/protocol/primitives.ts';
+import { exchangeName, requestId, toolName, type ExchangeName, type Refusal, type RequestId, type ToolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { outcomeOf } from '#src/recap/domain/ask-outcome.ts';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 import { parsePaneId } from '#src/recap/domain/ids.ts';
@@ -80,7 +79,8 @@ export function parseRequester(input: unknown): Result<Requester, ParseFailure> 
     if (input === LOCAL_REQUESTER) {
         return ok(LOCAL_REQUESTER);
     }
-    return lift(parseToolName(input));
+    const text = parseText(input);
+    return text.kind === 'ok' ? lift(toolName(text.value)) : text;
 }
 
 type AskNotes = Pick<AskEntry, 'ref' | 'outcome'>;
@@ -97,11 +97,13 @@ function notesOf(row: Row): Result<AskNotes, ParseFailure> {
 
 export function parseAskEntry(input: unknown): Result<AskEntry, ParseFailure> {
     if (!isRow(input)) return err({ kind: 'not-a-row' });
-    const exchange = lift(parseExchangeName(input.exchange));
+    const exchangeText = parseText(input.exchange);
+    const exchange = exchangeText.kind === 'ok' ? lift(exchangeName(exchangeText.value)) : exchangeText;
     if (exchange.kind === 'err') return exchange;
     const requester = parseRequester(input.requester);
     if (requester.kind === 'err') return requester;
-    const id = lift(parseRequestId(input.id, 'legacy-length'));
+    const idText = parseText(input.id);
+    const id = idText.kind === 'ok' ? lift(requestId(idText.value, 'legacy-length')) : idText;
     if (id.kind === 'err') return id;
     const pane = parsePaneId(input.pane);
     if (pane.kind === 'err') return pane;

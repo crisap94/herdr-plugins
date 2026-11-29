@@ -1,9 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAPABILITY_TOKEN } from '#src/protocol/capability.ts';
-import { answerToken, FAILURE_PREFIX } from '#src/protocol/exchange.ts';
-import type { Exchange } from '#src/protocol/exchange.ts';
+import { FAILURE_PREFIX, answerToken, type Exchange } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import { CAPABILITY_TOKEN } from '#src/protocol/owner.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 
 export interface Finding {

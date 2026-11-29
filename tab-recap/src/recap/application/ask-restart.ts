@@ -5,12 +5,8 @@ import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
-import { failureStage, INTERRUPTED_REASON } from '#src/protocol/exchange.ts';
-import type { Exchange } from '#src/protocol/exchange.ts';
+import { INTERRUPTED_REASON, answerWrite, failureStage, wireText, type Exchange, type TokenWrite } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
-import type { TokenWrite } from '#src/protocol/tokens.ts';
-import { parseWireText, refuse } from '#src/protocol/primitives.ts';
-import { answerWrite } from '#src/protocol/responder.ts';
 import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import type { SessionKey } from '#src/recap/domain/ids.ts';
@@ -59,8 +55,8 @@ function answerInterrupted(deps: RestartWiring, ask: AskEntry): void {
         return;
     }
     deps.ledger.settle(ask, FAILED_INTERRUPTED);
-    const stage = parseWireText(failureStage(INTERRUPTED_REASON));
-    const write = stage.kind === 'err' ? refuse(stage.error, 'TokenValue') : answerWrite(exchange, ask.id, stage.value);
+    const stage = wireText(failureStage(INTERRUPTED_REASON));
+    const write = stage.kind === 'err' ? stage : answerWrite(exchange, ask.id, stage.value);
     if (write.kind === 'ok' && deps.enabled() === 'present') {
         void sendAnswer(deps, ask.pane, write.value);
     }

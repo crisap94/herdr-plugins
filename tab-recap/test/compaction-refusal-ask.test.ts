@@ -16,7 +16,7 @@ import type { AgentPanes, AgentLookup } from '#src/ports/agents.ts';
 import type { LaneSettler } from '#src/ports/lane-settling.ts';
 import { blankRecap } from '@stateforge-labs/session-ledger';
 import { unknown } from '@stateforge-labs/session-ledger';
-import { parseToolName } from '#src/protocol/primitives.ts';
+import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { memoryStore } from './db/support.ts';
 import { paneId, tabId, agentKind } from '#test/support/ids.ts';
@@ -30,7 +30,7 @@ import { boardSeeded, seenLane } from '#test/support/seen.ts';
 
 const NOW = Date.parse('2026-10-10T10:00:00Z');
 const LANE = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude' }));
-const coordinator = must(parseToolName('coordinator'));
+const coordinator = must(toolName('coordinator'));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[LANE.pane, LANE]]) });
 const flush = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
 

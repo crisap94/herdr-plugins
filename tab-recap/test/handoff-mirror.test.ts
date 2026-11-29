@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffStageOf } from '#src/recap/application/handoff-mirror.ts';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
-import { terminalsOf, terminalStage } from '#src/protocol/exchange.ts';
+import { terminalStage, terminalsOf } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { HANDOFF_OUTCOME_ROWS } from '#src/recap/domain/handoff-outcome.ts';
 import { handoffOutcomeOf } from './fakes/handoff-outcome-readers.ts';
 

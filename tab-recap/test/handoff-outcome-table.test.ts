@@ -2,9 +2,8 @@ import { test } from 'node:test';
 import { textOf } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
 import { handoff, HANDOFF_EVENTS } from '#src/protocol/exchanges/handoff.ts';
-import { answerValue } from '#src/protocol/exchange.ts';
+import { answerValue, idTextOf } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { stageOf } from './fakes/wire-tokens.ts';
-import { parseIdText } from '#src/protocol/primitives.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { eventValue } from '#src/recap/domain/event-token.ts';
 import { HANDOFF_OUTCOME_ROWS } from '#src/recap/domain/handoff-outcome.ts';
@@ -46,15 +45,15 @@ test('the exchange-only refusals are not outcomes of the flow', () => {
 
 test('every descriptor refusal, unsupported and failure reason maps to one answer value of at most 80 characters', () => {
     const stages = [
-        ...handoff.refusalReasons.map((reason) => `refused-${reason}`),
-        ...handoff.unsupportedReasons.map((reason) => `unsupported-${reason}`),
+        ...(handoff.refusalReasons ?? []).map((reason) => `refused-${reason}`),
+        ...(handoff.unsupportedReasons ?? []).map((reason) => `unsupported-${reason}`),
         ...handoff.failureReasons.map((reason) => `failed-${reason}`),
     ];
     for (const stage of stages) {
-        assert.ok(must(answerValue(handoff, parseIdText('x'.repeat(16)), stageOf(stage))).length <= 80, stage);
+        assert.ok(must(answerValue(handoff, idTextOf('x'.repeat(16)), stageOf(stage))).length <= 80, stage);
     }
     for (const reason of HANDOFF_EXCHANGE_REFUSALS) {
-        assert.ok(handoff.refusalReasons.some((each) => each === reason), `${reason} is a refusal of the descriptor`);
+        assert.ok((handoff.refusalReasons ?? []).some((each) => each === reason), `${reason} is a refusal of the descriptor`);
     }
 });
 

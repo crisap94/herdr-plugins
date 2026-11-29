@@ -11,7 +11,7 @@ import type { Done } from '#src/ports/columns.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { WorkspaceList, WorkspaceTokenReporter } from '#src/ports/workspace-tokens.ts';
-import { parseTokenName } from '#src/protocol/primitives.ts';
+import { tokenName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { uncheckedWorkspaceId } from '#src/recap/domain/ids.ts';
 
@@ -37,7 +37,7 @@ function rigAt(startedAt: number, workspaces: readonly string[] = ['w1', 'w2']):
     const ws: WorkspaceTokenReporter = {
         reportWorkspace: async (workspace, values): Promise<Done> => {
             await new Promise<void>((resolve) => { setTimeout(resolve, 5); });
-            rig.spaces.push({ target: workspace, value: values.get(must(parseTokenName(EVENT_TOKEN))) ?? null });
+            rig.spaces.push({ target: workspace, value: values.get(must(tokenName(EVENT_TOKEN))) ?? null });
             return rig.failing ? unknown({ why: 'unreachable', detail: causeOf('fake') }) : { kind: 'done' };
         },
         workspaces: async (): Promise<WorkspaceList> => ({ kind: 'workspaces', ids: workspaces.map((id) => uncheckedWorkspaceId(id)) }),

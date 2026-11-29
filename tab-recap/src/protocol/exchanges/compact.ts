@@ -1,7 +1,6 @@
+import { answerStage, defineExchange, eventName, exchangeName, exchangeVersion, fieldName, must, optIn, requestPrefix } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { COMPACT_FAILURES } from '../reasons.ts';
-import type { Exchange } from '../exchange.ts';
-import { parseAnswerStage, parseEventName, parseExchangeName, parseExchangeVersion, parseFieldName, parseOptIn, parseRequestPrefix } from '../primitives.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { COMPACT_ID_GRAMMAR, OWNER } from '../owner.ts';
 
 export const COMPACT_STAGES = { queued: 'queued', running: 'running', done: 'done' } as const;
 
@@ -15,18 +14,19 @@ export const COMPACT_EVENTS = {
     failed: 'compact-failed',
 } as const;
 
-export const compact = {
-    name: must(parseExchangeName('compact')),
-    version: must(parseExchangeVersion(1)),
-    requestPrefix: must(parseRequestPrefix('compact-req-')),
+export const compact = defineExchange({
+    owner: OWNER,
+    name: must(exchangeName('compact')),
+    version: must(exchangeVersion(1)),
+    requestPrefix: must(requestPrefix('compact-req-')),
     request: [
-        { kind: 'id', grammar: 'legacy-length' },
-        { kind: 'rest', name: must(parseFieldName('note')), presence: 'optional', maxChars: null },
+        { kind: 'id', grammar: COMPACT_ID_GRAMMAR },
+        { kind: 'rest', name: must(fieldName('note')), optional: true, maxChars: null },
     ],
-    answerStages: Object.values(COMPACT_STAGES).map((stage) => must(parseAnswerStage(stage))),
+    answerStages: Object.values(COMPACT_STAGES).map((stage) => must(answerStage(stage))),
     failureReasons: Object.values(COMPACT_FAILURES),
-    events: Object.values(COMPACT_EVENTS).map((event) => must(parseEventName(event))),
-    optIn: must(parseOptIn('TAB_RECAP_HERDR_EVENTS')),
+    events: Object.values(COMPACT_EVENTS).map((event) => must(eventName(event))),
+    optIn: must(optIn('TAB_RECAP_HERDR_EVENTS')),
     timing: {},
-    answerFit: 'truncate',
-} as const satisfies Exchange;
+    truncatesAnswer: true,
+});

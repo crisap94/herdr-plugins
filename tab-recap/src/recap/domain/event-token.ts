@@ -1,6 +1,6 @@
 import { COMPACT_EVENTS } from '#src/protocol/exchanges/compact.ts';
 import { HANDOFF_EVENTS } from '#src/protocol/exchanges/handoff.ts';
-import { LIMITS } from '#src/protocol/primitives.ts';
+import { LIMITS } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { Count } from '@stateforge-labs/session-ledger';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';

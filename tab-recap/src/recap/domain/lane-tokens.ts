@@ -1,6 +1,6 @@
-import { CAPABILITY_TOKEN, type SettingCheck } from '#src/protocol/capability.ts';
+import { tokenName, tokenValue, type SettingCheck, type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import { CAPABILITY_TOKEN } from '#src/protocol/owner.ts';
 import { compact } from '#src/protocol/exchanges/compact.ts';
-import { parseTokenName, parseTokenValue, type TokenName, type TokenValue } from '#src/protocol/primitives.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import type { Milliseconds, Instant } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
@@ -35,13 +35,13 @@ export interface LaneWrite {
     readonly at: Instant;
 }
 
-const API = must(parseTokenName(API_TOKEN));
-const SHARE = must(parseTokenName(SHARE_TOKEN));
-const RECAP = must(parseTokenName(RECAP_TOKEN));
-const NEEDS = must(parseTokenName(NEEDS_TOKEN));
-const PROTOCOL = must(parseTokenValue(PROTOCOL_VERSION));
+const API = must(tokenName(API_TOKEN));
+const SHARE = must(tokenName(SHARE_TOKEN));
+const RECAP = must(tokenName(RECAP_TOKEN));
+const NEEDS = must(tokenName(NEEDS_TOKEN));
+const PROTOCOL = must(tokenValue(PROTOCOL_VERSION));
 
-const valueOfNumber = (count: Count | Instant): TokenValue => must(parseTokenValue(String(count)));
+const valueOfNumber = (count: Count | Instant): TokenValue => must(tokenValue(String(count)));
 
 export function tokenValuesOf(facts: LaneTokenFacts, capability: TokenValue = CAPABILITY_VALUE): TokenMap {
     const entries: [TokenName, TokenValue][] = [[API, PROTOCOL]];

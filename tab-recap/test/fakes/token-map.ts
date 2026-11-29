@@ -1,12 +1,9 @@
-import type { TokenSnapshot } from '#src/protocol/requester.ts';
-import { parseTokenName, parseTokenValue } from '#src/protocol/primitives.ts';
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { tokenName, tokenValue, type TokenMap, type TokenName, type TokenSnapshot, type TokenValue, type TokenWrite } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
-import type { TokenMap, TokenWrite } from '#src/protocol/tokens.ts';
 
 export const snapshotOf = (tokens: Readonly<Record<string, string>>): TokenSnapshot =>
     Object.fromEntries(
-        Object.entries(tokens).map(([name, value]): readonly [TokenName, TokenValue] => [must(parseTokenName(name)), must(parseTokenValue(value))]),
+        Object.entries(tokens).map(([name, value]): readonly [TokenName, TokenValue] => [must(tokenName(name)), must(tokenValue(value))]),
     );
 
 export type TokenEvent = { readonly name: string; readonly value: string | null };

@@ -24,7 +24,7 @@ import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import { instant } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { parseWireText, type AnswerStage, type RequestId, type WireText } from '#src/protocol/primitives.ts';
+import { wireText, type AnswerStage, type RequestId, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import type { CompactionLog } from '#src/ports/compaction-records.ts';
 import type { LaneSettler } from '#src/ports/lane-settling.ts';
@@ -99,7 +99,7 @@ export function wireCompaction(parts: CompactionParts): Compaction {
         checkedBriefs: parts.checkedBriefs,
         ceilingOverride: (): Presence => (loadSettings().autocompact.ceilingPolicy === 'overrides-check' ? 'present' : 'absent'),
         missedFacts: () => loadSettings().autocompact.missedFacts,
-        answer: (id: RequestId, pane: SessionKey, stage: AnswerStage) => { parts.answers.answer(id, pane, must(parseWireText(stage))); },
+        answer: (id: RequestId, pane: SessionKey, stage: AnswerStage) => { parts.answers.answer(id, pane, must(wireText(stage))); },
         asks: parts.asks,
         typing: parts.typing,
         events: parts.events,

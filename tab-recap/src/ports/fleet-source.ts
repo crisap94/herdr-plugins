@@ -1,4 +1,4 @@
-import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { Reconciliation } from '#src/recap/domain/fold.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { Text } from '@stateforge-labs/session-ledger';
