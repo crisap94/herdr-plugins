@@ -4,6 +4,18 @@
   "private": true,
   "type": "module",
   "description": "The SQLite store of the session ledger.",
+  "keywords": [
+    "session-ledger",
+    "recap",
+    "coding-agents"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crisap94/herdr-plugins.git",
+    "directory": "packages/session-ledger-sqlite"
+  },
+  "homepage": "https://github.com/crisap94/herdr-plugins/tree/main/packages/session-ledger-sqlite#readme",
+  "bugs": "https://github.com/crisap94/herdr-plugins/issues",
   "engines": {
     "bun": ">=1.4.4"
   },
@@ -35,5 +47,16 @@
     "oxlint-tsgolint": "7.0.2003",
     "typescript": "6.0.3"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "provenance": true
+  }
 }

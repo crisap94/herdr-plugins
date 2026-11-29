@@ -4,8 +4,21 @@
   "private": true,
   "type": "module",
   "description": "The engine contract of tab-recap: the types and the few values a host and a store code against.",
+  "keywords": [
+    "session-ledger",
+    "recap",
+    "coding-agents"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crisap94/herdr-plugins.git",
+    "directory": "packages/session-ledger"
+  },
+  "homepage": "https://github.com/crisap94/herdr-plugins/tree/main/packages/session-ledger#readme",
+  "bugs": "https://github.com/crisap94/herdr-plugins/issues",
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.4.4",
+    "node": ">=22.14"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -30,5 +43,16 @@
     "oxlint-tsgolint": "7.0.2003",
     "typescript": "6.0.3"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "provenance": true
+  }
 }
