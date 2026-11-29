@@ -10,6 +10,23 @@ Status: scaffold. The package is private, at version 0.0.0, and exports its Type
 | `./compaction-timing` | `src/compaction-timing/index.ts` |
 | `./testkit` | `testkit/index.ts` |
 
+## Install
+
+```sh
+bun add @stateforge-labs/session-ledger
+```
+
+## Runtime
+
+Bun >=1.4.4 or Node >=22.14.
+
+## Published subpaths
+
+- `@stateforge-labs/session-ledger`
+- `@stateforge-labs/session-ledger/compaction-timing`
+
+Test helpers (`testkit`) are not published.
+
 Checks, from this folder: `bun run typecheck` and `bun test`. `bun run lint` and `bun run test` call `gates/run.sh`, which arrives with the gate runners.
 
 License: MIT, see [LICENSE](LICENSE).
