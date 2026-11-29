@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARBALLS="${1:-}"
 [ -n "$TARBALLS" ] && [ -d "$TARBALLS" ] || { echo "publish-smoke: 3 — NOT COVERED: usage: bash ci/publish-smoke.sh <tarball dir>" >&2; exit 3; }
@@ -8,11 +8,13 @@ for tool in bun node tar; do
     command -v "$tool" >/dev/null 2>&1 || { echo "publish-smoke: 3 — NOT COVERED: no $tool on PATH" >&2; exit 3; }
 done
 NAMES=(session-ledger session-ledger-sqlite recap-view)
-declare -A TARBALL
+tarball_of() {
+    local found=("$TARBALLS"/stateforge-labs-"$1"-[0-9]*.tgz)
+    printf '%s' "${found[0]}"
+}
 for unit in "${NAMES[@]}"; do
     found=("$TARBALLS"/stateforge-labs-"$unit"-[0-9]*.tgz)
     [ -e "${found[0]}" ] && [ "${#found[@]}" -eq 1 ] || { echo "publish-smoke: 3 — NOT COVERED: wanted one $unit tarball in $TARBALLS" >&2; exit 3; }
-    TARBALL[$unit]="${found[0]}"
 done
 
 if [ -n "${RUNNER_TEMP:-}" ]; then scratch="$(mktemp -d -p "$RUNNER_TEMP")"; else scratch="$(mktemp -d)"; fi
@@ -54,13 +56,13 @@ for (const manifest of manifests) {
 process.exit(bad === 0 ? 0 : 1);
 JS
 mkdir -p "$scratch/manifests"
-for unit in "${NAMES[@]}"; do tar -xzOf "${TARBALL[$unit]}" package/package.json > "$scratch/manifests/$unit.json" || fail "cannot read the manifest of the $unit tarball"; done
+for unit in "${NAMES[@]}"; do tar -xzOf "$(tarball_of "$unit")" package/package.json > "$scratch/manifests/$unit.json" || fail "cannot read the manifest of the $unit tarball"; done
 bun "$scratch/hygiene.mjs" "$scratch"/manifests/*.json || fail "a staged manifest is not publishable"
 for unit in "${NAMES[@]}"; do
-    stray="$(tar -tzf "${TARBALL[$unit]}" | grep -v -E '^package/(package\.json|README\.md|LICENSE|dist/.*)?$')" || true
+    stray="$(tar -tzf "$(tarball_of "$unit")" | grep -v -E '^package/(package\.json|README\.md|LICENSE|dist/.*)?$')" || true
     [ -z "$stray" ] || fail "the $unit tarball holds files outside dist: $stray"
 done
-pin="$(bun "$scratch/pin.mjs" "${TARBALL[session-ledger]}" "${TARBALL[session-ledger-sqlite]}" "${TARBALL[recap-view]}")" || fail "could not write the smoke package.json"
+pin="$(bun "$scratch/pin.mjs" "$(tarball_of session-ledger)" "$(tarball_of session-ledger-sqlite)" "$(tarball_of recap-view)")" || fail "could not write the smoke package.json"
 printf '%s\n' "$pin" > "$scratch/package.json"
 (cd "$scratch" && bun install >install.log 2>&1) || { cat "$scratch/install.log" >&2; fail "bun install of the three tarballs failed"; }
 
@@ -73,7 +75,7 @@ for unit in "${NAMES[@]}"; do
     while IFS= read -r spec; do
         all+=("$spec")
         [ "$unit" != session-ledger ] || core+=("$spec")
-    done < <(subpaths "${TARBALL[$unit]}")
+    done < <(subpaths "$(tarball_of "$unit")")
 done
 [ "${#all[@]}" -gt 0 ] || fail "the tarballs publish no subpath"
 
