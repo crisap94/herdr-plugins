@@ -4,8 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withJsonVersion, withRelease } from '../apply-release.ts';
-import { bumpOf, bumped, entryOf, latestTag, optionsOf, release, renderSection } from '../next-release.ts';
+import { bumpOf, bumped, entryOf, latestTag, optionsOf, release, releaseUnit, renderSection, report } from '../next-release.ts';
 import type { Get, MergeRequest } from '../next-release.ts';
+import { loadUnits, publishedPaths, unitLabelProblems } from '../units.ts';
+import type { UnitMode, Units } from '../units.ts';
 
 const mr = (iid: number, title: string, labels: readonly string[], extra: Partial<MergeRequest> = {}): MergeRequest =>
     ({ iid, title, state: 'merged', target_branch: 'main', labels, ...extra });
@@ -145,4 +147,104 @@ test('release: the range of the foundation baseline gives the next version the b
     assert.equal(result.version, baseline.nextRelease.version);
     assert.equal(result.bump, baseline.nextRelease.bump);
     assert.equal(result.merged, baseline.nextRelease.merged);
+});
+
+const units: Units = {
+    core: { dir: 'packages/core', needs: [] },
+    dep: { dir: 'packages/dep', needs: ['core'] },
+};
+
+const unitGet = (commits: readonly string[], mrs: Readonly<Record<string, readonly MergeRequest[]>>): Get => (path) => {
+    if (path.startsWith('/repository/compare?')) {
+        return Promise.resolve({ commits: commits.map((id) => ({ id })) });
+    }
+    return Promise.resolve(mrs[/commits\/(\w+)\/merge_requests/.exec(path)?.[1] ?? ''] ?? []);
+};
+
+const unitMode = (touching: readonly string[], versions: Readonly<Record<string, string | null>> = {}, tags: readonly string[] = []): UnitMode => ({
+    units,
+    log: () => Promise.resolve(new Set(touching)),
+    show: (ref, path) => {
+        const version = versions[`${ref}:${path}`];
+        return Promise.resolve(version === undefined || version === null ? null : JSON.stringify({ version }));
+    },
+    tagged: (tag) => Promise.resolve(tags.includes(tag)),
+});
+
+test('unit mode counts only the merge requests behind commits that touch the unit\'s published paths', async () => {
+    const get = unitGet(['c1', 'c2'], { c1: [mr(1, 'Add to core', ['changelog::core::added'])], c2: [mr(2, 'Other work', [])] });
+    const result = await releaseUnit(get, { previous: 'core-v1.0.0', to: 'abc', date: '2026-11-28' }, 'core', unitMode(['c1']));
+    assert.equal(result.merged, 1);
+    assert.equal(result.version, '1.1.0');
+    assert.match(result.section ?? '', /- Add to core \(!1\)/);
+    assert.doesNotMatch(result.section ?? '', /Other work/);
+    const none = await releaseUnit(get, { previous: 'core-v1.0.0', to: 'abc', date: '2026-11-28' }, 'core', unitMode([]));
+    assert.equal(none.version, null);
+    assert.equal(none.merged, 0);
+});
+
+test('unit labels decide the bump, plugin labels are ignored in unit mode, and a missing or wrong unit label is refused', async () => {
+    const get = unitGet(['c1'], { c1: [mr(3, 'Fix core', ['changelog::fixed', 'changelog::added', 'changelog::core::fixed', 'changelog::core::breaking'])] });
+    const result = await releaseUnit(get, { previous: 'core-v1.2.3', to: 'abc', date: '2026-11-28' }, 'core', unitMode(['c1']));
+    assert.equal(result.bump, 'major');
+    assert.equal(result.version, '2.0.0');
+    const patch = unitGet(['c1'], { c1: [mr(3, 'Fix core', ['changelog::added', 'changelog::core::fixed'])] });
+    assert.equal((await releaseUnit(patch, { previous: 'core-v1.2.3', to: 'abc', date: '2026-11-28' }, 'core', unitMode(['c1']))).version, '1.2.4');
+    for (const labels of [['changelog::added'], ['changelog::dep::fixed'], ['changelog::core::fixed', 'changelog::core::added'], ['changelog::core::breaking'], ['changelog::core::wat']]) {
+        const bad = unitGet(['c1'], { c1: [mr(4, 'Title', labels)] });
+        await assert.rejects(releaseUnit(bad, { previous: 'core-v1.2.3', to: 'abc', date: '2026-11-28' }, 'core', unitMode(['c1'])), /!4 "Title" needs exactly one of changelog::core::added/);
+    }
+});
+
+test('unit labels are ignored in plugin mode', () => {
+    const entry = entryOf(mr(5, 'Plugin work', ['changelog::fixed', 'changelog::core::added', 'changelog::dep::breaking']));
+    assert.equal(entry.kind, 'fixed');
+    assert.equal(entry.breaking, false);
+    assert.throws(() => entryOf(mr(5, 'Plugin work', ['changelog::core::added'])), /!5 "Plugin work" needs exactly one of/);
+});
+
+const at = (to: string): Record<string, string> => ({ 'dep-v1.0.0:packages/core/package.json': '1.0.0', 'abc:packages/core/package.json': to });
+
+test('a core version change with its tag gives a "Depends on" entry at the core\'s bump level, none without the tag', async () => {
+    const none = unitGet(['c1'], {});
+    const major = await releaseUnit(none, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode([], at('2.0.0'), ['core-v2.0.0']));
+    assert.equal(major.version, '2.0.0');
+    assert.match(major.section ?? '', /#### Changed\n\n- Depends on @stateforge-labs\/core 2\.0\.0\n?$/);
+    assert.doesNotMatch(major.section ?? '', /\(!/);
+    assert.equal((await releaseUnit(none, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode([], at('1.1.0'), ['core-v1.1.0']))).version, '1.1.0');
+    assert.equal((await releaseUnit(none, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode([], at('1.0.1'), ['core-v1.0.1']))).version, '1.0.1');
+    assert.equal((await releaseUnit(none, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode([], at('1.1.0'), []))).version, null);
+    assert.equal((await releaseUnit(none, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode([], at('1.0.0'), ['core-v1.0.0']))).version, null);
+    const own = unitGet(['c1'], { c1: [mr(6, 'Add to dep', ['changelog::dep::added'])] });
+    const both = await releaseUnit(own, { previous: 'dep-v1.0.0', to: 'abc', date: '2026-11-28' }, 'dep', unitMode(['c1'], at('1.0.1'), ['core-v1.0.1']));
+    assert.equal(both.version, '1.1.0');
+    assert.equal(both.merged, 2);
+});
+
+test('a unit with no tag reports first, a plugin with no tag is still an error, and units.json names the three published units', async () => {
+    const mode = unitMode([]);
+    const first = await report({ previous: undefined, to: 'main', plugin: 'core' }, [], () => Promise.reject(new Error('no call')), mode, '2026-11-28');
+    assert.deepEqual(first, { version: null, first: true });
+    await assert.rejects(report({ previous: undefined, to: 'main', plugin: 'demo' }, [], () => Promise.reject(new Error('no call')), mode, '2026-11-28'), /no demo-v\* tag to start from/);
+    const real = loadUnits();
+    assert.deepEqual(Object.keys(real), ['session-ledger', 'session-ledger-sqlite', 'recap-view']);
+    assert.deepEqual(real['recap-view'], { dir: 'packages/recap-view', needs: ['session-ledger'] });
+});
+
+test('a null-iid entry renders with no (!...)', () => {
+    const section = renderSection('1.0.1', '2026-11-28', [{ iid: null, title: 'Depends on x 1.0.1', kind: 'changed', breaking: false }]);
+    assert.equal(section, '### [1.0.1] — 2026-11-28\n\n#### Changed\n\n- Depends on x 1.0.1');
+});
+
+test('unit labels: a known unit and kind, one kind per unit, and a kind for every unit whose published files changed', () => {
+    const real = loadUnits();
+    assert.deepEqual(publishedPaths(real['session-ledger'] ?? { dir: '', needs: [] }), ['packages/session-ledger/src', 'packages/session-ledger/package.json', 'packages/session-ledger/README.md', 'packages/session-ledger/LICENSE']);
+    assert.deepEqual(unitLabelProblems(['changelog::fixed'], real, ['tab-recap/src/a.ts', 'packages/session-ledger/test/a.test.ts', 'packages/session-ledger-sqlite-x/src/a.ts']), []);
+    assert.deepEqual(unitLabelProblems(['changelog::session-ledger::fixed', 'changelog::session-ledger::breaking'], real, ['packages/session-ledger/src/a.ts']), []);
+    assert.match(unitLabelProblems([], real, ['packages/recap-view/README.md'])[0] ?? '', /^recap-view: .*packages\/recap-view\/src.*needs one of changelog::recap-view::added/);
+    assert.match(unitLabelProblems(['changelog::nope::fixed'], real, [])[0] ?? '', /not a unit/);
+    assert.match(unitLabelProblems(['changelog::recap-view::wat'], real, [])[0] ?? '', /not a kind/);
+    assert.match(unitLabelProblems(['changelog::recap-view::fixed', 'changelog::recap-view::added'], real, [])[0] ?? '', /one kind only/);
+    assert.match(unitLabelProblems(['changelog::recap-view::breaking'], real, [])[0] ?? '', /breaking needs one of/);
+    assert.equal(unitLabelProblems(['changelog::recap-view::fixed'], real, ['packages/session-ledger/src/a.ts']).length, 1);
 });
