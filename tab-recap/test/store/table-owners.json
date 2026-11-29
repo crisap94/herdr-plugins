@@ -25,6 +25,7 @@
     "run_task_lane": "engine",
     "store_meta": "plugin",
     "tab": "plugin",
+    "tab_host": "plugin",
     "tab_visibility": "plugin",
     "task": "engine",
     "transcript": "plugin",
