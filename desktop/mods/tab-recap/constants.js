@@ -67,7 +67,7 @@ export const INDEX_LANES_MAX = 8;
 export const REFRESH_ALL_MAX = 8;
 export const ROW_STEPS = 2;
 export const SPIN_MS = 1000;
-export const ACTIONS_ENABLED = { compact: false, reply: false };
+export const ACTIONS_ENABLED = { compact: true, reply: true };
 export const WRITING = "writing";
 export const FULL = 100;
 
@@ -90,11 +90,11 @@ export const MODE = { api: "api", files: "files" };
 export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, bearer: "Bearer" };
 export const HTTP = { get: "GET", post: "POST", put: "PUT", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, json: "application/json" };
 export const ROUTE = { health: "/v1/health", index: "/v1/index", events: "/v1/events", tabs: "/v1/tabs/", refresh: "/refresh", open: "/open",
-  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message" };
+  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply" };
 export const TOPIC = { index: "index", tab: "tab" };
 export const LONG_POLL = { wait: 25, backoffBase: 2000, backoffMax: 30000 };
-export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused" };
-export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed" };
+export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply" };
+export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", busy: "busy", blocked: "blocked", replyTooLong: "replyTooLong", emptyReply: "emptyReply", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed" };
 export const NEED_PHASE = { idle: "idle", confirm: "confirm", pending: "pending" };
 export const GUIDE = { loading: "loading", ready: "ready", error: "error", compact: "compact", handoff: "handoff", kind: { compact: "guidance", handoff: "handoff" } };
 export const MESSAGE_LIMIT = 3000;

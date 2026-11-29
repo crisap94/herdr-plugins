@@ -1,6 +1,7 @@
 import { exec, run } from "herdr";
 import { api, tabRoute } from "./api.js";
-import { COMMANDS, PATHS, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
+import { compactRoute, replyRoute, typingReason } from "./typing.js";
+import { COMMANDS, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
 import { resolve } from "./env.js";
 
 const filed = new Set();
@@ -57,4 +58,19 @@ export function jumpToLane(tab, terminal) {
 
 export function openLink(url) {
   if (typeof url === "string" && WEB_URL.test(url)) exec(SYSTEM.opener, [url]).then(() => null, () => null);
+}
+
+const outcome = (res) => {
+  const reason = typingReason(res);
+  return reason ? { ok: false, reason } : { ok: true };
+};
+
+export async function compactLane(tab, terminal, note) {
+  if (!safe(tab) || typeof terminal !== "string" || !terminal) return { ok: false, reason: REASON.failed };
+  return outcome(await api.post(compactRoute(tab, terminal, note)));
+}
+
+export async function replyToLane(tab, terminal, need, text) {
+  if (!safe(tab) || typeof terminal !== "string" || !terminal || typeof need !== "string" || !need) return { ok: false, reason: REASON.failed };
+  return outcome(await api.post(replyRoute(tab, terminal, need, text)));
 }
