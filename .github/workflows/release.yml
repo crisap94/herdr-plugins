@@ -17,12 +17,13 @@ jobs:
   release:
     name: create the release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
@@ -30,14 +31,15 @@ jobs:
       # check-release.sh sees the annotation.
       - name: Fetch the annotated tag object
         run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.4
       - name: The tag is a release we can publish
         run: |
           plugin="${TAG%-v*}"
+          dir="$(bash ci/unit-dir.sh "$plugin" 2>/dev/null || echo "$plugin")"
           script=ci/check-release.sh; [ -f "$script" ] || script="$plugin/ci/check-release.sh"
-          bash "$script" "$TAG"
+          PLUGIN_DIR="$dir" bash "$script" "$TAG"
       - name: Release notes
         run: |
           plugin="${TAG%-v*}"
@@ -50,4 +52,5 @@ jobs:
         run: |
           plugin="${TAG%-v*}"
           if gh release view "$TAG" > /dev/null 2>&1; then echo "a release for $TAG exists already: nothing to publish"; exit 0; fi
-          gh release create "$TAG" --verify-tag --title "$plugin ${TAG##*-v}" --notes-file notes.md
+          latest=false; [ "$plugin" = tab-recap ] && latest=true
+          gh release create "$TAG" --verify-tag --latest="$latest" --title "$plugin ${TAG##*-v}" --notes-file notes.md
