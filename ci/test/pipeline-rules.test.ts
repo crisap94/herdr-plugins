@@ -358,7 +358,7 @@ test('release-notes resolves the unit directory from the tag and passes the id a
 test('publish:dry-run runs on the default branch and on merge requests that touch a unit or the pack scripts', () => {
     const push: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
     assert.ok(jobsThatRun(push, []).includes('publish:dry-run'));
-    for (const file of ['packages/session-ledger/src/index.ts', 'packages/recap-view/package.json', 'packages/session-ledger-sqlite/README.md', 'ci/pack-unit.ts', 'ci/pack/stage.ts', 'ci/publish-smoke.sh', 'ci/publish-smoke/uses.ts', 'ci/publish-bite.sh', 'ci/units.json', 'bun.lock', 'tsconfig.json']) {
+    for (const file of ['packages/session-ledger/src/index.ts', 'packages/recap-view/package.json', 'packages/session-ledger-sqlite/README.md', 'packages/recap-view/LICENSE', 'ci/pack-unit.ts', 'ci/pack/stage.ts', 'ci/publish-smoke.sh', 'ci/publish-smoke/uses.ts', 'ci/publish-bite.sh', 'ci/units.json', 'bun.lock', 'tsconfig.json']) {
         assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('publish:dry-run'), file);
     }
     for (const file of ['README.md', 'tab-recap/src/daemon/main.ts', 'ci/check-mr.sh']) {
@@ -438,4 +438,13 @@ test('every npm publish names its tarball with a ./ path, so npm does not read o
         }
     }
     assert.ok(seen > 0);
+});
+
+test('every image variable names an exact version: no latest and no floating minor', () => {
+    const parsed = Bun.YAML.parse(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8')) as Readonly<{ variables: Readonly<Record<string, string>> }>;
+    const images = Object.entries(parsed.variables).filter(([name]) => name.endsWith('_IMAGE'));
+    assert.ok(images.length >= 4);
+    for (const [name, image] of images) {
+        assert.match(image, /:v?\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/u, `${name} is ${image}`);
+    }
 });

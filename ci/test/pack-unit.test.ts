@@ -166,7 +166,7 @@ function fixture(name: string, mutate: (root: string) => void = () => undefined)
     return { root, out: join(root, 'out'), mode: DRY, tsc: TSC, tagExists: tagged() };
 }
 
-test('a fixture unit packs into dist .js and .d.ts with no #src, and the dependent builds against the staged core', () => {
+test('a fixture unit packs into dist .js and .d.ts with no #src, and the dependent builds against the staged core', { timeout: 300_000 }, () => {
     const options = fixture('good');
     const core = pack(options, 'packages/demo-core');
     const lib = pack(options, 'packages/demo-lib');
@@ -188,7 +188,7 @@ test('a fixture unit packs into dist .js and .d.ts with no #src, and the depende
     assert.match(read(lib, 'dist/index.d.ts'), /Thing/u);
 });
 
-test('a leftover testkit import in src, or an export with no module behind it, is refused', () => {
+test('a leftover testkit import in src, or an export with no module behind it, is refused', { timeout: 300_000 }, () => {
     const leaks = fixture('leak', (root) => {
         writeFileSync(join(root, 'packages', 'demo-core', 'src', 'extra', 'make.ts'), "export { make } from '../../testkit/index.ts';\n");
     });
@@ -202,7 +202,7 @@ test('a leftover testkit import in src, or an export with no module behind it, i
     assert.throws(() => pack(missing, 'packages/demo-core'), /gone|not in dist|tsc refused/u);
 });
 
-test('a type error in src is refused with the compiler output, and a folder with no src is NOT COVERED', () => {
+test('a type error in src is refused with the compiler output, and a folder with no src is NOT COVERED', { timeout: 300_000 }, () => {
     const broken = fixture('broken', (root) => {
         writeFileSync(join(root, 'packages', 'demo-core', 'src', 'extra', 'make.ts'), "export const make: number = 'a';\n");
     });

@@ -4,10 +4,10 @@ include:
 
 variables:
   AST_ENABLE_MR_PIPELINES: "true"
-  BUN_IMAGE: oven/bun:1.4-debian
+  BUN_IMAGE: oven/bun:1.4.4-debian
   BUN_FLOOR_IMAGE: oven/bun:1.4.4-debian
   NODE_IMAGE: node:24.11.1-bookworm-slim
-  GLAB_IMAGE: registry.gitlab.com/gitlab-org/cli:latest
+  GLAB_IMAGE: registry.gitlab.com/gitlab-org/cli:v1.130.0
   DEPLOY_BRANCHES: '/^atalaya$/'
 
 default:
@@ -314,6 +314,7 @@ publish:dry-run:
         - "packages/*/src/**/*"
         - "packages/*/package.json"
         - "packages/*/README.md"
+        - "packages/*/LICENSE"
         - ci/pack-unit.ts
         - "ci/pack/**/*"
         - ci/publish-smoke.sh
