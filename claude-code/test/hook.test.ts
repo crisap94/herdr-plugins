@@ -13,7 +13,7 @@ import { briefOf, CONTEXT_BUDGET_BYTES, restoreText } from '../src/settings.ts';
 import type { HookAnswer, HookDeps } from '../src/hook.ts';
 import type { HookSession } from '../src/payload.ts';
 import { LOG_FILE } from '../src/runner.ts';
-import { fact } from '../../tab-recap/test/fakes/fact-at.ts';
+import { fact } from './support/fakes.ts';
 import { keptLedger, payloadOf } from './support/ledger.ts';
 
 const MAIN = join(import.meta.dirname, '..', 'src', 'main.ts');
