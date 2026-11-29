@@ -431,10 +431,10 @@ test('every npm publish names its tarball with a ./ path, so npm does not read o
     }
     let seen = 0;
     for (const file of files) {
-        for (const match of readFileSync(file, 'utf8').matchAll(/npm publish([^\n;]*)/gu)) {
+        for (const match of readFileSync(file, 'utf8').matchAll(/npm publish[ \t]+([^\n;]*)/gu)) {
             seen += 1;
             const target = publishTarget(match[1] ?? '');
-            assert.ok(target.startsWith('./'), `${file}: npm publish${match[1] ?? ''}`);
+            assert.ok(target.startsWith('./'), `${file}: npm publish ${match[1] ?? ''}`);
         }
     }
     assert.ok(seen > 0);
