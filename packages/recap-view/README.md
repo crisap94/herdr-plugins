@@ -11,6 +11,8 @@ Status: scaffold. The package is private, at version 0.0.0, and exports its Type
 
 ## Install
 
+Not on npm yet: the package is private until its 0.1.0 release. From 0.1.0 on:
+
 ```sh
 bun add @stateforge-labs/recap-view
 ```
