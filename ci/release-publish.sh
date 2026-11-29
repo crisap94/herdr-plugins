@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 plugin="${1:-}"
 version="${2:-}"
 previous="${3:-}"
@@ -22,13 +23,15 @@ api() { "${CURL:-curl}" -s -o "$body" -w '%{http_code}' -H "@$headers" "$@"; }
 git_auth=(-c 'credential.helper=' -c 'credential.helper=!f() { echo username=oauth2; echo "password=$RELEASE_TOKEN"; }; f')
 
 open=""
+waits=""
 page=1
 while [ "$page" -le 20 ]; do
     code="$(api "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests?state=opened&target_branch=$target&per_page=100&page=$page")"
     [ "$code" = "200" ] || { echo "release-publish: 3 — NOT COVERED: listing the open merge requests answered HTTP $code" >&2; exit 3; }
-    listed="$(bun -e 'const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!Array.isArray(list)) { throw new Error("not a list"); } console.log(list.length); for (const mr of list) { if (mr.source_project_id === mr.target_project_id && String(mr.source_branch).startsWith(process.argv[2])) { console.log("!" + mr.iid + " " + mr.source_branch); } }' "$body" "release/$plugin-v")" \
+    listed="$(bun -e 'const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!Array.isArray(list)) { throw new Error("not a list"); } console.log(list.length); const blockers = process.argv[3].split(" ").filter(Boolean); for (const mr of list) { if (mr.source_project_id !== mr.target_project_id) { continue; } const branch = String(mr.source_branch); if (branch.startsWith(process.argv[2])) { console.log("open !" + mr.iid + " " + branch); } else if (blockers.some((prefix) => branch.startsWith(prefix))) { console.log("wait !" + mr.iid + " " + branch); } }' "$body" "release/$plugin-v" "${BLOCKED_BY:-}")" \
         || { echo "release-publish: 3 — NOT COVERED: the open merge request list is not JSON" >&2; exit 3; }
-    open="$open$(printf '%s\n' "$listed" | sed 1d | tr '\n' ' ')"
+    open="$open$(printf '%s\n' "$listed" | sed -n 's/^open //p' | tr '\n' ' ')"
+    waits="$waits$(printf '%s\n' "$listed" | sed -n 's/^wait //p' | tr '\n' ' ')"
     [ "$(printf '%s\n' "$listed" | head -n 1)" -ge 100 ] || break
     page=$((page + 1))
 done
@@ -38,11 +41,19 @@ if [ -n "$open" ]; then
     exit 0
 fi
 
+if [ -n "$waits" ]; then
+    needed="$(printf '%s\n' "$waits" | tr ' ' '\n' | sed -n 's|^release/||p' | sed 's/-v[^-]*$//' | sort -u | tr '\n' ' ')"
+    echo "waits for the ${needed% } release ($waits): $plugin $version is not pushed until it has landed"
+    exit 0
+fi
+
 seen="$(git "${git_auth[@]}" ls-remote "$push_url" "refs/heads/$branch" | cut -f1)" \
     || { echo "release-publish: 3 — NOT COVERED: could not ask the remote whether $branch exists" >&2; exit 3; }
 git "${git_auth[@]}" -c "url.$push_url.pushInsteadOf=$push_url" push --quiet "--force-with-lease=refs/heads/$branch:$seen" "$push_url" "HEAD:refs/heads/$branch" \
     || { echo "release-publish: 3 — NOT COVERED: could not push $branch (it moved since it was looked at, or the push was refused)" >&2; exit 3; }
 
+labels="land,changelog::internal"
+unit_dir="$(bash "$HERE/unit-dir.sh" "$plugin" 2>/dev/null)" && [ "$unit_dir" != "$plugin" ] && labels="$labels,changelog::$plugin::internal"
 description="## What changes for the user
 
 Release $plugin $version, the changelog section for the merge requests merged since $previous.
@@ -51,7 +62,7 @@ Release $plugin $version, the changelog section for the merge requests merged si
 
 The release job found a release due and prepared the version bump and the changelog on $branch. Landing it makes release:tag create the tag $plugin-v$version, and the tag pipeline publishes it."
 code="$(api --request POST --data-urlencode "source_branch=$branch" --data-urlencode "target_branch=$target" \
-    --data-urlencode "title=$plugin: release $version" --data-urlencode "labels=land,changelog::internal" \
+    --data-urlencode "title=$plugin: release $version" --data-urlencode "labels=$labels" \
     --data-urlencode "remove_source_branch=true" --data-urlencode "description=$description" \
     "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests")"
 [ "$code" = "201" ] || { echo "release-publish: 3 — NOT COVERED: opening the merge request answered HTTP $code ($branch is pushed: open it by hand with the label land)" >&2; exit 3; }
