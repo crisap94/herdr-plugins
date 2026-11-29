@@ -4,7 +4,7 @@ import { fleet, patchDoc, asV1, docPath } from './support/fixture.ts';
 import { DARK, reset, world } from './support/herdr.ts';
 import { mount } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
-import { byId, callsOf, click, find, hasCall, hasHandler, hasId, iconsOf, idsOf, press, text } from './support/tree.ts';
+import { byId, callsOf, click, find, hasHandler, hasId, iconsOf, idsOf, press, text } from './support/tree.ts';
 
 const SHOP = 'w1:t1';
 const TINT_BORDER = '#ef5a5a8c';
@@ -38,14 +38,14 @@ test('the needs card uses the blocked tints, shows the wait, the reason and the 
     assert.ok(hasId(card, 'jump'));
 });
 
-test('Reply and Send are disabled and explain why, and Jump is live', async () => {
+test('without the daemon API Reply and Send are disabled and say so, and Jump is live', async () => {
     const view = await open();
     const tree = view.render();
     const reply = byId(tree, 'reply');
-    assert.ok(hasCall(reply, 'tooltip'));
+    assert.deepEqual(callsOf(reply, 'tooltip'), [['needs the daemon API']]);
     assert.equal(hasHandler(reply, 'on_click'), false);
     assert.deepEqual(colors(reply, 'opacity'), [0.5]);
-    assert.ok(hasCall(byId(tree, 'send-tip'), 'tooltip'));
+    assert.deepEqual(callsOf(byId(tree, 'send-tip'), 'tooltip'), [['needs the daemon API']]);
     assert.equal(hasHandler(byId(tree, 'send'), 'on_click'), false);
     assert.ok(hasHandler(byId(tree, 'jump'), 'on_click'));
 });

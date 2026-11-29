@@ -56,6 +56,7 @@ export default class Window extends WindowActions {
   }
 
   makeFields() {
+    this.needDone.makeInput();
     this.qState = this.field(InputState.new({ placeholder: TEXT.searchTabs, value: this.qState?.value() ?? "" }), "q", "qFocus");
     this.tqState = this.field(InputState.new({ placeholder: TEXT.searchEvents, value: this.tqState?.value() ?? "" }), "tq", "tqFocus");
   }

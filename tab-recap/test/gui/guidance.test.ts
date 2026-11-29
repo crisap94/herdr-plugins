@@ -21,7 +21,7 @@ beforeEach(() => { reset(); storage.map.clear(); client.api.forget(); fleet(); }
 afterEach(async () => { await session.end(); });
 
 const popup = (lanes = TWO): Promise<Mounted> => session.open({
-    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', lanes,
+    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', api: true, lanes,
 });
 
 const asks = (api: FakeApi, route = 'compact-message'): string[] => api.calls.filter((call) => call.path.includes(route)).map((call) => call.path);
@@ -76,10 +76,10 @@ test('Copy keeps one width before and after it turns into Copied, so Copy handof
     assert.deepEqual(callsOf(byId(view.render(), 'copy'), 'min_w'), [[76]]);
 });
 
-test('Compact itself stays disabled and Cancel still closes the popup', async () => {
+test('Compact is live and Cancel closes the popup', async () => {
     const { view } = await ready();
-    assert.equal(hasHandler(byId(view.render(), 'go'), 'on_click'), false);
-    assert.ok(hasCall(byId(view.render(), 'go-tip'), 'tooltip'));
+    assert.equal(enabled(view, 'go'), true);
+    assert.equal(hasCall(byId(view.render(), 'go'), 'tooltip'), false);
 });
 
 test('a note change fetches after 500 ms, not before, and the text follows the note', async () => {

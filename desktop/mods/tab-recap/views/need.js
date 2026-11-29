@@ -1,5 +1,5 @@
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Input, h_flex, v_flex } from "gpui-base";
 import { ACTIONS_ENABLED, ICON, NEED_PHASE, SPIN_MS, STATUS, TINT } from "../constants.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -8,9 +8,22 @@ import { tint } from "../theme.js";
 import { btn } from "../ui/button.js";
 import { cardHead } from "../ui/card.js";
 
-function replyField(t) {
-  return h_flex().id("reply").flex_1().min_w(0).truncate().h(SIZE.ctl).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.bg)
-    .text_size(SIZE.text).text_color(t.dim).opacity(LOOP.dim).tooltip(TEXT.disabled).child(TEXT.reply);
+const canReply = (c, n, lane) => ACTIONS_ENABLED.reply && c.need.api && Boolean(n.id) && Boolean(lane?.terminal);
+
+function replyField(c, n, lane) {
+  const { t } = c;
+  const live = canReply(c, n, lane);
+  const field = h_flex().id("reply").flex_1().min_w(0).h(SIZE.ctl).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.bg)
+    .text_size(SIZE.text).text_color(live ? t.fg : t.dim);
+  if (!live) return field.truncate().opacity(LOOP.dim).tooltip(n.id ? TEXT.markNeedsApi : TEXT.replyNeedsId).child(TEXT.reply);
+  return field.child(Input.new(c.need.input).flex_1().h_full().text_size(SIZE.text).text_color(t.fg));
+}
+
+function sendButton(c, n, lane) {
+  const { t, need } = c;
+  if (need.replying(n.id)) return btn(t, TEXT.send, { id: "send", icon: ICON.working, spin: SPIN_MS, busy: true, tip: TEXT.replying });
+  if (!canReply(c, n, lane)) return btn(t, TEXT.send, { id: "send", icon: "send", disabled: true, tip: n.id ? TEXT.markNeedsApi : TEXT.replyNeedsId });
+  return btn(t, TEXT.send, { id: "send", icon: "send", onClick: (_e, cx) => need.reply(n.id, lane.terminal, cx) });
 }
 
 function markButton(c, n, i) {
@@ -18,8 +31,8 @@ function markButton(c, n, i) {
   return btn(t, TEXT.markDone, { id: `mark-${i}`, icon: "done", disabled: !need.api, tip: need.api ? undefined : TEXT.markNeedsApi, onClick: (_e, cx) => need.ask(n.id, cx) });
 }
 
-function replyRow(t) {
-  return h_flex().gap(SIZE.gap).items_center().child(replyField(t)).child(btn(t, TEXT.send, { id: "send", icon: "send", disabled: !ACTIONS_ENABLED.reply }));
+function replyRow(c, n, lane) {
+  return h_flex().gap(SIZE.gap).items_center().child(replyField(c, n, lane)).child(sendButton(c, n, lane));
 }
 
 function idleRow(c, n, i, lane) {
@@ -29,8 +42,8 @@ function idleRow(c, n, i, lane) {
   const row = h_flex().gap(SIZE.gap).items_center().pt(SIZE.gapMd)
     .when(first, (e) => e.child(btn(t, TEXT.jump, { id: "jump", primary: true, icon: "jump", onClick: () => c.onJump(lane?.terminal ?? null) })))
     .when(marked, (e) => e.child(markButton(c, n, i)))
-    .when(first && !marked, (e) => e.child(replyField(t)).child(btn(t, TEXT.send, { id: "send", icon: "send", disabled: !ACTIONS_ENABLED.reply })));
-  return first && marked ? v_flex().gap(SIZE.gap).child(row).child(replyRow(t)) : row;
+    .when(first && !marked, (e) => e.child(replyField(c, n, lane)).child(sendButton(c, n, lane)));
+  return first && marked ? v_flex().gap(SIZE.gap).child(row).child(replyRow(c, n, lane)) : row;
 }
 
 function confirmRow(c, n, i, pending) {
@@ -51,7 +64,8 @@ function errorLine(c, i, reason) {
 function actionsOf(c, n, i, lane) {
   const phase = c.need.phase(n.id);
   if (n.id && phase !== NEED_PHASE.idle) return [confirmRow(c, n, i, phase === NEED_PHASE.pending)];
-  const reason = n.id ? c.need.error(n.id) : null;
+  if (i === 0 && n.id) c.need.target(n.id, lane?.terminal ?? null);
+  const reason = n.id ? c.need.error(n.id) ?? c.need.replyError(n.id) : null;
   return [idleRow(c, n, i, lane)].concat(reason ? [errorLine(c, i, reason)] : []);
 }
 

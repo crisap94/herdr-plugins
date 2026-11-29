@@ -20,7 +20,7 @@ export interface Failure {
     readonly detail?: string;
 }
 
-export type Route = 'answer' | 'compact' | 'handoff';
+export type Route = 'answer' | 'compact' | 'handoff' | 'compactRun' | 'reply';
 
 const JSON_TYPE = { 'Content-Type': 'application/json' };
 const DISCOVERY = `${GUI_DIR}/api.json`;
@@ -50,7 +50,8 @@ export class FakeApi {
     status = 200;
     eventsStatus = 200;
     slowDocs: { body: string; ms: number }[] = [];
-    failing: Record<Route, Failure | null> = { answer: null, compact: null, handoff: null };
+    failing: Record<Route, Failure | null> = { answer: null, compact: null, handoff: null, compactRun: null, reply: null };
+    replied: string[] = [];
     answered: string[] = [];
     closeOnAnswer = true;
     dropAfterAnswer = false;
@@ -169,6 +170,41 @@ export class FakeApi {
         }, this.answerDelay);
     }
 
+    private typed(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): boolean {
+        const reply = /^\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/reply$/.exec(path);
+        if (req.method !== 'POST') {
+            return false;
+        }
+        if (path.endsWith('/compact')) {
+            this.compactRun(res);
+        } else if (reply) {
+            this.replyNeed(res, decodeURIComponent(reply[1] ?? ''), decodeURIComponent(reply[2] ?? ''), query);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private compactRun(res: ServerResponse): void {
+        if (!this.fail(res, 'compactRun')) {
+            res.writeHead(202, JSON_TYPE).end('{"queued":true}');
+        }
+    }
+
+    private replyNeed(res: ServerResponse, tab: string, id: string, query: URLSearchParams): void {
+        if (this.fail(res, 'reply')) {
+            return;
+        }
+        const text = query.get('text');
+        if (text === null || text.trim() === '') {
+            res.writeHead(400, JSON_TYPE).end(JSON.stringify({ error: text === null ? 'bad-request' : 'empty-reply' }));
+            return;
+        }
+        this.replied.push(`${tab}:${id}:${query.get('pane') ?? ''}:${query.get('text') ?? ''}`);
+        this.close(tab, id);
+        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ replied: true, id }));
+    }
+
     private messageBody(route: Route, query: URLSearchParams): Record<string, unknown> {
         const pane = query.get('pane') ?? query.get('from') ?? '';
         if (route !== 'compact') {
@@ -214,7 +250,7 @@ export class FakeApi {
 
     private route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): void {
         const tab = /^\/v1\/tabs\/([^/]+)$/.exec(path)?.[1];
-        if (this.plain(res, path) || this.guided(req, res, path, query)) {
+        if (this.plain(res, path) || this.guided(req, res, path, query) || this.typed(req, res, path, query)) {
             return;
         }
         if (tab !== undefined) {

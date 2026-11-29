@@ -1,6 +1,6 @@
 import { InputState } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared, shared } from "herdr";
-import { ACTION, CONTROL, INTERVAL, MOD, REFRESH_ALL_MAX, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS } from "../constants.js";
+import { ACTION, CONTROL, INTERVAL, MODE, MOD, REFRESH_ALL_MAX, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS } from "../constants.js";
 import { clearMarker, jumpToLane, refreshAll, refreshTab, restartDaemon, safe, touchMarker } from "../commands.js";
 import { visible } from "../derive.js";
 import { keyAction, keyName } from "../keys.js";
@@ -93,7 +93,7 @@ export class WindowActions {
     const at = bounds ? { x: bounds.x, y: bounds.y + bounds.height + SIZE.popGap } : "pointer";
     const pct = lane.contextPercent;
     this.popupId = openOverlay({ mod: MOD, kind: "popup", at, width: SIZE.popW, height: SIZE.popHeight,
-      props: { role: ROLES.compact, name: lane.name, pct, window: lane.window, hint: this.hint, tab: this.sel, terminal: lane.terminal,
+      props: { role: ROLES.compact, name: lane.name, pct, window: lane.window, hint: this.hint, tab: this.sel, terminal: lane.terminal, api: this.store.mode === MODE.api,
         lanes: this.model.lanes.map((l) => ({ terminal: l.terminal, name: l.name, status: l.status })) } });
     setShared(SHARED.popup, { lane: i });
   }

@@ -1,4 +1,6 @@
+import { InputState } from "gpui-base";
 import { NEED_PHASE, REASON } from "../constants.js";
+import { replyToLane } from "../commands.js";
 import { answerNeed, needOpen } from "../answer.js";
 import { TEXT } from "../text.js";
 import { toast } from "./notify.js";
@@ -7,10 +9,50 @@ export class NeedDone {
   constructor(window) {
     this.window = window;
     this.cur = null;
+    this.rep = null;
+  }
+
+  makeInput() {
+    const state = InputState.new({ placeholder: TEXT.reply, value: this.input?.value() ?? "" });
+    state.on("focus", (_e, cx) => { this.window.typing = true; cx.notify(); });
+    state.on("blur", (_e, cx) => { this.window.typing = false; cx.notify(); });
+    state.on("submit", (_e, cx) => { if (this.rep?.target) this.reply(this.rep.target.id, this.rep.target.terminal, cx); });
+    this.input = state;
   }
 
   reset() {
     this.cur = null;
+    this.rep = null;
+  }
+
+  target(id, terminal) {
+    if (this.rep?.target?.id !== id || this.rep.target.terminal !== terminal) this.rep = { target: { id, terminal }, pending: false, error: null };
+  }
+
+  replying(id) {
+    return this.rep?.target?.id === id && this.rep.pending;
+  }
+
+  replyError(id) {
+    return this.rep?.target?.id === id ? this.rep.error : null;
+  }
+
+  async reply(id, terminal, cx) {
+    const sent = this.rep;
+    if (!sent || sent.pending || sent.target.id !== id) return;
+    sent.pending = true;
+    sent.error = null;
+    cx.notify();
+    const acx = this.window.acx;
+    const res = await replyToLane(this.window.sel, terminal, id, this.input.value());
+    sent.pending = false;
+    if (res.ok) {
+      toast(TEXT.replySent);
+      this.input.set_value("");
+      this.rep = null;
+      await this.window.store.reload(acx);
+    } else sent.error = res.reason;
+    acx.notify();
   }
 
   phase(id) {
@@ -65,6 +107,8 @@ export class NeedDone {
   bind(api) {
     return {
       api, phase: (id) => this.phase(id), error: (id) => this.error(id),
+      input: this.input, target: (id, terminal) => this.target(id, terminal), replying: (id) => this.replying(id), replyError: (id) => this.replyError(id),
+      reply: (id, terminal, cx) => this.reply(id, terminal, cx),
       ask: (id, cx) => this.ask(id, cx), cancel: (cx) => this.cancel(cx), confirm: (id, text, cx) => this.confirm(id, text, cx),
     };
   }

@@ -5,13 +5,13 @@ import { DARK, launched, reset, world } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount } from './support/mount.ts';
 import { loadGui, storage } from './support/register.ts';
-import { BOUNDS, byId, callsOf, click, hasCall, hasHandler, hasId, iconsOf, inputState, mouseDown, press, text } from './support/tree.ts';
+import { BOUNDS, byId, callsOf, click, hasHandler, hasId, iconsOf, inputState, mouseDown, press, text } from './support/tree.ts';
 
 const SHOP = 'w1:t1';
 const ICON = 'mods/tab-recap/icons/';
 
 const PROPS = {
-    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, tab: SHOP, terminal: 'w1:p1',
+    role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, tab: SHOP, terminal: 'w1:p1', api: false,
     lanes: [{ terminal: 'w1:p1', name: 'lane w1:p1', status: 'blocked' }, { terminal: 'w1:p2', name: 'lane w1:p2', status: 'working' }],
 };
 
@@ -70,15 +70,15 @@ test('a popup whose window is already gone does not break the next toggle', asyn
     assert.equal(world.shared.get('tab-recap.popup'), null);
 });
 
-test('the popover role shows the title, the hint line and the disabled Compact control', async () => {
-    const view = await mount({ role: 'compact', name: 'orchestrator', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1' });
+test('the popover role shows the title, the hint line and the live Compact control', async () => {
+    const view = await mount({ role: 'compact', name: 'orchestrator', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', api: true });
     const tree = view.render();
     assert.match(text(tree), /Compact orchestrator/);
     assert.match(text(tree), /50% of 200k used, past the 40% hint/);
     assert.ok(iconsOf(tree).includes(`${ICON}bolt.svg`));
-    assert.ok(hasCall(byId(tree, 'go-tip'), 'tooltip'));
-    assert.equal(hasHandler(byId(tree, 'go'), 'on_click'), false);
-    assert.deepEqual(colors(byId(tree, 'go'), 'opacity'), [0.5]);
+    assert.equal(hasId(tree, 'go-tip'), false);
+    assert.equal(hasHandler(byId(tree, 'go'), 'on_click'), true);
+    assert.deepEqual(colors(byId(tree, 'go'), 'opacity'), []);
 });
 
 test('below the hint the line says so with the clock icon, and an unknown context says that', async () => {
