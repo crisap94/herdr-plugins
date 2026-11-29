@@ -400,3 +400,20 @@ test('path rules 10: the codemod move maps run the plugin test and floor jobs th
     assert.ok(running.includes('unit:tab-recap:test'));
     assert.ok(running.includes('unit:tab-recap:floor'));
 });
+
+test('every npm publish names its tarball with a ./ path, so npm does not read out/x.tgz as a GitHub owner/repo', () => {
+    const files = [join(repository, '.gitlab-ci.yml')];
+    const workflows = join(repository, '.github', 'workflows');
+    if (existsSync(workflows)) {
+        files.push(...readdirSync(workflows).filter((name) => name.endsWith('.yml')).map((name) => join(workflows, name)));
+    }
+    let seen = 0;
+    for (const file of files) {
+        for (const match of readFileSync(file, 'utf8').matchAll(/npm publish\s+(\S+)/g)) {
+            seen += 1;
+            const target = match[1] ?? '';
+            assert.ok(target.startsWith('./') || target.startsWith('"./'), `${file}: npm publish ${target}`);
+        }
+    }
+    assert.ok(seen > 0);
+});
