@@ -465,6 +465,39 @@ echo "unpushed" > unpushed.txt && git add -A && git commit --quiet -m "a commit 
 [ "$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh >/dev/null 2>&1; echo $?)" = "1" ] || { echo "bite: a pipeline whose commit is not the tip of origin/main must refuse (exit 1)" >&2; wrong=$((wrong + 1)); }
 cd "$repo" || exit 3
 
+ur="$scratch/unit-repo"; mkdir -p "$ur/packages/demo-lib" "$ur/packages/demo-app" "$ur/packages/stray" && cd "$ur" || exit 3
+git init --quiet -b main . && git config user.name bite && git config user.email bite@example.invalid || exit 3
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > packages/demo-lib/package.json
+printf '{"name":"@x/demo-app","version":"0.0.0"}\n' > packages/demo-app/package.json
+printf '{"name":"@x/stray","version":"0.1.0"}\n' > packages/stray/package.json
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.0.0...HEAD\n' > CHANGELOG.md
+git add -A && git commit --quiet -m "lib release"; lib_commit="$(git rev-parse HEAD)"
+printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > packages/demo-app/package.json
+git add -A && git commit --quiet -m "app version"
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-02\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-app-v0.0.9...demo-app-v0.1.0\n' > CHANGELOG.md
+git add -A && git commit --quiet -m "app changelog"; app_commit="$(git rev-parse HEAD)"
+unit_tag() { PLUGIN_DIR="$ur/packages/$1" CI_COMMIT_SHA="$app_commit" UNITS_JSON="$scratch/units.json" bash "$HERE/tag-release.sh"; }
+unit_check() { env -u CI_API_V4_URL PLUGIN_DIR="$ur/packages/$1" MAIN_REF=main UNITS_JSON="$scratch/units.json" bash "$HERE/check-release.sh" "$2"; }
+: > "$CURL_LOG"
+expect pass "a unit's first release is tagged" unit_tag demo-lib
+grep -q "POST .*repository/tags tag_name=demo-lib-v0.1.0 ref=$lib_commit " "$CURL_LOG" || { echo "bite: a unit's tag must sit on the commit that set its version and its changelog link, not on a later commit that touched the shared CHANGELOG" >&2; wrong=$((wrong + 1)); }
+expect pass "a unit whose changelog link came after its package.json is tagged" unit_tag demo-app
+grep -q "POST .*repository/tags tag_name=demo-app-v0.1.0 ref=$app_commit " "$CURL_LOG" || { echo "bite: a unit's tag must sit on the newer of the package.json commit and the changelog link commit" >&2; wrong=$((wrong + 1)); }
+: > "$CURL_LOG"
+FAKE_TAG_CODE=200 expect pass "a unit tag that exists already" unit_tag demo-lib
+expect fail "no tag created for a unit tag that exists already" grep -q "POST .*repository/tags" "$CURL_LOG"
+[ "$(PLUGIN_DIR="$ur/packages/stray" CI_COMMIT_SHA="$app_commit" UNITS_JSON="$scratch/units.json" exit_of bash "$HERE/tag-release.sh")" = "3" ] || { echo "bite: tag-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+git tag -a demo-lib-v0.1.0 "$lib_commit" -m x && git tag -a demo-app-v0.1.0 "$app_commit" -m x
+expect pass "a good unit tag" unit_check demo-lib demo-lib-v0.1.0
+expect pass "a good unit tag whose manifest is a package.json alone" unit_check demo-app demo-app-v0.1.0
+git tag -a demo-lib-v0.1.1 "$lib_commit" -m x
+expect fail "a unit tag that disagrees with the unit's package.json" unit_check demo-lib demo-lib-v0.1.1
+git tag -a demo-lib-v0.1.0-rc1 "$lib_commit" -m x
+expect fail "a unit tag with a suffix" unit_check demo-lib demo-lib-v0.1.0-rc1
+expect fail "another unit's tag on this unit's directory" unit_check demo-lib demo-app-v0.1.0
+[ "$(PLUGIN_DIR="$ur/packages/stray" MAIN_REF=main UNITS_JSON="$scratch/units.json" exit_of bash "$HERE/check-release.sh" stray-v0.1.0)" = "3" ] || { echo "bite: check-release on a package.json outside units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+cd "$repo" || exit 3
+
 clean() { local script="$1"; shift; env -i PATH="$PATH" HOME="$HOME" LC_ALL=C CI_MERGE_REQUEST_LABELS="$labels" CI_MERGE_REQUEST_DESCRIPTION="$good" bash "$script" "$@" 2>&1; echo "exit $?"; }
 direct() {
     local name="$1" want="$2" got

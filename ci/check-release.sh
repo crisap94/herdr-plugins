@@ -4,11 +4,23 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${PLUGIN_DIR:-$HERE/../tab-recap}"
 tag="${1:-}"
 main="${MAIN_REF:-origin/main}"
-changelog="${CHANGELOG:-$dir/../CHANGELOG.md}"
+unit=""
+if [ ! -f "$dir/herdr-plugin.toml" ] && [ -f "$dir/package.json" ]; then
+    unit="$(bash "$HERE/unit-dir.sh" --id "$dir")" || exit 3
+    changelog="${CHANGELOG:-$(git -C "$dir" rev-parse --show-toplevel)/CHANGELOG.md}"
+else
+    changelog="${CHANGELOG:-$dir/../CHANGELOG.md}"
+fi
 [ -n "$tag" ] || { echo "usage: check-release.sh <tag>" >&2; exit 2; }
-[ -f "$dir/herdr-plugin.toml" ] && [ -f "$changelog" ] || { echo "check-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
-plugin="$(sed -nE 's/^id = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
-toml="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+if [ -n "$unit" ]; then
+    [ -f "$changelog" ] || { echo "check-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
+    plugin="$unit"
+    toml="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version ?? "")' "$dir/package.json")"
+else
+    [ -f "$dir/herdr-plugin.toml" ] && [ -f "$changelog" ] || { echo "check-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
+    plugin="$(sed -nE 's/^id = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+    toml="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+fi
 [ -n "$plugin" ] && [ -n "$toml" ] || { echo "check-release: 3 — NOT COVERED: no id/version in the manifest" >&2; exit 3; }
 
 failures=0
@@ -43,16 +55,17 @@ if [ -n "$version" ]; then
     grep -q "^\\[$version\\]: " "$changelog" && ok "link reference [$version]" || fail "CHANGELOG has no '[$version]: …' link reference"
 fi
 
-blocks="$(grep -cE '^\[\[' "$dir/herdr-plugin.toml")"
-commands="$(grep -cE '^command = \[' "$dir/herdr-plugin.toml")"
-{ grep -qE '^name = ' "$dir/herdr-plugin.toml" && grep -qE '^min_herdr_version = ' "$dir/herdr-plugin.toml" && [ "$blocks" -eq "$commands" ]; } \
-    && ok "manifest: required keys, a command in each of its $blocks tables" || fail "manifest: name/min_herdr_version missing, or a table without a command"
-missing=0
-for file in $(grep -E '^command = \[' "$dir/herdr-plugin.toml" | grep -oE '"[^" ]+\.(ts|mjs|js|sh)"' | tr -d '"' | sort -u); do
-    [ -f "$dir/$file" ] || { fail "the manifest runs $file, which does not exist"; missing=1; }
-done
-[ "$missing" -eq 0 ] && ok "every command file exists"
-
+if [ -z "$unit" ]; then
+    blocks="$(grep -cE '^\[\[' "$dir/herdr-plugin.toml")"
+    commands="$(grep -cE '^command = \[' "$dir/herdr-plugin.toml")"
+    { grep -qE '^name = ' "$dir/herdr-plugin.toml" && grep -qE '^min_herdr_version = ' "$dir/herdr-plugin.toml" && [ "$blocks" -eq "$commands" ]; } \
+        && ok "manifest: required keys, a command in each of its $blocks tables" || fail "manifest: name/min_herdr_version missing, or a table without a command"
+    missing=0
+    for file in $(grep -E '^command = \[' "$dir/herdr-plugin.toml" | grep -oE '"[^" ]+\.(ts|mjs|js|sh)"' | tr -d '"' | sort -u); do
+        [ -f "$dir/$file" ] || { fail "the manifest runs $file, which does not exist"; missing=1; }
+    done
+    [ "$missing" -eq 0 ] && ok "every command file exists"
+fi
 if [ -n "${CI_API_V4_URL:-}" ] && [ -n "${CI_PROJECT_ID:-}" ]; then
     header="JOB-TOKEN: ${CI_JOB_TOKEN:-}"
     [ -z "${RELEASE_TOKEN:-}" ] || header="PRIVATE-TOKEN: $RELEASE_TOKEN"

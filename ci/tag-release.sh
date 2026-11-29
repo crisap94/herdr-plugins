@@ -2,12 +2,24 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${PLUGIN_DIR:-$HERE/../tab-recap}"
-changelog="${CHANGELOG:-$dir/../CHANGELOG.md}"
+unit=""
+if [ ! -f "$dir/herdr-plugin.toml" ] && [ -f "$dir/package.json" ]; then
+    unit="$(bash "$HERE/unit-dir.sh" --id "$dir")" || exit 3
+    changelog="${CHANGELOG:-$(git -C "$dir" rev-parse --show-toplevel)/CHANGELOG.md}"
+else
+    changelog="${CHANGELOG:-$dir/../CHANGELOG.md}"
+fi
 [ -n "${RELEASE_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ] && [ -n "${CI_PROJECT_ID:-}" ] && [ -n "${CI_COMMIT_SHA:-}" ] \
     || { echo "tag-release: 3 — NOT COVERED: RELEASE_TOKEN, CI_API_V4_URL, CI_PROJECT_ID or CI_COMMIT_SHA is not set" >&2; exit 3; }
-[ -f "$dir/herdr-plugin.toml" ] && [ -f "$changelog" ] || { echo "tag-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
-plugin="$(sed -nE 's/^id = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
-version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+if [ -n "$unit" ]; then
+    [ -f "$changelog" ] || { echo "tag-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
+    plugin="$unit"
+    version="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version ?? "")' "$dir/package.json")"
+else
+    [ -f "$dir/herdr-plugin.toml" ] && [ -f "$changelog" ] || { echo "tag-release: 3 — NOT COVERED: no manifest or changelog" >&2; exit 3; }
+    plugin="$(sed -nE 's/^id = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+    version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$dir/herdr-plugin.toml" | head -n 1)"
+fi
 [ -n "$plugin" ] && [ -n "$version" ] || { echo "tag-release: 3 — NOT COVERED: no id/version in the manifest" >&2; exit 3; }
 tag="$plugin-v$version"
 body="$(mktemp)"
@@ -39,7 +51,14 @@ grep -q "^\\[$escaped\\]: " "$changelog" \
 CHANGELOG="$changelog" bash "$HERE/release-notes.sh" "$plugin" "$version" >/dev/null 2>&1 \
     || { echo "tag-release: 1 — the CHANGELOG section for $version is missing or empty: no tag" >&2; exit 1; }
 
-commit="$(git -C "$dir" log -1 --format=%H "$CI_COMMIT_SHA" -- herdr-plugin.toml ../CHANGELOG.md)"
+if [ -n "$unit" ]; then
+    by_package="$(git -C "$dir" log -1 --format=%H "$CI_COMMIT_SHA" -- package.json)"
+    by_changelog="$(git -C "$dir" log -1 --format=%H "$CI_COMMIT_SHA" -G "^\\[$escaped\\]: .*$plugin-v" -- "$changelog")"
+    commit="$by_package"
+    if [ -n "$by_package" ] && [ -n "$by_changelog" ] && git -C "$dir" merge-base --is-ancestor "$by_package" "$by_changelog"; then commit="$by_changelog"; fi
+else
+    commit="$(git -C "$dir" log -1 --format=%H "$CI_COMMIT_SHA" -- herdr-plugin.toml ../CHANGELOG.md)"
+fi
 [ -n "$commit" ] || { echo "tag-release: 3 — NOT COVERED: no commit that set version $version in the manifest (is the history shallow?)" >&2; exit 3; }
 if [ -n "$newest" ]; then
     next_release() { if [ -n "${NEXT_RELEASE:-}" ]; then "$NEXT_RELEASE" "$@"; else bun "$HERE/next-release.ts" "$@"; fi; }
