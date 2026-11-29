@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { KINDS as KIND_NAMES, SEMVER, dependencies, gitPorts, loadUnits, publishedPaths } from './units.ts';
+import type { UnitMode } from './units.ts';
 
 export type Kind = 'added' | 'changed' | 'fixed' | 'internal';
 export type Bump = 'major' | 'minor' | 'patch';
@@ -13,10 +15,11 @@ export interface MergeRequest {
 }
 
 export interface Entry {
-    readonly iid: number;
+    readonly iid: number | null;
     readonly title: string;
     readonly kind: Kind;
     readonly breaking: boolean;
+    readonly floor?: Bump;
 }
 
 export interface Release {
@@ -27,6 +30,17 @@ export interface Release {
     readonly merged: number;
 }
 
+export interface Range {
+    readonly previous: string;
+    readonly to: string;
+    readonly date: string;
+}
+
+export interface First {
+    readonly version: null;
+    readonly first: true;
+}
+
 export type Get = (path: string) => Promise<unknown>;
 
 export interface Options {
@@ -35,29 +49,37 @@ export interface Options {
     readonly plugin: string;
 }
 
-const KINDS: readonly Kind[] = ['added', 'changed', 'fixed', 'internal'];
+const KINDS = KIND_NAMES as readonly Kind[];
 const PREFIX = 'changelog::';
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
-export function entryOf(mr: MergeRequest): Entry {
-    const own = mr.labels.filter((label) => label.startsWith(PREFIX)).map((label) => label.slice(PREFIX.length));
+function entryFor(mr: MergeRequest, own: readonly string[], scope: string): Entry {
     const kinds = own.filter((name): name is Kind => KINDS.some((kind) => kind === name));
     const unknown = own.filter((name) => name !== 'breaking' && !KINDS.some((kind) => kind === name));
     const [kind] = kinds;
     if (kind === undefined || kinds.length !== 1 || unknown.length > 0) {
-        throw new Error(`!${mr.iid} "${mr.title}" needs exactly one of ${KINDS.map((k) => PREFIX + k).join(' | ')} (it has: ${own.join(', ') || 'none'})`);
+        throw new Error(`!${mr.iid} "${mr.title}" needs exactly one of ${KINDS.map((k) => PREFIX + scope + k).join(' | ')} (it has: ${own.join(', ') || 'none'})`);
     }
     return { iid: mr.iid, title: mr.title.trim(), kind, breaking: own.includes('breaking') };
 }
 
+export function entryOf(mr: MergeRequest): Entry {
+    const own = mr.labels.filter((label) => label.startsWith(PREFIX)).map((label) => label.slice(PREFIX.length)).filter((name) => !name.includes('::'));
+    return entryFor(mr, own, '');
+}
+
+export function unitEntryOf(mr: MergeRequest, unit: string): Entry {
+    const prefix = `${PREFIX}${unit}::`;
+    return entryFor(mr, mr.labels.filter((label) => label.startsWith(prefix)).map((label) => label.slice(prefix.length)), `${unit}::`);
+}
+
 export function bumpOf(entries: readonly Entry[]): Bump | null {
-    if (entries.some((entry) => entry.breaking)) {
+    if (entries.some((entry) => entry.breaking || entry.floor === 'major')) {
         return 'major';
     }
-    if (entries.some((entry) => entry.kind === 'added')) {
+    if (entries.some((entry) => entry.kind === 'added' || entry.floor === 'minor')) {
         return 'minor';
     }
-    return entries.some((entry) => entry.kind === 'changed' || entry.kind === 'fixed') ? 'patch' : null;
+    return entries.some((entry) => entry.kind === 'changed' || entry.kind === 'fixed' || entry.floor === 'patch') ? 'patch' : null;
 }
 
 export function bumped(version: string, bump: Bump): string {
@@ -74,7 +96,7 @@ export function bumped(version: string, bump: Bump): string {
 
 const HEADINGS: readonly (readonly [Kind, string])[] = [['added', 'Added'], ['changed', 'Changed'], ['fixed', 'Fixed']];
 
-const bullet = (entry: Entry): string => `- ${entry.title} (!${entry.iid})`;
+const bullet = (entry: Entry): string => (entry.iid === null ? `- ${entry.title}` : `- ${entry.title} (!${entry.iid})`);
 
 export function renderSection(version: string, date: string, entries: readonly Entry[]): string {
     const groups: (readonly [string, readonly Entry[]])[] = [
@@ -98,11 +120,14 @@ export function latestTag(tags: readonly string[], plugin: string): string | nul
 
 const asList = (value: unknown): readonly Record<string, unknown>[] => (Array.isArray(value) ? value as Record<string, unknown>[] : []);
 
-export async function mergedSince(get: Get, previous: string, to: string, target: string): Promise<readonly MergeRequest[]> {
+export async function mergedSince(get: Get, previous: string, to: string, target: string, only?: ReadonlySet<string>): Promise<readonly MergeRequest[]> {
     const compared = await get(`/repository/compare?from=${encodeURIComponent(previous)}&to=${encodeURIComponent(to)}`);
     const commits = asList((compared as { commits?: unknown }).commits);
     const found = new Map<number, MergeRequest>();
     for (const commit of commits) {
+        if (only !== undefined && !only.has(String(commit.id))) {
+            continue;
+        }
         for (const mr of asList(await get(`/repository/commits/${String(commit.id)}/merge_requests?per_page=100`))) {
             const candidate = mr as unknown as MergeRequest;
             if (candidate.state === 'merged' && candidate.target_branch === target) {
@@ -113,15 +138,29 @@ export async function mergedSince(get: Get, previous: string, to: string, target
     return [...found.values()].toSorted((a, b) => a.iid - b.iid);
 }
 
-export async function release(get: Get, previous: string, to: string, date: string, plugin: string): Promise<Release> {
-    const entries = (await mergedSince(get, previous, to, 'main')).map(entryOf);
+function conclude(entries: readonly Entry[], previous: string, date: string, plugin: string): Release {
     const bump = bumpOf(entries);
-    const base = previous.slice(`${plugin}-v`.length);
     if (bump === null) {
         return { previous, version: null, bump, section: null, merged: entries.length };
     }
-    const version = bumped(base, bump);
+    const version = bumped(previous.slice(`${plugin}-v`.length), bump);
     return { previous, version, bump, section: renderSection(version, date, entries), merged: entries.length };
+}
+
+export async function release(get: Get, previous: string, to: string, date: string, plugin: string): Promise<Release> {
+    const entries = (await mergedSince(get, previous, to, 'main')).map(entryOf);
+    return conclude(entries, previous, date, plugin);
+}
+
+export async function releaseUnit(get: Get, range: Range, plugin: string, mode: UnitMode): Promise<Release> {
+    const { previous, to, date } = range;
+    const unit = mode.units[plugin];
+    if (unit === undefined) {
+        throw new Error(`${plugin} is not in units.json`);
+    }
+    const only = await mode.log(previous, to, publishedPaths(unit));
+    const entries = [...(await mergedSince(get, previous, to, 'main', only)).map((found) => unitEntryOf(found, plugin)), ...await dependencies(mode, unit, previous, to)];
+    return conclude(entries, previous, date, plugin);
 }
 
 function api(): Get {
@@ -154,15 +193,23 @@ export function optionsOf(args: readonly string[], env: Readonly<Record<string, 
     return { previous: values.previous, to: values.to ?? 'main', plugin };
 }
 
-async function main(): Promise<void> {
-    const { previous: given, to, plugin } = optionsOf(process.argv.slice(2), process.env);
-    const tags = execFileSync('git', ['tag', '-l', `${plugin}-v*`], { encoding: 'utf8' }).split('\n');
-    const previous = given ?? latestTag(tags, plugin);
+export async function report(options: Options, tags: readonly string[], get: Get, mode: UnitMode, date: string): Promise<Release | First> {
+    const { to, plugin } = options;
+    const previous = options.previous ?? latestTag(tags, plugin);
+    if (previous === null && Object.hasOwn(mode.units, plugin)) {
+        return { version: null, first: true };
+    }
     if (previous === null) {
         throw new Error(`no ${plugin}-v* tag to start from`);
     }
+    return Object.hasOwn(mode.units, plugin) ? releaseUnit(get, { previous, to, date }, plugin, mode) : release(get, previous, to, date, plugin);
+}
+
+async function main(): Promise<void> {
+    const options = optionsOf(process.argv.slice(2), process.env);
+    const tags = execFileSync('git', ['tag', '-l', `${options.plugin}-v*`], { encoding: 'utf8' }).split('\n');
     const date = process.env.RELEASE_DATE ?? new Date().toISOString().slice(0, 10);
-    const result = await release(api(), previous, to, date, plugin);
+    const result = await report(options, tags, (route) => api()(route), gitPorts(loadUnits()), date);
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 

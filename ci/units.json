@@ -1,0 +1,5 @@
+{
+    "session-ledger": { "dir": "packages/session-ledger", "needs": [] },
+    "session-ledger-sqlite": { "dir": "packages/session-ledger-sqlite", "needs": ["session-ledger"] },
+    "recap-view": { "dir": "packages/recap-view", "needs": ["session-ledger"] }
+}
