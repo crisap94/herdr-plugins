@@ -46,8 +46,12 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 - [x] 6.1 In a throwaway session (`docs/research/studies/2026-11-07-gui-spikes/scripts/isolated-env.sh`): fake agent terminals in each status,
       the daemon with a stub writer (no model tokens). Check and screenshot: chip count and colour, overlay sections, a rewrite appears without
       reopening, blocked colour, the daemon survives closing the window, `ensure` twice leaves one daemon. Stop the scratch window and core afterwards.
-- [ ] 6.2 (this is roadmap P4's proof; not started) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
+- [x] 6.2 (this is roadmap P4's proof) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
       pasted, then Enter runs.
+      Done 2026-11-29 in an isolated scratch core with throwaway agents, the daemon from this change and a stub writer, Compact sent
+      through the daemon route the button uses: claude and codex run `/compact `, the pasted guidance and Enter, and the stage reaches
+      compacted; opencode compacts too but the stage ends "not confirmed"; a Reply reached codex; no keys reached another terminal; the
+      owner's recap store and live terminals were unchanged.
 
 ## 7. Docs and release
 
@@ -72,7 +76,7 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 ## 11. Later phases (see `roadmap.md`)
 
 - [ ] 11.1 P3 notices: the daemon appends notices and the mod posts toasts. The bus topic `notice` exists and has no producer.
-- [ ] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply. (the daemon and API side is built here; the task is ticked with the mod's buttons, after the live proof of 6.2 passes)
+- [x] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply.
 - [ ] 11.3 P5 settings and diagnostics.
 - [ ] 11.4 P6 coverage: codex, opencode and hermes session lookup, locale, multi-task headers, remote machines.
 - [ ] 11.5 P7 install: one installer step, then `openspec archive gui-port`.
