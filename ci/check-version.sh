@@ -2,6 +2,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${PLUGIN_DIR:-$HERE/../tab-recap}"
+if [ ! -f "$dir/herdr-plugin.toml" ] && [ -f "$dir/package.json" ]; then
+    command -v bun >/dev/null || { echo "check-version: 3 — NOT COVERED: no bun" >&2; exit 3; }
+    unit="$(bash "$HERE/unit-dir.sh" --id "$dir")" || exit 3
+    package="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version ?? "")' "$dir/package.json")"
+    echo "version — $unit $package:"
+    [[ "$package" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] && { echo "  ok    package.json $package"; exit 0; }
+    echo "  FAIL  package.json is '$package', not a semantic version"
+    exit 1
+fi
 for file in herdr-plugin.toml package.json; do
     [ -f "$dir/$file" ] || { echo "check-version: 3 — NOT COVERED: no $dir/$file" >&2; exit 3; }
 done

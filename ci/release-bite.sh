@@ -100,6 +100,32 @@ mr_exit() { UNITS_JSON="$1" CHANGED_FILES="" CI_MERGE_REQUEST_LABELS="$2" CI_MER
 [ "$(mr_exit "$scratch/absent.json" "bug")" = "1" ] || { echo "bite: a refusal already found must end with exit 1 even when units.json is missing" >&2; wrong=$((wrong + 1)); }
 [ "$(mr_exit "$scratch/units.json" "changelog::added")" = "0" ] || { echo "bite: a check-mr with a present units.json and good labels must end with exit 0" >&2; wrong=$((wrong + 1)); }
 
+exit_of() { "$@" >/dev/null 2>&1; echo $?; }
+unit_root="$scratch/u"; mkdir -p "$unit_root/packages/demo-lib" "$unit_root/packages/demo-app" "$unit_root/packages/stray"
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > "$unit_root/packages/demo-lib/package.json"
+printf '{"name":"@x/demo-app","version":"0.1.0"}\n' > "$unit_root/packages/demo-app/package.json"
+printf '{"name":"@x/stray","version":"0.1.0"}\n' > "$unit_root/packages/stray/package.json"
+printf '# Changelog\n\n## demo-lib\n\n### [Unreleased]\n\n### [0.1.0] — 2026-11-01\n\n#### Added\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-lib-v0.1.0...HEAD\n[0.1.0]: https://example.invalid/r/compare/demo-lib-v0.0.9...demo-lib-v0.1.0\n\n## demo-app\n\n### [Unreleased]\n\n[Unreleased]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD\n' > "$unit_root/CHANGELOG.md"
+export UNITS_JSON="$scratch/units.json"
+[ "$(bash "$HERE/unit-dir.sh" demo-lib)" = "packages/demo-lib" ] && [ "$(bash "$HERE/unit-dir.sh" tab-recap)" = "tab-recap" ] && [ "$(bash "$HERE/unit-dir.sh" --id packages/demo-app)" = "demo-app" ] || { echo "bite: unit-dir.sh must print a unit's dir, tab-recap for tab-recap, and a dir's unit id" >&2; wrong=$((wrong + 1)); }
+[ "$(exit_of bash "$HERE/unit-dir.sh" nope)" = "3" ] && [ "$(exit_of bash "$HERE/unit-dir.sh" --id packages/stray)" = "3" ] || { echo "bite: unit-dir.sh must end with exit 3 for an id or a dir that is not in units.json" >&2; wrong=$((wrong + 1)); }
+[ "$(exit_of bash "$HERE/unit-dir.sh")" = "2" ] || { echo "bite: unit-dir.sh without an argument must be a usage error (exit 2)" >&2; wrong=$((wrong + 1)); }
+[ "$(UNITS_JSON="$scratch/absent.json" exit_of bash "$HERE/unit-dir.sh" demo-lib)" = "3" ] || { echo "bite: unit-dir.sh without units.json must end with exit 3" >&2; wrong=$((wrong + 1)); }
+unit_version() { PLUGIN_DIR="$unit_root/packages/$1" bash "$HERE/check-version.sh"; }
+expect pass "a unit whose package.json holds a semantic version" unit_version demo-lib
+printf '{"name":"@x/demo-lib","version":"0.1"}\n' > "$unit_root/packages/demo-lib/package.json"
+expect fail "a unit whose package.json version is not semver" unit_version demo-lib
+printf '{"name":"@x/demo-lib"}\n' > "$unit_root/packages/demo-lib/package.json"
+expect fail "a unit whose package.json has no version" unit_version demo-lib
+printf '{"name":"@x/demo-lib","version":"0.1.0"}\n' > "$unit_root/packages/demo-lib/package.json"
+[ "$(PLUGIN_DIR="$unit_root/packages/stray" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a package.json outside units.json must end check-version with exit 3, not pass as a plugin" >&2; wrong=$((wrong + 1)); }
+[ "$(PLUGIN_DIR="$unit_root/packages/none" exit_of bash "$HERE/check-version.sh")" = "3" ] || { echo "bite: a directory with no manifest and no package.json must end check-version with exit 3" >&2; wrong=$((wrong + 1)); }
+printf '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)' > "$scratch/unit-section.md"
+(cd "$unit_root" && bun "$HERE/apply-release.ts" packages/demo-lib 0.2.0 "$scratch/unit-section.md" demo-lib-v0.1.0 >/dev/null 2>&1)
+[ "$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version)' "$unit_root/packages/demo-lib/package.json")" = "0.2.0" ] && [ "$(grep -c '^### \[0.2.0\] — 2026-11-13$' "$unit_root/CHANGELOG.md")" = "1" ] || { echo "bite: apply-release on a unit must set package.json and the unit's section in the CHANGELOG at the root" >&2; wrong=$((wrong + 1)); }
+grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-lib-v0.2.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit must move only that unit's [Unreleased] link" >&2; wrong=$((wrong + 1)); }
+unset UNITS_JSON
+
 repo="$scratch/repo"; mkdir -p "$repo" && cp -R "$plugin" "$repo/demo" && cp "$scratch/CHANGELOG.md" "$repo/CHANGELOG.md" && cd "$repo" || exit 3
 mkdir -p demo/bin && echo 'export {};' > demo/bin/run.ts
 printf 'id = "demo"\nname = "Demo"\nversion = "1.1.0"\nmin_herdr_version = "0.9.0"\n\n[[actions]]\nid = "go"\ncommand = ["bun", "bin/run.ts", "go"]\n' > demo/herdr-plugin.toml

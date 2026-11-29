@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withJsonVersion, withRelease } from '../apply-release.ts';
 import { bumpOf, bumped, entryOf, latestTag, optionsOf, release, releaseUnit, renderSection, report } from '../next-release.ts';
@@ -247,4 +248,23 @@ test('unit labels: a known unit and kind, one kind per unit, and a kind for ever
     assert.match(unitLabelProblems(['changelog::recap-view::fixed', 'changelog::recap-view::added'], real, [])[0] ?? '', /one kind only/);
     assert.match(unitLabelProblems(['changelog::recap-view::breaking'], real, [])[0] ?? '', /breaking needs one of/);
     assert.equal(unitLabelProblems(['changelog::recap-view::fixed'], real, ['packages/session-ledger/src/a.ts']).length, 1);
+});
+
+test('apply on a unit edits its package.json and its own section of the root CHANGELOG, and no manifest', () => {
+    const root = mkdtempSync(join(tmpdir(), 'apply-unit-'));
+    try {
+        mkdirSync(join(root, 'packages', 'core'), { recursive: true });
+        writeFileSync(join(root, 'packages', 'core', 'package.json'), `${JSON.stringify({ name: '@x/core', version: '0.1.0' }, null, 2)}\n`);
+        writeFileSync(join(root, 'CHANGELOG.md'), changelog.replace('## tab-recap', '## core'));
+        writeFileSync(join(root, 'section.md'), '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)\n');
+        const script = join(import.meta.dirname, '..', 'apply-release.ts');
+        const ran = spawnSync(process.execPath, [script, 'packages/core', '0.2.0', join(root, 'section.md'), 'core-v0.1.0'], { cwd: root, encoding: 'utf8' });
+        assert.equal(ran.status, 0, ran.stderr);
+        assert.equal(JSON.parse(readFileSync(join(root, 'packages', 'core', 'package.json'), 'utf8')).version, '0.2.0');
+        const written = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+        assert.match(written, /### \[0\.2\.0\] — 2026-11-13/);
+        assert.match(written, /^\[Unreleased\]: .*\/compare\/core-v0\.2\.0\.\.\.HEAD$/m);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

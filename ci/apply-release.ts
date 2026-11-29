@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 
 const sameVersion = (text: string, version: string): string => text.replace(/^version = "[^"]*"/m, `version = "${version}"`);
 
@@ -55,10 +55,14 @@ function main(): void {
     if (dir === undefined || version === undefined || sectionFile === undefined || previous === undefined) {
         throw new Error('usage: apply-release.ts <plugin-dir> <version> <section-file> <previous-tag>');
     }
-    const plugin = readFileSync(join(dir, 'herdr-plugin.toml'), 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '';
-    edit(join(dir, 'herdr-plugin.toml'), (text) => sameVersion(text, version));
+    const toml = join(dir, 'herdr-plugin.toml');
+    const unit = !existsSync(toml);
+    const plugin = unit ? basename(resolve(dir)) : readFileSync(toml, 'utf8').match(/^id = "([^"]+)"/m)?.[1] ?? '';
+    if (!unit) {
+        edit(toml, (text) => sameVersion(text, version));
+    }
     edit(join(dir, 'package.json'), (text) => withJsonVersion(text, version));
-    edit(join(dir, '..', 'CHANGELOG.md'), (text) => withRelease(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
+    edit(unit ? 'CHANGELOG.md' : join(dir, '..', 'CHANGELOG.md'), (text) => withRelease(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
 }
 
 if (import.meta.main) {
