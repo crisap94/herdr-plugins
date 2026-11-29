@@ -225,7 +225,7 @@ test('what a desktop app lacks answers plainly, and none of it reaches the core'
     assert.deepEqual(await fleet.closeEvery(), { kind: 'closed', closed: 0, failed: 0 });
     assert.deepEqual(await fleet.close(), { kind: 'done' });
     assert.equal((await fleet.notify()).kind, 'unknown');
-    assert.deepEqual(await fleet.read(), { kind: 'tokens', tokens: new Map() });
+    assert.deepEqual(await fleet.read(paneId('tb1')), { kind: 'tokens', tokens: new Map() });
     const note = await fleet.agents().askNote();
     assert.ok(note.kind === 'unknown' && note.why.why === 'unreachable');
     assert.equal(core.seen.length, asked);

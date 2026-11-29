@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { desktopFrontend } from '#src/adapters/desktop/frontend.ts';
+import type { Frontend } from '#src/ports/frontend.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import type { Operation } from '@stateforge-labs/session-ledger';
@@ -30,6 +31,7 @@ export interface World {
     readonly root: string;
     readonly store: Store;
     readonly wrapped: Store;
+    readonly fleet: Frontend['fleet'];
     readonly port: number;
     readonly token: string;
     close(): void;
@@ -48,11 +50,12 @@ export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World>
     delete process.env['TAB_RECAP_API'];
     const opened = openStoreAt(join(root, 'tab-recap.db') as FsPath);
     if (opened.kind !== 'ready') { throw new Error('store'); }
-    const wrapped = desktopFrontend(core).wrap(opened, () => undefined, () => Promise.resolve());
+    const frontend = desktopFrontend(core);
+    const wrapped = frontend.wrap(opened, () => undefined, () => Promise.resolve());
     const path = join(root, 'gui', 'api.json');
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));
-    return { root, store: opened, wrapped, port: found.port, token: found.token, close: (): void => { wrapped.close(); } };
+    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, close: (): void => { wrapped.close(); } };
 }
 
 export function seedRun(world: World, at: number, ops: readonly Operation[]): void {

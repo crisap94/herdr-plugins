@@ -58,10 +58,11 @@ function publisherFor(store: Store, log: (line: NonEmptyText) => void, shared: S
     return { publisher: later.publisher, forget: (tab): void => { reads.forget(tab); } };
 }
 
+const DESKTOP_REPLY_OWNER = must(parseNonEmptyText('tab-recap-reply'));
 const NO_WAIT = must(parseMilliseconds(0));
 
 function typingOf(fleet: HcCoreFleet, log: (line: NonEmptyText) => void): EngineParts['typing'] {
-    const lease = new PaneTypingLease({ tokens: fleet, panes: fleet, now, pause: (span): Promise<void> => sleep(Number(span)), log: (line): void => { const kept = parseNonEmptyText(line); if (kept.kind === 'ok') { log(kept.value); } } });
+    const lease = new PaneTypingLease({ owner: DESKTOP_REPLY_OWNER, tokens: fleet, panes: fleet, now, pause: (span): Promise<void> => sleep(Number(span)), log: (line): void => { const kept = parseNonEmptyText(line); if (kept.kind === 'ok') { log(kept.value); } } });
     return (pane): Lease => ({ acquire: (): Promise<Acquired> => lease.acquire(pane, NO_WAIT), release: (): Promise<void> => lease.release(pane) });
 }
 

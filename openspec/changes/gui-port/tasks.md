@@ -46,7 +46,7 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 - [x] 6.1 In a throwaway session (`docs/research/studies/2026-11-07-gui-spikes/scripts/isolated-env.sh`): fake agent terminals in each status,
       the daemon with a stub writer (no model tokens). Check and screenshot: chip count and colour, overlay sections, a rewrite appears without
       reopening, blocked colour, the daemon survives closing the window, `ensure` twice leaves one daemon. Stop the scratch window and core afterwards.
-- [x] 6.2 (daemon side built; the live proof on throwaway agents is run separately, off any test night) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
+- [ ] 6.2 (this is roadmap P4's proof; not started) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
       pasted, then Enter runs.
 
 ## 7. Docs and release

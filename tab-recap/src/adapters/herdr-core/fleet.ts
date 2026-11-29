@@ -1,5 +1,9 @@
 import { AsyncQueue } from '#src/recap/application/async-queue.ts';
 import { parseCount } from '@stateforge-labs/session-ledger';
+import { instant, type Instant, type Milliseconds } from '@stateforge-labs/session-ledger';
+import type { TokenName, TokenValue } from '#src/protocol/primitives.ts';
+import type { Text } from '@stateforge-labs/session-ledger';
+import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
 import type { Count } from '@stateforge-labs/session-ledger';
 import { uncheckedWorkspaceId, type SessionKey, type SessionId, type ScopeId } from '#src/recap/domain/ids.ts';
 import { must } from '@stateforge-labs/session-ledger';
@@ -15,13 +19,18 @@ import type { Unknown } from '@stateforge-labs/session-ledger';
 import type { WorkspaceList } from '#src/ports/workspace-tokens.ts';
 import { causeOf } from '@stateforge-labs/session-ledger';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
-import { HC_SHUT, HC_NO_COLUMN, HC_NO_NOTICE, HC_ODD_SCREEN } from '../desktop/constants.ts';
+import { HC_LEASE_PREFIX, HC_SHUT, HC_NO_COLUMN, HC_NO_NOTICE, HC_ODD_SCREEN } from '../desktop/constants.ts';
 import { HcCoreAgents } from './agents.ts';
 import type { HcSeenResult } from './agents.ts';
 import { HcCoreRoster } from './roster.ts';
 import { CoreEvents, CoreLink, CoreTerminals, HC_CALL_TIMEOUT, HC_READ_METHOD, hcCoreSocketPath, lastLines, parseCount as parseCoreCount, parseHcParams, parseHcScreen, unknownOfCore } from './sdk-core.ts';
 import type { CoreEventsTiming, CoreLinkTiming, SocketPath } from './sdk-core.ts';
 import type { SessionOfTerminal } from './sessions.ts';
+
+interface HeldToken {
+    readonly value: TokenValue;
+    readonly expires: Instant;
+}
 
 type Phase = 'cold' | 'warm';
 type Life = 'up' | 'shut';
@@ -45,6 +54,7 @@ export class HcCoreFleet implements Fleet {
     private readonly roster: HcCoreRoster;
     private readonly streams = new Set<CoreEvents>();
     private screens: Count = ZERO;
+    private readonly leases = new Map<SessionKey, ReadonlyMap<TokenName, HeldToken>>();
     private phase: Phase = 'cold';
     private life: Life = 'up';
 
@@ -165,12 +175,23 @@ export class HcCoreFleet implements Fleet {
         return { kind: 'screen', text: textOf(trimmed.text), revision: this.screens, truncated: trimmed.truncated ? 'present' : 'absent' };
     }
 
-    report(): Promise<Done> {
+    report(pane: SessionKey, tokens: LaneTokenMap, ttlMs: Milliseconds): Promise<Done> {
+        const held = new Map(this.leases.get(pane));
+        const expires = instant(Date.now() + Number(ttlMs));
+        for (const [name, value] of tokens) {
+            if (!name.startsWith(HC_LEASE_PREFIX)) { continue; }
+            if (value === null) { held.delete(name); } else { held.set(name, { value, expires }); }
+        }
+        this.leases.set(pane, held);
         return Promise.resolve({ kind: 'done' });
     }
 
-    read(): Promise<PaneTokensResult> {
-        return Promise.resolve({ kind: 'tokens', tokens: new Map() });
+    read(pane: SessionKey): Promise<PaneTokensResult> {
+        const live = new Map<Text, Text>();
+        for (const [name, held] of this.leases.get(pane) ?? []) {
+            if (held.expires > instant(Date.now())) { live.set(textOf(name), textOf(held.value)); }
+        }
+        return Promise.resolve({ kind: 'tokens', tokens: live });
     }
 
     reportWorkspace(): Promise<Done> {

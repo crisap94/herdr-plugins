@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { FakeFault, FakeHcCore, type Seen } from '@stateforge-labs/herdr-sdk/core/test-kit';
 import { storeRead } from '#test/db/support.ts';
 import { apiProblems } from '#test/gui-schema-support.ts';
+import type { Prompted } from '#src/ports/agents.ts';
+import { PaneTypingLease, type Acquired } from '#src/recap/application/typing-lease.ts';
+import { withTypingLease } from '#src/recap/application/typing-scope.ts';
+import { compactionLine, parseCompactionPiece } from '#src/recap/domain/compaction-plan.ts';
+import { duration, instant, must, type Instant, parseMilliseconds } from '@stateforge-labs/session-ledger';
+import { paneId } from '#test/support/ids.ts';
 import { add, api, PANE, seedRun, startWorld, TAB, TASK, type World } from '#test/desktop-engine-world.ts';
 
 const NEED = 'Which database do we use?';
@@ -118,4 +124,21 @@ test('a core that fails the paste answers 500, leaves the need open and frees th
         assert.equal((await api(world, 'POST', replyPath(need, query({ pane: PANE, text: 'go' })))).status, 202);
         assert.equal(openNeeds(world), 0);
     } finally { world.close(); }
+});
+
+test('while a compaction is keying into a pane, a reply to the same pane is refused with 409 typing-busy and the core sees no send', async () => {
+    const { world, need } = await seeded();
+    try {
+        core.delay('terminal.keys', 500);
+        const lease = new PaneTypingLease({ tokens: world.fleet, panes: world.fleet, now: (): Instant => instant(Date.now()), pause: (): Promise<void> => Promise.resolve(), log: (): void => undefined });
+        const word = must(parseCompactionPiece('/compact '));
+        const compacting = withTypingLease({ acquire: (): Promise<Acquired> => lease.acquire(paneId(PANE), must(parseMilliseconds(0))), release: (): Promise<void> => lease.release(paneId(PANE)) }, (): Promise<Prompted> => world.fleet.agents().typeLine(paneId(PANE), compactionLine(word), { enterDelay: duration(0) }));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const reply = await api(world, 'POST', replyPath(need, query({ pane: PANE, text: 'go' })));
+        assert.deepEqual([reply.status, reply.body], [409, { error: 'typing-busy' }]);
+        assert.equal(typed().filter((call) => call.method === 'terminal.send').length, 0);
+        await compacting;
+        assert.equal(openNeeds(world), 1);
+        assert.equal((await api(world, 'POST', replyPath(need, query({ pane: PANE, text: 'go' })))).status, 202);
+    } finally { core.delay('terminal.keys', 0); world.close(); }
 });
