@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { desktopFrontend } from '#src/adapters/desktop/frontend.ts';
 import { must } from '@stateforge-labs/session-ledger';
-import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
+import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import type { Operation } from '@stateforge-labs/session-ledger';
 import { cursor, recordOps } from '#test/db/support.ts';
 import { instant } from '@stateforge-labs/session-ledger';
@@ -42,13 +42,13 @@ export interface Answer {
 
 export const add = (section: 'now' | 'needs' | 'goal' | 'decisions' | 'next' | 'rules', text: string, at: number | null = null): Operation => ({ op: 'add', section, text: textOf(text), why: null, ref: null, at: at === null ? null : instant(at), agent: null });
 
-export async function startWorld(): Promise<World> {
+export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World> {
     const root = mkdtempSync(join(tmpdir(), 'desktop-engine-'));
     process.env['TAB_RECAP_STATE'] = root;
     delete process.env['TAB_RECAP_API'];
     const opened = openStoreAt(join(root, 'tab-recap.db') as FsPath);
     if (opened.kind !== 'ready') { throw new Error('store'); }
-    const wrapped = desktopFrontend(DEAD_SOCKET).wrap(opened, () => undefined, () => Promise.resolve());
+    const wrapped = desktopFrontend(core).wrap(opened, () => undefined, () => Promise.resolve());
     const path = join(root, 'gui', 'api.json');
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));

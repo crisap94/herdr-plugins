@@ -1,5 +1,6 @@
 import { must } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
+import { parseNonEmptyText as parseCoreNonEmptyText, duration as coreDuration, type Duration as CoreDuration, type NonEmptyText as CoreText } from '@stateforge-labs/herdr-sdk/core';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 
 export const EXPANDED_EVERY_MS: Count = must(parseCount(5000));
@@ -9,7 +10,15 @@ export const OPEN_MARKER_PREFIX: NonEmptyText = must(parseNonEmptyText('open.'))
 export const OPEN_MARKER_FRESH_MS: Count = must(parseCount(60_000));
 export const HC_NO_COLUMN: Text = must(parseText('the desktop app has no column to open'));
 export const HC_NO_NOTICE: Text = must(parseText('the desktop app posts its own notifications'));
-export const HC_NO_TYPING: Text = must(parseText('the desktop app cannot type into an agent yet'));
+export const HC_NO_TYPING: Text = must(parseText('the desktop app asks for the compaction note in its own popover'));
+export const HC_LINE_REFUSED: Text = must(parseText('a typed line has a word and no line break'));
+export const HC_WORD_REFUSED: Text = must(parseText('the first piece of a typed line is only keys hc can press'));
+export const HC_KEYS_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.keys'));
+export const HC_SEND_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.send'));
+export const HC_WAIT_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.wait'));
+export const HC_TYPING_TIMEOUT: CoreDuration = coreDuration(30_000);
+export const HC_WAIT_MARGIN_MS = 15_000;
+export const HC_KEYABLE: RegExp = /^[a-z0-9 ',\-./;=[\]\\`]$/u;
 export const HC_ODD_SCREEN: Text = must(parseText('terminal.read answered with no text'));
 export const HC_SHUT: Text = must(parseText('the desktop fleet is shut down'));
 export const API_ENV: NonEmptyText = must(parseNonEmptyText('TAB_RECAP_API'));
@@ -32,3 +41,4 @@ export const API_PANE_PARAM: NonEmptyText = must(parseNonEmptyText('pane'));
 export const API_NOTE_PARAM: NonEmptyText = must(parseNonEmptyText('note'));
 export const API_FROM_PARAM: NonEmptyText = must(parseNonEmptyText('from'));
 export const API_TO_PARAM: NonEmptyText = must(parseNonEmptyText('to'));
+export const API_TEXT_PARAM: NonEmptyText = must(parseNonEmptyText('text'));

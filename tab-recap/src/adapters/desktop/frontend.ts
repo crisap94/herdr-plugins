@@ -13,7 +13,8 @@ import { DesktopReads } from './expanded.ts';
 import type { GuiReads } from '#src/recap/application/gui-tab-reads.ts';
 import { GuiPublisher, type GuiPublisherDeps } from './publisher.ts';
 import { DesktopBus } from './bus.ts';
-import { DesktopEngine } from './engine.ts';
+import type { Lease } from '#src/recap/application/typing-scope.ts';
+import { DesktopEngine, type EngineParts } from './engine.ts';
 import { desktopPrinter } from './handoff.ts';
 import { OpenLeases } from './lease.ts';
 import { startDesktopApi } from './api/start.ts';
@@ -22,6 +23,9 @@ import type { SocketPath } from '../herdr-core/sdk-core.ts';
 import { claudeSessions, defaultClaudeHome } from '../herdr-core/sessions.ts';
 import { AUTO_PATH_KINDS, PathHarnessDirectory } from '../harness/on-path.ts';
 import { PublishingRecords } from './publishing-records.ts';
+import { PaneTypingLease, type Acquired } from '#src/recap/application/typing-lease.ts';
+import { parseMilliseconds, parseNonEmptyText } from '@stateforge-labs/session-ledger';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { PublishingViews } from './publishing-views.ts';
 
 function fleetFor(path?: SocketPath): HcCoreFleet {
@@ -54,12 +58,19 @@ function publisherFor(store: Store, log: (line: NonEmptyText) => void, shared: S
     return { publisher: later.publisher, forget: (tab): void => { reads.forget(tab); } };
 }
 
-function engineFor(store: Store, fleet: HcCoreFleet, publishing: Publishing, flush: FlushTab): DesktopEngine {
+const NO_WAIT = must(parseMilliseconds(0));
+
+function typingOf(fleet: HcCoreFleet, log: (line: NonEmptyText) => void): EngineParts['typing'] {
+    const lease = new PaneTypingLease({ tokens: fleet, panes: fleet, now, pause: (span): Promise<void> => sleep(Number(span)), log: (line): void => { const kept = parseNonEmptyText(line); if (kept.kind === 'ok') { log(kept.value); } } });
+    return (pane): Lease => ({ acquire: (): Promise<Acquired> => lease.acquire(pane, NO_WAIT), release: (): Promise<void> => lease.release(pane) });
+}
+
+function engineFor(store: Store, fleet: HcCoreFleet, publishing: Publishing, flush: FlushTab, log: (line: NonEmptyText) => void): DesktopEngine {
     const republish = (tab: ScopeId): void => {
         publishing.forget(tab);
         publishing.publisher.publish(tab);
     };
-    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish });
+    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, requests: store.requests, agents: fleet.agents(), typing: typingOf(fleet, log) });
 }
 
 export function desktopFrontend(path?: SocketPath): Frontend {
@@ -71,7 +82,7 @@ export function desktopFrontend(path?: SocketPath): Frontend {
             const shared: Shared = { bus: new DesktopBus(now), leases: new OpenLeases(now) };
             const publishing = publisherFor(store, log, shared);
             const { publisher } = publishing;
-            const api = startDesktopApi({ dir: must(parseDirectory(join(stateDirectory(), 'gui'))), ...shared, requests: store.requests, now, engine: engineFor(store, fleet, publishing, flush) }, log);
+            const api = startDesktopApi({ dir: must(parseDirectory(join(stateDirectory(), 'gui'))), ...shared, requests: store.requests, now, engine: engineFor(store, fleet, publishing, flush, log) }, log);
             const publish = (tab: Parameters<GuiPublisher['publish']>[0]): void => { publisher.publish(tab); };
             return { ...store, records: new PublishingRecords(store.records, publish), views: new PublishingViews(store.views, publish), visibility: new AllHidden(), close: (): void => { api?.close(); store.close(); } };
         },

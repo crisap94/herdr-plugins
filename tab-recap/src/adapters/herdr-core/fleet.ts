@@ -186,6 +186,6 @@ export class HcCoreFleet implements Fleet {
     }
 
     agents(): HcCoreAgents {
-        return new HcCoreAgents((pane) => this.seen(pane));
+        return new HcCoreAgents((pane) => this.seen(pane), this.link);
     }
 }

@@ -613,6 +613,8 @@ before it sends the token anywhere.
 | `PUT /v1/tabs/:tab/open` | say the tab is being looked at; a 60 s lease, renew before it ends | 204 | 404 `unknown-tab`; 429 `too-many-leases` (256 held) |
 | `DELETE /v1/tabs/:tab/open` | drop the lease | 204 | 404 `unknown-tab` |
 | `POST /v1/tabs/:tab/needs/:id/answer` | close a waiting item by hand | 200 `{answered: true, id}` | 404 `unknown-tab`, `unknown-need`; 409 `not-a-need`, `not-open`; 400 `bad-request` |
+| `POST /v1/tabs/:tab/compact?pane=&note=` | queue the operator's compaction of a lane; the daemon types the command into the agent (`terminal.keys` for the command word, `terminal.send` for the guidance, `terminal.keys` for Enter) and the lane's stage walks briefing, compacting, compacted | 202 `{queued: true}` | 404 `unknown-tab`, `unknown-pane`; 400 `bad-request`, `note-too-long` |
+| `POST /v1/tabs/:tab/needs/:id/reply?pane=&text=` | paste `text` (at most 3000 characters) into the lane's agent over `terminal.send`, then close the need | 202 `{replied: true, id}` | 404 `unknown-tab`, `unknown-need`, `unknown-pane`; 409 `not-a-need`, `not-open`, `blocked`, `typing-busy`; 400 `bad-request`, `empty-reply`, `reply-too-long` |
 | `GET /v1/tabs/:tab/compact-message?pane=&note=` | the guidance the engine would send with `/compact`; no model call, nothing written | 200 `{kind: "guidance", model: false, text, limit: 3000, noteLimit: 280}` | 404 `unknown-tab`, `unknown-pane`; 400 `bad-request`, `note-too-long` |
 | `GET /v1/tabs/:tab/handoff-message?from=&to=` | the text `handoff --print` shows for a lane (and a second lane) | 200 `{kind: "handoff", text}` | 404 `unknown-tab`, `unknown-pane`; 409 `handoff-refused` (`detail` says why); 400 `bad-request` |
 
@@ -637,7 +639,7 @@ optional layout blocks. One mod, four roles:
 - **Brief:** one tab: Brief, Story, Timeline and Session views, the lane chips, a "since you last looked" banner, the waiting item
   with **Mark done**, and the **Compact message** popup with **Copy** and **Copy handoff**.
 
-Mark done asks for a confirmation, then closes the waiting item in the engine (`why` is `answered`), so the terminal UI shows it closed too.
+The daemon can type into an agent for Compact and Reply; the mod's buttons for them stay off until a later change. Mark done asks for a confirmation, then closes the waiting item in the engine (`why` is `answered`), so the terminal UI shows it closed too.
 The compact message is the engine's own guidance for the lane with an optional note of up to 280 characters; Copy puts exactly that
 text on the clipboard. Both buttons need the API.
 

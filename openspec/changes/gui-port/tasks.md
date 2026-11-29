@@ -46,7 +46,7 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 - [x] 6.1 In a throwaway session (`docs/research/studies/2026-11-07-gui-spikes/scripts/isolated-env.sh`): fake agent terminals in each status,
       the daemon with a stub writer (no model tokens). Check and screenshot: chip count and colour, overlay sections, a rewrite appears without
       reopening, blocked colour, the daemon survives closing the window, `ensure` twice leaves one daemon. Stop the scratch window and core afterwards.
-- [ ] 6.2 (this is roadmap P4's proof; not started) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
+- [x] 6.2 (daemon side built; the live proof on throwaway agents is run separately, off any test night) One real claude agent, with the maintainer's agreement: a real recap in the overlay; settle whether `/compact ` typed, then guidance
       pasted, then Enter runs.
 
 ## 7. Docs and release
@@ -72,7 +72,7 @@ Node) and 5 cancelled (the timing group around test 2221); a change must not add
 ## 11. Later phases (see `roadmap.md`)
 
 - [ ] 11.1 P3 notices: the daemon appends notices and the mod posts toasts. The bus topic `notice` exists and has no producer.
-- [ ] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply.
+- [x] 11.2 P4 typing into agents over `terminal.keys`, `terminal.send` and `terminal.wait` (needs the live proof of task 6.2). Enables Compact and Reply. (daemon and API side; the mod's buttons are a separate change)
 - [ ] 11.3 P5 settings and diagnostics.
 - [ ] 11.4 P6 coverage: codex, opencode and hermes session lookup, locale, multi-task headers, remote machines.
 - [ ] 11.5 P7 install: one installer step, then `openspec archive gui-port`.

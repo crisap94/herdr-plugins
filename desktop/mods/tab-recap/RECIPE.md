@@ -59,4 +59,4 @@ Every text is in `catalog.js` under `en` and `es`. The language is the `TAB_RECA
 
 ## Not available yet
 
-Compact and Reply need typing into agents, a later phase: both are drawn disabled with the tooltip "available once typing into agents is enabled". Version 1 documents show a "daemon is older" notice. Story chapter titles, options on a need and per-step compaction seconds have no source in the document and are not drawn.
+Compact and Reply are served by the daemon (`POST /v1/tabs/<tab>/compact?pane=&note=` and `POST /v1/tabs/<tab>/needs/<id>/reply?pane=&text=`, both over `terminal.keys`, `terminal.send` and `terminal.wait`) but the mod still draws both disabled with the tooltip "available once typing into agents is enabled" until `ACTIONS_ENABLED` is switched on in a later change. Version 1 documents show a "daemon is older" notice. Story chapter titles, options on a need and per-step compaction seconds have no source in the document and are not drawn.

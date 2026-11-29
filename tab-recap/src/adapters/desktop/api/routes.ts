@@ -10,7 +10,7 @@ import { API_FILE, API_NO_INDEX, API_VERSION, INDEX_FILE } from '../constants.ts
 import type { ApiContext, ApiCall, Handler } from './call.ts';
 import { sendEmpty, sendFailure, sendJson } from './reply.ts';
 import { eventsHandler } from './events.ts';
-import { answerHandler, compactHandler, handoffHandler } from './actions.ts';
+import { answerHandler, compactHandler, compactStartHandler, handoffHandler, replyHandler } from './actions.ts';
 import { tabOf, withTab } from './tab.ts';
 
 interface Route {
@@ -75,6 +75,8 @@ export const ROUTES: readonly Route[] = [
     { pattern: /^\/v1\/tabs\/([^/]+)\/refresh$/u, handlers: { POST: refresh } },
     { pattern: /^\/v1\/tabs\/([^/]+)\/open$/u, handlers: { PUT: lend, DELETE: release } },
     { pattern: /^\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/answer$/u, handlers: { POST: answerHandler } },
+    { pattern: /^\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/reply$/u, handlers: { POST: replyHandler } },
+    { pattern: /^\/v1\/tabs\/([^/]+)\/compact$/u, handlers: { POST: compactStartHandler } },
     { pattern: /^\/v1\/tabs\/([^/]+)\/compact-message$/u, handlers: { GET: compactHandler } },
     { pattern: /^\/v1\/tabs\/([^/]+)\/handoff-message$/u, handlers: { GET: handoffHandler } },
 ];
