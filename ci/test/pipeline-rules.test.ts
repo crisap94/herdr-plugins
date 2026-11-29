@@ -355,6 +355,30 @@ test('release-notes resolves the unit directory from the tag and passes the id a
     assert.ok(script.some((line) => line.startsWith('bash ci/release-notes.sh "$id" "${CI_COMMIT_TAG##*-v}"')));
 });
 
+test('publish:dry-run runs on the default branch and on merge requests that touch a unit or the pack scripts', () => {
+    const push: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
+    assert.ok(jobsThatRun(push, []).includes('publish:dry-run'));
+    for (const file of ['packages/session-ledger/src/index.ts', 'packages/recap-view/package.json', 'packages/session-ledger-sqlite/README.md', 'ci/pack-unit.ts', 'ci/pack/stage.ts', 'ci/publish-smoke.sh', 'ci/publish-smoke/uses.ts', 'ci/publish-bite.sh', 'ci/units.json', 'bun.lock', 'tsconfig.json']) {
+        assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('publish:dry-run'), file);
+    }
+    for (const file of ['README.md', 'tab-recap/src/daemon/main.ts', 'ci/check-mr.sh']) {
+        assert.equal(jobsThatRun(MERGE_REQUEST, [file]).includes('publish:dry-run'), false, file);
+    }
+});
+
+test('publish:dry-run packs the three units in dependency order with --dry-run, then runs the smoke test, and needs nothing', () => {
+    const dry = pipeline().jobs.get('publish:dry-run');
+    assert.ok(dry !== undefined);
+    assert.equal(dry.stage, 'check');
+    assert.deepEqual(dry.needs, []);
+    assert.ok(dry.timeout !== undefined);
+    const text = (dry.script ?? []).join('\n');
+    assert.ok(text.indexOf('bash ci/publish-bite.sh') >= 0);
+    assert.ok(text.indexOf('session-ledger session-ledger-sqlite recap-view') > text.indexOf('publish-bite'));
+    assert.ok(text.includes('bun ci/pack-unit.ts "packages/$unit" --dry-run --out out/'));
+    assert.ok(text.indexOf('bash ci/publish-smoke.sh out/') > text.indexOf('--dry-run'));
+});
+
 test('the install smoke runs in a merge request that touches a package.json or the plugin manifest', () => {
     assert.ok(checked(MERGE_REQUEST, ['packages/recap-view/package.json']).includes('install-smoke'));
     assert.ok(checked(MERGE_REQUEST, ['tab-recap/herdr-plugin.toml']).includes('install-smoke'));

@@ -6,6 +6,7 @@ variables:
   AST_ENABLE_MR_PIPELINES: "true"
   BUN_IMAGE: oven/bun:1.4-debian
   BUN_FLOOR_IMAGE: oven/bun:1.4.4-debian
+  NODE_IMAGE: node:24.11.1-bookworm-slim
   GLAB_IMAGE: registry.gitlab.com/gitlab-org/cli:latest
   DEPLOY_BRANCHES: '/^atalaya$/'
 
@@ -300,6 +301,43 @@ merge-request-notes:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
   script:
     - bash ci/check-mr.sh
+
+publish:dry-run:
+  stage: check
+  image: $NODE_IMAGE
+  needs: []
+  timeout: 20 minutes
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "packages/*/src/**/*"
+        - "packages/*/package.json"
+        - "packages/*/README.md"
+        - ci/pack-unit.ts
+        - "ci/pack/**/*"
+        - ci/publish-smoke.sh
+        - "ci/publish-smoke/**/*"
+        - ci/publish-bite.sh
+        - ci/units.json
+        - bun.lock
+        - tsconfig.json
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates
+    - npm install --global bun@1.4.4 npm@11.6.2
+    - bun install --frozen-lockfile
+  script:
+    - bash ci/publish-bite.sh
+    - |
+      for unit in session-ledger session-ledger-sqlite recap-view; do
+        bun ci/pack-unit.ts "packages/$unit" --dry-run --out out/
+        npm publish out/stateforge-labs-"$unit"-[0-9]*.tgz --dry-run --access public
+      done
+    - bash ci/publish-smoke.sh out/
+  artifacts:
+    paths:
+      - out/*.tgz
+    expire_in: 1 week
 
 release:prepare:
   extends: .tools
