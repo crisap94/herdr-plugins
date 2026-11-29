@@ -126,6 +126,13 @@ printf '### [0.2.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)' > "$scratch/
 (cd "$unit_root" && UNITS_JSON="$scratch/units.json" bun "$HERE/apply-release.ts" packages/demo-lib 0.2.0 "$scratch/unit-section.md" demo-lib-v0.1.0 >/dev/null 2>&1)
 [ "$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version)' "$unit_root/packages/demo-lib/package.json")" = "0.2.0" ] && [ "$(grep -c '^### \[0.2.0\] — 2026-11-13$' "$unit_root/CHANGELOG.md")" = "1" ] || { echo "bite: apply-release on a unit must set package.json and the unit's section in the CHANGELOG at the root" >&2; wrong=$((wrong + 1)); }
 grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-lib-v0.2.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-app-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit must move only that unit's [Unreleased] link" >&2; wrong=$((wrong + 1)); }
+mkdir -p "$unit_root/packages/demo-new"
+printf '{"name":"@x/demo-new","version":"0.1.0"}\n' > "$unit_root/packages/demo-new/package.json"
+printf '{"demo-new":{"dir":"packages/demo-new","needs":[]}}\n' > "$scratch/units-new.json"
+printf '### [0.1.0] — 2026-11-14\n\n#### Added\n\n- first\n' > "$scratch/new-section.md"
+(cd "$unit_root" && UNITS_JSON="$scratch/units-new.json" bun "$HERE/apply-release.ts" packages/demo-new 0.1.0 "$scratch/new-section.md" "" >/dev/null 2>&1)
+grep -qx '## demo-new' "$unit_root/CHANGELOG.md" && grep -qx '\[Unreleased\]: https://example.invalid/r/compare/demo-new-v0.1.0...HEAD' "$unit_root/CHANGELOG.md" && grep -qx '\[0.1.0\]: https://example.invalid/r/releases/tag/demo-new-v0.1.0' "$unit_root/CHANGELOG.md" || { echo "bite: apply-release on a unit with no section must create it at the end of the CHANGELOG, with the repository address of the first [Unreleased] link" >&2; wrong=$((wrong + 1)); }
+[ "$(CHANGELOG="$unit_root/CHANGELOG.md" bash "$HERE/release-notes.sh" demo-new 0.1.0 2>/dev/null)" = "$(printf '#### Added\n\n- first')" ] || { echo "bite: the notes of a unit's first release must read back from the section apply-release created" >&2; wrong=$((wrong + 1)); }
 unset UNITS_JSON
 
 repo="$scratch/repo"; mkdir -p "$repo" && cp -R "$plugin" "$repo/demo" && cp "$scratch/CHANGELOG.md" "$repo/CHANGELOG.md" && cd "$repo" || exit 3

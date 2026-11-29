@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withJsonVersion, withRelease } from '../apply-release.ts';
+import { withJsonVersion, withRelease, withUnitRelease } from '../apply-release.ts';
 import { bumpOf, bumped, entryOf, latestTag, optionsOf, release, releaseUnit, renderSection, report } from '../next-release.ts';
 import type { Get, MergeRequest } from '../next-release.ts';
 import { loadUnits, publishedPaths, unitLabelProblems } from '../units.ts';
@@ -248,6 +248,22 @@ test('unit labels: a known unit and kind, one kind per unit, and a kind for ever
     assert.match(unitLabelProblems(['changelog::recap-view::fixed', 'changelog::recap-view::added'], real, [])[0] ?? '', /one kind only/);
     assert.match(unitLabelProblems(['changelog::recap-view::breaking'], real, [])[0] ?? '', /breaking needs one of/);
     assert.equal(unitLabelProblems(['changelog::recap-view::fixed'], real, ['packages/session-ledger/src/a.ts']).length, 1);
+});
+
+test('apply: a unit with no section gets one at the end of the file on its first release, with the base of the first [Unreleased] link', () => {
+    const section = '### [0.1.0] — 2026-11-13\n\n#### Added\n\n- a thing (!5)';
+    const github = changelog.replaceAll('https://example.invalid/r', 'https://github.com/crisap94/herdr-plugins');
+    const first = withUnitRelease(github, 'core', '0.1.0', section, '');
+    assert.equal(first, `${github}\n${[
+        '## core', '', '### [Unreleased]', '', '### [0.1.0] — 2026-11-13', '', '#### Added', '', '- a thing (!5)', '',
+        '[Unreleased]: https://github.com/crisap94/herdr-plugins/compare/core-v0.1.0...HEAD',
+        '[0.1.0]: https://github.com/crisap94/herdr-plugins/releases/tag/core-v0.1.0', '',
+    ].join('\n')}`);
+    assert.equal(withUnitRelease(github, 'tab-recap', '1.1.0', '### [1.1.0] — 2026-10-05\n\n- y', 'tab-recap-v1.0.1'), withRelease(github, 'tab-recap', '1.1.0', '### [1.1.0] — 2026-10-05\n\n- y', 'tab-recap-v1.0.1'));
+    assert.throws(() => withUnitRelease('# Changelog\n', 'core', '0.1.0', section, ''), /no \[Unreleased\] compare link/);
+    const second = withUnitRelease(first, 'core', '0.1.1', '### [0.1.1] — 2026-11-14\n\n#### Fixed\n\n- b (!6)', 'core-v0.1.0');
+    assert.match(second, /\n## core\n\n### \[Unreleased\]\n\n### \[0\.1\.1\] — 2026-11-14\n\n#### Fixed\n\n- b \(!6\)\n\n### \[0\.1\.0\] — 2026-11-13\n/);
+    assert.match(second, /^\[Unreleased\]: https:\/\/github\.com\/crisap94\/herdr-plugins\/compare\/core-v0\.1\.1\.\.\.HEAD\n\[0\.1\.1\]: .*\/compare\/core-v0\.1\.0\.\.\.core-v0\.1\.1\n\[0\.1\.0\]: .*\/releases\/tag\/core-v0\.1\.0$/m);
 });
 
 test('apply on a unit edits its package.json and its own section of the root CHANGELOG, and no manifest', () => {

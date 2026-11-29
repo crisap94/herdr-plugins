@@ -23,6 +23,18 @@ function partOf(lines: readonly string[], plugin: string): readonly [number, num
     return [start, next < 0 ? lines.length : next];
 }
 
+function withNewUnit(changelog: string, unit: string, version: string, section: string): string {
+    const first = changelog.split('\n').find((line) => line.startsWith('[Unreleased]: '));
+    if (first === undefined || !first.includes('/compare/')) {
+        throw new Error(`CHANGELOG has no '## ${unit}' and no [Unreleased] compare link to take the repository address from`);
+    }
+    const base = first.slice('[Unreleased]: '.length).replace(/\/compare\/.*$/, '');
+    const tag = `${unit}-v${version}`;
+    const head = changelog.replace(/\n+$/, '');
+    const added = [`## ${unit}`, '', '### [Unreleased]', '', ...section.split('\n'), '', `[Unreleased]: ${base}/compare/${tag}...HEAD`, `[${version}]: ${base}/releases/tag/${tag}`];
+    return `${head}\n\n${added.join('\n')}\n`;
+}
+
 export function withRelease(changelog: string, plugin: string, version: string, section: string, previous: string): string {
     const lines = changelog.split('\n');
     const [start, end] = partOf(lines, plugin);
@@ -45,6 +57,10 @@ export function withRelease(changelog: string, plugin: string, version: string, 
     out.splice(unreleased, 1, ...refs);
     out.splice(heading + 1, 0, '', ...section.split('\n'));
     return out.join('\n').replace(/\n{3,}(?=### \[)/g, '\n\n');
+}
+
+export function withUnitRelease(changelog: string, unit: string, version: string, section: string, previous: string): string {
+    return changelog.split('\n').includes(`## ${unit}`) ? withRelease(changelog, unit, version, section, previous) : withNewUnit(changelog, unit, version, section);
 }
 
 function edit(file: string, change: (text: string) => string): void {
@@ -76,7 +92,8 @@ function main(): void {
         edit(toml, (text) => sameVersion(text, version));
     }
     edit(join(dir, 'package.json'), (text) => withJsonVersion(text, version));
-    edit(unit ? 'CHANGELOG.md' : join(dir, '..', 'CHANGELOG.md'), (text) => withRelease(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
+    const apply = unit ? withUnitRelease : withRelease;
+    edit(unit ? 'CHANGELOG.md' : join(dir, '..', 'CHANGELOG.md'), (text) => apply(text, plugin, version, readFileSync(sectionFile, 'utf8').trimEnd(), previous));
 }
 
 if (import.meta.main) {
