@@ -17,7 +17,7 @@ export const HC_KEYS_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.key
 export const HC_SEND_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.send'));
 export const HC_WAIT_METHOD: CoreText = must(parseCoreNonEmptyText('terminal.wait'));
 export const HC_TYPING_TIMEOUT: CoreDuration = coreDuration(30_000);
-export const HC_WAIT_MARGIN_MS = 15_000;
+export const HC_WAIT_MARGIN_MS: CoreDuration = coreDuration(15_000);
 export const HC_LEASE_PREFIX = 'typing-';
 export const HC_KEYABLE: RegExp = /^[a-z0-9 ',\-./;=[\]\\`]$/u;
 export const HC_ODD_SCREEN: Text = must(parseText('terminal.read answered with no text'));

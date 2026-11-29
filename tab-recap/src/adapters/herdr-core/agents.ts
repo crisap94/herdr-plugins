@@ -93,7 +93,7 @@ export class HcCoreAgents implements AgentPanes {
 
     private async waited(pane: SessionKey, wait: PromptWaitFor, stance: PromptStance): Promise<Prompted> {
         const budget = Number(wait.timeout);
-        const done = await this.call(HC_WAIT_METHOD, must(parseHcParams({ terminal: pane, timeout: budget / 1000 })), duration(budget + HC_WAIT_MARGIN_MS));
+        const done = await this.call(HC_WAIT_METHOD, must(parseHcParams({ terminal: pane, timeout: budget / 1000 })), duration(budget + Number(HC_WAIT_MARGIN_MS)));
         if (done.kind !== 'answered') {
             return done;
         }
