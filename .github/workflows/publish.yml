@@ -69,7 +69,7 @@ jobs:
           ls publish out
       - name: A dry run of the npm publish
         run: |
-          for tgz in publish/*.tgz; do npm publish "$tgz" --dry-run --access public; done
+          for tgz in publish/*.tgz; do npm publish "./$tgz" --dry-run --access public; done
       - name: Install and import the packed set
         run: bash ci/publish-smoke.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
