@@ -95,6 +95,10 @@ expect fail "breaking for a unit with no kind" unit_mr "tab-recap/src/a.ts" "cha
 expect fail "a unit label with a third part" unit_mr "tab-recap/src/a.ts" "changelog::added,changelog::demo-lib::fixed::x"
 expect fail "a unit label with no plugin kind" unit_mr "packages/demo-lib/src/a.ts" "changelog::demo-lib::fixed"
 expect pass "a path that only shares the unit's prefix is not the unit" unit_mr "packages/demo-library/src/a.ts" "changelog::added"
+mr_exit() { UNITS_JSON="$1" CHANGED_FILES="" CI_MERGE_REQUEST_LABELS="$2" CI_MERGE_REQUEST_DESCRIPTION="$good" bash "$HERE/check-mr.sh" >/dev/null 2>&1; echo $?; }
+[ "$(mr_exit "$scratch/absent.json" "changelog::added")" = "3" ] || { echo "bite: a check-mr whose units.json is missing must end with exit 3 (NOT COVERED)" >&2; wrong=$((wrong + 1)); }
+[ "$(mr_exit "$scratch/absent.json" "bug")" = "1" ] || { echo "bite: a refusal already found must end with exit 1 even when units.json is missing" >&2; wrong=$((wrong + 1)); }
+[ "$(mr_exit "$scratch/units.json" "changelog::added")" = "0" ] || { echo "bite: a check-mr with a present units.json and good labels must end with exit 0" >&2; wrong=$((wrong + 1)); }
 
 repo="$scratch/repo"; mkdir -p "$repo" && cp -R "$plugin" "$repo/demo" && cp "$scratch/CHANGELOG.md" "$repo/CHANGELOG.md" && cd "$repo" || exit 3
 mkdir -p demo/bin && echo 'export {};' > demo/bin/run.ts

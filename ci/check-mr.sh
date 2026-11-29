@@ -14,19 +14,6 @@ done
 stray="$(printf '%s' "${CI_MERGE_REQUEST_LABELS:-}" | tr ',' '\n' | grep '^changelog::' | grep -vxE 'changelog::(added|changed|fixed|internal|breaking|[^:]+::[^:]+)' || true)"
 [ -z "$stray" ] || fail "unknown label(s): $(printf '%s' "$stray" | tr '\n' ' ')(changelog:: takes added, changed, fixed, internal and breaking, and changelog::<unit>:: a kind of its own)"
 
-command -v bun >/dev/null || { echo "check-mr: 3 — NOT COVERED: no bun" >&2; exit 3; }
-units_file="${UNITS_JSON:-$HERE/units.json}"
-[ -f "$units_file" ] || { echo "check-mr: 3 — NOT COVERED: no $units_file" >&2; exit 3; }
-if [ "${CHANGED_FILES+set}" = set ]; then
-    changed="$CHANGED_FILES"
-elif [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
-    changed="$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA"...HEAD)" || { fail "cannot list the changed files against $CI_MERGE_REQUEST_DIFF_BASE_SHA (the job needs GIT_DEPTH 0)"; changed=""; }
-else
-    changed=""
-fi
-unit_problems="$(CHANGED="$changed" bun -e 'const { loadUnits, unitLabelProblems } = await import(process.argv[1]); const units = loadUnits(process.argv[2]); for (const problem of unitLabelProblems(process.argv[3].split(",").filter(Boolean), units, (process.env.CHANGED ?? "").split("\n").filter(Boolean))) console.log(problem);' "$HERE/units.ts" "$units_file" "${CI_MERGE_REQUEST_LABELS:-}")" || fail "the unit labels could not be checked"
-while IFS= read -r line; do [ -z "$line" ] || fail "$line"; done <<< "$unit_problems"
-
 filled() {
     printf '%s\n' "$description" | awk -v want="$1" '
         /^## / { inside = ($0 == want); next }
@@ -52,6 +39,22 @@ filled() {
 for heading in "## What changes for the user" "## Why"; do
     [ -n "$(filled "$heading")" ] || fail "the description's '$heading' section is missing or empty (see the merge request template)"
 done
-[ "$failures" -eq 0 ] && { echo "check-mr: labels and description are in order"; exit 0; }
-echo "check-mr: $failures problem(s)"
-exit 1
+uncovered=""
+units_file="${UNITS_JSON:-$HERE/units.json}"
+command -v bun >/dev/null || uncovered="no bun"
+[ -n "$uncovered" ] || [ -f "$units_file" ] || uncovered="no $units_file"
+if [ -z "$uncovered" ]; then
+    if [ "${CHANGED_FILES+set}" = set ]; then
+        changed="$CHANGED_FILES"
+    elif [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        changed="$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA"...HEAD)" || { fail "cannot list the changed files against $CI_MERGE_REQUEST_DIFF_BASE_SHA (the job needs GIT_DEPTH 0)"; changed=""; }
+    else
+        changed=""
+    fi
+    unit_problems="$(CHANGED="$changed" bun -e 'const { loadUnits, unitLabelProblems } = await import(process.argv[1]); const units = loadUnits(process.argv[2]); for (const problem of unitLabelProblems(process.argv[3].split(",").filter(Boolean), units, (process.env.CHANGED ?? "").split("\n").filter(Boolean))) console.log(problem);' "$HERE/units.ts" "$units_file" "${CI_MERGE_REQUEST_LABELS:-}")" || fail "the unit labels could not be checked"
+    while IFS= read -r line; do [ -z "$line" ] || fail "$line"; done <<< "$unit_problems"
+fi
+[ "$failures" -eq 0 ] || { echo "check-mr: $failures problem(s)"; exit 1; }
+[ -z "$uncovered" ] || { echo "check-mr: 3 — NOT COVERED: $uncovered" >&2; exit 3; }
+echo "check-mr: labels and description are in order"
+exit 0
