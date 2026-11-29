@@ -331,7 +331,7 @@ publish:dry-run:
     - |
       for unit in session-ledger session-ledger-sqlite recap-view; do
         bun ci/pack-unit.ts "packages/$unit" --dry-run --out out/
-        npm publish out/stateforge-labs-"$unit"-[0-9]*.tgz --dry-run --access public
+        npm publish ./out/stateforge-labs-"$unit"-[0-9]*.tgz --dry-run --access public
       done
     - bash ci/publish-smoke.sh out/
   artifacts:

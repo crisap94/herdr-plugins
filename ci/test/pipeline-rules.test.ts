@@ -400,3 +400,42 @@ test('path rules 10: the codemod move maps run the plugin test and floor jobs th
     assert.ok(running.includes('unit:tab-recap:test'));
     assert.ok(running.includes('unit:tab-recap:floor'));
 });
+
+const NPM_VALUE_OPTIONS = new Set(['--access', '--tag', '--otp', '--registry', '--workspace', '-w']);
+
+function publishTarget(rest: string): string {
+    const words = rest.trim().split(/\s+/u);
+    for (let index = 0; index < words.length; index += 1) {
+        const word = words[index] ?? '';
+        if (NPM_VALUE_OPTIONS.has(word)) {
+            index += 1;
+        } else if (!word.startsWith('-')) {
+            return word.replace(/^(['"])(.*)\1$/u, '$2');
+        }
+    }
+    return '';
+}
+
+test('the npm publish target is found past options and quotes', () => {
+    assert.equal(publishTarget("'./out/a.tgz' --dry-run"), './out/a.tgz');
+    assert.equal(publishTarget('--access public ./out/a.tgz'), './out/a.tgz');
+    assert.equal(publishTarget('"./$TGZ" --provenance --access public'), './$TGZ');
+    assert.equal(publishTarget('--dry-run out/a.tgz'), 'out/a.tgz');
+});
+
+test('every npm publish names its tarball with a ./ path, so npm does not read out/x.tgz as a GitHub owner/repo', () => {
+    const files = [join(repository, '.gitlab-ci.yml')];
+    const workflows = join(repository, '.github', 'workflows');
+    if (existsSync(workflows)) {
+        files.push(...readdirSync(workflows).filter((name) => name.endsWith('.yml')).map((name) => join(workflows, name)));
+    }
+    let seen = 0;
+    for (const file of files) {
+        for (const match of readFileSync(file, 'utf8').matchAll(/npm publish([^\n;]*)/gu)) {
+            seen += 1;
+            const target = publishTarget(match[1] ?? '');
+            assert.ok(target.startsWith('./'), `${file}: npm publish${match[1] ?? ''}`);
+        }
+    }
+    assert.ok(seen > 0);
+});
