@@ -1,7 +1,7 @@
 import type { Clock } from '@stateforge-labs/session-ledger';
 import { followedOf, recordsMatchSession } from './compose.ts';
-import { briefOf } from './plugs.ts';
-import type { Environment } from './plugs.ts';
+import { briefOf } from './settings.ts';
+import type { Environment } from './settings.ts';
 import { parsePayload } from './payload.ts';
 import type { HookSession, HostEvent } from './payload.ts';
 import { readingWith } from './read.ts';

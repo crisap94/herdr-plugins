@@ -1,7 +1,8 @@
 import { CapabilityName, Engine } from '@stateforge-labs/harness-adapters/runtime';
 import type { RunFailure, RunOutput } from '@stateforge-labs/harness-adapters/runtime';
 import { fakeOutput, fakeRuntime, fact, requestOf } from './fakes.ts';
-import { claudeWriter, briefOf, restoreText } from '../../src/plugs.ts';
+import { claudeWriter } from '../../src/claude-writer.ts';
+import { briefOf, restoreText } from '../../src/settings.ts';
 import { instant, textOf } from '@stateforge-labs/session-ledger';
 import type { Entry } from '@stateforge-labs/session-ledger';
 

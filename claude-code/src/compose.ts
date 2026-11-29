@@ -30,8 +30,8 @@ import {
     type Writer,
     type ByteCount,
 } from '@stateforge-labs/session-ledger';
-import { given, SETTINGS } from './plugs.ts';
-import type { Environment } from './plugs.ts';
+import { given, SETTINGS } from './settings.ts';
+import type { Environment } from './settings.ts';
 import type { HookSession } from './payload.ts';
 
 export const LEDGER_FILE = 'ledger.db';

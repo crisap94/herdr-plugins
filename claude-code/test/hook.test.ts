@@ -9,7 +9,7 @@ import { FORBIDDEN } from './support/words.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { ledgerPathOf } from '../src/compose.ts';
 import { answerOf, contextJson } from '../src/hook.ts';
-import { briefOf, CONTEXT_BUDGET_BYTES, restoreText } from '../src/plugs.ts';
+import { briefOf, CONTEXT_BUDGET_BYTES, restoreText } from '../src/settings.ts';
 import type { HookAnswer, HookDeps } from '../src/hook.ts';
 import type { HookSession } from '../src/payload.ts';
 import { LOG_FILE } from '../src/runner.ts';

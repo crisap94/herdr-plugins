@@ -1,10 +1,8 @@
 import {
     brand,
-    cleanSections,
     byteBudgetOf,
+    cleanSections,
     countOf,
-    effortOf,
-    parseMilliseconds,
     instant,
     must,
     NO_SECTIONS,
@@ -22,16 +20,10 @@ import {
     type RestoreText,
     type Text,
     type Workplaces,
-    type Writer,
 } from '@stateforge-labs/session-ledger';
 import { guidanceOf } from '@stateforge-labs/recap-view';
-import { FORBIDDEN_PATTERNS } from './forbidden-words.ts';
-import { SESSION_WORDS } from './scope-words.ts';
-import { noticing } from '../../tab-recap/src/adapters/harness/confinement-notice.ts';
-import { LIBRARY_IDS, lazyRuntime, LibraryHarnessPort } from '../../tab-recap/src/adapters/harness/library.ts';
-import type { HarnessRuntime } from '../../tab-recap/src/adapters/harness/library.ts';
 import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
-import { RecapWriter } from '../../tab-recap/src/adapters/job/writer.ts';
+import { FORBIDDEN_PATTERNS } from './forbidden-words.ts';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -69,44 +61,6 @@ function localeOf(env: Environment): Locale {
 export function languageOf(env: Environment): Text {
     const setting = given(env, SETTINGS.language);
     return must(parseText(recapLanguageOfSetting(setting === undefined ? undefined : must(parseText(setting)), localeOf(env))));
-}
-
-type EnvPolicy = NonNullable<Parameters<HarnessRuntime['headless']>[1]['env']>;
-
-function markedEnv(env: EnvPolicy | undefined): EnvPolicy {
-    if (env?.kind === 'closed') {
-        return { ...env, set: { ...env.set, [WRITER_MARKER]: WRITER_MARKER_VALUE } };
-    }
-    const transform = env?.transform;
-    return { kind: 'inherit', transform: (source) => ({ ...(transform === undefined ? source : transform(source)), [WRITER_MARKER]: WRITER_MARKER_VALUE }) };
-}
-
-export function markedRuntime(runtime: HarnessRuntime): HarnessRuntime {
-    return {
-        promptLimit: (id) => runtime.promptLimit(id),
-        capabilities: (id) => runtime.capabilities(id),
-        policyNotice: (id, mode) => runtime.policyNotice(id, mode),
-        headless: (id, options) => runtime.headless(id, { ...options, env: markedEnv(options.env) }),
-    };
-}
-
-function timeoutOf(env: Environment): number {
-    const parsed = Number(given(env, SETTINGS.timeoutMs));
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TIMEOUT_MS;
-}
-
-export function claudeWriter(runtime: HarnessRuntime, env: Environment, log: (line: string) => void): Writer {
-    const acknowledged = given(env, SETTINGS.claudePolicyAck)?.trim().toLowerCase() === 'on';
-    const harness = noticing(new LibraryHarnessPort(markedRuntime(runtime), LIBRARY_IDS.claude, must(parseMilliseconds(timeoutOf(env))), undefined, acknowledged ? 'acknowledged' : 'unacknowledged'), log);
-    return new RecapWriter(harness, { model: must(parseText(given(env, SETTINGS.model) ?? '')), effort: effortOf(given(env, SETTINGS.effort)) }, 'text', SESSION_WORDS);
-}
-
-export function onceWriter(env: Environment, log: (line: string) => void): () => Writer {
-    let made: Writer | null = null;
-    return (): Writer => {
-        made ??= claudeWriter(lazyRuntime(), env, log);
-        return made;
-    };
 }
 
 export const systemClock: Clock = { now: () => instant(Date.now()) };

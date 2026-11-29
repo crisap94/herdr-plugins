@@ -6,7 +6,7 @@ import { NO_REPOS } from '../../../tab-recap/test/support.ts';
 import { goldenWriter as writer } from '@stateforge-labs/session-ledger/testkit';
 import { randomIds } from '../../src/compose.ts';
 import type { HostPlugs } from '../../src/compose.ts';
-import { restoreBytes, restoreText } from '../../src/plugs.ts';
+import { restoreBytes, restoreText } from '../../src/settings.ts';
 import type { HookSession } from '../../src/payload.ts';
 
 export const SESSION = '00000000-0000-4000-8000-000000000001';
