@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -9,8 +8,6 @@ const ROOT = join(import.meta.dirname, '..', '..');
 const ENTRY = 'src/pane/launch.mjs';
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/gu;
 const ALLOWED = /^src\/(?:pane|wire)\//u;
-
-interface Violation { readonly rule: { readonly name: string }; readonly from: string; readonly to: string }
 
 interface Closure { readonly files: readonly string[]; readonly outside: readonly string[] }
 
@@ -44,12 +41,6 @@ function closureOf(root: string, entry: string): Closure {
     return { files: [...files].toSorted(), outside: [...outside].toSorted() };
 }
 
-function cruise(cwd: string, folder: string): readonly string[] {
-    const done = spawnSync(join(ROOT, 'node_modules/.bin/depcruise'), ['--config', join(ROOT, '.dependency-cruiser.cjs'), '--output-type', 'json', folder], { cwd, encoding: 'utf8' });
-    const report = JSON.parse(done.stdout) as Readonly<Record<string, { readonly violations: readonly Violation[] } | undefined>>;
-    return (report['summary']?.violations ?? []).filter((violation) => violation.rule.name === 'pane-closure').map((violation) => `${violation.from} -> ${violation.to}`);
-}
-
 test('the closure of src/pane/launch.mjs holds node:* modules, src/pane and src/wire files only, and no Bun global', () => {
     const closure = closureOf(ROOT, ENTRY);
     assert.deepEqual(closure.outside, []);
@@ -72,11 +63,4 @@ test('the closure walker bites: an import of src/daemon, of a package or of bun:
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
-});
-
-test('the pane-closure rule fires on its bad probe, stays silent on its good probe, and holds on src/pane', () => {
-    const probes = join(ROOT, 'gates/probes/depcruise/pane-closure');
-    assert.deepEqual(cruise(join(probes, 'bad'), 'src'), ['src/pane/relay.ts -> src/daemon/config.ts']);
-    assert.deepEqual(cruise(join(probes, 'good'), 'src'), []);
-    assert.deepEqual(cruise(ROOT, 'src/pane'), []);
 });

@@ -13,11 +13,11 @@ import { writerContext } from '@stateforge-labs/session-ledger';
 import { foldedOf } from '@stateforge-labs/session-ledger';
 import { closeEvidenceOr, gatesOf, parseCloseEvidence, PIPELINES, retriesTargeted } from '@stateforge-labs/session-ledger';
 import type { Pipeline } from '@stateforge-labs/session-ledger';
-import { answer, scripted } from '#test/fakes/enumerator.ts';
-import type { Reply } from '#test/fakes/enumerator.ts';
-import { factOf } from '#test/fakes/facts.ts';
-import { longTurn, START } from '#test/fakes/long-turn.ts';
-import { requestOf } from '#test/support.ts';
+import { answer, scripted } from '../fakes/enumerator.ts';
+import type { Reply } from '../fakes/enumerator.ts';
+import { factOf } from '../fakes/facts.ts';
+import { longTurn, START } from '../fakes/long-turn.ts';
+import { requestOf } from '../fakes/requests.ts';
 
 const textOf = brand<string, 'Text'>;
 const NOW = START + 3_600_000;

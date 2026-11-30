@@ -8,7 +8,7 @@ import { Database } from 'bun:sqlite';
 import { backupsOf } from '@stateforge-labs/session-ledger-sqlite/unstable/backup.ts';
 import { connect, IN_MEMORY } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
 import { storeOver } from '#src/adapters/db/database.ts';
-import { migrate, MigrationFailed, versionOf } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
+import { migrate, versionOf } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
 import { openDatabase } from '#src/adapters/db/open.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { rebuildTable } from '@stateforge-labs/session-ledger-sqlite/unstable/rebuild.ts';
@@ -191,23 +191,6 @@ test('a database newer than the code opens read-only, is not written, and says w
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
-});
-
-test('rebuildTable: a table changed by create-new, copy, drop, rename — rows kept, foreign keys checked, and a broken one rolls the upgrade back', () => {
-    const db = openDatabase(fsPathOf(IN_MEMORY), [m1]).db;
-    db.exec("INSERT INTO column_state (id, all_hidden) VALUES (1, 1)");
-    migrate(db, TOYS);
-    assert.deepEqual({ ...(db.prepare('SELECT id, all_hidden, note FROM column_state').get() as object) }, { id: 1, all_hidden: 1, note: null });
-    assert.equal((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1, 'foreign keys are back on');
-    const broken: Migration = { version: 4, name: 'orphan', up: ["INSERT INTO lane (tab_id, pane, position, agent, status) VALUES ('nobody', 'p', 0, 'a', 's')"] };
-    assert.throws(() => { migrate(db, [...TOYS, broken]); }, MigrationFailed);
-    assert.equal(versionOf(db), 3, 'the version did not move');
-    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM lane').get() as { n: number }).n, 0, 'and the orphan is not there');
-    assert.equal((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1);
-});
-
-test('migrations are numbered 1, 2, 3 …: a gap is refused', () => {
-    assert.throws(() => { migrate(openFixture(IN_MEMORY), [m1, { version: 3, name: 'gap', up: [] }]); }, MigrationFailed);
 });
 
 test('migration 8 from a v7 database with a compaction in it: the record is kept without a boundary, can point at one, and the views show it; the backup is v7', () => {

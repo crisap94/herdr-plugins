@@ -9,7 +9,7 @@ import { jaccard } from '@stateforge-labs/session-ledger';
 import type { Operation } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
-import { factOf } from './fakes/facts.ts';
+import { factOf } from '../fakes/facts.ts';
 import { factIdOf } from '@stateforge-labs/session-ledger';
 
 const NOW = 10 * 3_600_000;
