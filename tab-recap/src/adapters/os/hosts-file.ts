@@ -1,0 +1,154 @@
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { instant, textOf, type Directory, type Instant, type Text } from '@stateforge-labs/session-ledger';
+import type { HostShown } from '#src/i18n/messages.ts';
+import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
+import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
+import { writeAtomically } from './atomic-file.ts';
+
+export type HostState = HostShown;
+
+export const HOST_STATES: readonly HostState[] = ['connected', 'blind', 'off', 'blocked'];
+
+export interface HostSocket {
+    readonly socket: FsPath;
+}
+
+export type HostSockets = Partial<Readonly<Record<RecapHostName, HostSocket>>>;
+
+export interface LiveHostEntry {
+    readonly socket: FsPath | null;
+    readonly state: HostState;
+    readonly at: Instant;
+}
+
+export type LiveHosts = Partial<Readonly<Record<RecapHostName, LiveHostEntry>>>;
+
+export type StarterEnv = Readonly<NodeJS.ProcessEnv>;
+
+export type StarterKey = 'HERDR_SOCKET_PATH' | 'HERDR_SOCKET' | 'HC_SOCKET' | 'XDG_RUNTIME_DIR' | 'HC_SESSION';
+
+export type HostsMatch = 'same' | 'changed';
+
+export type LockTaken = 'taken' | 'busy';
+
+export const MERGE_BLOCKED = 'merge-blocked';
+
+const HOSTS_FILE = 'hosts.json';
+const LIVE_FILE = 'hosts.live.json';
+const LOCK_STALE_MS = 5_000;
+const LOCK_WAIT_MS = 6_000;
+const LOCK_RETRY_MS = 25;
+const PAUSE = new Int32Array(new SharedArrayBuffer(4));
+const RUN_ROOT = '/run/user';
+const CORE_FOLDER = 'herdr-core';
+const DEFAULT_SESSION = 'default';
+
+const envText = (env: StarterEnv, key: StarterKey): Text | null => {
+    const value = env[key];
+    return value === undefined || value === '' ? null : textOf(value);
+};
+
+export function herdrSocketOf(env: StarterEnv): FsPath | null {
+    const found = envText(env, 'HERDR_SOCKET_PATH') ?? envText(env, 'HERDR_SOCKET');
+    return found === null ? null : fsPathOf(found);
+}
+
+export function hcSocketOf(env: StarterEnv): FsPath {
+    const direct = envText(env, 'HC_SOCKET');
+    if (direct !== null) {
+        return fsPathOf(direct);
+    }
+    const runtime = envText(env, 'XDG_RUNTIME_DIR') ?? join(RUN_ROOT, String(process.getuid?.() ?? 0));
+    return fsPathOf(join(runtime, CORE_FOLDER, `${envText(env, 'HC_SESSION') ?? DEFAULT_SESSION}.sock`));
+}
+
+export function parseHostSockets(input: unknown): HostSockets {
+    return Object.fromEntries(RECAP_HOST_NAMES.flatMap((name) => {
+        const entry: unknown = typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined;
+        const socket: unknown = typeof entry === 'object' && entry !== null ? Reflect.get(entry, 'socket') : undefined;
+        return typeof socket === 'string' && socket !== '' ? [[name, { socket: fsPathOf(socket) }]] : [];
+    }));
+}
+
+export function parseLiveHosts(input: unknown): LiveHosts {
+    return Object.fromEntries(RECAP_HOST_NAMES.flatMap((name) => {
+        const entry: unknown = typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined;
+        const fields = typeof entry === 'object' && entry !== null ? entry : {};
+        const socket: unknown = Reflect.get(fields, 'socket');
+        const at: unknown = Reflect.get(fields, 'at');
+        const state = HOST_STATES.find((each) => each === Reflect.get(fields, 'state'));
+        return state === undefined ? [] : [[name, { socket: typeof socket === 'string' && socket !== '' ? fsPathOf(socket) : null, state, at: instant(typeof at === 'number' ? at : 0) }]];
+    }));
+}
+
+export function readHostSockets(root: Directory): HostSockets {
+    try {
+        return parseHostSockets(JSON.parse(readFileSync(join(root, HOSTS_FILE), 'utf8')));
+    } catch {
+        return {};
+    }
+}
+
+export function readLiveHosts(root: Directory): LiveHosts {
+    try {
+        return parseLiveHosts(JSON.parse(readFileSync(join(root, LIVE_FILE), 'utf8')));
+    } catch {
+        return {};
+    }
+}
+
+export function writeLiveHosts(root: Directory, hosts: LiveHosts): void {
+    writeAtomically(fsPathOf(join(root, LIVE_FILE)), textOf(`${JSON.stringify(hosts)}\n`));
+}
+
+function takeLock(path: FsPath): LockTaken {
+    try {
+        writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+        return 'taken';
+    } catch (error) {
+        if (Reflect.get(Object(error), 'code') !== 'EEXIST') {
+            throw error;
+        }
+        if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) > LOCK_STALE_MS) {
+            rmSync(path, { force: true });
+        }
+        return 'busy';
+    }
+}
+
+export function writeHostSocket(root: Directory, host: RecapHostName, socket: FsPath): void {
+    const lock = fsPathOf(join(root, `${HOSTS_FILE}.lock`));
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    while (takeLock(lock) === 'busy') {
+        if (Date.now() > deadline) {
+            return;
+        }
+        Atomics.wait(PAUSE, 0, 0, LOCK_RETRY_MS);
+    }
+    try {
+        const next = { ...readHostSockets(root), [host]: { socket } };
+        writeAtomically(fsPathOf(join(root, HOSTS_FILE)), textOf(`${JSON.stringify(next)}\n`));
+    } finally {
+        rmSync(lock, { force: true });
+    }
+}
+
+export function recordStarterSocket(root: Directory, host: RecapHostName, env: StarterEnv): void {
+    const socket = host === 'terminal' ? herdrSocketOf(env) : hcSocketOf(env);
+    if (socket !== null) {
+        writeHostSocket(root, host, socket);
+    }
+}
+
+export function hostsMatch(root: Directory, host: RecapHostName): HostsMatch {
+    const live = readLiveHosts(root)[host];
+    if (live === undefined) {
+        return 'same';
+    }
+    if (live.state === 'blocked') {
+        return existsSync(join(root, MERGE_BLOCKED)) ? 'same' : 'changed';
+    }
+    const wanted = readHostSockets(root)[host];
+    return wanted === undefined || wanted.socket === live.socket ? 'same' : 'changed';
+}

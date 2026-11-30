@@ -162,6 +162,8 @@ export async function daemonWorld(options: WorldOptions = {}): Promise<DaemonWor
         TAB_RECAP_AUTOCOMPACT: 'off',
         TAB_RECAP_LOCALE: 'en',
         HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ tab_id: 'w1:t1', pane_id: 'w1:p2' }),
+        HC_SOCKET: join(root, 'hc.sock'),
+        TAB_RECAP_SCOPE: 'off',
         ...BUN_CACHE_OFF,
         ...options.env,
     };
