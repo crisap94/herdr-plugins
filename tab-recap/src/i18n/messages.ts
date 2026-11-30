@@ -246,6 +246,14 @@ export interface CliMessages {
     readonly none: Text;
 }
 
+export interface RollbackMessages {
+    readonly stopFirst: Text;
+    readonly nothing: Text;
+    readonly done: (path: Text, version: Count, takenAt: Text, setAside: Text) => Text;
+    readonly reinstall: Text;
+    readonly refusedCopy: (why: Text) => Text;
+}
+
 export interface Catalog {
     readonly locale: Locale;
     readonly badge: BadgeMessages;
@@ -271,4 +279,5 @@ export interface Catalog {
     readonly chapters: ChaptersMessages;
     readonly database: DatabaseMessages;
     readonly cli: CliMessages;
+    readonly rollback: RollbackMessages;
 }

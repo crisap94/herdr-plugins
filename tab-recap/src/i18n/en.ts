@@ -201,6 +201,13 @@ export const english: Catalog = {
             'failed.notAnsweredMayDeliver': must(parseText('no answer in time; the handoff may still be delivered')),
         },
     },
+    rollback: {
+        stopFirst: must(parseText('a tab-recap daemon is running: stop it first with tab-recap stop and tab-recap-desktop stop, then run tab-recap rollback again')),
+        nothing: must(parseText('there is no rollback copy to restore, or the newest one does not match its sha256: nothing was changed')),
+        done: (path, version, takenAt, setAside) => must(parseText(`restored ${path} to v${version} as it was at ${takenAt}; everything written after that time is not in it, it is in ${setAside}`)),
+        reinstall: must(parseText('now reinstall the earlier plugin, then run tab-recap start (tab-recap stays off until then)')),
+        refusedCopy: (why) => must(parseText(`could not take a rollback copy before upgrading the store (${why}); the store is untouched`)),
+    },
 };
 
 export const en: Messages = english;

@@ -2,6 +2,7 @@ import type { Store } from '#src/adapters/db/database.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { importFilesAt } from '#src/adapters/db/import/import-files.ts';
 import { LegacyStoreFiles } from '#src/adapters/db/import/legacy-files.ts';
+import { takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import type { NotifierPort } from '#src/ports/notifier.ts';
@@ -24,6 +25,13 @@ async function refuse(notifier: NotifierPort, log: (line: Line) => void, why: Li
 export async function openStateAt(root: Directory, notifier: NotifierPort, log: (line: Line) => void): Promise<Store | null> {
     const version = codeVersion();
     const say = parseLineSink.bind(undefined, log);
+    const point = takeRollbackPoint(root);
+    if (point.kind === 'failed') {
+        return refuse(notifier, log, parseLine(`tab-recap: ${messagesOf().rollback.refusedCopy(point.why)}`));
+    }
+    if (point.kind === 'taken') {
+        log(parseLine(`took a rollback copy of the v${point.point.version} store before upgrading it: ${point.point.path}`));
+    }
     const store = openStoreAt(databaseFile(root), { daemonVersion: version, log: say, closedDays: loadSettings().closedLaneDays });
     if (store.kind === 'newer-store') {
         store.db.close();
