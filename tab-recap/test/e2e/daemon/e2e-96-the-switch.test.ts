@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { en } from '#src/i18n/en.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { DESKTOP_ONE, DESKTOP_TWO, storeAt } from '#test/unify/prompt-world.ts';
-import { missingRows, type Dump } from '#test/unify/store-dump.ts';
+import { missingRows, sameRows, type Dump } from '#test/unify/store-dump.ts';
 import { ensureDaemon, type EnsureOptions } from '../../../bin/ensure-daemon.ts';
 import {
     OLD_OPEN, PLUGIN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, alive, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
@@ -28,6 +28,21 @@ function hook(socket: string, body: Readonly<Record<string, unknown>>): Promise<
         sent.end(JSON.stringify(body));
     });
 }
+
+const CLOSING: ReadonlySet<string> = new Set(['chapter', 'closed_lane']);
+
+const TERMINAL_TAB_ID = /^w\d+:t\d+$/;
+
+const tabIdOf = (row: string): string => {
+    const cells: unknown = JSON.parse(row);
+    const found = Array.isArray(cells) ? cells.find((cell: unknown) => Array.isArray(cell) && cell[0] === 'tab_id') : undefined;
+    return Array.isArray(found) ? String(found[1]) : '';
+};
+
+const addedTabs = (before: Dump, after: Dump, table: string): readonly string[] => {
+    const had = new Set(before.tables[table] ?? []);
+    return (after.tables[table] ?? []).filter((row) => !had.has(row)).map(tabIdOf);
+};
 
 const environOf = (pid: number): readonly string[] => readText(`/proc/${pid}/environ`).split('\0');
 
@@ -241,8 +256,10 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         assert.match(readText(join(at.root, 'merge-blocked')), /^fact\n/);
         assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
         const now = at.copyDump(at.rootFile);
-        for (const table of Object.keys(migrated.tables).filter((name) => !REWRITTEN.has(name))) {
+        assert.deepEqual(sameRows(migrated, now, Object.keys(migrated.tables).filter((name) => !REWRITTEN.has(name) && !CLOSING.has(name))), []);
+        for (const table of CLOSING) {
             assert.deepEqual(missingRows(migrated, now, table), [], table);
+            assert.deepEqual(addedTabs(migrated, now, table).filter((tab) => !TERMINAL_TAB_ID.test(tab)), [], table);
         }
         assert.deepEqual(rows(at.rootFile, 'SELECT id FROM chapter WHERE tab_id IN (?, ?)', DESKTOP_ONE, DESKTOP_TWO), []);
         assert.equal(shaOf(at.desktopFile), desktopSha);
