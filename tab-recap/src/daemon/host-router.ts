@@ -75,8 +75,8 @@ export class HostRouter implements NotifierPort, Routes {
         this.fleet = new RoutedFleet(this);
         this.board = new RoutedBoard(this);
         this.session = (pane): Promise<SessionId | null | Unknown> => {
-            const found = this.hostOfPane(pane);
-            return found === null ? Promise.resolve(unreachable(NO_HOST)) : found.host.session(pane);
+            const found = this.hostOfPane(pane)?.host ?? this.soleHost();
+            return found === null ? Promise.resolve(unreachable(NO_HOST)) : found.session(pane);
         };
     }
 
@@ -112,8 +112,12 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     soleFleet(): Fleet | null {
+        return this.soleHost()?.fleet() ?? null;
+    }
+
+    private soleHost(): RecapHost | null {
         const [only] = this.hosts;
-        return this.hosts.length === 1 && only !== undefined ? only.fleet() : null;
+        return this.hosts.length === 1 && only !== undefined ? only : null;
     }
 
     hostOfTab(tab: ScopeId): RecapHostName | null {
