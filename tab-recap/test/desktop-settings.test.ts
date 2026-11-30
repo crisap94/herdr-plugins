@@ -59,7 +59,11 @@ const ENTRY = join(import.meta.dirname, '..', 'bin', 'tab-recap-desktop.ts');
 function desktop(args: string[], home: string): { status: number | null; out: string } {
     const done = spawnSync(process.execPath, [ENTRY, ...args], {
         encoding: 'utf8', timeout: 30_000,
-        env: { ...process.env, TAB_RECAP_STATE: home, HERDR_PLUGIN_STATE_DIR: '', HERDR_PLUGIN_CONFIG_DIR: home, TAB_RECAP_LOCALE: '', TAB_RECAP_RECAP_LANG: '', LANG: 'en_US.UTF-8' },
+        env: {
+            ...process.env, TAB_RECAP_STATE: join(home, 'desktop'), HERDR_PLUGIN_STATE_DIR: '', HERDR_PLUGIN_CONFIG_DIR: home, TAB_RECAP_LOCALE: '', TAB_RECAP_RECAP_LANG: '', LANG: 'en_US.UTF-8',
+            HOME: join(home, 'home'), XDG_CONFIG_HOME: join(home, 'xdg', 'config'), XDG_STATE_HOME: join(home, 'xdg', 'state'), XDG_DATA_HOME: join(home, 'xdg', 'data'), XDG_CACHE_HOME: join(home, 'xdg', 'cache'), XDG_RUNTIME_DIR: join(home, 'xdg', 'run'),
+            HERDR_SOCKET_PATH: join(home, 'no-herdr.sock'), HERDR_SOCKET: join(home, 'no-herdr.sock'), HC_SOCKET: join(home, 'no-hc.sock'), TAB_RECAP_SCOPE: 'off', TAB_RECAP_ROOT: '', TAB_RECAP_GUI_DIR: '',
+        },
     });
     return { status: done.status, out: done.stdout };
 }

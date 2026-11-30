@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DesktopReads } from '#src/adapters/desktop/expanded.ts';
 import { GuiPublisher } from '#src/adapters/desktop/publisher.ts';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
-import { messagesOf, stateDirectory } from '#src/daemon/config.ts';
+import { guiDirectory, messagesOf } from '#src/daemon/config.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import type { GuiReads } from '#src/recap/application/gui-tab-reads.ts';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
@@ -26,7 +26,7 @@ function publishedBy(daemon: string, tab: ScopeId): string | null {
 const now = (): Instant => instant(Date.now());
 
 export function desktopDocumentCommand(tab: ScopeId): number {
-    const dir = must(parseDirectory(join(stateDirectory(), 'gui')));
+    const dir = must(parseDirectory(join(guiDirectory(), 'gui')));
     const published = publishedBy(dir, tab);
     if (published !== null) {
         console.log(published);

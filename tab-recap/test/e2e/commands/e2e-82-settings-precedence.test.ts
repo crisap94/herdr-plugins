@@ -25,7 +25,7 @@ const statusLine = async (world: EvalWorld, name: string, env: Readonly<Record<s
 };
 
 const shown = async (world: EvalWorld, env: Readonly<Record<string, string>> = {}): Promise<Readonly<Record<string, string>>> => {
-    const ran = await world.run(['settings'], { script: DESKTOP_ENTRY, env });
+    const ran = await world.run(['settings'], { script: DESKTOP_ENTRY, env: { ...env, TAB_RECAP_STATE: join(world.state, 'desktop') } });
     assert.equal(ran.code, 0, ran.stderr);
     const parsed = JSON.parse(ran.stdout) as { readonly settings: readonly { readonly id: string; readonly value: string }[] };
     return Object.fromEntries(parsed.settings.map((setting) => [setting.id, setting.value]));

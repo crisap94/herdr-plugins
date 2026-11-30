@@ -1,17 +1,35 @@
+import { chmodSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { Database } from 'bun:sqlite';
 import type { Store } from '#src/adapters/db/database.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { importFilesAt } from '#src/adapters/db/import/import-files.ts';
 import { LegacyStoreFiles } from '#src/adapters/db/import/legacy-files.ts';
-import { takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.ts';
+import { shaOf, takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.ts';
+import { mergeStore, type Merged } from '#src/adapters/db/merge/store-merge.ts';
+import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
+import { fsPathOf, parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
+import type { DesktopEndpoint, Hosts } from './hosts.ts';
+import type { Presence } from '#src/recap/domain/presence.ts';
+import { LateNotifier } from './host-router.ts';
+import { frontendFor } from '#src/adapters/frontend.ts';
+import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
+import { fleetFor } from '#src/adapters/desktop/frontend.ts';
+import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
+import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
+import { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { hcSocketOf, herdrSocketOf, readHostSockets, writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os/hosts-file.ts';
+import type { Frontend } from '#src/ports/frontend.ts';
+import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import type { NotifierPort } from '#src/ports/notifier.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
-import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
-import { parseText } from '@stateforge-labs/session-ledger';
+import { environmentName, parseDirectory, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { MERGE_BLOCKED } from '#src/adapters/os/hosts-file.ts';
 import { instant } from '@stateforge-labs/session-ledger';
-import { loadSettings, messagesOf } from './config.ts';
+import { environmentReader, guiFrontend, hostsSetting, loadSettings, messagesOf } from './config.ts';
 import { parseLine, type Line } from './slots.ts';
 
 export const OWN_PID: Pid = must(parsePid(process.pid));
@@ -47,6 +65,205 @@ export async function openStateAt(root: Directory, notifier: NotifierPort, log: 
         log(parseLine(`imported ${report.recaps} recaps, ${report.views} views, ${report.requests + report.visibility} requests; the files are in ${outcome.movedTo ?? '?'}`));
     }
     return store;
+}
+
+const ARCHIVE_MODE = 0o444;
+
+function recordedSha(root: Directory, path: FsPath): Text | null {
+    const db = new Database(databaseFile(root), { readonly: true });
+    try {
+        const found = db.prepare('SELECT sha256 FROM merged_store WHERE path = ?').get(path)?.['sha256'];
+        return typeof found === 'string' ? textOf(found) : null;
+    } finally {
+        db.close();
+    }
+}
+
+function archive(root: Directory, file: FsPath, merged: Merged, log: (line: Line) => void): void {
+    if (!existsSync(file) || (merged.kind !== 'merged' && merged.kind !== 'already')) {
+        return;
+    }
+    if (merged.kind === 'already' && recordedSha(root, fsPathOf(realpathSync(file))) !== shaOf(file)) {
+        log(parseLine('desktop store changed after merge'));
+    }
+    if ((statSync(file).mode & 0o777) !== ARCHIVE_MODE) {
+        chmodSync(file, ARCHIVE_MODE);
+    }
+}
+
+export async function mergeDesktopStore(root: Directory, notifier: NotifierPort, log: (line: Line) => void): Promise<DesktopBlock> {
+    if (blockOf(root) === 'blocked') {
+        return 'blocked';
+    }
+    const from = must(parseDirectory(join(root, 'desktop')));
+    const file = databaseFile(from);
+    const merged = mergeStore({ root, from, log: (line): void => { log(parseLine(line)); }, now: instant(Date.now()), precondition: 'the caller holds the daemon lock and no daemon has the desktop store open' });
+    if (merged.kind === 'aborted') {
+        const sha = existsSync(file) ? shaOf(file) : '';
+        writeAtomically(fsPathOf(join(root, MERGE_BLOCKED)), textOf(`${merged.table}\n${merged.why}\n${sha}\n${new Date().toISOString()}\n`));
+        await refuse(notifier, log, parseLine(`merge aborted: ${merged.table} ${merged.why}; herdr-app stays on its own store`));
+        return 'blocked';
+    }
+    archive(root, file, merged, log);
+    return 'open';
+}
+
+const HOSTS_KEY = environmentName(must(parseText('TAB_RECAP_HOSTS')));
+
+export const hostNamesOf = (log: (line: Text) => void): readonly RecapHostName[] => (environmentReader(HOSTS_KEY) !== undefined || guiFrontend() === 'present' ? hostsSetting(log) : RECAP_HOST_NAMES);
+
+export type DesktopBlock = 'blocked' | 'open';
+
+export const blockOf = (root: Directory): DesktopBlock => (existsSync(join(root, MERGE_BLOCKED)) ? 'blocked' : 'open');
+
+export interface BlockCell {
+    value: DesktopBlock;
+}
+
+export interface Booting {
+    readonly root: Directory;
+    readonly pidfile: Pidfile;
+    readonly storeHost: RecapHostName;
+    readonly blocked: BlockCell;
+}
+
+const switchedOn = (folder: Directory): Presence => (existsSync(join(folder, 'disabled')) ? 'absent' : 'present');
+
+const desktopFolder = (root: Directory): Directory => must(parseDirectory(join(root, 'desktop')));
+
+export function wantedHosts(at: Booting, names: readonly RecapHostName[]): readonly RecapHostName[] {
+    if (at.storeHost === 'desktop') {
+        return names.filter((name) => name === 'desktop' && switchedOn(at.root) === 'present');
+    }
+    return names.filter((name) => (name === 'terminal' ? switchedOn(at.root) === 'present' : at.blocked.value === 'open' && switchedOn(desktopFolder(at.root)) === 'present'));
+}
+
+export type HostSockets = Readonly<Record<RecapHostName, FsPath | null>>;
+
+export function applyHostSockets(root: Directory): HostSockets {
+    const terminal = readHostSockets(root).terminal?.socket;
+    if (terminal !== undefined) {
+        process.env['HERDR_SOCKET_PATH'] = terminal;
+    }
+    return { terminal: herdrSocketOf(process.env), desktop: readHostSockets(root).desktop?.socket ?? hcSocketOf(process.env) };
+}
+
+export function notifierOf(at: Booting, desktop: HcCoreFleet): Pick<Frontend, 'fleet' | 'bindRouter'> {
+    if (at.storeHost === 'terminal') {
+        return frontendFor(() => new HerdrFleetPorts(textOf(at.root)));
+    }
+    const late = new LateNotifier(desktop);
+    return { fleet: late, bindRouter: (router): void => { late.bind(router); } };
+}
+
+const unified = (at: Booting): Presence => (at.storeHost === 'terminal' && at.blocked.value === 'open' ? 'present' : 'absent');
+
+export function oldDesktopDaemon(at: Booting): Pid | null {
+    const old = unified(at) === 'present' ? new Pidfile(fsPathOf(join(at.root, 'desktop'))).alive() : null;
+    return old === null || old === OWN_PID ? null : old;
+}
+
+export function aliasOf(at: Booting): Pidfile | null {
+    if (unified(at) === 'absent') {
+        return null;
+    }
+    const folder = join(at.root, 'desktop');
+    mkdirSync(folder, { recursive: true });
+    const alias = new Pidfile(fsPathOf(folder));
+    alias.claim(OWN_PID, codeVersion());
+    alias.beat();
+    return alias;
+}
+
+export class LiveFile {
+    private readonly at: Booting;
+    private readonly sockets: HostSockets;
+    private shown: Text = textOf('');
+
+    constructor(at: Booting, sockets: HostSockets) {
+        this.at = at;
+        this.sockets = sockets;
+    }
+
+    write(hosts: Hosts): void {
+        const states = new Map<RecapHostName, HostState>(hosts.states());
+        if (this.at.blocked.value === 'blocked' && this.at.storeHost === 'terminal') {
+            states.set('desktop', 'blocked');
+        }
+        const shown = textOf(JSON.stringify([...states]));
+        if (shown === this.shown) {
+            return;
+        }
+        this.shown = shown;
+        const now = instant(Date.now());
+        const entries: LiveHosts = Object.fromEntries([...states].map(([name, state]) => [name, { socket: this.sockets[name], state, at: now }]));
+        writeLiveHosts(this.at.root, entries, OWN_PID);
+    }
+}
+
+export interface Opened {
+    readonly store: Store;
+    readonly frontend: Pick<Frontend, 'bindRouter'>;
+    readonly desktop: HcCoreFleet;
+    readonly sockets: HostSockets;
+}
+
+const desktopSocketOf = (sockets: HostSockets): SocketPath | undefined => (sockets.desktop === null ? undefined : must(parseSocketPath(sockets.desktop)));
+
+export function desktopEndpoint(opened: Opened): DesktopEndpoint {
+    const path = desktopSocketOf(opened.sockets);
+    return path === undefined ? { first: opened.desktop } : { first: opened.desktop, path };
+}
+
+export async function openedFor(at: Booting, log: (line: Line) => void): Promise<Opened | 0 | 1> {
+    const { root, pidfile } = at;
+    const other = pidfile.lock(OWN_PID, codeVersion()) ?? oldDesktopDaemon(at);
+    if (other !== null) {
+        log(parseLine(`another daemon is running (pid ${other})`));
+        pidfile.release(OWN_PID);
+        return 0;
+    }
+    pidfile.claim(OWN_PID, codeVersion());
+    pidfile.beat();
+    const sockets = applyHostSockets(root);
+    const desktop = fleetFor(desktopSocketOf(sockets));
+    const frontend = notifierOf(at, desktop);
+    const store = await openStateAt(root, frontend.fleet, log);
+    if (store === null) {
+        pidfile.release(OWN_PID);
+        return 1;
+    }
+    if (at.storeHost === 'terminal') {
+        at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log);
+    }
+    return { store, frontend, desktop, sockets };
+}
+
+export interface Followed {
+    readonly hosts: Hosts;
+    readonly wanted: () => readonly RecapHostName[];
+    readonly live: LiveFile;
+}
+
+export function followHosts(wired: Followed, stop: () => void): void {
+    const wanted = wired.wanted();
+    if (wanted.length === 0) {
+        stop();
+        return;
+    }
+    wired.hosts.follow(wanted);
+    wired.live.write(wired.hosts);
+}
+
+export async function serveHosts(wired: Followed, stop: () => void): Promise<0> {
+    const first = wired.wanted();
+    if (first.length > 0) {
+        await Promise.all(first.map((name) => wired.hosts.start(name)));
+        followHosts(wired, stop);
+        await wired.hosts.stopped();
+    }
+    stop();
+    return 0;
 }
 
 export type LineSink = (line: Line) => void;

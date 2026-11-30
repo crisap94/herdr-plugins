@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import { fleetFor, serveDesktop, sessionThrough } from '#src/adapters/desktop/frontend.ts';
@@ -7,7 +8,8 @@ import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { readPaneSession } from '#src/adapters/herdr/snapshot-reading.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
-import type { RecapHost, RecapHostLive, RecapHostName } from '#src/ports/recap-host.ts';
+import { type RecapHost, type RecapHostLive, type RecapHostName } from '#src/ports/recap-host.ts';
+import type { HostState } from '#src/adapters/os/hosts-file.ts';
 import type { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { SessionId, SessionKey } from '#src/recap/domain/ids.ts';
@@ -117,6 +119,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
 export interface DesktopEndpoint {
     readonly path?: SocketPath;
     readonly claudeHome?: Directory | null;
+    readonly first?: HcCoreFleet;
 }
 
 export interface HostWiring {
@@ -143,8 +146,14 @@ function terminalSide(root: Directory): Side<HerdrFleetPorts> {
 }
 
 function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
+    const first: { fleet: HcCoreFleet | null } = { fleet: wiring.desktop.first ?? null };
+    const fresh = (): HcCoreFleet => {
+        const given = first.fleet;
+        first.fleet = null;
+        return given ?? fleetFor(wiring.desktop.path, wiring.desktop.claudeHome);
+    };
     return {
-        fresh: (): HcCoreFleet => fleetFor(wiring.desktop.path, wiring.desktop.claudeHome),
+        fresh,
         session: (fleet, pane): Promise<SessionId | null | Unknown> => sessionThrough(fleet)(pane),
         serve: (fleet): (() => Promise<void>) => {
             stage.gate.serve(serveDesktop(stage.owned, fleet, wiring.log, wiring.flush, (tab) => stage.gate.owns(tab)));
@@ -161,9 +170,20 @@ export function hostFor(name: RecapHostName, stage: HostStage, wiring: HostWirin
     return name === 'terminal' ? new LiveHost(name, view, terminalSide(wiring.root), wiring) : new LiveHost(name, view, desktopSide(stage, wiring), wiring);
 }
 
+const SETTLE_MS = 100;
+
+function stateOf(host: RecapHost): HostState {
+    const live = host.live();
+    if (live === null) {
+        return 'off';
+    }
+    return live.informer.listening === 'present' ? 'connected' : 'blind';
+}
+
 export class Hosts {
     readonly router: HostRouter;
     private readonly hosts: readonly RecapHost[];
+    private switching: Promise<void> | null = null;
 
     constructor(router: HostRouter, hosts: readonly RecapHost[]) {
         this.router = router;
@@ -193,8 +213,38 @@ export class Hosts {
         await Promise.all(this.hosts.map((host) => host.release()));
     }
 
+    states(): ReadonlyMap<RecapHostName, HostState> {
+        return new Map(this.hosts.map((host) => [host.name, stateOf(host)]));
+    }
+
+    follow(wanted: readonly RecapHostName[]): void {
+        if (this.switching !== null) {
+            return;
+        }
+        const live = this.hosts.filter((host) => host.live() !== null).map((host) => host.name);
+        const stopping = live.filter((name) => !wanted.includes(name));
+        const starting = this.names().filter((name) => wanted.includes(name) && !live.includes(name));
+        if (stopping.length === 0 && starting.length === 0) {
+            return;
+        }
+        this.switching = (async (): Promise<void> => {
+            for (const name of stopping) {
+                await this.stop(name);
+            }
+            for (const name of starting) {
+                await this.start(name);
+            }
+        })().finally(() => { this.switching = null; });
+    }
+
     async stopped(): Promise<void> {
-        await Promise.all(this.hosts.map((host) => host.stopping()));
+        for (;;) {
+            await Promise.all(this.hosts.map((host) => host.stopping()));
+            if (this.switching === null && this.hosts.every((host) => host.live() === null)) {
+                return;
+            }
+            await (this.switching ?? sleep(SETTLE_MS));
+        }
     }
 }
 

@@ -8,56 +8,20 @@ import type { HarnessList } from '#src/ports/harnesses.ts';
 import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
 import type { Notice, NotifierPort } from '#src/ports/notifier.ts';
 import type { PaneTokensResult } from '#src/ports/pane-tokens.ts';
-import type { RecapHost, RecapHostName } from '#src/ports/recap-host.ts';
+import { hostOfIdShape, type HostedId, type RecapHost, type RecapHostName } from '#src/ports/recap-host.ts';
 import type { ScreenOutcome } from '#src/ports/screens.ts';
 import type { WorkspaceList, WorkspaceTokenMap } from '#src/ports/workspace-tokens.ts';
 import { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
-import { allHiddenOf, emptyBoard, enabledOf, seededOf, type Board, type Shape } from '#src/recap/domain/board.ts';
+import { seededOf, type Board, type Shape } from '#src/recap/domain/board.ts';
+import { holdsPane, holdsTab, idsOf, unionOf } from './board-union.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { parsePaneId, parseTabId, type ScopeId, type SessionId, type SessionKey, type WorkspaceId } from '#src/recap/domain/ids.ts';
 import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { NO_HOST, NO_RUNNING_HOST, NOT_A_FEED, RoutedFleet, unreachable, type Hosted, type Routes } from './routed-fleet.ts';
 
-export function holdsPane(board: Board, pane: SessionKey): Presence {
-    return board.lanes.has(pane) || board.closing.has(pane) || [...board.columns.values()].some((placed) => placed.pane === pane) ? 'present' : 'absent';
-}
-
-export function holdsTab(board: Board, tab: ScopeId): Presence {
-    return board.columns.has(tab) || board.opening.has(tab) || [...board.lanes.values()].some((lane) => lane.tab === tab) ? 'present' : 'absent';
-}
-
-const mergedMap = <K, V>(maps: readonly ReadonlyMap<K, V>[]): ReadonlyMap<K, V> => new Map(maps.flatMap((map) => [...map]));
-
-const mergedSet = <T>(sets: readonly ReadonlySet<T>[]): ReadonlySet<T> => new Set(sets.flatMap((set) => [...set]));
-
-export function unionOf(boards: readonly Board[]): Board {
-    const [first] = boards;
-    if (first === undefined) {
-        return emptyBoard();
-    }
-    if (boards.length === 1) {
-        return first;
-    }
-    const persisted = boards.flatMap((board) => (board.persisted === null ? [] : [board.persisted]));
-    return {
-        lanes: mergedMap(boards.map((board) => board.lanes)),
-        columns: mergedMap(boards.map((board) => board.columns)),
-        closing: mergedMap(boards.map((board) => board.closing)),
-        opening: mergedSet(boards.map((board) => board.opening)),
-        reopens: mergedMap(boards.map((board) => board.reopens)),
-        givenUp: mergedMap(boards.map((board) => board.givenUp)),
-        widths: mergedMap(boards.map((board) => board.widths)),
-        focused: boards.find((board) => board.focused !== null)?.focused ?? null,
-        enabled: enabledOf(first.enabled),
-        seeded: seededOf(boards.every((board) => board.seeded)),
-        hidden: mergedSet(boards.map((board) => board.hidden)),
-        allHidden: allHiddenOf(first.allHidden),
-        shown: mergedSet(boards.map((board) => board.shown)),
-        persisted: persisted.length === 0 ? null : persisted.flat(),
-    };
-}
+export { holdsPane, holdsTab, unionOf };
 
 interface Waiting {
     readonly host: RecapHostName | null;
@@ -70,6 +34,7 @@ export class HostRouter implements NotifierPort, Routes {
     readonly session: CurrentSession;
     private hosts: readonly RecapHost[] = [];
     private waiting: readonly Waiting[] = [];
+    private readonly reporters = new Map<SessionKey, Fleet>();
 
     constructor() {
         this.fleet = new RoutedFleet(this);
@@ -100,7 +65,10 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     get current(): Board {
-        return unionOf(this.running().map((each) => each.live.informer.current));
+        const running = this.running();
+        const union = unionOf(running.map((each) => each.live.informer.current));
+        const listening = running.filter((each) => each.live.informer.listening === 'present');
+        return listening.length === 0 ? union : { ...union, seeded: seededOf(listening.every((each) => each.live.informer.current.seeded)) };
     }
 
     get listening(): Presence {
@@ -108,11 +76,25 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     hostOfPane(pane: SessionKey): Hosted | null {
-        return this.running().find((each) => holdsPane(each.live.informer.current, pane) === 'present') ?? null;
+        const running = this.running();
+        const held = running.find((each) => holdsPane(each.live.informer.current, pane) === 'present') ?? running.find((each) => each.live.fleet === this.reporters.get(pane));
+        return held ?? this.shaped(this.followedByShape(pane));
+    }
+
+    private shaped(name: RecapHostName | null): Hosted | null {
+        return name === null ? null : this.named(name);
+    }
+
+    sawPane(pane: SessionKey, fleet: Fleet): void {
+        this.reporters.set(pane, fleet);
     }
 
     soleFleet(): Fleet | null {
-        return this.soleHost()?.fleet() ?? null;
+        const listening = this.running().filter((each) => each.live.informer.listening === 'present');
+        if (listening.length === 0) {
+            return this.soleHost()?.fleet() ?? this.standby();
+        }
+        return this.soleHost()?.fleet() ?? (listening.length === 1 ? listening[0]?.live.fleet ?? null : null);
     }
 
     private soleHost(): RecapHost | null {
@@ -133,12 +115,11 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     standby(): Fleet | null {
-        const live = this.fallback();
-        if (live !== null) {
-            return live.live.fleet;
+        const terminal = this.hosts.find((host) => host.name === 'terminal');
+        if (terminal !== undefined) {
+            return this.named('terminal')?.live.fleet ?? terminal.fleet();
         }
-        const enabled = this.hosts.find((host) => host.name === 'terminal') ?? this.hosts[0];
-        return enabled === undefined ? null : enabled.fleet();
+        return this.fallback()?.live.fleet ?? this.hosts[0]?.fleet() ?? null;
     }
 
     harnessHost(): Fleet | null {
@@ -146,7 +127,22 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     push(observation: Observation): void {
-        this.deliver(this.routeOf(observation) ?? this.fallback(), null, observation);
+        const routed = this.routeOf(observation);
+        const owner = routed === null ? this.ownerByShape(observation) : null;
+        if (owner === null) {
+            this.deliver(routed ?? this.fallback(), null, observation);
+        } else {
+            this.pushTo(owner, observation);
+        }
+    }
+
+    private ownerByShape(observation: Observation): RecapHostName | null {
+        return idsOf(observation).map((id) => this.followedByShape(id)).find((name) => name !== null) ?? null;
+    }
+
+    followedByShape(id: HostedId): RecapHostName | null {
+        const owner = hostOfIdShape(id);
+        return this.hosts.some((host) => host.name === owner) ? owner : null;
     }
 
     pushTo(name: RecapHostName, observation: Observation): void {

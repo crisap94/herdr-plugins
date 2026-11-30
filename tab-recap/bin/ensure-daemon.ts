@@ -1,10 +1,15 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { instant, must, parseText } from '@stateforge-labs/session-ledger';
+import { instant, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
+import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
+
+export { MERGE_BLOCKED };
+import { NOT_SCOPED, scopedLine } from '#src/adapters/os/scope-spawn.ts';
+import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { messagesOf } from '#src/daemon/config.ts';
@@ -44,10 +49,12 @@ export interface EnsureOptions {
     readonly mode: 'keep' | 'replace';
     readonly env: Readonly<Record<string, string | undefined>>;
     readonly markerRoots: readonly string[];
-    readonly wedged: 'announce' | 'quiet';
+    readonly wedged: 'announce' | 'quiet' | 'spare';
+    readonly running?: 'say' | 'quiet';
     readonly makeRoot: boolean;
     readonly markers: 'check' | 'skip';
     readonly reason?: 'hosts-changed';
+    readonly host?: RecapHostName;
     readonly messages?: Messages['cli'];
     readonly deps?: Partial<EnsureDeps>;
 }
@@ -140,7 +147,7 @@ class Ensure {
     }
 
     unwedged(live: Target | null): Target | null {
-        if (live === null || beatAge(this.options.root, this.deps.now()) <= WEDGED_MS) {
+        if (live === null || this.options.wedged === 'spare' || beatAge(this.options.root, this.deps.now()) <= WEDGED_MS) {
             return live;
         }
         if (this.options.wedged === 'announce') {
@@ -153,8 +160,16 @@ class Ensure {
     }
 
     kept(live: Target | null, holder: LockHolder | null): Target | null {
-        const current = holder !== null && this.options.reason !== 'hosts-changed' && !olderThan(holder.version, codeVersion());
-        return this.options.mode === 'keep' || current ? live : null;
+        const current = holder !== null && this.options.reason !== 'hosts-changed' && !olderThan(holder.version, codeVersion()) && (this.options.host === undefined || hostsMatch(must(parseDirectory(this.options.root)), this.options.host, holder.pid) === 'same');
+        const spared = this.options.wedged === 'spare' && beatAge(this.options.root, this.deps.now()) > WEDGED_MS;
+        return this.options.mode === 'keep' || current || spared ? live : null;
+    }
+
+}
+
+function recordOwnSocket(options: EnsureOptions): void {
+    if (options.host !== undefined && existsSync(options.root)) {
+        recordStarterSocket(must(parseDirectory(options.root)), options.host, options.env);
     }
 }
 
@@ -163,16 +178,19 @@ export async function ensureDaemon(options: EnsureOptions): Promise<Ensured> {
     if (await run.stopping()) {
         return run.stillClosing();
     }
+    recordOwnSocket(options);
     const holder = run.lock.liveHolder();
     const live = run.unwedged(holder === null ? run.liveAt(options.root) : { root: options.root, pid: holder.pid });
     const kept = run.kept(live, holder);
     if (kept !== null) {
-        run.say(run.t.daemonRunning(kept.pid));
+        if (options.running !== 'quiet') {
+            run.say(run.t.daemonRunning(kept.pid));
+        }
         return 'running';
     }
     if (options.mode === 'replace') {
-        const others = options.markerRoots.map(run.liveAt).filter((target): target is Target => target !== null);
-        const targets = live === null ? others : [live, ...others];
+        const found = options.markerRoots.map(run.liveAt).filter((target): target is Target => target !== null);
+        const targets = (live === null ? found : [live, ...found]).filter((target, index, all) => all.findIndex((other) => other.pid === target.pid) === index);
         if (targets.length > 0 && await takeover(targets, run) === 'stopping') {
             return run.stillClosing();
         }
@@ -241,9 +259,7 @@ async function awaitHolder(run: Ensure, attempt: Attempt): Promise<Ensured> {
 
 async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured> {
     const root = run.options.root;
-    if (run.options.makeRoot) {
-        mkdirSync(root, { recursive: true });
-    }
+    if (run.options.makeRoot) { mkdirSync(root, { recursive: true }); }
     const starting = join(root, 'daemon.starting');
     if (!claimStarting(starting, run.deps)) {
         return awaitHolder(run, attempt);
@@ -251,7 +267,11 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
-        const child = run.deps.spawn(process.execPath, [run.options.launcher], {
+        const scoped = scopedLine({ command: textOf(process.execPath), args: [textOf(run.options.launcher)] }, must(parseDirectory(root)), run.options.env, instant(run.deps.now()));
+        if (scoped.scoping === 'unscoped') {
+            writeSync(out, `${new Date(run.deps.now()).toISOString()} ${NOT_SCOPED}\n`);
+        }
+        const child = run.deps.spawn(scoped.line.command, scoped.line.args, {
             cwd: PLUGIN, detached: true, stdio: ['ignore', out, out], env: { ...run.options.env, TAB_RECAP_STATE: root },
         });
         child.unref();

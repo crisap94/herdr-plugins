@@ -42,7 +42,7 @@ describe('old code meets a database written by a newer plugin', () => {
     let pristine: string;
 
     const desktop = (...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
-        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: world.env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...world.env, TAB_RECAP_STATE: join(world.stateDir, 'desktop') }, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });

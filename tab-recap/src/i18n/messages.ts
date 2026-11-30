@@ -1,14 +1,15 @@
-import type { Locale } from '@stateforge-labs/session-ledger';
-import type { Count } from '@stateforge-labs/session-ledger';
+import type { ClosedWhy, Count, Locale, MissedFacts, Text, UncheckedReason } from '@stateforge-labs/session-ledger';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import type { Text } from '@stateforge-labs/session-ledger';
-import type { MissedFacts, UncheckedReason } from '@stateforge-labs/session-ledger';
 import type { DeciderBy } from '#src/recap/domain/job.ts';
 import type { Refusal } from '#src/host/policy.mjs';
-import type { ClosedWhy } from '@stateforge-labs/session-ledger';
 import type { HandoffMessageKey } from '#src/recap/domain/handoff-outcome.ts';
 import type { ClosePoint } from '#src/recap/domain/lane-closed.ts';
+import type { RecapHostName } from '#src/ports/recap-host.ts';
+
+export type HostShown = 'connected' | 'blind' | 'off' | 'blocked';
+
+export interface HostMessages { readonly offTerminalOnly: (pid: Pid) => Text; readonly offDesktopOnly: (pid: Pid) => Text; readonly status: (host: RecapHostName, state: HostShown, pid: Pid | null) => Text; readonly mergeBlocked: (table: Text, why: Text, path: Text) => Text; readonly rollback: (path: Text, takenAt: Text) => Text; readonly noRollback: Text }
 
 export type Messages = Catalog;
 
@@ -244,6 +245,7 @@ export interface CliMessages {
     readonly statusConfig: Text;
     readonly handoff: Readonly<Record<HandoffMessageKey, Text>>;
     readonly none: Text;
+    readonly hosts: HostMessages;
 }
 
 export interface RollbackMessages {

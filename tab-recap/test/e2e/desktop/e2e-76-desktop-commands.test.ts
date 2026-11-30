@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { Database } from 'bun:sqlite';
-import { mkdirSync, readFileSync, symlinkSync, accessSync, constants } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, accessSync, constants } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
 import { scratch, type Fixture } from '@stateforge-labs/workplaces-git/testkit';
@@ -77,7 +77,7 @@ before(async () => {
     env = {
         PATH: toolsDirectory(fixture.root), HOME: home, XDG_CONFIG_HOME: join(home, 'config'), XDG_STATE_HOME: join(home, 'state'),
         XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache'), HERDR_PLUGIN_CONFIG_DIR: join(fixture.root, 'config'),
-        HERDR_PLUGIN_STATE_DIR: state, TAB_RECAP_STATE: state, HC_SOCKET: core.path, XDG_RUNTIME_DIR: join(fixture.root, 'run'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_AUTOCOMPACT: 'off', ...BUN_CACHE_OFF,
+        HERDR_PLUGIN_STATE_DIR: state, TAB_RECAP_STATE: join(state, 'desktop'), TAB_RECAP_SCOPE: 'off', HERDR_SOCKET_PATH: join(fixture.root, 'no-herdr.sock'), HERDR_SOCKET: join(fixture.root, 'no-herdr.sock'), HC_SOCKET: core.path, XDG_RUNTIME_DIR: join(fixture.root, 'run'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_AUTOCOMPACT: 'off', ...BUN_CACHE_OFF,
     };
 });
 
@@ -154,16 +154,28 @@ test('doc for a tab with no recap fails with exit 1 and prints nothing', { timeo
     assert.match(ran.stderr, /no recap for t-none/);
 });
 
-test('stop ends the daemon and ensure then leaves it off', { timeout: 30_000 }, async () => {
+test('tab-recap-desktop commands are aliases of the one daemon', { timeout: 30_000 }, async () => {
     assert.notEqual(started, null);
     const pid = started as number;
     const ran = await desktop('stop');
     assert.equal(ran.code, 0, ran.stderr);
+    assert.ok(existsSync(join(state, 'desktop', 'disabled')));
     const deadline = Date.now() + WITHIN;
     while (alive(pid) && Date.now() < deadline) { await nap(25); }
     assert.equal(alive(pid), false);
     assert.equal((await desktop('ensure')).code, 0);
-    assert.match((await desktop('status')).stdout, /not running \(switched off\)/);
+    const off = (await desktop('status')).stdout;
+    assert.match(off, /desktop\s+off/);
+    assert.match(off, /daemon\s+not running/);
+    assert.equal(existsSync(join(state, 'desktop', 'daemon.pid')), false);
+    assert.equal((await desktop('start')).code, 0);
+    assert.equal(existsSync(join(state, 'desktop', 'disabled')), false);
+    const next = await pidOfStatus();
+    started = next;
+    assert.notEqual(next, pid);
+    assert.equal(existsSync(join(state, 'desktop', 'daemon.lock')), false);
+    assert.equal(Number(readFileSync(join(state, 'daemon.lock'), 'utf8').split('\n')[0]), next);
+    assert.equal(Number(readFileSync(join(state, 'daemon.pid'), 'utf8')), next);
 });
 
 test('refresh queues one refresh request for the tab in the store and says so', { timeout: 30_000 }, async () => {
