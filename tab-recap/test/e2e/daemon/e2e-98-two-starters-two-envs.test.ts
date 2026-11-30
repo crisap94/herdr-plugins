@@ -121,6 +121,25 @@ test('a desktop stop and start keeps the hc socket hosts.json names, not the dae
     assert.equal(readJson(join(root, 'hosts.live.json'))['desktop']?.['socket'], core.path);
 });
 
+test('a hosts.live.json left by an earlier daemon does not make the starter take over the one booting now', { timeout: 60_000 }, async () => {
+    const world = await daemonWorld();
+    worlds.push(world);
+    const root = world.stateDir;
+    const started = await world.command('start');
+    assert.equal(started.code, 0, started.stderr);
+    await until(() => readJson(join(root, 'hosts.live.json'))['terminal']?.['state'] === 'connected', 'the daemon wrote hosts.live.json', () => world.log());
+    const daemon = world.pidfile().pid ?? 0;
+    assert.equal(readJson(join(root, 'hosts.live.json'))['pid'], daemon);
+    const earlier = daemon + 1;
+    writeFileSync(join(root, 'hosts.live.json'), `${JSON.stringify({ pid: earlier, terminal: { socket: join(root, 'earlier.sock'), state: 'connected', at: 1 } })}\n`);
+    const again = await world.command('start');
+    assert.equal(again.code, 0, again.stderr);
+    assert.match(again.stdout, /already running/);
+    assert.equal(world.pidfile().pid, daemon);
+    assert.ok(world.alive(daemon));
+    assert.equal([...world.log().matchAll(/daemon (\d+) up, state in /g)].length, 1, world.log());
+});
+
 test("the desktop starter writes the socket from its env, not the runner's", { timeout: 30_000 }, async () => {
     const root = rootOf('desk-env');
     const tmp = rootOf('desk-env-tmp');

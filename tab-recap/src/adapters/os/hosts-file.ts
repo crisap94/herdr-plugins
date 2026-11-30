@@ -4,6 +4,7 @@ import { instant, textOf, type Directory, type Instant, type Text } from '@state
 import type { HostShown } from '#src/i18n/messages.ts';
 import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
+import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { writeAtomically } from './atomic-file.ts';
 
 export type HostState = HostShown;
@@ -90,16 +91,26 @@ export function readHostSockets(root: Directory): HostSockets {
     }
 }
 
-export function readLiveHosts(root: Directory): LiveHosts {
+function readLiveFile(root: Directory): unknown {
     try {
-        return parseLiveHosts(JSON.parse(readFileSync(join(root, LIVE_FILE), 'utf8')));
+        return JSON.parse(readFileSync(join(root, LIVE_FILE), 'utf8'));
     } catch {
         return {};
     }
 }
 
-export function writeLiveHosts(root: Directory, hosts: LiveHosts): void {
-    writeAtomically(fsPathOf(join(root, LIVE_FILE)), textOf(`${JSON.stringify(hosts)}\n`));
+export function readLiveHosts(root: Directory): LiveHosts {
+    return parseLiveHosts(readLiveFile(root));
+}
+
+export function liveWriter(root: Directory): Pid | null {
+    const found = readLiveFile(root);
+    const parsed = parsePid(typeof found === 'object' && found !== null ? Reflect.get(found, 'pid') : undefined);
+    return parsed.kind === 'ok' ? parsed.value : null;
+}
+
+export function writeLiveHosts(root: Directory, hosts: LiveHosts, writer: Pid): void {
+    writeAtomically(fsPathOf(join(root, LIVE_FILE)), textOf(`${JSON.stringify({ pid: writer, ...hosts })}\n`));
 }
 
 function takeLock(path: FsPath): LockTaken {
@@ -141,9 +152,9 @@ export function recordStarterSocket(root: Directory, host: RecapHostName, env: S
     }
 }
 
-export function hostsMatch(root: Directory, host: RecapHostName): HostsMatch {
+export function hostsMatch(root: Directory, host: RecapHostName, holder: Pid): HostsMatch {
     const live = readLiveHosts(root)[host];
-    if (live === undefined) {
+    if (live === undefined || liveWriter(root) !== holder) {
         return 'same';
     }
     if (live.state === 'blocked') {

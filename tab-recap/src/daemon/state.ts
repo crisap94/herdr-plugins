@@ -197,7 +197,7 @@ export class LiveFile {
         this.shown = shown;
         const now = instant(Date.now());
         const entries: LiveHosts = Object.fromEntries([...states].map(([name, state]) => [name, { socket: this.sockets[name], state, at: now }]));
-        writeLiveHosts(this.at.root, entries);
+        writeLiveHosts(this.at.root, entries, OWN_PID);
     }
 }
 

@@ -160,7 +160,7 @@ class Ensure {
     }
 
     kept(live: Target | null, holder: LockHolder | null): Target | null {
-        const current = holder !== null && this.options.reason !== 'hosts-changed' && !olderThan(holder.version, codeVersion()) && (this.options.host === undefined || hostsMatch(must(parseDirectory(this.options.root)), this.options.host) === 'same');
+        const current = holder !== null && this.options.reason !== 'hosts-changed' && !olderThan(holder.version, codeVersion()) && (this.options.host === undefined || hostsMatch(must(parseDirectory(this.options.root)), this.options.host, holder.pid) === 'same');
         const spared = this.options.wedged === 'spare' && beatAge(this.options.root, this.deps.now()) > WEDGED_MS;
         return this.options.mode === 'keep' || current || spared ? live : null;
     }
