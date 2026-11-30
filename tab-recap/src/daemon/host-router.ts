@@ -105,6 +105,11 @@ export class HostRouter implements NotifierPort, Routes {
         return this.running().find((each) => holdsPane(each.live.informer.current, pane) === 'present') ?? null;
     }
 
+    soleFleet(): Fleet | null {
+        const [only] = this.hosts;
+        return this.hosts.length === 1 && only !== undefined ? only.fleet() : null;
+    }
+
     hostOfTab(tab: ScopeId): RecapHostName | null {
         return this.hostedTab(tab)?.host.name ?? null;
     }

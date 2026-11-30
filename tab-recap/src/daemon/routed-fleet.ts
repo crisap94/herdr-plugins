@@ -33,6 +33,7 @@ export interface Routes {
     hostedTab(tab: ScopeId): Hosted | null;
     fallback(): Hosted | null;
     harnessHost(): Fleet | null;
+    soleFleet(): Fleet | null;
     notify(title: Text, body: Text): Promise<Notice>;
 }
 
@@ -62,7 +63,7 @@ class RoutedAgents implements AgentPanes {
     }
 
     private agentsOf(pane: SessionKey): AgentPanes | null {
-        return this.router.hostOfPane(pane)?.live.fleet.agents() ?? null;
+        return (this.router.hostOfPane(pane)?.live.fleet ?? this.router.soleFleet())?.agents() ?? null;
     }
 
     status(pane: SessionKey): Promise<AgentLookup> {
@@ -78,8 +79,8 @@ class RoutedAgents implements AgentPanes {
     }
 
     askNote(tab: ScopeId, pane: SessionKey | null): Promise<Done> {
-        const found = this.router.hostedTab(tab) ?? (pane === null ? null : this.router.hostOfPane(pane));
-        return found === null ? Promise.resolve(unreachable(NO_TAB_HOST)) : found.live.fleet.agents().askNote(tab, pane);
+        const found = (this.router.hostedTab(tab) ?? (pane === null ? null : this.router.hostOfPane(pane)))?.live.fleet ?? this.router.soleFleet();
+        return found === null ? Promise.resolve(unreachable(NO_TAB_HOST)) : found.agents().askNote(tab, pane);
     }
 }
 
@@ -94,18 +95,24 @@ export class RoutedFleet implements Fleet {
     }
 
     private paneFleet(pane: SessionKey): Fleet | null {
-        return this.router.hostOfPane(pane)?.live.fleet ?? null;
+        return this.router.hostOfPane(pane)?.live.fleet ?? this.router.soleFleet();
+    }
+
+    private fleets(): readonly Fleet[] {
+        const running = this.router.running().map((each) => each.live.fleet);
+        const sole = this.router.soleFleet();
+        return running.length > 0 || sole === null ? running : [sole];
     }
 
     private tabFleet(tab: ScopeId): Fleet | null {
-        return this.router.hostedTab(tab)?.live.fleet ?? null;
+        return this.router.hostedTab(tab)?.live.fleet ?? this.router.soleFleet();
     }
 
     async snapshot(): Promise<FleetSnapshotResult> {
         const running = this.router.running();
         const [only] = running;
         if (only === undefined) {
-            return unreachable(NO_RUNNING_HOST);
+            return this.router.soleFleet()?.snapshot() ?? unreachable(NO_RUNNING_HOST);
         }
         if (running.length === 1) {
             return only.live.fleet.snapshot();
@@ -136,7 +143,7 @@ export class RoutedFleet implements Fleet {
     }
 
     async closeEvery(): Promise<ClosedEvery> {
-        const closed = await Promise.all(this.router.running().map((each) => each.live.fleet.closeEvery()));
+        const closed = await Promise.all(this.fleets().map((each) => each.closeEvery()));
         const tallies = closed.flatMap((each) => (each.kind === 'closed' ? [each] : []));
         if (tallies.length === 0) {
             return closed[0] ?? unreachable(NO_RUNNING_HOST);
@@ -162,11 +169,11 @@ export class RoutedFleet implements Fleet {
     }
 
     reportWorkspace(workspace: WorkspaceId, tokens: WorkspaceTokenMap, ttlMs: Milliseconds): Promise<Done> {
-        return this.router.fallback()?.live.fleet.reportWorkspace(workspace, tokens, ttlMs) ?? Promise.resolve(unreachable(NO_RUNNING_HOST));
+        return (this.router.fallback()?.live.fleet ?? this.router.soleFleet())?.reportWorkspace(workspace, tokens, ttlMs) ?? Promise.resolve(unreachable(NO_RUNNING_HOST));
     }
 
     async workspaces(): Promise<WorkspaceList> {
-        const listed = await Promise.all(this.router.running().map((each) => each.live.fleet.workspaces()));
+        const listed = await Promise.all(this.fleets().map((each) => each.workspaces()));
         const found = listed.flatMap((each) => (each.kind === 'workspaces' ? [each.ids] : []));
         return found.length === 0 ? (listed[0] ?? unreachable(NO_RUNNING_HOST)) : { kind: 'workspaces', ids: [...new Set(found.flat())] };
     }
