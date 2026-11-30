@@ -304,6 +304,18 @@ describe('the old desktop setting and the GUI folder', () => {
             await other.close();
         }
     });
+
+    test('a TAB_RECAP_HOSTS that names no host is logged once and the daemon follows the terminal host only', { timeout: 30_000 }, async () => {
+        const typo = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal,desktopx', HC_SOCKET: core.path } });
+        try {
+            typo.daemon();
+            await typo.awaitLog(/daemon \d+ up, state in \S+/);
+            assert.equal(typo.log().match(/TAB_RECAP_HOSTS=terminal,desktopx is not terminal, desktop or terminal,desktop, so it is ignored/g)?.length, 1);
+            assert.ok(!existsSync(join(typo.stateDir, 'gui')));
+        } finally {
+            await typo.close();
+        }
+    });
 });
 
 const CART = 'Add a cart to the shop';

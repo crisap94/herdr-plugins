@@ -34,8 +34,7 @@ import { FULL_WRITER_VIEW, KEEP_NEWEST_RANGE, NEXT_HOURS_RANGE, keepNewestOf, ne
 import { uncheckedRatio } from '#src/recap/domain/ids.ts';
 import { countOf, parseCount, parsePositiveCount, type Count, type PositiveCount } from '@stateforge-labs/session-ledger';
 import type { ParseFailure } from '@stateforge-labs/session-ledger';
-import { err, must, ok, type Result } from '@stateforge-labs/session-ledger';
-import { parseText, type Text } from '@stateforge-labs/session-ledger';
+import { err, must, ok, parseText, type Result, type Text } from '@stateforge-labs/session-ledger';
 import { textOf as uncheckedText } from '@stateforge-labs/session-ledger';
 import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
 import { parseAgentKind, uncheckedAgentKind, type HarnessKind } from '#src/recap/domain/ids.ts';
@@ -101,8 +100,10 @@ export const guiDirectory = (): Directory => directoryOr(parseDirectory(environm
 export const guiFrontend = (): Presence => (environmentReader(keyOf('TAB_RECAP_FRONTEND')) === 'gui' ? 'present' : 'absent');
 
 export function hostsSetting(log: (line: Text) => void): readonly RecapHostName[] {
-    const chosen = parseRecapHosts(environmentReader(keyOf('TAB_RECAP_HOSTS')));
+    const raw = environmentReader(keyOf('TAB_RECAP_HOSTS'));
+    const chosen = parseRecapHosts(raw);
     if (chosen.kind === 'ok') { return chosen.value; }
+    if (raw !== undefined) { log(must(parseText(`TAB_RECAP_HOSTS=${raw} is not terminal, desktop or terminal,desktop, so it is ignored`))); }
     if (guiFrontend() === 'present') { log(must(parseText('TAB_RECAP_FRONTEND=gui is deprecated: use TAB_RECAP_HOSTS=desktop'))); return ['desktop']; }
     return ['terminal'];
 }
