@@ -16,7 +16,7 @@ import { commandOf, isDaemonCommand, markStopping, stillStopping, stoppingPid } 
 export const TAKEOVER_WAIT_MS = 45_000;
 export const TAKEOVER_POLL_MS = 250;
 export const STARTING_STALE_MS = 10_000;
-export const STARTING_WAIT_MS = 10_000;
+export const STARTING_WAIT_MS = STARTING_STALE_MS + 1_000;
 const STARTING_POLL_MS = 100;
 const WEDGED_MS = 180_000;
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -223,7 +223,9 @@ function claimStarting(path: string, deps: EnsureDeps): boolean {
     return false;
 }
 
-async function awaitHolder(run: Ensure): Promise<Ensured> {
+type Attempt = 'first' | 'last';
+
+async function awaitHolder(run: Ensure, attempt: Attempt): Promise<Ensured> {
     const until = run.deps.now() + STARTING_WAIT_MS;
     let holder = run.lock.liveHolder();
     while (holder === null && run.deps.now() < until) {
@@ -232,18 +234,19 @@ async function awaitHolder(run: Ensure): Promise<Ensured> {
     }
     if (holder !== null) {
         run.say(run.t.daemonRunning(holder.pid));
+        return 'running';
     }
-    return 'running';
+    return attempt === 'first' ? launch(run, 'last') : 'failed';
 }
 
-async function launch(run: Ensure): Promise<Ensured> {
+async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured> {
     const root = run.options.root;
     if (run.options.makeRoot) {
         mkdirSync(root, { recursive: true });
     }
     const starting = join(root, 'daemon.starting');
     if (!claimStarting(starting, run.deps)) {
-        return awaitHolder(run);
+        return awaitHolder(run, attempt);
     }
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;

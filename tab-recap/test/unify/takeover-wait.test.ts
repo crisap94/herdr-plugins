@@ -168,14 +168,14 @@ test('keep never takes over an older daemon', async () => {
     assert.equal(w.spawns.length, 0);
 });
 
-test('a live starter\'s daemon.starting is waited for, and nothing is spawned', async () => {
+test('a live starter that brings up no daemon within 10 s is taken over, and one daemon is spawned', async () => {
     const w = startingWorld('starting-live', `${STARTER}\n`);
     const began = w.clock.now;
-    assert.equal(await ensureDaemon(keep(w)), 'running');
-    assert.equal(w.spawns.length, 0);
+    assert.equal(await ensureDaemon(keep(w)), 'started');
+    assert.equal(w.spawns.length, 1);
     assert.ok(w.clock.now - began >= 10_000);
-    assert.deepEqual(w.out, []);
-    assert.equal(readFileSync(join(w.root, 'daemon.starting'), 'utf8'), `${STARTER}\n`);
+    assert.equal(w.out.filter((line) => line.startsWith(running(STARTER))).length, 0);
+    assert.equal(existsSync(join(w.root, 'daemon.starting')), false);
 });
 
 test('the daemon that the other starter brings up is reported', async () => {
