@@ -69,21 +69,34 @@ function putBack(store: FsPath, aside: Directory): void {
     }
 }
 
+function placeCopy(store: FsPath, point: RollbackPointFile): void {
+    const expected = readFileSync(shaFileOf(point.path), 'utf8').trim();
+    copyFileSync(point.path, store, constants.COPYFILE_EXCL);
+    if (shaOf(store) !== expected) {
+        throw new Error(`the restored copy of ${point.path} does not match its sha256`);
+    }
+}
+
 function restoreIn(dir: Directory, point: RollbackPointFile, now: Instant): Restored {
     const store = databaseFile(dir);
     const setAside = must(parseDirectory(join(rollbackFolderOf(dir), `set-aside-${stampOf(now)}`)));
     mkdirSync(setAside);
-    for (const suffix of STORE_SUFFIXES) {
-        if (existsSync(`${store}${suffix}`)) {
-            renameSync(`${store}${suffix}`, join(setAside, `tab-recap.db${suffix}`));
+    let placing = false;
+    try {
+        for (const suffix of STORE_SUFFIXES) {
+            if (existsSync(`${store}${suffix}`)) {
+                renameSync(`${store}${suffix}`, join(setAside, `tab-recap.db${suffix}`));
+            }
         }
-    }
-    const expected = readFileSync(shaFileOf(point.path), 'utf8').trim();
-    copyFileSync(point.path, store, constants.COPYFILE_EXCL);
-    if (shaOf(store) !== expected) {
-        rmSync(store, { force: true });
+        placing = true;
+        placeCopy(store, point);
+    } catch (error) {
+        if (placing) {
+            rmSync(store, { force: true });
+        }
         putBack(store, setAside);
-        throw new Error(`the restored copy of ${point.path} does not match its sha256`);
+        rmdirSync(setAside);
+        throw error;
     }
     return { store, version: point.version, takenAt: point.takenAt, setAside };
 }

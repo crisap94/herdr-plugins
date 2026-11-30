@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { connect } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
 import { instant, must, parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
 import { mergeStore } from '#src/adapters/db/merge/store-merge.ts';
-import { pointsIn } from '#src/adapters/db/merge/rollback-point.ts';
+import { pointsIn, stampOf } from '#src/adapters/db/merge/rollback-point.ts';
+import { rollBack } from '#src/adapters/db/merge/rollback.ts';
 import { openDatabase } from '#src/adapters/db/open.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { openStateAt } from '#src/daemon/state.ts';
@@ -243,12 +244,15 @@ describe('tab-recap rollback', () => {
         const rootBefore = shaOf(rootFile());
         const desktopBefore = shaOf(desktopFile());
         const rootTree = readdirSync(join(world.stateDir, 'rollback')).toSorted();
-        chmodSync(desktop(), 0o555);
-        const ran = await world.command('rollback').finally(() => { chmodSync(desktop(), 0o755); });
-        assert.notEqual(ran.code, 0, ran.stdout);
+        const desktopTree = readdirSync(join(desktop(), 'rollback')).toSorted();
+        const now = instant(Date.now());
+        writeFileSync(join(desktop(), 'rollback', `set-aside-${stampOf(now)}`), '');
+        const rolled = rollBack(root(), () => 'gone', now);
+        assert.equal(rolled.kind, 'failed');
         assert.equal(shaOf(rootFile()), rootBefore);
         assert.equal(shaOf(desktopFile()), desktopBefore);
         assert.deepEqual(readdirSync(join(world.stateDir, 'rollback')).toSorted(), rootTree);
+        assert.deepEqual(readdirSync(join(desktop(), 'rollback')).toSorted(), [...desktopTree, `set-aside-${stampOf(now)}`].toSorted());
     });
 
     test('rollback leaves an unopened desktop store alone', { timeout: 60_000 }, async () => {
