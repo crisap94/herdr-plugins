@@ -1,13 +1,12 @@
-import { DESKTOP_STATE } from './desktop-env.ts';
-import { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { ROOT } from './desktop-env.ts';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import { messagesOf } from '#src/daemon/config.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
 import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
 import { desktopDocumentCommand } from './desktop-document.ts';
+import { hostLines, lockedDaemon, rollbackLine } from './commands/status.ts';
 import { settingsCommand } from './desktop-settings.ts';
 import { enableDesktopDaemon, ensureDesktopDaemon, stopDesktopDaemon } from './desktop-daemon.ts';
-import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseText } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 
@@ -40,8 +39,8 @@ function document(tab: string | undefined): number {
 }
 
 function status(): number {
-    const pidfile = new Pidfile(fsPathOf(DESKTOP_STATE));
-    console.log(`tab-recap: ${m().cli.statusDaemon(pidfile.alive(), pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion())}\n${m().cli.statusState} ${DESKTOP_STATE}`);
+    const t = m().cli;
+    console.log(`tab-recap: ${[...hostLines(ROOT, t), lockedDaemon(ROOT, t), `${t.statusState} ${ROOT}`, rollbackLine(ROOT, t)].join('\n')}`);
     return OK;
 }
 

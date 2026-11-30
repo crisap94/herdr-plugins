@@ -175,6 +175,14 @@ export const english: Catalog = {
         statusState: must(parseText('state   ')),
         statusConfig: must(parseText('config  ')),
         none: must(parseText('none')),
+        hosts: {
+            offTerminalOnly: (pid) => must(parseText(`columns off — daemon ${pid} closes its columns and keeps serving herdr-app`)),
+            offDesktopOnly: (pid) => must(parseText(`herdr-app off — daemon ${pid} stops serving herdr-app and keeps its columns`)),
+            status: (host, state, pid) => must(parseText(`${host === 'terminal' ? 'terminal' : 'desktop '} ${state}${pid === null ? '' : ` (pid ${pid})`}`)),
+            mergeBlocked: (table, why, path) => must(parseText(`merge blocked: ${table} ${why} — ${path}`)),
+            rollback: (path, takenAt) => must(parseText(`rollback  ${path} (${takenAt}) — tab-recap rollback`)),
+            noRollback: must(parseText('rollback  none')),
+        },
         handoff: {
             'delivered': must(parseText('handoff delivered to the target lane')),
             'refused.sourceUnavailable': must(parseText('tab-recap does not know the source lane')),

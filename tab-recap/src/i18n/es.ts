@@ -176,6 +176,14 @@ export const spanish: Catalog = {
         statusState: must(parseText('estado  ')),
         statusConfig: must(parseText('config  ')),
         none: must(parseText('ninguna')),
+        hosts: {
+            offTerminalOnly: (pid) => must(parseText(`columnas apagadas — el daemon ${pid} cierra sus columnas y sigue sirviendo a herdr-app`)),
+            offDesktopOnly: (pid) => must(parseText(`herdr-app apagado — el daemon ${pid} deja de servir a herdr-app y mantiene sus columnas`)),
+            status: (host, state, pid) => must(parseText(`${host === 'terminal' ? 'terminal' : 'desktop '} ${({ connected: 'conectado', blind: 'sin conexión', off: 'apagado', blocked: 'bloqueado' } as const)[state]}${pid === null ? '' : ` (pid ${pid})`}`)),
+            mergeBlocked: (table, why, path) => must(parseText(`fusión bloqueada: ${table} ${why} — ${path}`)),
+            rollback: (path, takenAt) => must(parseText(`reversión ${path} (${takenAt}) — tab-recap rollback`)),
+            noRollback: must(parseText('reversión ninguna')),
+        },
         handoff: {
             'delivered': must(parseText('traspaso entregado al agente destino')),
             'refused.sourceUnavailable': must(parseText('tab-recap no conoce el agente de origen')),

@@ -1,5 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { pointsIn } from '#src/adapters/db/merge/rollback-point.ts';
+import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
+import { MERGE_BLOCKED, readLiveHosts } from '#src/adapters/os/hosts-file.ts';
+import { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import type { Pid } from '#src/recap/domain/pid.ts';
+import type { HostState } from '#src/adapters/os/hosts-file.ts';
+import type { RecapHostName } from '#src/ports/recap-host.ts';
+import { parseDirectory, type Directory, type Text } from '@stateforge-labs/session-ledger';
 import { boundKeysIn, herdrConfigPathOf } from '#src/adapters/herdr/host-check.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { AUTO_ORDER } from '#src/daemon/backends.ts';
@@ -15,6 +24,44 @@ const OK = 0;
 
 export const modelSuffix = (model: string): string => (model === '' ? '' : `/${model}`);
 
+const switchedOff = (folder: string): boolean => existsSync(join(folder, 'disabled'));
+
+function hostState(root: Directory, name: RecapHostName, holder: Pid | null): HostState {
+    const folder = name === 'terminal' ? root : join(root, 'desktop');
+    if (holder === null || switchedOff(folder)) {
+        return 'off';
+    }
+    return readLiveHosts(root)[name]?.state ?? 'off';
+}
+
+function blockedLine(root: Directory, t: Messages['cli']): Text | null {
+    const path = join(root, MERGE_BLOCKED);
+    let text = '';
+    try { text = readFileSync(path, 'utf8'); } catch { return null; }
+    const [table = '', why = ''] = text.split('\n');
+    return t.hosts.mergeBlocked(must(parseText(table)), must(parseText(why)), must(parseText(path)));
+}
+
+export function hostLines(at: string, t: Messages['cli']): readonly Text[] {
+    const root = must(parseDirectory(at));
+    const holder = new DaemonLock(fsPathOf(root)).liveHolder()?.pid ?? null;
+    const blocked = blockedLine(root, t);
+    const desktop = blocked === null
+        ? t.hosts.status('desktop', hostState(root, 'desktop', holder), null)
+        : t.hosts.status('desktop', 'blocked', new Pidfile(fsPathOf(join(root, 'desktop'))).alive());
+    return [t.hosts.status('terminal', hostState(root, 'terminal', holder), null), desktop, ...(blocked === null ? [] : [blocked])];
+}
+
+export function rollbackLine(at: string, t: Messages['cli']): Text {
+    const [newest] = pointsIn(must(parseDirectory(at)));
+    return newest === undefined ? t.hosts.noRollback : t.hosts.rollback(must(parseText(newest.path)), must(parseText(new Date(newest.takenAt).toISOString())));
+}
+
+export function lockedDaemon(at: string, t: Messages['cli']): Text {
+    const holder = new DaemonLock(fsPathOf(at)).liveHolder();
+    return t.statusDaemon(holder?.pid ?? null, 'absent', holder?.version ?? null);
+}
+
 export function statusCommand(pidfile: Pidfile, t: Messages['cli']): number {
     const config = loadSettings();
     const running = pidfile.alive();
@@ -26,11 +73,13 @@ export function statusCommand(pidfile: Pidfile, t: Messages['cli']): number {
         ...(support.ok ? [] : [t.hostRefusal(support, must(parseText(host.execPath)))]),
         t.statusKeys(boundKeysIn(), herdrConfigPathOf()),
         t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
+        ...hostLines(stateDirectory(), t),
         t.statusBackend(must(parseText(`${config.backend}${config.backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(config.models[config.backend])}`))),
         `${t.statusLanguage} ${config.recapLanguage} (${t.statusSources[recapLanguageSource()]})`,
         t.statusExtensions(must(parseText(STORED_NOTES_ID))),
         `${t.statusState} ${stateDirectory()}`,
         `${t.statusConfig} ${join(configDirectory(), 'config.env')}`,
+        rollbackLine(stateDirectory(), t),
     ].join('\n'));
     return OK;
 }

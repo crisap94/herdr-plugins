@@ -12,7 +12,6 @@ import type { Messages } from '#src/i18n/index.ts';
 import { BACKEND_IDS, type BackendChoice, configDirectory, settingGetter, loadSettings, messagesOf, parseSettingsFile, stateDirectory } from '#src/daemon/config.ts';
 import { environmentName, hasModel, type EnvironmentName } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { duration } from '@stateforge-labs/session-ledger';
 import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
 import { autocompactCommand } from './autocompact.ts';
 import { compactCommand } from './compact.ts';
@@ -21,12 +20,15 @@ import { handoffCommand, productionWiring } from './handoff.ts';
 import { parseArguments } from './arguments.ts';
 import { evalCommand } from './eval.ts';
 import { setValues } from './set-backend.ts';
-import { ensureDaemon, exitCodeOf } from './ensure-daemon.ts';
+import { ensureDaemon, exitCodeOf, MERGE_BLOCKED } from './ensure-daemon.ts';
 import { markStopping } from './stop-marker.ts';
 import { modelSuffix, statusCommand } from './commands/status.ts';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { rollbackCommand } from './commands/rollback.ts';
+import { existsSync } from 'node:fs';
+import { parseDirectory } from '@stateforge-labs/session-ledger';
+import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 
 const OK = 0;
 const FAILED = 1;
@@ -37,13 +39,22 @@ const m = (): Messages => messagesOf();
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pidfile = new Pidfile(fsPathOf(stateDirectory()));
-const WEDGED_MS = duration(180_000);
+const desktopRoot = (): string => join(stateDirectory(), 'desktop');
 
-async function launch(): Promise<number> {
+async function launch(running: 'say' | 'quiet' = 'say'): Promise<number> {
+    const blocked = existsSync(join(stateDirectory(), MERGE_BLOCKED));
     return exitCodeOf(await ensureDaemon({
-        root: stateDirectory(), launcher: join(root, 'src', 'daemon', 'launch.mjs'), mode: 'keep', env: process.env,
-        markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check',
+        root: stateDirectory(), launcher: join(root, 'src', 'daemon', 'launch.mjs'), mode: 'replace', env: process.env, host: 'terminal', running,
+        markerRoots: blocked ? [] : [desktopRoot()], wedged: 'announce', makeRoot: false, markers: 'check',
     }));
+}
+
+function desktopServed(): boolean {
+    if (new Pidfile(fsPathOf(desktopRoot())).disabled === 'disabled') {
+        return false;
+    }
+    const state = readLiveHosts(must(parseDirectory(stateDirectory())))['desktop']?.state;
+    return state === 'connected';
 }
 
 function stop(): number {
@@ -51,6 +62,10 @@ function stop(): number {
     const running = pidfile.alive();
     if (running === null) {
         console.log(`tab-recap: ${m().cli.offIdle}`);
+        return OK;
+    }
+    if (desktopServed()) {
+        console.log(`tab-recap: ${m().cli.hosts.offTerminalOnly(running)}`);
         return OK;
     }
     markStopping(stateDirectory(), running);
@@ -160,7 +175,7 @@ const commands: Readonly<Record<string, (arg: string | undefined) => number | Pr
     configure,
     start: () => { pidfile.disabled = 'enabled'; return launch(); },
     startup: () => (pidfile.disabled === 'disabled' ? OK : launch()),
-    ensure: () => (pidfile.disabled === 'disabled' || (pidfile.alive() !== null && pidfile.wedged(WEDGED_MS) !== 'wedged') ? OK : launch()),
+    ensure: () => (pidfile.disabled === 'disabled' ? OK : launch('quiet')),
     stop,
     toggle: () => (pidfile.disabled === 'disabled' || pidfile.alive() === null ? commands['start']?.(undefined) ?? FAILED : stop()),
     status: () => statusCommand(pidfile, m().cli),
