@@ -21,7 +21,7 @@ describe('the command line says what is wrong and exits with a code that tells',
         assert.equal(ran.code, 2);
         assert.equal(ran.stdout, '');
         assert.match(ran.stderr, /^tab-recap: 2 — USAGE: tab-recap /);
-        assert.match(ran.stderr, /show\|compact\|handoff\|configure\|start\|startup\|ensure\|stop\|toggle\|status\|column\|columns\|refresh\|backend\|eval\|autocompact/);
+        assert.match(ran.stderr, /show\|compact\|handoff\|configure\|start\|startup\|ensure\|stop\|toggle\|status\|column\|columns\|refresh\|backend\|rollback\|eval\|autocompact/);
     });
 
     test('no word at all is the same usage error', { timeout: 30_000 }, async () => {

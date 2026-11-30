@@ -202,6 +202,13 @@ export const spanish: Catalog = {
             'failed.notAnsweredMayDeliver': must(parseText('sin respuesta a tiempo; el traspaso podría aún entregarse')),
         },
     },
+    rollback: {
+        stopFirst: must(parseText('hay un daemon de tab-recap en marcha: detenlo primero con tab-recap stop y tab-recap-desktop stop, y vuelve a ejecutar tab-recap rollback')),
+        nothing: must(parseText('no hay copia de reversión que restaurar, o la más reciente no coincide con su sha256: no se cambió nada')),
+        done: (path, version, takenAt, setAside) => must(parseText(`restaurado ${path} a v${version} tal como estaba a las ${takenAt}; lo escrito después de ese momento no está en él, está en ${setAside}`)),
+        reinstall: must(parseText('ahora reinstala el plugin anterior y ejecuta tab-recap start (tab-recap sigue apagado hasta entonces)')),
+        refusedCopy: (why) => must(parseText(`no se pudo tomar una copia de reversión antes de actualizar el almacén (${why}); el almacén está intacto`)),
+    },
 };
 
 export const es: Messages = spanish;

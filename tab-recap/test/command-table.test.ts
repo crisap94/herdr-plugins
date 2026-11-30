@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { COMMAND_SLOTS, COMMAND_TABLE, listedWords, slotDefault, slottedCommand } from '../bin/command-table.ts';
 
 const ROOT = join(import.meta.dirname, '..');
-const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|eval|autocompact';
+const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact';
 
 const defaults = (on: readonly string[]) => async (slot: string): Promise<boolean> => on.includes(slot);
 const keys = (values: Readonly<Record<string, string>>) => (key: string): Text | undefined => (values[key] === undefined ? undefined : textOf(values[key]));
