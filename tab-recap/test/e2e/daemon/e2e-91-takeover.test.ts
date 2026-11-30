@@ -1,7 +1,7 @@
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { must, parseText } from '@stateforge-labs/session-ledger';
@@ -213,7 +213,34 @@ test('a wedged daemon is killed', { timeout: 60_000 }, async () => {
     assert.equal(await upIn(world.stateDir, fake.pid), pid);
 });
 
-test('the desktop launcher counts as a daemon', { timeout: 30_000 }, async () => {
+test('a daemon is SIGKILLed only once its beat is more than 180 s old', { timeout: 30_000 }, async () => {
+    const root = mkdtempSync(join(temp, 'beat-age-'));
+    const fake = await startFake(root, { FAKE_BEAT: 'off' });
+    const beat = new Date(Date.now() - 1_000);
+    writeFileSync(join(root, 'daemon.beat'), `${beat.getTime()}\n`);
+    utimesSync(join(root, 'daemon.beat'), beat, beat);
+    const beatAt = statSync(join(root, 'daemon.beat')).mtimeMs;
+    const ensureAt = async (age: number): Promise<{ readonly ensured: string; readonly sent: readonly string[] }> => {
+        const sent: string[] = [];
+        const said = captured();
+        const ensured = await ensureDaemon(options(root, {
+            deps: {
+                log: said.log,
+                now: () => beatAt + age,
+                kill: (pid, signal) => { sent.push(`${pid} ${signal}`); },
+                spawn: () => ({ pid: 4_000_000, unref: (): void => {} }),
+            },
+        }));
+        return { ensured, sent };
+    };
+    for (const age of [0, 1_000, 60_000, 179_000, 180_000]) {
+        assert.deepEqual(await ensureAt(age), { ensured: 'running', sent: [] }, `beat ${age} ms old`);
+    }
+    assert.deepEqual(await ensureAt(180_001), { ensured: 'started', sent: [`${fake.pid} SIGKILL`] });
+    assert.equal(alive(fake.pid), true);
+});
+
+test('the desktop launcher counts as a daemon',{ timeout: 30_000 }, async () => {
     const root = mkdtempSync(join(temp, 'desktop-launcher-'));
     const fake = await startFake(root, { FAKE_STOP_MS: '100' }, FAKE_DESKTOP);
     assert.equal(processAlive(fake.pid), true);
