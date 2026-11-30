@@ -3,7 +3,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 3
 case "${1:-}" in
     lint) ;;
-    test) bash gates/test.sh && TEST_HOST_LOCK= bash ../claude-code/gates/run.sh test; exit $? ;;
+    test) bash gates/test.sh; exit $? ;;
     *) echo "usage: bash tab-recap/gates/run.sh lint|test" >&2; exit 3 ;;
 esac
 
@@ -24,9 +24,6 @@ bash gates/rules.sh && echo "  ok    rules" || fail "an ast-grep rule breaks the
 
 echo "versions agree (manifest = package.json):"
 bash ../ci/check-version.sh || fail "the plugin's version is not one number"
-
-echo "the release scripts bite (what is right passes, what is wrong fails):"
-bash ../ci/release-bite.sh && echo "  ok    release notes, versions, MR labels, release rules" || fail "a release script accepted what it must reject, or rejected what it must accept"
 
 echo "oxlint (type-aware: one program type-checks the tree with the tsconfig flags and runs the house rules):"
 bun --bun node_modules/.bin/oxlint --type-aware . && echo "  ok    oxlint" || fail "oxlint"

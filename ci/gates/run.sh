@@ -29,5 +29,11 @@ publish_bite() {
 }
 gate "the publish chain bites (the real packages pack and install, and every seeded fault is refused)" publish_bite
 
+release_bite() {
+    echo "the release scripts bite (what is right passes, what is wrong fails):"
+    if bash ci/release-bite.sh 2>&1 | sed 's/^/  /'; then echo "  ok    release notes, versions, MR labels, release rules"; else echo "  FAIL  a release script accepted what it must reject, or rejected what it must accept"; return 1; fi
+}
+release_bite || failures=$((failures + 1))
+
 [ "$failures" -eq 0 ] && { echo "root lint: clean"; exit 0; }
 echo "root lint: $failures finding(s)"; exit 1
