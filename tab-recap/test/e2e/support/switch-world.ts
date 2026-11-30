@@ -139,7 +139,7 @@ export function raw(file: string, statements: (db: Database) => void): void {
 }
 
 export const deskAgent = (state = 'working'): Record<string, unknown> => ({
-    address: DESK_PANE, state: 'live', cwd: '/work', title: 'desk agent', labels: { 'herdr.tab': DESKTOP_ONE, 'herdr.space': 'sp1', where: 'S / 1' },
+    address: DESK_PANE, state: 'live', cwd: '/work', title: 'desk agent', labels: { 'herdr.tab': DESKTOP_ONE, 'herdr.space': 'desk', where: 'S / 1' },
     foreground: { pid: DESK_PID, cwd: '/work', name: 'claude' }, status: { app: 'claude-code', state },
 });
 

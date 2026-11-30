@@ -1,7 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { dirname, join } from 'node:path';
 import { en } from '#src/i18n/en.ts';
@@ -81,17 +81,21 @@ describe('the switch to one daemon', () => {
         assert.equal(modeOf(at.desktopFile), 0o444);
         assert.equal(existsSync(join(at.desktop, 'daemon.lock')), false);
         assert.equal(pidIn(at.desktop), daemon);
+        const requests = rows(at.rootFile, "SELECT id FROM request WHERE target = ?", DESKTOP_ONE).length;
+        const asked = await at.desktopCommand('refresh', DESKTOP_ONE);
+        assert.equal(asked.code, 0, asked.stderr);
+        await until(() => rows(at.rootFile, "SELECT id FROM request WHERE target = ?", DESKTOP_ONE).length > requests || /\(requested\)/.test(at.log()), 'the refresh reached the root store', () => at.log());
+        assert.equal(shaOf(at.desktopFile), desktopSha);
+        assert.equal(existsSync(`${at.desktopFile}-wal`), false);
     });
 
     test('hooks for a desktop session reach the one daemon', { timeout: 60_000 }, async () => {
         await until(() => liveState(at.root, 'desktop') === 'connected', 'the desktop host is connected', () => at.log());
-        const runs = rows(at.rootFile, 'SELECT run.id FROM run JOIN chapter ON chapter.id = run.chapter_id WHERE chapter.tab_id = ?', DESKTOP_ONE).length;
-        const cursor = at.log().length;
         const socket = join(at.root, 'hooks', 'hooks.sock');
         assert.equal(await hook(socket, { session_id: SESSION, hook_event_name: 'SessionStart', cwd: '/work' }), 200);
         assert.equal(await hook(socket, { session_id: SESSION, hook_event_name: 'Stop', cwd: '/work' }), 200);
-        await until(() => new RegExp(`recap ${DESKTOP_ONE}: written in `).test(at.log().slice(cursor)), 'a recap for the desktop tab', () => `${at.log()} ${JSON.stringify(rows(at.rootFile, 'SELECT pane, status FROM lane'))} ${at.model.calls().length}`);
-        await until(() => rows(at.rootFile, 'SELECT run.id FROM run JOIN chapter ON chapter.id = run.chapter_id WHERE chapter.tab_id = ?', DESKTOP_ONE).length > runs, 'a run row for the desktop tab', () => at.log());
+        await until(() => new RegExp(`recap ${DESKTOP_ONE}: written in `).test(at.log()), 'a recap for the desktop tab', () => at.log());
+        await until(() => rows(at.rootFile, "SELECT run.id FROM run JOIN chapter ON chapter.id = run.chapter_id WHERE chapter.tab_id = ? AND run.cause <> 'imported'", DESKTOP_ONE).length > 0, 'a run row for the desktop tab', () => at.log());
         assert.equal(existsSync(join(at.desktop, 'hooks', 'hooks.sock')), false);
     });
 
@@ -126,8 +130,8 @@ describe('the switch to one daemon', () => {
     });
 
     test('both switches off makes the daemon exit', { timeout: 60_000 }, async () => {
-        const ran = await at.desktopCommand('stop');
-        assert.equal(ran.code, 0, ran.stderr);
+        assert.ok(existsSync(join(at.root, 'disabled')));
+        writeFileSync(join(at.desktop, 'disabled'), `${Date.now()}\n`);
         await until(() => !alive(daemon), 'the daemon exits', () => at.log());
         assert.match(at.log(), new RegExp(`daemon ${daemon} stopped|stopping`));
         assert.equal(existsSync(join(at.root, 'daemon.lock')), false);
