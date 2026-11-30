@@ -233,4 +233,42 @@ describe('tab-recap rollback', () => {
         assert.match(ran.stderr, NOTHING);
         assert.deepEqual(treeOf(world.stateDir), before);
     });
+
+    test('rollback restores the newest of several points', { timeout: 60_000 }, async () => {
+        const r20 = await upgradedRoot();
+        const [newest] = pointsIn(root());
+        assert.ok(newest !== undefined);
+        const older = join(spare, 'older.db');
+        storeAt(older, V20).close();
+        settle(older);
+        const olderPoint = join(world.stateDir, 'rollback', 'tab-recap.db.v20.20000101T000000Z');
+        copyFileSync(older, olderPoint);
+        writeFileSync(`${olderPoint}.sha256`, `${shaOf(olderPoint)}\n`);
+        assert.notEqual(shaOf(olderPoint), shaOf(newest.path));
+        assert.equal(pointsIn(root()).length, 2);
+        const ran = await world.command('rollback');
+        assert.equal(ran.code, 0, ran.stderr);
+        assert.equal(shaOf(rootFile()), shaOf(newest.path));
+        assert.deepEqual(dumpFromCopy(rootFile()), r20);
+    });
+
+    test('rollback leaves the desktop store alone when its point does not match', { timeout: 60_000 }, async () => {
+        filled(desktopFile(), V20, desktopFixture);
+        await upgrade(desktop());
+        await upgradedRoot();
+        const [rootPoint] = pointsIn(root());
+        const [desktopPoint] = pointsIn(desktop());
+        assert.ok(rootPoint !== undefined && desktopPoint !== undefined);
+        const bytes = readFileSync(desktopPoint.path);
+        bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 0xff;
+        writeFileSync(desktopPoint.path, bytes);
+        const desktopSha = shaOf(desktopFile());
+        const desktopRollback = treeOf(join(desktop(), 'rollback'));
+        const ran = await world.command('rollback');
+        assert.equal(ran.code, 0, ran.stderr);
+        assert.equal(shaOf(rootFile()), shaOf(rootPoint.path));
+        assert.equal(shaOf(desktopFile()), desktopSha);
+        assert.deepEqual(treeOf(join(desktop(), 'rollback')), desktopRollback);
+        assert.equal(ran.stdout.match(/^tab-recap: restored /gm)?.length, 1, ran.stdout);
+    });
 });

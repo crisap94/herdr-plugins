@@ -4,7 +4,7 @@ import { failureCauseOf, must, parseDirectory, parseText, parseThrown, type Coun
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { databaseFile } from '../database.ts';
-import { checkPoint, pointsIn, rollbackFolderOf, shaOf, stampOf, type RollbackPointFile } from './rollback-point.ts';
+import { checkPoint, pointsIn, rollbackFolderOf, shaFileOf, shaOf, stampOf, type RollbackPointFile } from './rollback-point.ts';
 
 export const DESKTOP_FOLDER = 'desktop';
 
@@ -78,7 +78,7 @@ function restoreIn(dir: Directory, point: RollbackPointFile, now: Instant): Rest
             renameSync(`${store}${suffix}`, join(setAside, `tab-recap.db${suffix}`));
         }
     }
-    const expected = shaOf(point.path);
+    const expected = readFileSync(shaFileOf(point.path), 'utf8').trim();
     copyFileSync(point.path, store, constants.COPYFILE_EXCL);
     if (shaOf(store) !== expected) {
         rmSync(store, { force: true });
