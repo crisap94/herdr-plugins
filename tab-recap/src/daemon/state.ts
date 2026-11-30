@@ -9,13 +9,13 @@ import { shaOf, takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.
 import { mergeStore, type Merged } from '#src/adapters/db/merge/store-merge.ts';
 import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
 import { fsPathOf, parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
-import type { Hosts } from './hosts.ts';
+import type { DesktopEndpoint, Hosts } from './hosts.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { LateNotifier } from './host-router.ts';
 import { frontendFor } from '#src/adapters/frontend.ts';
 import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
 import { fleetFor } from '#src/adapters/desktop/frontend.ts';
-import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
+import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { hcSocketOf, herdrSocketOf, readHostSockets, writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os/hosts-file.ts';
@@ -208,6 +208,13 @@ export interface Opened {
     readonly sockets: HostSockets;
 }
 
+const desktopSocketOf = (sockets: HostSockets): SocketPath | undefined => (sockets.desktop === null ? undefined : must(parseSocketPath(sockets.desktop)));
+
+export function desktopEndpoint(opened: Opened): DesktopEndpoint {
+    const path = desktopSocketOf(opened.sockets);
+    return path === undefined ? { first: opened.desktop } : { first: opened.desktop, path };
+}
+
 export async function openedFor(at: Booting, log: (line: Line) => void): Promise<Opened | 0 | 1> {
     const { root, pidfile } = at;
     const other = pidfile.lock(OWN_PID, codeVersion()) ?? oldDesktopDaemon(at);
@@ -219,7 +226,7 @@ export async function openedFor(at: Booting, log: (line: Line) => void): Promise
     pidfile.claim(OWN_PID, codeVersion());
     pidfile.beat();
     const sockets = applyHostSockets(root);
-    const desktop = fleetFor(sockets.desktop === null ? undefined : must(parseSocketPath(sockets.desktop)));
+    const desktop = fleetFor(desktopSocketOf(sockets));
     const frontend = notifierOf(at, desktop);
     const store = await openStateAt(root, frontend.fleet, log);
     if (store === null) {
