@@ -21,10 +21,10 @@ const running = (pid: number): boolean => {
 };
 
 export function isDaemonCommand(command: string): boolean {
-    return /daemon[\\/]launch\.mjs/.test(command);
+    return /daemon[\\/]launch(-desktop)?\.mjs/.test(command);
 }
 
-const commandOf = (pid: number): string => {
+export const commandOf = (pid: number): string => {
     try {
         return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ');
     } catch {

@@ -70,3 +70,9 @@ test('only a tab-recap daemon command counts as the stopping daemon, so a reused
     assert.equal(isDaemonCommand('/usr/bin/vim notes.txt'), false);
     assert.equal(isDaemonCommand('bun src/column/launch.mjs'), false);
 });
+
+test('a desktop daemon command is a daemon command', () => {
+    assert.equal(isDaemonCommand('/x/src/daemon/launch-desktop.mjs'), true);
+    assert.equal(isDaemonCommand('/x/src/daemon/launch.mjs'), true);
+    assert.equal(isDaemonCommand('/x/daemon/launcher.mjs'), false);
+});
