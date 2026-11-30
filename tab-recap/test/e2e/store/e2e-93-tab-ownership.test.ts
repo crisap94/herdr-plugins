@@ -447,6 +447,33 @@ describe('in-process ownership', () => {
         }
     });
 
+    test('only the terminal host reads or writes tab_visibility, in a two-host and in a desktop-only daemon', () => {
+        fresh('visibility');
+        try {
+            seedTab(store, { tab: 'w1:t1', pane: 'w1:p1', host: 'terminal' });
+            seedTab(store, { tab: DESK, pane: DESK_PANE, host: 'desktop' });
+            store.visibility.writeHidden({ all: allHiddenOf(false), hidden: [textOf('w1:t1')], shown: [] });
+            const was = dumpOf(path);
+            assert.ok((was.tables['tab_visibility'] ?? []).length > 0);
+            const change = { all: allHiddenOf(false), hidden: [textOf(DESK)], shown: [textOf('w1:t1')] };
+            const allHidden = { all: allHiddenOf(true), hidden: [], shown: [] };
+            const both = stageHosts(store, { names: ['terminal', 'desktop'], storeHost: 'terminal' });
+            const desktopOnly = stageHosts(store, { names: ['desktop'], storeHost: 'terminal' });
+            const desktopViews = [hostView(both.shared, store, 'desktop'), hostView(desktopOnly.shared, store, 'desktop'), desktopOnly.shared];
+            for (const view of desktopViews) {
+                assert.deepEqual(view.visibility.readHidden(), allHidden);
+                view.visibility.writeHidden(change);
+            }
+            assert.deepEqual(sameRows(was, dumpOf(path), ['tab_visibility']), []);
+            const terminal = hostView(both.shared, store, 'terminal');
+            assert.deepEqual(terminal.visibility.readHidden(), { all: allHiddenOf(false), hidden: [textOf('w1:t1')], shown: [] });
+            terminal.visibility.writeHidden(change);
+            assert.notDeepEqual(sameRows(was, dumpOf(path), ['tab_visibility']), []);
+        } finally {
+            store.close();
+        }
+    });
+
     test('a second claim never changes the owner', () => {
         fresh('second-claim');
         try {
