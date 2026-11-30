@@ -162,7 +162,8 @@ export async function daemonHarness(options: HarnessOptions = {}): Promise<Daemo
         const kills = new Set<() => void>();
         const dead = { value: false };
         const exits: ((code: ExitCode) => void)[] = [];
-        const stopped = new Promise<ExitCode>((resolve) => { exits.push(resolve); });
+        const failures: ((error: unknown) => void)[] = [];
+        const stopped = new Promise<ExitCode>((resolve, reject) => { exits.push(resolve); failures.push(reject); });
         const exited = (code: ExitCode): void => { processes.exit(pid); exits.forEach((resolve) => { resolve(code); }); };
         const own = ownTimers(time.timers);
         processes.put(processRow(pid, DAEMON_COMMAND));
@@ -179,7 +180,7 @@ export async function daemonHarness(options: HarnessOptions = {}): Promise<Daemo
             runtime: fakeRuntime({ scripts: {} }), harnesses: NO_HARNESSES, repos: NO_REPOS,
             sockets: (at) => socketsOf(readHostSockets(at), merged),
         };
-        void runDaemon(deps).then((code): ExitCode => { if (!dead.value && stops.size === 0) { exited(code); } return code; }, (error: unknown): ExitCode => { if (dead.value) { return 1; } throw error; });
+        void runDaemon(deps).then((code): ExitCode => { if (!dead.value && stops.size === 0) { exited(code); } return code; }, (error: unknown): ExitCode => { if (!dead.value) { processes.exit(pid); failures.forEach((reject) => { reject(error); }); } return 1; });
         let frozen = false;
         daemons.set(pid, { stop: stops, stopped, cancel: (): void => { if (dead.value) { return; } dead.value = true; [...kills].forEach((kill) => { kill(); }); kills.clear(); stops.clear(); own.halt(); exited(1); }, freeze: (): void => { frozen = true; own.halt(); }, frozen: () => frozen });
         const log = (): string => { try { return readFileSync(logPath, 'utf8'); } catch { return ''; } };
