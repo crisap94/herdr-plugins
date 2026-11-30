@@ -181,8 +181,8 @@ function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'informer' | 'compa
 }
 
 async function boot(root: Directory, pidfile: Pidfile): Promise<Wired | ExitCode> {
-    const other = pidfile.alive();
-    if (other !== null && other !== process.pid) {
+    const other = pidfile.lock(OWN_PID, codeVersion());
+    if (other !== null) {
         log(textOf(`another daemon is running (pid ${other})`));
         return 0;
     }

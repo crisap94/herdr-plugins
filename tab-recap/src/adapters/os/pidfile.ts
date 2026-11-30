@@ -6,9 +6,25 @@ import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import type { Duration } from '@stateforge-labs/session-ledger';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { writeAtomically } from './atomic-file.ts';
+import { DaemonLock, type LockAnswer } from './daemon-lock.ts';
+import { processAlive } from '../../../bin/stop-marker.ts';
+
+const LOCK_WAIT_MS = 11_000;
+const LOCK_RETRY_MS = 100;
+const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
 export type Wedging = 'wedged' | 'beating';
 export type Switching = 'disabled' | 'enabled';
+
+function acquireWaiting(lock: DaemonLock, pid: Pid, version: Text | null): LockAnswer {
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    let answer = lock.acquire(pid, version);
+    while (answer.kind === 'held' && answer.holder === null && Date.now() < deadline) {
+        Atomics.wait(PAUSE, 0, 0, LOCK_RETRY_MS);
+        answer = lock.acquire(pid, version);
+    }
+    return answer;
+}
 
 export class Pidfile {
     private readonly root: FsPath;
@@ -63,10 +79,37 @@ export class Pidfile {
         return version === '' ? null : must(parseText(version));
     }
 
+    lock(pid: Pid, version: Text | null): Pid | null {
+        const lock = new DaemonLock(this.root);
+        const answer = acquireWaiting(lock, pid, version);
+        if (answer.kind === 'held') {
+            return answer.holder?.pid ?? lock.holder()?.pid ?? pid;
+        }
+        const legacy = this.liveDaemon();
+        if (legacy !== null && legacy !== pid) {
+            lock.release(pid);
+            return legacy;
+        }
+        return null;
+    }
+
+    liveDaemon(): Pid | null {
+        const named = this.named();
+        return named !== null && processAlive(named) ? named : null;
+    }
+
+    private named(): Pid | null {
+        let text = '';
+        try { text = readFileSync(this.path, 'utf8').trim(); } catch { return null; }
+        const parsed = parsePid(text);
+        return parsed.kind === 'ok' ? parsed.value : null;
+    }
+
     release(pid: Pid): void {
         if (this.alive() === pid) {
             rmSync(this.path, { force: true });
         }
+        new DaemonLock(this.root).release(pid);
     }
 
     private get beatPath(): FsPath {
