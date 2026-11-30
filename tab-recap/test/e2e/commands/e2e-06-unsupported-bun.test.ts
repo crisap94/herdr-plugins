@@ -212,7 +212,7 @@ describe('the daemon a command spawns', () => {
     let world: DaemonWorld;
 
     before(async () => {
-        world = await daemonWorld();
+        world = await daemonWorld({ run: 'process' });
     });
 
     after(async () => {

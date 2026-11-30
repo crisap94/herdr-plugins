@@ -74,7 +74,7 @@ describe('old code meets a database written by a newer plugin', () => {
     };
 
     before(async () => {
-        world = await daemonWorld();
+        world = await daemonWorld({ run: 'process' });
         file = join(world.stateDir, 'tab-recap.db');
         openDatabase(fsPathOf(file), MIGRATIONS.slice(0, -1)).db.close();
         const store = openStoreAt(databaseFile(must(parseDirectory(world.stateDir))), { daemonVersion: textOf('1.0.0') });

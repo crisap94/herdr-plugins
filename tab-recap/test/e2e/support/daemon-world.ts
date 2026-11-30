@@ -4,7 +4,10 @@ import { delimiter, join } from 'node:path';
 import { Method, PROTOCOL } from '@stateforge-labs/herdr-sdk';
 import { createFakeHerdr, type FakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
+import { must } from '@stateforge-labs/session-ledger';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
+import { daemonHarness, type Ran, type Waiting } from '#test/support/daemon-harness.ts';
+import { parsePid } from '#src/recap/domain/pid.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
 const FAKE_MODEL = join(import.meta.dirname, 'fake-model.sh');
@@ -16,16 +19,7 @@ const WITHIN = 10_000;
 const EVERY = 25;
 const GRACE = 5_000;
 
-export interface Ran {
-    readonly code: number | null;
-    readonly stdout: string;
-    readonly stderr: string;
-}
-
-export interface Waiting {
-    readonly within?: number;
-    readonly after?: number;
-}
+export type { Ran, Waiting } from '#test/support/daemon-harness.ts';
 
 export interface Pidfile {
     readonly pid: number | null;
@@ -52,12 +46,15 @@ export interface DaemonWorld {
     awaitGone(pid: number, waiting?: Waiting): Promise<void>;
     stop(): Promise<Ran>;
     alive(pid: number): boolean;
+    signal(pid: number, signal: NodeJS.Signals): void;
     close(): Promise<void>;
 }
 
 const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-async function until<T>(probe: () => T | undefined | Promise<T | undefined>, within: number, describe: () => string): Promise<T> {
+type Step = () => Promise<void>;
+
+async function until<T>(probe: () => T | undefined | Promise<T | undefined>, within: number, describe: () => string, step: Step = () => nap(EVERY)): Promise<T> {
     const deadline = Date.now() + within;
     let seen: T | undefined;
     while (Date.now() < deadline) {
@@ -65,27 +62,14 @@ async function until<T>(probe: () => T | undefined | Promise<T | undefined>, wit
         if (seen !== undefined) {
             return seen;
         }
-        await nap(EVERY);
+        await step();
     }
     throw new Error(`timed out after ${within} ms: ${describe()}`);
 }
 
-function isAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-}
+const isAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-function readText(path: string): string {
-    try {
-        return readFileSync(path, 'utf8');
-    } catch {
-        return '';
-    }
-}
+const readText = (path: string): string => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
 
 function findOnPath(name: string): string | null {
     for (const directory of (process.env['PATH'] ?? '').split(delimiter)) {
@@ -125,11 +109,58 @@ function isThisWorldsDaemon(pid: number, stateDir: string): boolean {
     }
 }
 
+export type WorldRun = 'process' | 'in-process';
+
 export interface WorldOptions {
     readonly env?: Readonly<Record<string, string>>;
+    readonly run?: WorldRun;
+}
+
+type Awaiter = DaemonWorld['awaitLog'];
+
+function logAwaiter(log: () => string, step?: Step): Awaiter {
+    return (pattern, waiting = {}) => {
+        const from = waiting.after ?? 0;
+        return until(() => {
+            const text = log();
+            const found = pattern.exec(text.slice(from));
+            return found === null ? undefined : { line: found[0], cursor: from + found.index + found[0].length };
+        }, waiting.within ?? WITHIN, () => `no log line matched ${pattern}; the log ends: ${log().slice(-400)}`, step);
+    };
+}
+
+function pidfileAt(stateDir: string): Pidfile {
+    const named = Number(readText(join(stateDir, 'daemon.pid')).trim());
+    const version = readText(join(stateDir, 'daemon.version')).trim();
+    return { pid: Number.isInteger(named) && named > 0 ? named : null, version: version === '' ? null : version, disabled: existsSync(join(stateDir, 'disabled')) };
+}
+
+async function inProcessWorld(extra: Readonly<Record<string, string>>): Promise<DaemonWorld> {
+    const harness = await daemonHarness({ env: { TAB_RECAP_BACKEND: 'custom', TAB_RECAP_CUSTOM_CMD: FAKE_MODEL, ...extra } });
+    const { stateDir } = harness;
+    const step = (): Promise<void> => harness.advance(EVERY);
+    const log = (): string => readText(join(stateDir, 'daemon.log'));
+    const alive = (pid: number): boolean => harness.processes.alive(must(parsePid(pid))) === 'live';
+    const awaitGone = async (pid: number, waiting: Waiting = {}): Promise<void> => {
+        await until(() => (alive(pid) ? undefined : true), waiting.within ?? WITHIN, () => `pid ${pid} is still running; the log ends: ${log().slice(-400)}`, step);
+    };
+    const pidfile = (): Pidfile => pidfileAt(stateDir);
+    const daemon = (): Child => { const running = harness.start(); return { pid: running.pid, exited: running.stopped.then(Number) }; };
+    const stop = async (): Promise<Ran> => {
+        const before = pidfile().pid;
+        const ran = await harness.command('stop');
+        if (before !== null) {
+            await awaitGone(before);
+        }
+        return ran;
+    };
+    return { herdr: harness.herdr, stateDir, home: harness.home, configDir: harness.env['HERDR_PLUGIN_CONFIG_DIR'] ?? join(harness.root, 'config'), env: harness.env, command: (...args) => harness.command(...args), daemon, awaitLog: logAwaiter(log, step), log, pidfile, awaitGone, stop, alive, signal: (pid, signal) => { harness.signal(must(parsePid(pid)), signal); }, close: () => harness.close() };
 }
 
 export async function daemonWorld(options: WorldOptions = {}): Promise<DaemonWorld> {
+    if ((options.run ?? 'in-process') === 'in-process') {
+        return inProcessWorld(options.env ?? {});
+    }
     const fixture = scratch('tab-recap-e2e-');
     const root = fixture.root;
     const stateDir = join(root, 'state');
@@ -205,20 +236,8 @@ export async function daemonWorld(options: WorldOptions = {}): Promise<DaemonWor
         return { pid, exited };
     };
 
-    const awaitLog = (pattern: RegExp, waiting: Waiting = {}): Promise<{ readonly line: string; readonly cursor: number }> => {
-        const from = waiting.after ?? 0;
-        return until(() => {
-            const text = log();
-            const found = pattern.exec(text.slice(from));
-            return found === null ? undefined : { line: found[0], cursor: from + found.index + found[0].length };
-        }, waiting.within ?? WITHIN, () => `no log line matched ${pattern}; the log ends: ${log().slice(-400)}`);
-    };
-
-    const pidfile = (): Pidfile => {
-        const named = Number(readText(pidPath).trim());
-        const version = readText(join(stateDir, 'daemon.version')).trim();
-        return { pid: Number.isInteger(named) && named > 0 ? named : null, version: version === '' ? null : version, disabled: existsSync(join(stateDir, 'disabled')) };
-    };
+    const awaitLog = logAwaiter(log);
+    const pidfile = (): Pidfile => pidfileAt(stateDir);
 
     const awaitGone = async (pid: number, waiting: Waiting = {}): Promise<void> => {
         await until(() => (isAlive(pid) ? undefined : true), waiting.within ?? WITHIN, () => `pid ${pid} is still alive; the log ends: ${log().slice(-400)}`);
@@ -255,5 +274,5 @@ export async function daemonWorld(options: WorldOptions = {}): Promise<DaemonWor
         }
     };
 
-    return { herdr, stateDir, home, configDir, env, command, daemon, awaitLog, log, pidfile, awaitGone, stop, alive: isAlive, close };
+    return { herdr, stateDir, home, configDir, env, command, daemon, awaitLog, log, pidfile, awaitGone, stop, alive: isAlive, signal: (pid, signal) => { process.kill(pid, signal); }, close };
 }

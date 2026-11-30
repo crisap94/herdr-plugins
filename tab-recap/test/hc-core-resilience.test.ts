@@ -1,8 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
 import { duration } from '#src/adapters/herdr-core/sdk-core.ts';
 import { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
 import { CoreLink } from '#src/adapters/herdr-core/sdk-core.ts';
@@ -16,7 +13,6 @@ import { FakeHcCore, frame, later } from '@stateforge-labs/herdr-sdk/core/test-k
 const LINK: CoreLinkTiming = { helloTimeout: duration(300), backoffBase: duration(40), backoffCap: duration(160) };
 const EVENTS: CoreEventsTiming = { backoffBase: duration(30), backoffCap: duration(120), silence: duration(5000) };
 const noSession = (): null => null;
-const CHILD = join(import.meta.dirname, 'fakes/hc-core-keepalive-child.ts');
 const status = (state: string): Record<string, unknown> => ({ records: {}, reported: true, status: { app: 'claude-code', state } });
 
 async function until(ready: () => boolean, tries = 150): Promise<void> {
@@ -32,28 +28,30 @@ function framesOf(stream: AsyncIterable<FleetFrame>): FleetFrame[] {
     return seen;
 }
 
-function lineCounter(child: ChildProcess): () => number {
-    let lines = 0;
-    child.stdout?.on('data', (chunk: Buffer) => { lines += chunk.toString('utf8').split('\n').length - 1; });
-    return (): number => lines;
-}
-
-test('a daemon-like process stays alive while its core is away and reconnects, and ends cleanly once the stream is closed', { timeout: 20000 }, async () => {
+test('a fleet stream stays alive while its core is away and resubscribes when it returns, and ends cleanly once the fleet shuts down', async () => {
     const core = await FakeHcCore.start();
-    const child = spawn(process.execPath, [CHILD, core.path], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const exited = new Promise<number | null>((resolve) => { child.once('exit', (code) => { resolve(code); }); });
-    const lines = lineCounter(child);
+    const fleet = new HcCoreFleet({ harnesses: new PathHarnessDirectory([kindOf('claude')]), sessions: noSession, path: core.path, linkTiming: LINK, eventsTiming: EVENTS });
+    const observed = { ended: false };
     try {
-        await until(() => lines() === 1);
+        const opened = await fleet.subscribe();
+        assert.ok(opened.kind === 'stream');
+        void (async (): Promise<void> => {
+            for await (const next of opened.stream.frames()) {
+                void next;
+            }
+            observed.ended = true;
+        })();
+        await until(() => core.subscribed === 1);
         await core.down();
-        await later(900);
-        assert.equal(child.exitCode, null, 'the process outlives the closed socket');
+        await later(400);
+        assert.equal(observed.ended, false, 'the stream outlives the closed socket');
         await core.up();
-        await until(() => lines() === 2);
-        child.kill('SIGTERM');
-        assert.equal(await exited, 0);
+        await until(() => core.subscribed === 1);
+        assert.equal(observed.ended, false);
+        assert.deepEqual(await fleet.shutdown(), { kind: 'done' });
+        await until(() => observed.ended);
     } finally {
-        child.kill('SIGKILL');
+        await fleet.shutdown();
         await core.stop();
     }
 });

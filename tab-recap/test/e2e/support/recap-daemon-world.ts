@@ -53,7 +53,7 @@ const otherSession = (pane: string): string => `00000000-0000-4000-8000-00000000
 
 export async function recapDaemonWorld(env: Readonly<Record<string, string>> = {}): Promise<RecapDaemonWorld> {
     const model = scriptedModel();
-    const world = await daemonWorld({ env: { TAB_RECAP_CUSTOM_CMD: model.command, ...env } });
+    const world = await daemonWorld({ env: { TAB_RECAP_CUSTOM_CMD: model.command, ...env }, run: 'process' });
     const project = join(world.home, '.claude', 'projects', '-work');
     mkdirSync(project, { recursive: true });
     const records = join(project, `${SESSION}.jsonl`);

@@ -9,7 +9,7 @@ import type { Pid } from '#src/recap/domain/pid.ts';
 import type { HostState } from '#src/adapters/os/hosts-file.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { parseDirectory, type Directory, type Text } from '@stateforge-labs/session-ledger';
-import { boundKeysIn, herdrConfigPathOf } from '#src/adapters/herdr/host-check.ts';
+import { boundKeysIn } from '#src/adapters/herdr/host-check.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { AUTO_ORDER } from '#src/daemon/backends.ts';
 import { configDirectory, loadSettings, recapLanguageSource, stateDirectory } from '#src/daemon/config.ts';
@@ -62,7 +62,7 @@ export function lockedDaemon(at: string, t: Messages['cli']): Text {
     return t.statusDaemon(holder?.pid ?? null, 'absent', holder?.version ?? null);
 }
 
-export function statusCommand(pidfile: Pidfile, t: Messages['cli']): number {
+export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text): number {
     const config = loadSettings();
     const running = pidfile.alive();
     const host = bunHost();
@@ -71,7 +71,7 @@ export function statusCommand(pidfile: Pidfile, t: Messages['cli']): number {
         t.statusVersion(codeVersion()),
         t.statusRuntime(must(parseText(host.execPath)), must(parseText(host.bunVersion))),
         ...(support.ok ? [] : [t.hostRefusal(support, must(parseText(host.execPath)))]),
-        t.statusKeys(boundKeysIn(), herdrConfigPathOf()),
+        t.statusKeys(boundKeysIn(herdrConfig), herdrConfig),
         t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
         ...hostLines(stateDirectory(), t),
         t.statusBackend(must(parseText(`${config.backend}${config.backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(config.models[config.backend])}`))),

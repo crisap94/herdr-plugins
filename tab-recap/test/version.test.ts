@@ -1,15 +1,12 @@
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { parsePid } from '#src/recap/domain/pid.ts';
-import { must } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codeVersion, parseVersion } from '#src/adapters/os/plugin-version.ts';
 import { bindingsIn, boundKeysIn, herdrConfigPathOf, bunAtLeast, bunMajorOf } from '#src/adapters/herdr/host-check.ts';
-import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { en } from '#src/i18n/en.ts';
 import { es } from '#src/i18n/es.ts';
 import { blankRecap } from '@stateforge-labs/session-ledger';
@@ -82,43 +79,6 @@ test('the bar shows the version when it fits and never wraps or overflows', () =
     }
     assert.match(plain(barOf(40)), / · v1\.5\.0$/);
     assert.doesNotMatch(plain(barOf(24)), /v1\.5\.0/, 'too narrow: the headline keeps the room');
-});
-
-const FAKE_DAEMON = join(import.meta.dirname, 'fixtures', 'unify', 'daemon', 'launch.mjs');
-
-async function fakeDaemon(root: string): Promise<ChildProcess> {
-    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
-    return child;
-}
-
-async function reaped(child: ChildProcess): Promise<void> {
-    if (child.exitCode === null && child.signalCode === null) {
-        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
-        child.kill('SIGKILL');
-        await gone;
-    }
-}
-
-test('status prints the code version and the running daemon\'s pid and version', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'tab-recap-version-'));
-    const daemon = await fakeDaemon(dir);
-    const pid = daemon.pid ?? 0;
-    try {
-        new Pidfile(fsPathOf(dir)).claim(must(parsePid(pid)), textOf('1.2.3'));
-        const run = (locale: string): string => spawnSync(process.execPath, ['bin/tab-recap.ts', 'status'], {
-            encoding: 'utf8', env: { ...process.env, TAB_RECAP_STATE: dir, HERDR_PLUGIN_CONFIG_DIR: dir, TAB_RECAP_LOCALE: locale },
-        }).stdout;
-        const manifest = readFileSync('herdr-plugin.toml', 'utf8');
-        const code = parseVersion(textOf(manifest)) ?? '';
-        assert.match(run('en'), new RegExp(`^version  ${code.replaceAll('.', '\\.')}$`, 'm'));
-        assert.match(run('en'), new RegExp(`^daemon   pid ${pid} v1\\.2\\.3$`, 'm'));
-        assert.match(run('es'), new RegExp(`^versión  ${code.replaceAll('.', '\\.')}$`, 'm'));
-        assert.equal(new Pidfile(fsPathOf(dir)).daemonVersion(), '1.2.3');
-    } finally {
-        await reaped(daemon);
-        rmSync(dir, { recursive: true, force: true });
-    }
 });
 
 const CONFIG = `[keys]

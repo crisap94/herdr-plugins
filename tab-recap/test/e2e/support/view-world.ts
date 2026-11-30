@@ -1,5 +1,9 @@
+import { EventEmitter } from 'node:events';
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { delimiter, join } from 'node:path';
+import { WriteStream } from 'node:tty';
+import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { Method, PROTOCOL } from '@stateforge-labs/herdr-sdk';
 import { createFakeHerdr, type FakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
@@ -13,11 +17,19 @@ import type { Observation } from '#src/recap/domain/fold.ts';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { memoryStore } from '#test/db/support.ts';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
+import { environmentOf } from '#src/daemon/config.ts';
+import { configOf } from '#src/daemon/config-of.ts';
+import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import type { PaneIo } from '#src/pane/pane-io.ts';
+import { resetHerdrClients } from '#src/adapters/herdr/client.ts';
+import { relayEnvOf } from '#src/pane/relay-env.ts';
+import { runRelay } from '#src/pane/relay.ts';
+import { LEAVE } from '#src/wire/view/paint.ts';
+import { runCompact } from '#src/compact/run-compact.ts';
+import { runSetup } from '#src/setup/run-setup.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const PANE_ENTRY = join(PLUGIN, 'src', 'pane', 'launch.mjs');
-const SETUP_ENTRY = join(PLUGIN, 'src', 'setup', 'launch.mjs');
-const COMPACT_ENTRY = join(PLUGIN, 'src', 'compact', 'launch.mjs');
+const PLUGIN_ROOT = pathToFileURL(`${PLUGIN}/`);
 const TOOLS = ['sh', 'git'];
 const FRAME_HOME = '\u001B[H';
 const FRAME_END = '\u001B[J';
@@ -27,35 +39,19 @@ const WITHIN = 15_000;
 const EVERY = 20;
 const PATCHED = ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'HERDR_PLUGIN_CONFIG_DIR', 'HERDR_PLUGIN_STATE_DIR', 'TAB_RECAP_STATE', 'HERDR_SOCKET_PATH', 'HERDR_SOCKET', 'TAB_RECAP_LOCALE', 'TAB_RECAP_AUTOCOMPACT', 'LC_ALL', 'LC_MESSAGES', 'LANG'] as const;
 
-interface Terminal {
-    write(text: string): number;
-    resize(cols: number, rows: number): void;
-    close(): void;
-}
+type Entry = 'pane' | 'setup' | 'compact';
 
-interface Spawned {
+interface Session {
     readonly pid: number;
-    readonly terminal: Terminal;
     readonly exited: Promise<number>;
-    kill(signal?: number | string): void;
+    write(text: string): void;
+    resize(cols: number, rows: number): void;
+    kill(): Promise<void>;
 }
 
-interface SpawnOptions {
-    readonly cwd: string;
-    readonly env: Readonly<Record<string, string>>;
-    readonly terminal?: { readonly cols: number; readonly rows: number; data(terminal: Terminal, data: Uint8Array): void };
-    readonly stdin?: 'ignore';
-    readonly stdout?: 'pipe';
-    readonly stderr?: 'pipe';
-}
-
-interface BunSpawn {
-    spawn(command: readonly string[], options: SpawnOptions): Spawned;
-}
+class Left extends Error { }
 
 const ROLE_ENV: Readonly<Record<NonNullable<PaneOptions['role']>, Readonly<Record<string, string>>>> = { column: {}, bar: { TAB_RECAP_SHAPE: 'bar' }, modal: { TAB_RECAP_MODE: 'modal' } };
-
-const bun = (): BunSpawn => Reflect.get(globalThis, 'Bun') as BunSpawn;
 
 const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -178,7 +174,7 @@ function toolsDirectory(root: string, agents: readonly string[]): string {
     return bin;
 }
 
-function paneOver(spawned: Spawned, chunks: { text: string }, keyed: 'redraws' | 'may-not-redraw'): Pane {
+function paneOver(spawned: Session, chunks: { text: string }, keyed: 'redraws' | 'may-not-redraw'): Pane {
     let closed = false;
     return {
         pid: spawned.pid,
@@ -190,25 +186,101 @@ function paneOver(spawned: Spawned, chunks: { text: string }, keyed: 'redraws' |
         }, within, () => `${describe}; the screen reads: ${JSON.stringify(screenOf(chunks.text)?.plain ?? null)}`),
         press: async (key) => {
             const before = chunks.text.length;
-            spawned.terminal.write(key);
+            spawned.write(key);
             if (keyed === 'redraws') {
                 await until(() => (chunks.text.length > before ? true : undefined), WITHIN, () => `no repaint after the key ${JSON.stringify(key)}`);
                 return;
             }
             await nap(EVERY);
         },
-        resize: (cols, rows) => { spawned.terminal.resize(cols, rows); },
+        resize: (cols, rows) => { spawned.resize(cols, rows); },
         exited: () => spawned.exited,
         close: async () => {
             if (closed) {
                 return;
             }
             closed = true;
-            spawned.kill('SIGTERM');
-            await Promise.race([spawned.exited, nap(5000)]);
-            spawned.terminal.close();
+            await spawned.kill();
         },
     };
+}
+
+const reach = { depth: 0 };
+
+const thrown = (): never => { throw new Left(); };
+
+function guarded(act: () => void): void {
+    reach.depth += 1;
+    try {
+        act();
+    } catch (error) {
+        if (!(error instanceof Left)) {
+            throw error;
+        }
+    } finally {
+        reach.depth -= 1;
+    }
+}
+
+function terminalOf(chunks: { text: string }, size: { cols: number; rows: number }, env: Readonly<Record<string, string>>): { readonly io: Pick<PaneIo, 'out' | 'err' | 'input' | 'process' | 'exit'>; readonly session: Session } {
+    let code: number | null = null;
+    const done: { resolve: (code: number) => void } = { resolve: () => undefined };
+    const exited = new Promise<number>((resolve) => { done.resolve = resolve; });
+    const input = Object.assign(new EventEmitter(), { isTTY: true as const, setRawMode: (): unknown => input, setEncoding: (): unknown => input });
+    const processEvents = new EventEmitter();
+    const out = Object.assign(new EventEmitter(), {
+        columns: size.cols,
+        rows: size.rows,
+        write: (text: string | Uint8Array): boolean => { if (code === null) { chunks.text += text.toString(); } return true; },
+        hasColors: (): boolean => WriteStream.prototype.hasColors.call({ isTTY: true, getColorDepth: (depthEnv?: object): number => WriteStream.prototype.getColorDepth.call({ isTTY: true }, depthEnv) }, 16, { ...env }),
+        getWindowSize: (): [number, number] => [out.columns, out.rows],
+    });
+    const leave = (status: number): never => {
+        if (code === null) {
+            processEvents.emit('exit', status);
+            code = status;
+            done.resolve(status);
+        }
+        return reach.depth > 0 ? thrown() : (undefined as never);
+    };
+    const session: Session = {
+        pid: process.pid,
+        exited,
+        write: (text) => { if (code === null) { guarded(() => { input.emit('data', text); }); } },
+        resize: (cols, rows) => { out.columns = cols; out.rows = rows; if (code === null) { guarded(() => { out.emit('resize'); }); } },
+        kill: async () => {
+            if (code === null) {
+                guarded(() => { processEvents.emit('SIGTERM'); });
+            }
+            await Promise.race([exited, nap(5000)]);
+        },
+    };
+    return { io: { out: out as unknown as PaneIo['out'], err: { write: (): boolean => true }, input: input as unknown as PaneIo['input'], process: processEvents as unknown as PaneIo['process'], exit: leave }, session };
+}
+
+function startEntry(entry: Entry, env: Readonly<Record<string, string>>, io: ReturnType<typeof terminalOf>['io'], home: string): void {
+    const config = configOf(environmentOf(env), fsPathOf(home));
+    const paneIo: PaneIo = { ...io, env };
+    if (entry === 'setup') {
+        runSetup(paneIo, config);
+    } else if (entry === 'compact') {
+        runCompact(paneIo, config);
+    } else {
+        io.process.on('SIGTERM', () => { io.exit(0); });
+        io.process.on('exit', () => { io.out.write(LEAVE); });
+        void runRelay(relayEnvOf(env, PLUGIN_ROOT, pathToFileURL(`${home}/`)), {
+            connect: createConnection,
+            out: io.out,
+            colour: { colour: io.out.hasColors() },
+            input: io.input,
+            setTimeout,
+            clearTimeout,
+            now: () => Date.now(),
+            execve: null,
+            exit: io.exit,
+            seen: null,
+        });
+    }
 }
 
 export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
@@ -243,7 +315,7 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
         LANG: 'C',
         HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ tab_id: 'w1:t1', pane_id: 'w1:p2' }),
     };
-    const touched = [...new Set([...PATCHED, ...Object.keys(process.env).filter((key) => key.startsWith('HERDR_') || key.startsWith('TAB_RECAP_'))])];
+    const touched = [...new Set([...PATCHED, ...Object.keys(process.env).filter((key) => key.startsWith('HERDR_') || key.startsWith('TAB_RECAP_') || key.startsWith('HC_'))])];
     const saved = new Map<string, string | undefined>(touched.map((key) => [key, process.env[key]]));
     for (const key of touched) {
         delete process.env[key];
@@ -267,7 +339,7 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
     const socketPath = join(stateDir, 'view', 'view.sock');
     await until(() => (existsSync(socketPath) ? true : undefined), WITHIN, () => 'the view socket was not bound');
     const panes: Pane[] = [];
-    const spawnPane = async (entry: string, opened: PaneOptions, extra: Readonly<Record<string, string>>, keyed: 'redraws' | 'may-not-redraw'): Promise<Pane> => {
+    const spawnPane = (entry: Entry, opened: PaneOptions, extra: Readonly<Record<string, string>>, keyed: 'redraws' | 'may-not-redraw'): Promise<Pane> => {
         const chunks = { text: '' };
         const childEnvironment: Record<string, string> = {
             ...environment,
@@ -277,18 +349,11 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
             ...extra,
             ...opened.env,
         };
-        const spawned = bun().spawn([process.execPath, entry], {
-            cwd: PLUGIN,
-            env: childEnvironment,
-            terminal: {
-                cols: opened.cols,
-                rows: opened.rows,
-                data: (_terminal, data) => { chunks.text += Buffer.from(data).toString(); },
-            },
-        });
-        const pane = paneOver(spawned, chunks, keyed);
+        const terminal = terminalOf(chunks, { cols: opened.cols, rows: opened.rows }, childEnvironment);
+        guarded(() => { startEntry(entry, childEnvironment, terminal.io, home); });
+        const pane = paneOver(terminal.session, chunks, keyed);
         panes.push(pane);
-        return pane;
+        return Promise.resolve(pane);
     };
     return {
         store,
@@ -302,15 +367,16 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
         setLocale: (locale) => { process.env['TAB_RECAP_LOCALE'] = locale; },
         plugin: PLUGIN,
         childEnv: (extra = {}) => ({ ...environment, TERM: 'xterm-256color', TAB_RECAP_TAB: 'w1:t1', ...BUN_CACHE_OFF, ...extra }),
-        pane: (opened) => spawnPane(PANE_ENTRY, opened, ROLE_ENV[opened.role ?? 'column'], 'may-not-redraw'),
-        settings: (opened) => spawnPane(SETUP_ENTRY, opened, { TAB_RECAP_AUTOCOMPACT: '' }, 'redraws'),
-        popup: (opened) => spawnPane(COMPACT_ENTRY, opened, {}, 'may-not-redraw'),
+        pane: (opened) => spawnPane('pane', opened, ROLE_ENV[opened.role ?? 'column'], 'may-not-redraw'),
+        settings: (opened) => spawnPane('setup', opened, { TAB_RECAP_AUTOCOMPACT: '' }, 'redraws'),
+        popup: (opened) => spawnPane('compact', opened, {}, 'may-not-redraw'),
         refresh: () => { running.poll?.(); },
         close: async () => {
             for (const pane of panes) {
                 await pane.close();
             }
             await running.stop();
+            resetHerdrClients();
             if (options.herdr === undefined) {
                 await shared.close();
             }

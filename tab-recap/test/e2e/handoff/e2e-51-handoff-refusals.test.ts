@@ -50,7 +50,7 @@ describe('a handoff the command refuses before a daemon is asked', () => {
     let world: DaemonWorld;
 
     before(async () => {
-        world = await daemonWorld();
+        world = await daemonWorld({ run: 'process' });
     });
 
     after(async () => {

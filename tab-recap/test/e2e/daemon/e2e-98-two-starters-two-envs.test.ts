@@ -68,7 +68,7 @@ const desktopRun = (env: Readonly<Record<string, string>>, command: string): Pro
 test('two starters with different envs are both followed', { timeout: 60_000 }, async () => {
     const core = await FakeHcCore.start();
     cores.push(core);
-    const world = await daemonWorld();
+    const world = await daemonWorld({ run: 'process' });
     worlds.push(world);
     const root = world.stateDir;
     const h1 = world.env['HERDR_SOCKET_PATH'] ?? '';
@@ -101,7 +101,7 @@ test('two starters with different envs are both followed', { timeout: 60_000 }, 
 test('a desktop stop and start keeps the hc socket hosts.json names, not the daemon env one', { timeout: 60_000 }, async () => {
     const core = await FakeHcCore.start();
     cores.push(core);
-    const world = await daemonWorld();
+    const world = await daemonWorld({ run: 'process' });
     worlds.push(world);
     const root = world.stateDir;
     const liveDesktop = (): unknown => readJson(join(root, 'hosts.live.json'))['desktop']?.['state'];
@@ -122,7 +122,7 @@ test('a desktop stop and start keeps the hc socket hosts.json names, not the dae
 });
 
 test('a hosts.live.json left by an earlier daemon does not make the starter take over the one booting now', { timeout: 60_000 }, async () => {
-    const world = await daemonWorld();
+    const world = await daemonWorld({ run: 'process' });
     worlds.push(world);
     const root = world.stateDir;
     const started = await world.command('start');

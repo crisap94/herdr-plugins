@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,6 @@ import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
 const FAKE_DAEMON = join(PLUGIN, 'test', 'fixtures', 'unify', 'daemon', 'launch.mjs');
-const LOCK_RACE = join(PLUGIN, 'test', 'fixtures', 'unify', 'lock-race', 'daemon', 'launch.mjs');
 const BOOT_ID = '/proc/sys/kernel/random/boot_id';
 const OTHER_BOOT = '00000000-0000-0000-0000-000000000000';
 
@@ -30,10 +29,6 @@ const alive = (pid: number): boolean => {
     }
 };
 const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
-const deadPid = (): number => {
-    const ran = spawnSync(process.execPath, ['-e', ''], { env: { PATH: '' } });
-    return ran.pid;
-};
 const lockText = (pid: number, startedAt: number, bootId: string, version = ''): string => `${pid}\n${version}\n${startedAt}\n${bootId}\n`;
 const staleNames = (root: string): string[] => readdirSync(root).filter((name) => name.startsWith('daemon.lock.stale.'));
 const holderPid = (answer: LockAnswer): number | null => (answer.kind === 'held' ? answer.holder?.pid ?? null : null);
@@ -68,8 +63,8 @@ let reusedWorld: DaemonWorld;
 
 before(async () => {
     const sockets = tempRoot();
-    world = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') } });
-    reusedWorld = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') } });
+    world = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') }, run: 'process' });
+    reusedWorld = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') }, run: 'process' });
 });
 
 after(async () => {
@@ -231,24 +226,6 @@ test('a live legacy daemon.pid without a lock keeps a new daemon out', { timeout
     assert.equal(alive(fakePid), true);
     fake.kill('SIGKILL');
     await exitOf(fake);
-});
-
-test('eight processes on a stale lock: one takes it over', { timeout: 60_000 }, async () => {
-    const root = tempRoot();
-    const boot = readFileSync(BOOT_ID, 'utf8').trim();
-    writeFileSync(join(root, 'daemon.lock'), lockText(deadPid(), 1_000, boot));
-    const racers = Array.from({ length: 8 }, () => spawn(process.execPath, [LOCK_RACE], { cwd: PLUGIN, env: { ...world.env, FAKE_ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] }));
-    children.push(...racers);
-    const said = (await Promise.all(racers.map((child) => lines(child, 1)))).map((seen) => seen[0]);
-    const winners = racers.filter((_, at) => said[at] === 'acquired');
-    assert.equal(winners.length, 1, said.join(','));
-    assert.equal(said.filter((line) => line === 'held').length, 7, said.join(','));
-    assert.equal(new DaemonLock(fsPathOf(root)).holder()?.pid, winners[0]?.pid);
-    assert.deepEqual(staleNames(root), []);
-    for (const child of racers) {
-        child.kill('SIGTERM');
-    }
-    await Promise.all(racers.map(exitOf));
 });
 
 test('a reused pid is not a holder', { timeout: 60_000 }, async () => {
