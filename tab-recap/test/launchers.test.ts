@@ -111,6 +111,7 @@ test('every bun command of the manifest is a launcher', () => {
 });
 
 test('the daemon is started through its launcher', () => {
-    assert.match(readFileSync(join(ROOT, 'bin', 'tab-recap.ts'), 'utf8'), /\[join\(root, 'src', 'daemon', 'launch\.mjs'\)\]/);
+    assert.match(readFileSync(join(ROOT, 'bin', 'tab-recap.ts'), 'utf8'), /launcher: join\(root, 'src', 'daemon', 'launch\.mjs'\)/);
+    assert.match(readFileSync(join(ROOT, 'bin', 'ensure-daemon.ts'), 'utf8'), /spawn\(process\.execPath, \[run\.options\.launcher\]/);
     assert.match(readFileSync(join(ROOT, 'package.json'), 'utf8'), /bun src\/daemon\/launch\.mjs/);
 });

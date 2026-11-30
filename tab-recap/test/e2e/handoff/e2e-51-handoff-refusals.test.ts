@@ -1,6 +1,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
@@ -10,8 +12,37 @@ import { handoffWorld, SOURCE, TARGET, type HandoffWorld } from '../support/hand
 
 const refusal = (text: string): string => `tab-recap: 1 — ${text}\n`;
 const database = (world: DaemonWorld): boolean => existsSync(join(world.stateDir, 'tab-recap.db'));
+const FAKE_DAEMON = join(import.meta.dirname, '..', '..', 'fixtures', 'unify', 'daemon', 'launch.mjs');
+
+async function fakeDaemon(root: string): Promise<ChildProcess> {
+    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
+    return child;
+}
+
+async function reaped(child: ChildProcess): Promise<void> {
+    if (child.exitCode === null && child.signalCode === null) {
+        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
+        child.kill('SIGKILL');
+        await gone;
+    }
+}
+
+let daemon: ChildProcess;
+let daemonRoot: string;
+
+before(async () => {
+    daemonRoot = mkdtempSync(join(tmpdir(), 'e2e-51-daemon-'));
+    daemon = await fakeDaemon(daemonRoot);
+});
+
+after(async () => {
+    await reaped(daemon);
+    rmSync(daemonRoot, { recursive: true, force: true });
+});
+
 const daemonRecorded = (world: DaemonWorld, version: string): void => {
-    writeFileSync(join(world.stateDir, 'daemon.pid'), `${process.pid}\n`);
+    writeFileSync(join(world.stateDir, 'daemon.pid'), `${daemon.pid ?? 0}\n`);
     writeFileSync(join(world.stateDir, 'daemon.version'), `${version}\n`);
 };
 

@@ -45,7 +45,7 @@ function status(): number {
     return OK;
 }
 
-const commands: Readonly<Record<string, (arg: string | undefined) => number>> = {
+const commands: Readonly<Record<string, (arg: string | undefined) => number | Promise<number>>> = {
     ensure: ensureDesktopDaemon,
     start: enableDesktopDaemon,
     stop: stopDesktopDaemon,
@@ -63,7 +63,7 @@ if (command === undefined) {
     process.exitCode = USAGE_EXIT;
 } else {
     try {
-        process.exitCode = command(arg);
+        process.exitCode = await command(arg);
     } catch (error) {
         console.error(`tab-recap: 1 — ${error instanceof Error ? error.message : String(error)}`);
         process.exitCode = FAILED;
