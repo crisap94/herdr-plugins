@@ -327,6 +327,7 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
         await world.awaitLog(/daemon \d+ up, state in \S+/);
         await until(() => readText(join(world.stateDir, 'gui', 'index.json')).includes(DESK), 'the desktop host published its tab', () => world.log());
         await until(() => rows(db(), 'SELECT status FROM lane WHERE pane = ?', DESK_PANE)[0]?.['status'] === 'working', 'the desktop lane is working', () => world.log());
+        await until(() => core.seen.filter((each) => each.method === 'events.subscribe').length >= 2 && core.open === 2, 'the daemon closed its first core subscription for the one that follows the desk lane', () => world.log());
     });
 
     after(async () => {
