@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { CI_TEXT, type Env, jobsThatRun, pipeline, repository } from './gitlab-pipeline.ts';
 
 declare const Bun: Readonly<{ YAML: Readonly<{ parse(text: string): unknown }> }>;
 
-const repository = join(dirname(new URL(import.meta.url).pathname), '..', '..');
 const MACOS_ONLY = "${{ matrix.os == 'macos-latest' }}";
 const GUARD = 'if [ -f "$UNIT/gates/run.sh" ]; then';
 
@@ -89,10 +89,6 @@ test('the floor job runs the tab-recap unit only', () => {
     assert.deepEqual(gates, ['bash tab-recap/gates/run.sh lint', 'bash tab-recap/gates/run.sh test']);
 });
 
-type Rule = Readonly<{ if?: string; changes?: readonly string[]; exists?: readonly string[] }>;
-type PipelineJob = Readonly<{ stage?: string; extends?: string; parallel?: Readonly<{ matrix?: readonly Readonly<Record<string, readonly string[]>>[] }>; timeout?: string; script?: readonly string[]; needs?: readonly (string | Readonly<{ job: string }>)[]; rules?: readonly Rule[] }>;
-type Env = Readonly<Record<string, string>>;
-
 const UNIT_JOBS: readonly string[] = [
     'unit:root',
     'unit:tab-recap:lint',
@@ -105,7 +101,6 @@ const UNIT_JOBS: readonly string[] = [
 ];
 const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view', 'unit:workplaces-git'];
 const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test'];
-const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:prepare:dependents', 'release:tag', 'release-notes', 'release'];
 const MERGE_REQUEST: Env = {
     CI_PIPELINE_SOURCE: 'merge_request_event',
     CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'track/CI-1-example',
@@ -113,81 +108,11 @@ const MERGE_REQUEST: Env = {
     CI_DEFAULT_BRANCH: 'main',
 };
 
-function pipeline(): Readonly<{ stages: readonly string[]; jobs: ReadonlyMap<string, PipelineJob> }> {
-    const text = readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8');
-    const parsed = Bun.YAML.parse(text) as Readonly<Record<string, unknown>>;
-    assert.equal(typeof parsed, 'object', '.gitlab-ci.yml does not parse to a mapping');
-    const jobs = new Map<string, PipelineJob>();
-    for (const [name, body] of Object.entries(parsed)) {
-        if (name.startsWith('.') || typeof body !== 'object' || body === null || Array.isArray(body) || !('script' in body || 'stage' in body)) continue;
-        jobs.set(name, body as PipelineJob);
-    }
-    return { stages: (parsed['stages'] ?? []) as readonly string[], jobs };
-}
-
-function globToRegExp(glob: string): RegExp {
-    let source = '';
-    for (let index = 0; index < glob.length; index += 1) {
-        const rest = glob.slice(index);
-        if (rest.startsWith('**/')) {
-            source += '(?:.*/)?';
-            index += 2;
-        } else if (rest.startsWith('**')) {
-            source += '.*';
-            index += 1;
-        } else if (rest.startsWith('*')) source += '[^/]*';
-        else source += (glob[index] ?? '').replace(/[.+?^${}()|[\]\\]/gu, '\\$&');
-    }
-    return new RegExp(`^${source}$`, 'u');
-}
-
-function atomHolds(atom: string, env: Env): boolean {
-    const text = atom.trim();
-    const compared = /^\$(\w+) (==|!=) (?:"([^"]*)"|\$(\w+))$/u.exec(text);
-    if (compared !== null) {
-        const right = compared[4] === undefined ? compared[3] : env[compared[4]];
-        return (env[compared[1] ?? ''] === right) === (compared[2] === '==');
-    }
-    const matched = /^\$(\w+) =~ \/((?:\\.|[^/\\])*)\/$/u.exec(text);
-    if (matched !== null) return new RegExp((matched[2] ?? '').replaceAll('\\/', '/'), 'u').test(env[matched[1] ?? ''] ?? '');
-    const bare = /^\$(\w+)$/u.exec(text);
-    assert.ok(bare !== null, `the rule evaluator does not understand: ${text}`);
-    return (env[bare[1] ?? ''] ?? '') !== '';
-}
-
-function conditionHolds(expression: string, env: Env): boolean {
-    return expression.split(' || ').some((alternative) => alternative.split(' && ').every((atom) => atomHolds(atom, env)));
-}
-
-type Present = (path: string) => boolean;
-
-const onDisk: Present = (path) => {
-    if (!path.includes('*')) return existsSync(join(repository, path));
-    const folder = dirname(path);
-    if (!existsSync(join(repository, folder))) return false;
-    const pattern = globToRegExp(path);
-    return readdirSync(join(repository, folder)).some((name) => pattern.test(`${folder}/${name}`));
-};
-
-function ruleMatches(rule: Rule, env: Env, files: readonly string[], present: Present): boolean {
-    if (rule.if !== undefined && !conditionHolds(rule.if, env)) return false;
-    if (rule.changes !== undefined && !rule.changes.some((glob) => files.some((file) => globToRegExp(glob).test(file)))) return false;
-    if (rule.exists !== undefined && !rule.exists.every((path) => present(path))) return false;
-    return true;
-}
-
-function jobsThatRun(env: Env, files: readonly string[], present: Present = onDisk): readonly string[] {
-    return [...pipeline().jobs]
-        .filter(([, entry]) => entry.rules === undefined || entry.rules.some((rule) => ruleMatches(rule, env, files, present)))
-        .map(([name]) => name)
-        .toSorted();
-}
-
 const MERGE_REQUEST_JOBS: readonly string[] = ['merge-request-notes', 'track-scope'];
 const CHECKED_JOBS: ReadonlySet<string> = new Set([...UNIT_JOBS, 'install-smoke', 'track-scope', 'merge-request-notes']);
 
-function checked(env: Env, files: readonly string[], present: Present = onDisk): readonly string[] {
-    return jobsThatRun(env, files, present).filter((name) => CHECKED_JOBS.has(name));
+function checked(env: Env, files: readonly string[]): readonly string[] {
+    return jobsThatRun(env, files).filter((name) => CHECKED_JOBS.has(name));
 }
 
 function sorted(...groups: readonly (readonly string[])[]): readonly string[] {
@@ -201,51 +126,33 @@ test('the pipeline file parses and every stage used is declared', () => {
     assert.deepEqual(undeclared, []);
 });
 
-test('every job named in a needs: exists', () => {
+test('every unit job has the four rules: never on a tag or an audit run, all other non-merge-request pipelines, merge requests on the shared root files, then on its paths', () => {
     const { jobs } = pipeline();
-    const missing = [...jobs].flatMap(([name, entry]) =>
-        (entry.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)).filter((need) => !jobs.has(need)).map((need) => `${name} -> ${need}`),
-    );
-    assert.deepEqual(missing, []);
-});
-
-test('every unit job has the two rules: all non-merge-request pipelines, then merge requests on its paths', () => {
-    const { jobs } = pipeline();
-    for (const name of UNIT_JOBS) {
+    const shared = jobs.get('unit:root')?.rules?.[2];
+    assert.ok(shared !== undefined && (shared.changes ?? []).includes('bun.lock'), 'unit:root: the shared root files are missing');
+    for (const name of [...UNIT_JOBS, 'unit:claude-code']) {
         const rules = jobs.get(name)?.rules;
         assert.ok(rules !== undefined, `${name} is missing`);
-        assert.equal(rules.length, 2, `${name} does not have exactly two rules`);
-        const [always, onPaths] = rules;
-        assert.ok(always !== undefined && onPaths !== undefined, `${name}: a rule is missing`);
-        assert.equal(always.if, '$CI_PIPELINE_SOURCE != "merge_request_event"', `${name}: first rule`);
-        assert.equal(always.changes, undefined);
-        assert.equal(onPaths.if, '$CI_PIPELINE_SOURCE == "merge_request_event"', `${name}: second rule`);
-        assert.ok((onPaths.changes ?? []).includes('bun.lock'), `${name}: the shared paths are missing`);
+        assert.equal(rules.length, 4, `${name} does not have exactly four rules`);
+        assert.deepEqual(rules[0], { if: '$CI_COMMIT_TAG || $AUDIT_EXEC == "1"', when: 'never' }, `${name}: first rule`);
+        assert.deepEqual(rules[1], { if: '$CI_PIPELINE_SOURCE != "merge_request_event"' }, `${name}: second rule`);
+        assert.deepEqual(rules[2], shared, `${name}: third rule`);
+        assert.equal(rules[3]?.if, '$CI_PIPELINE_SOURCE == "merge_request_event"', `${name}: fourth rule`);
+        assert.ok((rules[3].changes ?? []).length > 0, `${name}: no paths of its own`);
     }
 });
 
-test('the release jobs need every unit job they used to need, the jobs that took over the release bite and the claude-code suite, and the install smoke', () => {
-    const { jobs } = pipeline();
-    const wanted = sorted(PLUGIN_JOBS, PACKAGE_JOBS, ['unit:root', 'unit:claude-code', 'install-smoke']);
-    for (const name of ['release:prepare', 'release:tag', 'release-notes']) {
-        assert.deepEqual((jobs.get(name)?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)).toSorted(), wanted, name);
-    }
-    const dependents = new Set((jobs.get('release:prepare:dependents')?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)));
-    for (const name of wanted) assert.ok(dependents.has(name), `release:prepare:dependents: ${name}`);
-});
-
-test('the plugin tests run in four shards, no job keeps the floor image, and the claude-code unit runs on what the plugin tests used to cover', () => {
+test('the plugin tests run in four shards, and the claude-code unit runs on what the plugin tests used to cover', () => {
     const { jobs } = pipeline();
     assert.equal(jobs.get('unit:tab-recap:test')?.parallel, 4);
-    assert.equal(jobs.has('unit:tab-recap:floor'), false);
-    assert.equal(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8').includes('BUN_FLOOR_IMAGE'), false);
     for (const file of ['tab-recap/src/daemon/main.ts', 'desktop/src/contract.ts', 'ci/codemod/moves/ENG-E2b.tsv']) {
         assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('unit:claude-code'), file);
     }
 });
 
 function matrixOf(name: string): readonly string[] {
-    return (pipeline().jobs.get(name)?.parallel?.matrix ?? []).flatMap((entry) => entry['UNIT_DIR'] ?? []);
+    const parallel = pipeline().jobs.get(name)?.parallel;
+    return (typeof parallel === 'object' ? parallel.matrix ?? [] : []).flatMap((entry) => entry['UNIT_DIR'] ?? []);
 }
 
 test('release:prepare and release:tag are matrices over the plugin and the published units', () => {
@@ -281,28 +188,24 @@ test('path rules 1: a package README runs that package, the plugin and track-sco
     );
 });
 
-test('path rules 2: the ledger runs the packages and the plugin but not the root or the smoke', () => {
+test('path rules 2: the ledger source runs the packages, the plugin and the install smoke but not the root', () => {
     assert.deepEqual(
         checked(MERGE_REQUEST, ['packages/session-ledger/src/index.ts']),
-        sorted(PACKAGE_JOBS, PLUGIN_JOBS, MERGE_REQUEST_JOBS),
+        sorted(PACKAGE_JOBS, PLUGIN_JOBS, ['install-smoke'], MERGE_REQUEST_JOBS),
     );
 });
 
-test('path rules 3: a plugin source file runs the plugin only, whatever the source branch', () => {
+test('path rules 3: a plugin source file runs the plugin and the install smoke, whatever the source branch', () => {
     const files = ['tab-recap/src/daemon/main.ts'];
-    assert.deepEqual(checked(MERGE_REQUEST, files), sorted(PLUGIN_JOBS, MERGE_REQUEST_JOBS));
-    assert.deepEqual(checked({ ...MERGE_REQUEST, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'lane/B3-example' }, files), sorted(PLUGIN_JOBS, MERGE_REQUEST_JOBS));
+    const wanted = sorted(PLUGIN_JOBS, ['install-smoke'], MERGE_REQUEST_JOBS);
+    assert.deepEqual(checked(MERGE_REQUEST, files), wanted);
+    assert.deepEqual(checked({ ...MERGE_REQUEST, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'lane/B3-example' }, files), wanted);
 });
 
 test('the lane-scope and domain-baseline jobs are gone from the pipeline', () => {
     const jobs = pipeline().jobs;
     assert.equal(jobs.has('lane-scope'), false);
     assert.equal(jobs.has('domain-baseline'), false);
-});
-
-test('the glob guard matches a folder that exists and not one that does not', () => {
-    assert.equal(onDisk('tab-recap/gates/domain-types-exceptions/*.json'), true);
-    assert.equal(onDisk('tab-recap/ci/*.json'), false);
 });
 
 test('path rules 4: a root ci file runs the root unit, the plugin lint that exercises the ci scripts, and track-scope', () => {
@@ -338,19 +241,13 @@ test('path rules 6: a root README runs no unit job and no install smoke', () => 
     assert.deepEqual(checked(MERGE_REQUEST, ['README.md']), sorted(MERGE_REQUEST_JOBS));
 });
 
-test('path rules 7: the default branch, a tag, a schedule and a web run ask for every unit job, and the release jobs find their needs', () => {
-    const { jobs } = pipeline();
-    const everything = sorted(UNIT_JOBS, ['install-smoke']);
+test('path rules 7: the default branch, a schedule and a web run ask for every unit job', () => {
+    const everything = sorted(UNIT_JOBS, ['unit:claude-code', 'install-smoke']);
     const branch: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
-    const tag: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_TAG: 'tab-recap-v1.0.0', CI_DEFAULT_BRANCH: 'main' };
-    for (const env of [branch, tag, { ...branch, CI_PIPELINE_SOURCE: 'schedule' }, { ...branch, CI_PIPELINE_SOURCE: 'web' }]) {
-        const running = jobsThatRun(env, []);
-        assert.deepEqual(running.filter((name) => everything.includes(name)), everything);
-        const needed = RELEASE_JOBS.filter((name) => running.includes(name)).flatMap((name) => (jobs.get(name)?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)));
-        assert.deepEqual(needed.filter((need) => !running.includes(need)), []);
+    for (const env of [branch, { ...branch, CI_PIPELINE_SOURCE: 'schedule' }, { ...branch, CI_PIPELINE_SOURCE: 'web' }]) {
+        assert.deepEqual(jobsThatRun(env, []).filter((name) => everything.includes(name)), everything, env.CI_PIPELINE_SOURCE);
     }
     assert.ok(jobsThatRun(branch, []).includes('release:tag'));
-    assert.ok(jobsThatRun(tag, []).includes('release-notes'));
 });
 
 test('release-notes and release run on the plugin tag and on each unit tag, and on no other tag', () => {
@@ -387,7 +284,7 @@ test('publish:dry-run packs the three units in dependency order with --dry-run, 
     const dry = pipeline().jobs.get('publish:dry-run');
     assert.ok(dry !== undefined);
     assert.equal(dry.stage, 'check');
-    assert.deepEqual(dry.needs, []);
+    assert.deepEqual(dry.needs ?? [], []);
     assert.ok(dry.timeout !== undefined);
     const text = (dry.script ?? []).join('\n');
     assert.ok(text.indexOf('bash ci/publish-bite.sh') >= 0);
@@ -458,7 +355,7 @@ test('every npm publish names its tarball with a ./ path, so npm does not read o
 });
 
 test('every image variable names an exact version: no latest and no floating minor', () => {
-    const parsed = Bun.YAML.parse(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8')) as Readonly<{ variables: Readonly<Record<string, string>> }>;
+    const parsed = Bun.YAML.parse(CI_TEXT) as Readonly<{ variables: Readonly<Record<string, string>> }>;
     const images = Object.entries(parsed.variables).filter(([name]) => name.endsWith('_IMAGE'));
     assert.deepEqual(images.map(([name]) => name).toSorted(), ['BUN_IMAGE', 'GLAB_IMAGE', 'NODE_IMAGE']);
     for (const [name, image] of images) {

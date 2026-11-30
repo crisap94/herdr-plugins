@@ -1,9 +1,9 @@
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { err, type Result } from './result.ts';
 import { isAssertion, isInlineLiteralUnion, isLibraryContext, isBuiltinObject, isNumericEnum, predicateName } from './domain-syntax.ts';
-import { categoryIn, type Finding } from './domain-findings.ts';
+import { categoryIn, describeFinding, type Finding } from './domain-findings.ts';
 import { projectOf, runGuard, runReport, settingsOf, settle, type Report } from './domain-report.ts';
 
 const PARSER_NAME = /^parse([A-Z]\w*)$/;
@@ -38,11 +38,9 @@ const report = (scan: Scan, place: Place, reason: string): void => {
     scan.findings.push({ ...place, category: categoryIn(place.file, place.category), reason });
 };
 
-const isPropertyMember = (node: ts.Node): node is ts.PropertySignature | ts.PropertyDeclaration =>
-    ts.isPropertySignature(node) || ts.isPropertyDeclaration(node);
+const isPropertyMember = (node: ts.Node): node is ts.PropertySignature | ts.PropertyDeclaration => ts.isPropertySignature(node) || ts.isPropertyDeclaration(node);
 
-const isHolder = (node: ts.Node): node is Holder =>
-    ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node) || ts.isTypeLiteralNode(node);
+const isHolder = (node: ts.Node): node is Holder => ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node) || ts.isTypeLiteralNode(node);
 
 const isNamedNode = (node: ts.Node): node is ts.NamedDeclaration =>
     [ts.isFunctionDeclaration, ts.isMethodDeclaration, ts.isClassDeclaration, ts.isInterfaceDeclaration, ts.isTypeAliasDeclaration, ts.isPropertyDeclaration, ts.isPropertySignature, ts.isMethodSignature, ts.isVariableDeclaration, ts.isTypeParameterDeclaration, ts.isGetAccessorDeclaration, ts.isSetAccessorDeclaration]
@@ -75,29 +73,18 @@ const isMarker = (scan: Scan, declaration: ts.Declaration): boolean => {
 };
 
 const isBrand = (scan: Scan, type: ts.Type): boolean =>
-    type.isIntersection() &&
-    type.types.some((member) =>
-        member.getProperties().some((property) => (property.declarations ?? []).some((declaration) => isMarker(scan, declaration))));
+    type.isIntersection() && type.types.some((member) => member.getProperties().some((property) => (property.declarations ?? []).some((declaration) => isMarker(scan, declaration))));
 
 const isPrimitive = (type: ts.Type): boolean => (type.flags & PRIMITIVE) !== 0;
 
-const isBareType = (type: ts.Type): boolean =>
-    isPrimitive(type) ||
-    isBuiltinObject(type) ||
-    (type.isIntersection() && type.types.some(isPrimitive));
+const isBareType = (type: ts.Type): boolean => isPrimitive(type) || isBuiltinObject(type) || (type.isIntersection() && type.types.some(isPrimitive));
 
-const isReference = (type: ts.Type): type is ts.TypeReference => {
-    const flags = 'objectFlags' in type && typeof type.objectFlags === 'number' ? type.objectFlags : 0;
-    return (flags & ts.ObjectFlags.Reference) !== 0;
-};
+const isReference = (type: ts.Type): type is ts.TypeReference =>
+    'objectFlags' in type && typeof type.objectFlags === 'number' && (type.objectFlags & ts.ObjectFlags.Reference) !== 0;
 
-const argumentsOf = (scan: Scan, type: ts.Type): readonly ts.Type[] => [
-    ...(type.aliasTypeArguments ?? []),
-    ...(isReference(type) ? scan.checker.getTypeArguments(type) : []),
-];
+const argumentsOf = (scan: Scan, type: ts.Type): readonly ts.Type[] => [...(type.aliasTypeArguments ?? []), ...(isReference(type) ? scan.checker.getTypeArguments(type) : [])];
 
-const isLiteralType = (type: ts.Type): boolean =>
-    ((type.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral)) !== 0;
+const isLiteralType = (type: ts.Type): boolean => ((type.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral)) !== 0;
 
 const enqueue = (scan: Scan, type: ts.Type): void => {
     (type.getSymbol()?.declarations ?? []).forEach((declaration) => {
@@ -162,13 +149,10 @@ const namesOf = (statement: ts.Statement): readonly string[] => {
     return [];
 };
 
-const declaresName = (file: ts.SourceFile, name: string): boolean =>
-    file.statements.some((statement) => namesOf(statement).includes(name));
+const declaresName = (file: ts.SourceFile, name: string): boolean => file.statements.some((statement) => namesOf(statement).includes(name));
 
-const isExported = (node: ts.SignatureDeclaration): boolean => {
-    const declaration = ts.isVariableDeclaration(node.parent) ? node.parent : node;
-    return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
-};
+const isExported = (node: ts.SignatureDeclaration): boolean =>
+    (ts.getCombinedModifierFlags(ts.isVariableDeclaration(node.parent) ? node.parent : node) & ts.ModifierFlags.Export) !== 0;
 
 const allowsUnknown = (node: ts.SignatureDeclaration): boolean => {
     const file = node.getSourceFile();
@@ -272,10 +256,22 @@ const check = (configPath: string): Result<Report, string> => {
     return settle(root, settings.value, scan.findings);
 };
 
+const batch = (projects: readonly string[]): number => {
+    projects.forEach((project) => {
+        const result = check(project);
+        const lines = result.kind === 'err' ? [result.error] : [...result.value.findings.map(describeFinding), ...result.value.stale];
+        console.log([`== ${basename(dirname(project))} ${result.kind === 'err' ? 3 : Math.min(lines.length, 1)}`, ...lines].join('\n'));
+    });
+    return 0;
+};
+
 const main = (args: readonly string[]): number => {
     const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
     if (args.includes('--guard')) {
         return runGuard(root, args);
+    }
+    if (args.includes('--batch')) {
+        return batch(args.slice(args.indexOf('--batch') + 1).map((folder) => join(resolve(folder), 'tsconfig.json')));
     }
     const project = projectOf(args, join(root, 'tsconfig.json'));
     const result = project.kind === 'err' ? project : check(project.value);

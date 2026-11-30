@@ -32,7 +32,7 @@ fi
 if [ -z "$dry" ]; then
     git fetch --quiet --tags origin main
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
-        || { echo "prepare-release: 1 — main has moved since this pipeline started; run it again on the new tip" >&2; exit 1; }
+        || { echo "prepare-release: skipped — main has moved since this pipeline started; the pipeline on the new tip prepares the release"; exit 0; }
 fi
 
 next_release() { if [ -n "${NEXT_RELEASE:-}" ]; then "$NEXT_RELEASE" "$@"; else bun ci/next-release.ts "$@"; fi; }
@@ -62,8 +62,8 @@ else
 fi
 [ -n "$manifest" ] || { echo "prepare-release: 3 — NOT COVERED: no version in $dir" >&2; exit 3; }
 if [ "$manifest" != "${previous#"$plugin"-v}" ]; then
-    echo "prepare-release: 1 — the manifest says $manifest but the previous tag is $previous: a release is already prepared and untagged; let release:tag tag it (or tag it by hand) before preparing another" >&2
-    exit 1
+    echo "prepare-release: skipped — the manifest says $manifest but the previous tag is $previous: a release is already prepared and untagged; let release:tag tag it (or tag it by hand) before preparing another"
+    exit 0
 fi
 
 section="$(mktemp)"
