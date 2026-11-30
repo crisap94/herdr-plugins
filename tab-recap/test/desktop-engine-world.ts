@@ -48,11 +48,12 @@ export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World>
     const root = mkdtempSync(join(tmpdir(), 'desktop-engine-'));
     process.env['TAB_RECAP_STATE'] = root;
     delete process.env['TAB_RECAP_API'];
+    delete process.env['TAB_RECAP_GUI_DIR'];
     const opened = openStoreAt(join(root, 'tab-recap.db') as FsPath);
     if (opened.kind !== 'ready') { throw new Error('store'); }
     const frontend = desktopFrontend(core);
     const wrapped = frontend.wrap(opened, () => undefined, () => Promise.resolve());
-    const path = join(root, 'gui', 'api.json');
+    const path = join(root, 'desktop', 'gui', 'api.json');
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));
     return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, close: (): void => { wrapped.close(); } };

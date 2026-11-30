@@ -81,7 +81,7 @@ const options = (root: string, overrides: Partial<EnsureOptions>): EnsureOptions
 });
 
 const desktop = (state: string, ...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
-    const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...env, TAB_RECAP_STATE: state }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...env, TAB_RECAP_STATE: join(state, 'desktop') }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });

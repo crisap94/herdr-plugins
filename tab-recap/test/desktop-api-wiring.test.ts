@@ -48,8 +48,9 @@ test('the desktop frontend starts the API with the store and stops it before the
     const { root, store } = stateStore();
     process.env['TAB_RECAP_STATE'] = root;
     delete process.env['TAB_RECAP_API'];
+    delete process.env['TAB_RECAP_GUI_DIR'];
     const wrapped = desktopFrontend(DEAD_SOCKET).wrap(store, () => undefined, () => Promise.resolve());
-    const path = join(root, 'gui', 'api.json');
+    const path = join(root, 'desktop', 'gui', 'api.json');
     assert.ok(await appears(path));
     const found = JSON.parse(readFileSync(path, 'utf8'));
     const reply = await fetch(`http://127.0.0.1:${found.port}/v1/health`, { headers: { authorization: `Bearer ${found.token}` } });
@@ -65,9 +66,10 @@ test('TAB_RECAP_API=off starts nothing', async () => {
     const { root, store } = stateStore();
     process.env['TAB_RECAP_STATE'] = root;
     process.env['TAB_RECAP_API'] = 'off';
+    delete process.env['TAB_RECAP_GUI_DIR'];
     const wrapped = desktopFrontend(DEAD_SOCKET).wrap(store, () => undefined, () => Promise.resolve());
     await sleep(300);
-    assert.equal(existsSync(join(root, 'gui', 'api.json')), false);
+    assert.equal(existsSync(join(root, 'desktop', 'gui', 'api.json')), false);
     wrapped.close();
     delete process.env['TAB_RECAP_API'];
 });

@@ -103,7 +103,7 @@ function hook(socket: string, body: Readonly<Record<string, unknown>>): Promise<
 
 function desktopCommand(env: Readonly<Record<string, string>>, ...args: readonly string[]): Promise<number | null> {
     return new Promise((resolve) => {
-        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env, stdio: ['ignore', 'ignore', 'ignore'] });
+        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...env, TAB_RECAP_STATE: join(env['TAB_RECAP_STATE'] ?? '', 'desktop') }, stdio: ['ignore', 'ignore', 'ignore'] });
         child.on('close', resolve);
     });
 }

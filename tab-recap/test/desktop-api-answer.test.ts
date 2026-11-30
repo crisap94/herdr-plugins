@@ -19,7 +19,7 @@ interface Index {
     readonly tabs: readonly { readonly tab: string; readonly needs: number }[];
 }
 
-const published = (world: World): Index => JSON.parse(readFileSync(join(world.root, 'gui', 'index.json'), 'utf8'));
+const published = (world: World): Index => JSON.parse(readFileSync(join(world.root, 'desktop', 'gui', 'index.json'), 'utf8'));
 
 const documentOf = async (world: World): Promise<Doc> => (await api(world, 'GET', `/v1/tabs/${encodeURIComponent(TAB)}`)).body as Doc;
 

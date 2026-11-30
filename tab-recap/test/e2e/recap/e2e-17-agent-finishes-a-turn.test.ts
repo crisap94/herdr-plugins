@@ -114,7 +114,7 @@ describe('the desktop frontend publishes the tabs the daemon recapped', () => {
     let gui = '';
     let wrapped: Store;
     const logged: string[] = [];
-    const saved = { home: process.env['HOME'], state: process.env['TAB_RECAP_STATE'] };
+    const saved = { home: process.env['HOME'], state: process.env['TAB_RECAP_STATE'], gui: process.env['TAB_RECAP_GUI_DIR'] };
 
     const seed = (tab: string, pane: string, lanes: readonly Record<string, unknown>[], ops: readonly Operation[]): void => {
         recordOps(wrapped, { scope: tabId(tab), at: instant(10_000), cause: 'turn-ended', backend: textOf('custom'), language: textOf('en'), costUsd: usdOf(0), error: null, sessions: [cursor(pane)], tasks: [{ id: textOf('t1'), name: textOf('Cart'), sessions: [paneIdOf(pane)] }], ops: [{ task: textOf('t1'), ops }] });
@@ -133,7 +133,8 @@ describe('the desktop frontend publishes the tabs the daemon recapped', () => {
         root = mkdtempSync(join(tmpdir(), 'tab-recap-gui-e2e-'));
         process.env['HOME'] = join(root, 'home');
         process.env['TAB_RECAP_STATE'] = root;
-        gui = join(root, 'gui');
+        delete process.env['TAB_RECAP_GUI_DIR'];
+        gui = join(root, 'desktop', 'gui');
         const opened = openStoreAt(join(root, 'tab-recap.db') as FsPath);
         if (opened.kind !== 'ready') { throw new Error('a fresh state opens a store'); }
         const unreadable = new Locked(opened.records, () => undefined);
@@ -142,7 +143,7 @@ describe('the desktop frontend publishes the tabs the daemon recapped', () => {
 
     after(() => {
         wrapped.close();
-        for (const [name, value] of [['HOME', saved.home], ['TAB_RECAP_STATE', saved.state]] as const) {
+        for (const [name, value] of [['HOME', saved.home], ['TAB_RECAP_STATE', saved.state], ['TAB_RECAP_GUI_DIR', saved.gui]] as const) {
             if (value === undefined) { delete process.env[name]; } else { process.env[name] = value; }
         }
         rmSync(root, { recursive: true, force: true });
