@@ -133,7 +133,7 @@ function wire(root: Directory, router: HostRouter, store: Store, storeHost: Reca
     const informerFor = hostInformerOf({
         shared: { recaps, transcripts, webs, contexts, events, sharing: (): Sharing => (herdrEventsPresence() === 'present' ? 'on' : 'off') },
         clock, hooks: { onStatus: parseStatusPush.bind(undefined, turns), onPaneTokens: routePaneTokens(worktrees, answers, exchange), sessionIdentity: sessionOfForKind },
-        beat: (current: () => Board) => onBeatOf((): void => { worktrees.registry.beat(router.current); }, recaps, current, loadSettings().pacing), autocompact: () => shared.autocompact,
+        beat: (current: () => Board) => onBeatOf((): void => { worktrees.registry.beat(router.current); }, recaps, current, loadSettings().pacing), autocompact: () => shared.autocompact, reported: (pane, seenBy): void => { router.sawPane(pane, seenBy); },
     }, log);
     const informer = router.board;
     const recent = new LaneRecent(transcripts, session);

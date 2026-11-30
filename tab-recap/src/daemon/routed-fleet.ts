@@ -34,6 +34,7 @@ export interface Routes {
     fallback(): Hosted | null;
     harnessHost(): Fleet | null;
     soleFleet(): Fleet | null;
+    standby(): Fleet | null;
     notify(title: Text, body: Text): Promise<Notice>;
 }
 
@@ -100,8 +101,8 @@ export class RoutedFleet implements Fleet {
 
     private fleets(): readonly Fleet[] {
         const running = this.router.running().map((each) => each.live.fleet);
-        const sole = this.router.soleFleet();
-        return running.length > 0 || sole === null ? running : [sole];
+        const standby = this.router.standby();
+        return running.length > 0 || standby === null ? running : [standby];
     }
 
     private tabFleet(tab: ScopeId): Fleet | null {
@@ -169,7 +170,7 @@ export class RoutedFleet implements Fleet {
     }
 
     reportWorkspace(workspace: WorkspaceId, tokens: WorkspaceTokenMap, ttlMs: Milliseconds): Promise<Done> {
-        return (this.router.fallback()?.live.fleet ?? this.router.soleFleet())?.reportWorkspace(workspace, tokens, ttlMs) ?? Promise.resolve(unreachable(NO_RUNNING_HOST));
+        return this.router.standby()?.reportWorkspace(workspace, tokens, ttlMs) ?? Promise.resolve(unreachable(NO_RUNNING_HOST));
     }
 
     async workspaces(): Promise<WorkspaceList> {

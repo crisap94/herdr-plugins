@@ -6,6 +6,7 @@ import { LaneDispatch } from '#src/recap/application/dispatch.ts';
 import type { Sharing } from '#src/recap/application/dispatch.ts';
 import { Informer, type Blindness, type InformerHooks } from '#src/recap/application/informer.ts';
 import type { Intent } from '#src/recap/domain/intent.ts';
+import type { SessionKey } from '#src/recap/domain/ids.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import { duration, textOf, type Clock } from '@stateforge-labs/session-ledger';
 import { boundedBy } from './bounded.ts';
@@ -66,6 +67,7 @@ export interface HostInformerParts {
     readonly hooks: HostHooks;
     readonly beat: (board: () => Board) => () => void;
     readonly autocompact: () => SafePointWatch | null;
+    readonly reported: (pane: SessionKey, fleet: Fleet) => void;
 }
 
 export function hostInformerOf(parts: HostInformerParts, log: (line: Text) => void): (fleet: Fleet, store: Store) => Informer {
@@ -74,6 +76,7 @@ export function hostInformerOf(parts: HostInformerParts, log: (line: Text) => vo
         const dispatch = dispatchFor(box, { ...parts.shared, fleet, store }, log);
         const informer = new Informer(fleet, parts.clock, loadSettings().policy, {
             ...parts.hooks,
+            onPaneTokens: (pane, tokens): void => { parts.reported(pane, fleet); parts.hooks.onPaneTokens?.(pane, tokens); },
             onIntents: async (intents: readonly Intent[]): Promise<void> => {
                 for (const intent of intents) {
                     if (await boundedBy(dispatch.send(intent), duration(INTENT_MS)) === 'timeout') {
