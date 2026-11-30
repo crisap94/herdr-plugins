@@ -39,9 +39,9 @@ const tabIdOf = (row: string): string => {
     return Array.isArray(found) ? String(found[1]) : '';
 };
 
-const addedTabs = (before: Dump, after: Dump, table: string): readonly string[] => {
-    const had = new Set(before.tables[table] ?? []);
-    return (after.tables[table] ?? []).filter((row) => !had.has(row)).map(tabIdOf);
+const addedTabs = (was: Dump, now: Dump, table: string): readonly string[] => {
+    const had = new Set(was.tables[table] ?? []);
+    return (now.tables[table] ?? []).filter((row) => !had.has(row)).map(tabIdOf);
 };
 
 const environOf = (pid: number): readonly string[] => readText(`/proc/${pid}/environ`).split('\0');
