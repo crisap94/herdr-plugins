@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 node="${CI_NODE_INDEX:-1}"
 total="${CI_NODE_TOTAL:-1}"
