@@ -10,7 +10,7 @@ import { DESKTOP_ONE, DESKTOP_TWO, storeAt } from '#test/unify/prompt-world.ts';
 import { missingRows, type Dump } from '#test/unify/store-dump.ts';
 import { ensureDaemon, type EnsureOptions } from '../../../bin/ensure-daemon.ts';
 import {
-    OLD_OPEN, PLUGIN, REWRITTEN, SESSION, WITHIN, alive, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
+    OLD_OPEN, PLUGIN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, alive, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
 } from '../support/switch-world.ts';
 
 const LAUNCHER = join(PLUGIN, 'src', 'daemon', 'launch.mjs');
@@ -127,6 +127,22 @@ describe('the switch to one daemon', () => {
         const socket = join(at.root, 'hooks', 'hooks.sock');
         assert.equal(await hook(socket, { session_id: SESSION, hook_event_name: 'Stop', cwd: '/work' }), 200);
         await until(() => statSync(join(at.desktop, 'gui', 'index.json')).mtimeMs > was || readdirSync(join(at.desktop, 'gui')).some((name) => name.startsWith(DESKTOP_ONE) && statSync(join(at.desktop, 'gui', name)).mtimeMs > was), 'the GUI published after a desktop turn', () => at.log());
+    });
+
+    test("the plugin's start opens the column again while the GUI keeps serving", { timeout: 60_000 }, async () => {
+        at.columns.show(TERMINAL_TAB);
+        const opens = at.columns.requests('plugin.pane.open').length;
+        const ran = await at.columns.world.command('start');
+        assert.equal(ran.code, 0, ran.stderr);
+        await until(() => liveState(at.root, 'terminal') === 'connected', 'the terminal host is back', () => at.log());
+        await until(() => at.columns.requests('plugin.pane.open').length > opens, 'the column opened again', () => at.log());
+        const reopened = at.columns.requests('plugin.pane.open').slice(opens).map((each) => JSON.stringify(each.params));
+        assert.ok(reopened.some((params) => params.includes('"TAB_RECAP_TAB":"w1:t1"')), reopened.join('\n'));
+        assert.equal(lockPid(at.root), daemon);
+        assert.equal(liveState(at.root, 'desktop'), 'connected');
+        const again = await at.columns.world.command('stop');
+        assert.equal(again.code, 0, again.stderr);
+        await until(() => liveState(at.root, 'terminal') === 'off', 'the terminal host is off again', () => at.log());
     });
 
     test('both switches off makes the daemon exit', { timeout: 60_000 }, async () => {
