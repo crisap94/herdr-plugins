@@ -1,0 +1,224 @@
+import { textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
+import type { Store } from '#src/adapters/db/database.ts';
+import { fleetFor, serveDesktop, sessionThrough } from '#src/adapters/desktop/frontend.ts';
+import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
+import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
+import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
+import { readPaneSession } from '#src/adapters/herdr/snapshot-reading.ts';
+import type { Fleet } from '#src/ports/fleet.ts';
+import type { FlushTab } from '#src/ports/frontend.ts';
+import type { RecapHost, RecapHostLive, RecapHostName } from '#src/ports/recap-host.ts';
+import type { Informer } from '#src/recap/application/informer.ts';
+import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
+import type { SessionId, SessionKey } from '#src/recap/domain/ids.ts';
+import type { Presence } from '#src/recap/domain/presence.ts';
+import { guiFrontend } from './config.ts';
+import { HostRouter } from './host-router.ts';
+import { DesktopGate, hostView, ownedStore, ownerForOf, sharedStore } from './owned-store.ts';
+import { bootObservations } from './restored-lanes.ts';
+import { shutDownWithin } from './shutdown.ts';
+import type { Line } from './slots.ts';
+
+export type HostLog = (line: Text | NonEmptyText | Line) => void;
+
+export const storeHostOf = (names: readonly RecapHostName[]): RecapHostName => (guiFrontend() === 'present' && !names.includes('terminal') ? 'desktop' : 'terminal');
+
+export type InformerFor = (fleet: Fleet, view: Store) => Informer;
+
+interface Side<F extends Fleet> {
+    fresh(): F;
+    session(fleet: F, pane: SessionKey): Promise<SessionId | null | Unknown>;
+    serve(fleet: F): () => Promise<void>;
+}
+
+interface Running<F extends Fleet> {
+    readonly fleet: F;
+    readonly informer: Informer;
+    readonly close: () => Promise<void>;
+}
+
+class LiveHost<F extends Fleet> implements RecapHost {
+    readonly name: RecapHostName;
+    readonly view: Store;
+    readonly session: CurrentSession;
+    private readonly side: Side<F>;
+    private readonly informerFor: InformerFor;
+    private readonly log: HostLog;
+    private current: F;
+    private used: Presence = 'absent';
+    private running: Running<F> | null = null;
+    private halted: Presence = 'absent';
+    private loop: Promise<void> = Promise.resolve();
+
+    constructor(name: RecapHostName, view: Store, side: Side<F>, wiring: HostWiring) {
+        this.name = name;
+        this.view = view;
+        this.side = side;
+        this.informerFor = wiring.informerFor;
+        this.log = wiring.log;
+        this.current = side.fresh();
+        this.session = (pane): Promise<SessionId | null | Unknown> => this.side.session(this.running?.fleet ?? this.current, pane);
+    }
+
+    fleet(): Fleet {
+        return this.running?.fleet ?? this.current;
+    }
+
+    live(): RecapHostLive | null {
+        return this.running === null ? null : { fleet: this.running.fleet, informer: this.running.informer };
+    }
+
+    stopping(): Promise<void> {
+        return this.loop;
+    }
+
+    async start(): Promise<void> {
+        if (this.running !== null) {
+            return;
+        }
+        if (this.used === 'present') {
+            this.current = this.side.fresh();
+        }
+        this.used = 'present';
+        const fleet = this.current;
+        const close = this.side.serve(fleet);
+        const informer = this.informerFor(fleet, this.view);
+        this.running = { fleet, informer, close };
+        bootObservations(this.view.visibility.readHidden(), this.view.views, this.log).forEach((observation) => { informer.push(observation); });
+        await informer.enterSubscription();
+        this.loop = informer.run();
+    }
+
+    async halt(): Promise<void> {
+        const running = this.running;
+        if (running === null || this.halted === 'present') {
+            return;
+        }
+        this.halted = 'present';
+        await shutDownWithin(running.fleet, running.informer, this.log);
+    }
+
+    async release(): Promise<void> {
+        const running = this.running;
+        if (running === null) {
+            return;
+        }
+        this.running = null;
+        this.halted = 'absent';
+        await running.close();
+    }
+
+    async stop(): Promise<void> {
+        await this.halt();
+        await this.release();
+    }
+}
+
+export interface DesktopEndpoint {
+    readonly path?: SocketPath;
+    readonly claudeHome?: Directory | null;
+}
+
+export interface HostWiring {
+    readonly root: Directory;
+    readonly informerFor: InformerFor;
+    readonly log: HostLog;
+    readonly flush: FlushTab;
+    readonly desktop: DesktopEndpoint;
+}
+
+interface HostStage {
+    readonly opened: Store;
+    readonly owned: Store;
+    readonly shared: Store;
+    readonly gate: DesktopGate;
+}
+
+function terminalSide(root: Directory): Side<HerdrFleetPorts> {
+    return {
+        fresh: (): HerdrFleetPorts => new HerdrFleetPorts(textOf(root)),
+        session: (_fleet, pane): Promise<SessionId | null | Unknown> => readPaneSession(pane),
+        serve: (): (() => Promise<void>) => (): Promise<void> => Promise.resolve(),
+    };
+}
+
+function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
+    return {
+        fresh: (): HcCoreFleet => fleetFor(wiring.desktop.path, wiring.desktop.claudeHome),
+        session: (fleet, pane): Promise<SessionId | null | Unknown> => sessionThrough(fleet)(pane),
+        serve: (fleet): (() => Promise<void>) => {
+            stage.gate.serve(serveDesktop(stage.owned, fleet, wiring.log, wiring.flush, (tab) => stage.gate.owns(tab)));
+            return async (): Promise<void> => {
+                stage.gate.close();
+                await fleet.shutdown();
+            };
+        },
+    };
+}
+
+export function hostFor(name: RecapHostName, stage: HostStage, wiring: HostWiring): RecapHost {
+    const view = hostView(stage.shared, stage.opened, name);
+    return name === 'terminal' ? new LiveHost(name, view, terminalSide(wiring.root), wiring) : new LiveHost(name, view, desktopSide(stage, wiring), wiring);
+}
+
+export class Hosts {
+    readonly router: HostRouter;
+    private readonly hosts: readonly RecapHost[];
+
+    constructor(router: HostRouter, hosts: readonly RecapHost[]) {
+        this.router = router;
+        this.hosts = hosts;
+        router.attach(hosts);
+    }
+
+    names(): readonly RecapHostName[] {
+        return this.hosts.map((host) => host.name);
+    }
+
+    async start(name?: RecapHostName): Promise<void> {
+        const starting = this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.start());
+        this.router.release();
+        await Promise.all(starting);
+    }
+
+    async stop(name?: RecapHostName): Promise<void> {
+        await Promise.all(this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.stop()));
+    }
+
+    async halt(): Promise<void> {
+        await Promise.all(this.hosts.map((host) => host.halt()));
+    }
+
+    async release(): Promise<void> {
+        await Promise.all(this.hosts.map((host) => host.release()));
+    }
+
+    async stopped(): Promise<void> {
+        await Promise.all(this.hosts.map((host) => host.stopping()));
+    }
+}
+
+export interface HostSetup {
+    readonly names: readonly RecapHostName[];
+    readonly storeHost: RecapHostName;
+}
+
+export interface Staged {
+    readonly router: HostRouter;
+    readonly owned: Store;
+    readonly shared: Store;
+    hosts(wiring: HostWiring): Hosts;
+}
+
+export function stageHosts(opened: Store, setup: HostSetup): Staged {
+    opened.tabHosts.claimUnowned(setup.storeHost);
+    const router = new HostRouter();
+    const owned = ownedStore(opened, ownerForOf(opened.tabHosts, router, setup.storeHost));
+    const gate = new DesktopGate(opened.tabHosts);
+    const shared = sharedStore({ owned, opened, gate, terminal: setup.names.includes('terminal') ? 'present' : 'absent' });
+    const stage: HostStage = { opened, owned, shared, gate };
+    return {
+        router, owned, shared,
+        hosts: (wiring): Hosts => new Hosts(router, setup.names.map((name) => hostFor(name, stage, wiring))),
+    };
+}
