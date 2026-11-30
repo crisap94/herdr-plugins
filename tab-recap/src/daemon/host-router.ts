@@ -59,11 +59,17 @@ export function unionOf(boards: readonly Board[]): Board {
     };
 }
 
+interface Waiting {
+    readonly host: RecapHostName | null;
+    readonly observation: Observation;
+}
+
 export class HostRouter implements NotifierPort, Routes {
     readonly fleet: Fleet;
     readonly board: Informer;
     readonly session: CurrentSession;
     private hosts: readonly RecapHost[] = [];
+    private waiting: readonly Waiting[] = [];
 
     constructor() {
         this.fleet = new RoutedFleet(this);
@@ -136,7 +142,25 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     push(observation: Observation): void {
-        (this.routeOf(observation) ?? this.fallback())?.live.informer.push(observation);
+        this.deliver(this.routeOf(observation) ?? this.fallback(), null, observation);
+    }
+
+    pushTo(name: RecapHostName, observation: Observation): void {
+        this.deliver(this.named(name), name, observation);
+    }
+
+    private deliver(target: Hosted | null, name: RecapHostName | null, observation: Observation): void {
+        if (target !== null) {
+            target.live.informer.push(observation);
+        } else if (this.hosts.some((host) => name === null || host.name === name)) {
+            this.waiting = [...this.waiting, { host: name, observation }];
+        }
+    }
+
+    release(): void {
+        const held = this.waiting;
+        this.waiting = [];
+        held.forEach((each) => { if (each.host === null) { this.push(each.observation); } else { this.pushTo(each.host, each.observation); } });
     }
 
     private routeOf(observation: Observation): Hosted | null {

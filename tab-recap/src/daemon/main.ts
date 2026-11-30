@@ -158,17 +158,13 @@ function wire(root: Directory, router: HostRouter, store: Store, storeHost: Reca
 
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
-function requestedBy(router: HostRouter, owner: RecapHostName | null, storeHost: RecapHostName): Informer | null {
-    return router.informerOf(owner ?? storeHost);
-}
-
 function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'router' | 'storeHost' | 'compaction' | 'engine' | 'laneTokens' | 'answers' | 'events' | 'handoffs'>): void {
     const { store, router, storeHost, compaction, engine, laneTokens, answers, events, handoffs } = wired;
     pidfile.beat();
     laneTokens.tick();
     answers.tick();
     events.tick();
-    store.requests.takeRequests().forEach((tab) => { requestedBy(router, store.tabHosts.ownerOf(tab), storeHost)?.push({ kind: 'requested', tab }); });
+    store.requests.takeRequests().forEach((tab) => { router.pushTo(store.tabHosts.ownerOf(tab) ?? storeHost, { kind: 'requested', tab }); });
     for (const asked of store.requests.takeCompactions()) {
         void failureLog(log, textOf(`compaction ${asked.tab}`), compaction.run(asked));
     }
@@ -177,7 +173,7 @@ function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'router' | 'storeHo
         void failureLog(log, textOf(`curator ${tab}`), curated(engine, tab, log));
     }
     for (const asked of store.requests.takeVisibility()) {
-        router.informerOf('terminal')?.push({ kind: 'visibility', target: asked.target === 'all' ? 'all' : { tab: must(parseTabId(asked.target)) }, hidden: asked.visibility === 'toggle' ? 'toggle' : asked.visibility === 'hidden' });
+        router.pushTo('terminal', { kind: 'visibility', target: asked.target === 'all' ? 'all' : { tab: must(parseTabId(asked.target)) }, hidden: asked.visibility === 'toggle' ? 'toggle' : asked.visibility === 'hidden' });
     }
 }
 

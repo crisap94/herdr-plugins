@@ -12,12 +12,16 @@ import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
 import { must, parseCount, parseDirectory } from '@stateforge-labs/session-ledger';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { SystemClock } from '#src/adapters/os/system-clock.ts';
-import { stageHosts, type Hosts } from '#src/daemon/hosts.ts';
-import type { HostRouter } from '#src/daemon/host-router.ts';
+import { Hosts, stageHosts } from '#src/daemon/hosts.ts';
+import { HostRouter } from '#src/daemon/host-router.ts';
+import type { Fleet } from '#src/ports/fleet.ts';
+import type { RecapHost, RecapHostLive, RecapHostName } from '#src/ports/recap-host.ts';
+import { emptyBoard } from '#src/recap/domain/board.ts';
+import type { Observation } from '#src/recap/domain/fold.ts';
 import { Informer, type InformerHooks } from '#src/recap/application/informer.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
-import { paneId } from '#test/support/ids.ts';
+import { paneId, tabId } from '#test/support/ids.ts';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 import { daemonWorld, type Child, type DaemonWorld } from '../support/daemon-world.ts';
 import { columnsWorld, paneOpened, snapshotOf, type ColumnsWorld, type TabSpec } from '../support/columns-world.ts';
@@ -395,5 +399,84 @@ describe('in-process recap hosts', () => {
         await hosts.start('desktop');
         await until(() => coreSubscribes() > subscribed, 'the desktop host subscribed again');
         await until(() => router.hostOfPane(paneId(DESK_PANE)) !== null, 'the desktop board holds its pane again');
+    });
+});
+
+class BootingHost implements RecapHost {
+    readonly name: RecapHostName;
+    readonly seen: Observation[] = [];
+    private running: RecapHostLive | null = null;
+
+    constructor(name: RecapHostName) {
+        this.name = name;
+    }
+
+    readonly session = (): Promise<null> => Promise.resolve(null);
+
+    fleet(): Fleet {
+        return {} as Fleet;
+    }
+
+    live(): RecapHostLive | null {
+        return this.running;
+    }
+
+    start(): Promise<void> {
+        const informer = { current: emptyBoard(), push: (observation: Observation): void => { this.seen.push(observation); } } as unknown as Informer;
+        this.running = { fleet: {} as Fleet, informer };
+        return Promise.resolve();
+    }
+
+    stop(): Promise<void> {
+        this.running = null;
+        return Promise.resolve();
+    }
+
+    stopping(): Promise<void> {
+        return Promise.resolve();
+    }
+}
+
+describe('requests that arrive before a recap host has started', () => {
+    test('a refresh, a visibility change and a slot observation reach the host once it starts', async () => {
+        const router = new HostRouter();
+        const terminal = new BootingHost('terminal');
+        const desktop = new BootingHost('desktop');
+        const hosts = new Hosts(router, [terminal, desktop]);
+        const refresh: Observation = { kind: 'requested', tab: tabId('w1:t1') };
+        const deskRefresh: Observation = { kind: 'requested', tab: tabId(DESK) };
+        const hide: Observation = { kind: 'visibility', target: 'all', hidden: 'toggle' };
+        const observed: Observation = { kind: 'requested', tab: tabId('w1:t2') };
+        router.pushTo('terminal', refresh);
+        router.pushTo('desktop', deskRefresh);
+        router.pushTo('terminal', hide);
+        router.push(observed);
+        assert.deepEqual([terminal.seen, desktop.seen], [[], []]);
+        await hosts.start();
+        assert.deepEqual(terminal.seen, [refresh, hide, observed]);
+        assert.deepEqual(desktop.seen, [deskRefresh]);
+    });
+
+    test('a host that is stopped gets what arrived meanwhile when it starts again, the other host gets nothing twice', async () => {
+        const router = new HostRouter();
+        const terminal = new BootingHost('terminal');
+        const desktop = new BootingHost('desktop');
+        const hosts = new Hosts(router, [terminal, desktop]);
+        await hosts.start();
+        await hosts.stop('desktop');
+        const deskRefresh: Observation = { kind: 'requested', tab: tabId(DESK) };
+        router.pushTo('desktop', deskRefresh);
+        await hosts.start('desktop');
+        assert.deepEqual(desktop.seen, [deskRefresh]);
+        assert.deepEqual(terminal.seen, []);
+    });
+
+    test('a request for a host this daemon does not follow is not kept', async () => {
+        const router = new HostRouter();
+        const desktop = new BootingHost('desktop');
+        const hosts = new Hosts(router, [desktop]);
+        router.pushTo('terminal', { kind: 'visibility', target: 'all', hidden: 'toggle' });
+        await hosts.start();
+        assert.deepEqual(desktop.seen, []);
     });
 });

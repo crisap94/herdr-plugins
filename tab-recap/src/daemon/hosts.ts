@@ -161,7 +161,9 @@ export class Hosts {
     }
 
     async start(name?: RecapHostName): Promise<void> {
-        await Promise.all(this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.start()));
+        const starting = this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.start());
+        this.router.release();
+        await Promise.all(starting);
     }
 
     async stop(name?: RecapHostName): Promise<void> {
