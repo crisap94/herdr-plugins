@@ -1,38 +1,19 @@
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { messagesOf, stateDirectory } from '#src/daemon/config.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { duration } from '@stateforge-labs/session-ledger';
-import { must } from '@stateforge-labs/session-ledger';
-import { parseText } from '@stateforge-labs/session-ledger';
+import { ensureDaemon, exitCodeOf } from './ensure-daemon.ts';
 
 const OK = 0;
-const WEDGED_MS = duration(180_000);
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const LAUNCHER = join(root, 'src', 'daemon', 'launch-desktop.mjs');
 
-export function startDesktopDaemon(): number {
-    const pidfile = new Pidfile(fsPathOf(stateDirectory()));
-    const t = messagesOf().cli;
-    let running = pidfile.alive();
-    if (running !== null && pidfile.wedged(WEDGED_MS) === 'wedged') {
-        process.kill(running, 'SIGKILL');
-        pidfile.release(running);
-        running = null;
-    }
-    if (running !== null) {
-        console.log(`tab-recap: ${t.daemonRunning(running)}`);
-        return OK;
-    }
-    mkdirSync(stateDirectory(), { recursive: true });
-    const out = openSync(pidfile.logPath, 'a');
-    const child = spawn(process.execPath, [LAUNCHER], { cwd: root, detached: true, stdio: ['ignore', out, out], env: { ...process.env, TAB_RECAP_STATE: stateDirectory() } });
-    child.unref();
-    console.log(`tab-recap: ${t.daemonStarted(must(parseText(String(child.pid ?? '?'))), must(parseText(pidfile.logPath)))}`);
-    return OK;
+export async function startDesktopDaemon(): Promise<number> {
+    return exitCodeOf(await ensureDaemon({
+        root: stateDirectory(), launcher: LAUNCHER, mode: 'keep', env: process.env,
+        markerRoots: [], wedged: 'quiet', makeRoot: true, markers: 'skip',
+    }));
 }
 
 export function stopDesktopDaemon(): number {
@@ -48,12 +29,12 @@ export function stopDesktopDaemon(): number {
     return OK;
 }
 
-export function ensureDesktopDaemon(): number {
+export function ensureDesktopDaemon(): number | Promise<number> {
     const pidfile = new Pidfile(fsPathOf(stateDirectory()));
     return pidfile.disabled === 'disabled' || pidfile.alive() !== null ? OK : startDesktopDaemon();
 }
 
-export function enableDesktopDaemon(): number {
+export function enableDesktopDaemon(): number | Promise<number> {
     new Pidfile(fsPathOf(stateDirectory())).disabled = 'enabled';
     return startDesktopDaemon();
 }

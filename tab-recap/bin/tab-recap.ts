@@ -1,6 +1,4 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { spawn } from 'node:child_process';
-import { openSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
@@ -23,7 +21,8 @@ import { handoffCommand, productionWiring } from './handoff.ts';
 import { parseArguments } from './arguments.ts';
 import { evalCommand } from './eval.ts';
 import { setValues } from './set-backend.ts';
-import { markStopping, stillStopping } from './stop-marker.ts';
+import { ensureDaemon, exitCodeOf } from './ensure-daemon.ts';
+import { markStopping } from './stop-marker.ts';
 import { modelSuffix, statusCommand } from './commands/status.ts';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
@@ -40,25 +39,10 @@ const pidfile = new Pidfile(fsPathOf(stateDirectory()));
 const WEDGED_MS = duration(180_000);
 
 async function launch(): Promise<number> {
-    if (await stillStopping(stateDirectory())) { console.error(`tab-recap: 1 — ${m().cli.daemonStillStopping}`); return FAILED; }
-    let running = pidfile.alive();
-    if (running !== null && pidfile.wedged(WEDGED_MS) === 'wedged') {
-        console.log(`tab-recap: ${m().cli.daemonWedged(running)}`);
-        process.kill(running, 'SIGKILL');
-        pidfile.release(running);
-        running = null;
-    }
-    if (running !== null) {
-        console.log(`tab-recap: ${m().cli.daemonRunning(running)}`);
-        return OK;
-    }
-    const out = openSync(pidfile.logPath, 'a');
-    const child = spawn(process.execPath, [join(root, 'src', 'daemon', 'launch.mjs')], {
-        cwd: root, detached: true, stdio: ['ignore', out, out], env: { ...process.env, TAB_RECAP_STATE: stateDirectory() },
-    });
-    child.unref();
-    console.log(`tab-recap: ${m().cli.daemonStarted(must(parseText(String(child.pid ?? '?'))), must(parseText(pidfile.logPath)))}`);
-    return OK;
+    return exitCodeOf(await ensureDaemon({
+        root: stateDirectory(), launcher: join(root, 'src', 'daemon', 'launch.mjs'), mode: 'keep', env: process.env,
+        markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check',
+    }));
 }
 
 function stop(): number {
