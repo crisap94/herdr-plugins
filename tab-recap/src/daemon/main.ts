@@ -185,8 +185,7 @@ async function boot(root: Directory, pidfile: Pidfile): Promise<Wired | ExitCode
     }
     pidfile.claim(OWN_PID, codeVersion());
     pidfile.beat();
-    const names = hostsSetting(log);
-    const frontend = frontendFor(() => new HerdrFleetPorts(textOf(root)), names);
+    const frontend = frontendFor(() => new HerdrFleetPorts(textOf(root)));
     const opened = await openStateAt(root, frontend.fleet, log);
     if (opened === null) {
         pidfile.release(OWN_PID);
@@ -194,7 +193,8 @@ async function boot(root: Directory, pidfile: Pidfile): Promise<Wired | ExitCode
     }
     const flushing: { run: FlushTab | null } = { run: null };
     const flush: FlushTab = (tab, why) => flushing.run === null ? Promise.resolve() : flushing.run(tab, why);
-    const storeHost = storeHostOf(names);
+    const names = hostsSetting(log);
+    const storeHost = storeHostOf();
     const staged = stageHosts(opened, { names, storeHost });
     const shared = wire(root, staged.router, staged.shared, storeHost);
     const hosts = staged.hosts({ root, informerFor: shared.informerFor, log, flush, desktop: {} });
