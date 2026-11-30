@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CI_TEXT, type Env, jobsThatRun, pipeline, repository } from './gitlab-pipeline.ts';
+import { CI_TEXT, type Env, jobsThatRun, needName, pipeline, repository, SCAN_SWITCHES, workflowVariables } from './gitlab-pipeline.ts';
 
 declare const Bun: Readonly<{ YAML: Readonly<{ parse(text: string): unknown }> }>;
 
@@ -108,6 +108,9 @@ const MERGE_REQUEST: Env = {
     CI_DEFAULT_BRANCH: 'main',
 };
 
+const NO_CHECKS = { if: '$CI_COMMIT_TAG || $AUDIT_EXEC == "1" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"', when: 'never' };
+const MAIN_PUSH: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
+const RELEASE_CHAIN: readonly string[] = ['release:prepare', 'release:prepare:dependents', 'release:tag'];
 const MERGE_REQUEST_JOBS: readonly string[] = ['merge-request-notes', 'track-scope'];
 const CHECKED_JOBS: ReadonlySet<string> = new Set([...UNIT_JOBS, 'install-smoke', 'track-scope', 'merge-request-notes']);
 
@@ -126,7 +129,7 @@ test('the pipeline file parses and every stage used is declared', () => {
     assert.deepEqual(undeclared, []);
 });
 
-test('every unit job has the four rules: never on a tag or an audit run, all other non-merge-request pipelines, merge requests on the shared root files, then on its paths', () => {
+test('every unit job has the four rules: never on a tag, an audit run or a main push, all other non-merge-request pipelines, merge requests on the shared root files, then on its paths', () => {
     const { jobs } = pipeline();
     const shared = jobs.get('unit:root')?.rules?.[2];
     assert.ok(shared !== undefined && (shared.changes ?? []).includes('bun.lock'), 'unit:root: the shared root files are missing');
@@ -134,7 +137,7 @@ test('every unit job has the four rules: never on a tag or an audit run, all oth
         const rules = jobs.get(name)?.rules;
         assert.ok(rules !== undefined, `${name} is missing`);
         assert.equal(rules.length, 4, `${name} does not have exactly four rules`);
-        assert.deepEqual(rules[0], { if: '$CI_COMMIT_TAG || $AUDIT_EXEC == "1"', when: 'never' }, `${name}: first rule`);
+        assert.deepEqual(rules[0], NO_CHECKS, `${name}: first rule`);
         assert.deepEqual(rules[1], { if: '$CI_PIPELINE_SOURCE != "merge_request_event"' }, `${name}: second rule`);
         assert.deepEqual(rules[2], shared, `${name}: third rule`);
         assert.equal(rules[3]?.if, '$CI_PIPELINE_SOURCE == "merge_request_event"', `${name}: fourth rule`);
@@ -241,13 +244,43 @@ test('path rules 6: a root README runs no unit job and no install smoke', () => 
     assert.deepEqual(checked(MERGE_REQUEST, ['README.md']), sorted(MERGE_REQUEST_JOBS));
 });
 
-test('path rules 7: the default branch, a schedule and a web run ask for every unit job', () => {
-    const everything = sorted(UNIT_JOBS, ['unit:claude-code', 'install-smoke']);
-    const branch: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
-    for (const env of [branch, { ...branch, CI_PIPELINE_SOURCE: 'schedule' }, { ...branch, CI_PIPELINE_SOURCE: 'web' }]) {
-        assert.deepEqual(jobsThatRun(env, []).filter((name) => everything.includes(name)), everything, env.CI_PIPELINE_SOURCE);
+test('a main push runs the release chain and nothing else, whatever the commit touched', () => {
+    for (const files of [[], ['bun.lock'], ['.gitlab-ci.yml', 'tab-recap/src/daemon/main.ts', 'packages/session-ledger/src/index.ts']]) {
+        assert.deepEqual(jobsThatRun(MAIN_PUSH, files), RELEASE_CHAIN, files.join(', '));
     }
-    assert.ok(jobsThatRun(branch, []).includes('release:tag'));
+});
+
+test('a main push switches off the two scan templates, and no other pipeline does', () => {
+    assert.deepEqual(workflowVariables(MAIN_PUSH), { SAST_DISABLED: 'true', SECRET_DETECTION_DISABLED: 'true' });
+    for (const env of [MERGE_REQUEST, { ...MAIN_PUSH, CI_PIPELINE_SOURCE: 'schedule' }, { ...MAIN_PUSH, CI_PIPELINE_SOURCE: 'web' }]) {
+        assert.deepEqual(workflowVariables(env), {}, env.CI_PIPELINE_SOURCE);
+        for (const scan of SCAN_SWITCHES.keys()) assert.ok(jobsThatRun(env, []).includes(scan), `${env.CI_PIPELINE_SOURCE}: ${scan}`);
+    }
+});
+
+test('a merge request runs no release job', () => {
+    for (const files of [[], ['bun.lock'], ['tab-recap/herdr-plugin.toml']]) {
+        assert.deepEqual(jobsThatRun(MERGE_REQUEST, files).filter((name) => name.startsWith('release')), [], files.join(', '));
+    }
+});
+
+test('a tag pipeline runs release-notes and release only', () => {
+    assert.deepEqual(jobsThatRun({ CI_PIPELINE_SOURCE: 'push', CI_DEFAULT_BRANCH: 'main', CI_COMMIT_TAG: 'tab-recap-v3.10.0' }, ['bun.lock']), ['release', 'release-notes']);
+});
+
+test('the release chain needs no check job: the merge request pipeline tested the tree that lands on main', () => {
+    const { jobs } = pipeline();
+    assert.deepEqual(jobs.get('release:prepare')?.needs, []);
+    assert.deepEqual(jobs.get('release:tag')?.needs, []);
+    assert.deepEqual((jobs.get('release:prepare:dependents')?.needs ?? []).map(needName), ['release:tag', 'release:prepare']);
+});
+
+test('path rules 7: a schedule and a web run on the default branch still ask for every unit job', () => {
+    const everything = sorted(UNIT_JOBS, ['unit:claude-code', 'install-smoke']);
+    for (const env of [{ ...MAIN_PUSH, CI_PIPELINE_SOURCE: 'schedule' }, { ...MAIN_PUSH, CI_PIPELINE_SOURCE: 'web' }]) {
+        assert.deepEqual(jobsThatRun(env, []).filter((name) => everything.includes(name)), everything, env.CI_PIPELINE_SOURCE);
+        assert.equal(jobsThatRun(env, []).some((name) => RELEASE_CHAIN.includes(name)), false, env.CI_PIPELINE_SOURCE);
+    }
 });
 
 test('release-notes and release run on the plugin tag and on each unit tag, and on no other tag', () => {
@@ -269,9 +302,8 @@ test('release-notes resolves the unit directory from the tag and passes the id a
     assert.ok(script.some((line) => line.startsWith('bash ci/release-notes.sh "$id" "${CI_COMMIT_TAG##*-v}"')));
 });
 
-test('publish:dry-run runs on the default branch and on merge requests that touch a unit or the pack scripts', () => {
-    const push: Env = { CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_DEFAULT_BRANCH: 'main' };
-    assert.ok(jobsThatRun(push, []).includes('publish:dry-run'));
+test('publish:dry-run runs on merge requests that touch a unit or the pack scripts, and not on a main push', () => {
+    assert.equal(jobsThatRun(MAIN_PUSH, []).includes('publish:dry-run'), false);
     for (const file of ['packages/session-ledger/src/index.ts', 'packages/recap-view/package.json', 'packages/session-ledger-sqlite/README.md', 'packages/recap-view/LICENSE', 'ci/pack-unit.ts', 'ci/pack/stage.ts', 'ci/publish-smoke.sh', 'ci/publish-smoke/uses.ts', 'ci/publish-bite.sh', 'ci/units.json', 'bun.lock', 'tsconfig.json']) {
         assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('publish:dry-run'), file);
     }

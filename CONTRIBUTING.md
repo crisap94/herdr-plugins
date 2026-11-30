@@ -30,6 +30,10 @@ request without a label or with an empty section. Labels are read when the pipel
 them first; if you add one afterwards, run the pipeline again. Write the title as the line you
 would like to read in the notes ("Hide or show a tab's column with a key").
 
+The merge request pipeline is the one that runs the checks. A push to `main` runs only the release
+jobs: the project merges by rebase, and only after the merge request pipeline passed on that exact
+commit, so `main` holds the tree that pipeline tested.
+
 ## Commits
 
 Imperative mood, scoped to the plugin: `<plugin>: reopen the column after a resync`. One logical
