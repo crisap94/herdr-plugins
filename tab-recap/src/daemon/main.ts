@@ -194,7 +194,7 @@ async function boot(root: Directory, pidfile: Pidfile): Promise<Wired | ExitCode
     const flushing: { run: FlushTab | null } = { run: null };
     const flush: FlushTab = (tab, why) => flushing.run === null ? Promise.resolve() : flushing.run(tab, why);
     const names = hostsSetting(log);
-    const storeHost = storeHostOf();
+    const storeHost = storeHostOf(names);
     const staged = stageHosts(opened, { names, storeHost });
     const shared = wire(root, staged.router, staged.shared, storeHost);
     const hosts = staged.hosts({ root, informerFor: shared.informerFor, log, flush, desktop: {} });

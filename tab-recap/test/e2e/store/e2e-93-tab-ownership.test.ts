@@ -300,6 +300,31 @@ describe('legacy unowned tabs go to the store\'s host, not to whichever host is 
     });
 });
 
+describe('a leftover TAB_RECAP_FRONTEND=gui next to TAB_RECAP_HOSTS with the terminal never hands the root store\'s tabs to the desktop', () => {
+    let world: ColumnsWorld;
+
+    before(async () => {
+        world = await columnsWorld({ TAB_RECAP_HOSTS: 'terminal,desktop', TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: absentCore(), TAB_RECAP_GUI_DIR: join(scratch, 'g-leftover') });
+        seedStore(dbOf(world), [{ tab: 'w1:t1', pane: 'w1:p1', host: null }]);
+        assert.equal(ownerRow(dbOf(world), 'w1:t1'), undefined);
+        await world.started();
+        await world.quiet();
+    });
+
+    test('the unowned terminal tab is claimed for the terminal', () => {
+        assert.equal(ownerRow(dbOf(world), 'w1:t1'), 'terminal');
+    });
+
+    test('the leftover setting is logged once as deprecated and ignored', () => {
+        assert.equal(world.world.log().match(/TAB_RECAP_FRONTEND=gui is deprecated and ignored: TAB_RECAP_HOSTS=terminal,desktop is followed/g)?.length, 1);
+    });
+
+    after(async () => {
+        await stopDaemon(world);
+        await world.close();
+    });
+});
+
 describe('retention with both hosts blind follows today\'s rule for each host\'s tabs', () => {
     let world: ColumnsWorld;
     const now = Date.now();

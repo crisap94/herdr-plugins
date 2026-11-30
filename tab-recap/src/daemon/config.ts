@@ -102,7 +102,7 @@ export const guiFrontend = (): Presence => (environmentReader(keyOf('TAB_RECAP_F
 export function hostsSetting(log: (line: Text) => void): readonly RecapHostName[] {
     const raw = environmentReader(keyOf('TAB_RECAP_HOSTS'));
     const chosen = parseRecapHosts(raw);
-    if (chosen.kind === 'ok') { return chosen.value; }
+    if (chosen.kind === 'ok') { if (guiFrontend() === 'present' && chosen.value.includes('terminal')) { log(must(parseText(`TAB_RECAP_FRONTEND=gui is deprecated and ignored: TAB_RECAP_HOSTS=${chosen.value.join(',')} is followed`))); } return chosen.value; }
     if (raw !== undefined) { log(must(parseText(`TAB_RECAP_HOSTS=${raw} is not terminal, desktop or terminal,desktop, so it is ignored`))); }
     if (guiFrontend() === 'present') { log(must(parseText('TAB_RECAP_FRONTEND=gui is deprecated: use TAB_RECAP_HOSTS=desktop'))); return ['desktop']; }
     return ['terminal'];

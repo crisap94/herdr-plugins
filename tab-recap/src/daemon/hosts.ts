@@ -21,7 +21,7 @@ import type { Line } from './slots.ts';
 
 export type HostLog = (line: Text | NonEmptyText | Line) => void;
 
-export const storeHostOf = (): RecapHostName => (guiFrontend() === 'present' ? 'desktop' : 'terminal');
+export const storeHostOf = (names: readonly RecapHostName[]): RecapHostName => (guiFrontend() === 'present' && !names.includes('terminal') ? 'desktop' : 'terminal');
 
 export type InformerFor = (fleet: Fleet, view: Store) => Informer;
 
