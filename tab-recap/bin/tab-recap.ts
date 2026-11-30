@@ -26,6 +26,7 @@ import { markStopping } from './stop-marker.ts';
 import { modelSuffix, statusCommand } from './commands/status.ts';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
+import { rollbackCommand } from './commands/rollback.ts';
 
 const OK = 0;
 const FAILED = 1;
@@ -194,6 +195,7 @@ const commands: Readonly<Record<string, (arg: string | undefined) => number | Pr
         console.log(`tab-recap: ${m().cli.backendNow(must(parseText(`${choice}${choice === 'auto' ? '' : modelSuffix(config.models[choice])}`)))}`);
         return OK;
     },
+    rollback: () => rollbackCommand(m().rollback),
 };
 
 const HELP_FLAGS = new Set(['--help', '-h']);
