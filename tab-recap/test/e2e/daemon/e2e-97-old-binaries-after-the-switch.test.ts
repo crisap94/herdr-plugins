@@ -8,6 +8,7 @@ import { dumpOf } from '#test/unify/store-dump.ts';
 import { OLD_OPEN, PLUGIN, alive, lockPid, modeOf, pidIn, readText, rows, shaOf, switchWorld, until, type SwitchWorld } from '../support/switch-world.ts';
 
 const WEDGED_MS = 180_000;
+const ROOT_IGNORES_MODES = process.getuid?.() === 0;
 
 const beatOf = (root: string): number => statSync(join(root, 'daemon.beat'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
@@ -64,8 +65,11 @@ describe('old binaries after the switch', () => {
         assert.equal(shaOf(at.desktopFile), archive);
     });
 
-    test('an old desktop daemon started on the archive cannot change it', { timeout: 30_000 }, () => {
+    test('the desktop archive is left read-only, mode 0444', () => {
         assert.equal(modeOf(at.desktopFile), 0o444);
+    });
+
+    test('an old desktop daemon started on the archive cannot change it (not as root, which ignores file modes)', { timeout: 30_000, skip: ROOT_IGNORES_MODES }, () => {
         const sha = shaOf(at.desktopFile);
         const tried = spawnSync(process.execPath, [OLD_OPEN, at.desktopFile, 'desktop-daemon'], { cwd: PLUGIN, env: at.env, encoding: 'utf8' });
         assert.equal(tried.status, 0, tried.stderr);
