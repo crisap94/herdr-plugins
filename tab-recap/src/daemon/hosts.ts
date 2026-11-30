@@ -12,7 +12,6 @@ import type { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { SessionId, SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { guiFrontend } from './config.ts';
 import { HostRouter } from './host-router.ts';
 import { DesktopGate, hostView, ownedStore, ownerForOf, sharedStore } from './owned-store.ts';
 import { bootObservations } from './restored-lanes.ts';
@@ -21,7 +20,7 @@ import type { Line } from './slots.ts';
 
 export type HostLog = (line: Text | NonEmptyText | Line) => void;
 
-export const storeHostOf = (): RecapHostName => (guiFrontend() === 'present' ? 'desktop' : 'terminal');
+export const storeHostOf = (names: readonly RecapHostName[]): RecapHostName => (names.includes('terminal') ? 'terminal' : 'desktop');
 
 export type InformerFor = (fleet: Fleet, view: Store) => Informer;
 

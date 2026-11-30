@@ -10,7 +10,8 @@ import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { TabHostsRepository } from '#src/adapters/db/tab-hosts.ts';
 import type { DesktopServing } from '#src/adapters/desktop/frontend.ts';
 import { HostRouter } from '#src/daemon/host-router.ts';
-import { stageHosts } from '#src/daemon/hosts.ts';
+import { hostsSetting } from '#src/daemon/config.ts';
+import { stageHosts, storeHostOf } from '#src/daemon/hosts.ts';
 import { DesktopGate, hostView, ownedStore, ownerForOf, sharedStore } from '#src/daemon/owned-store.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHost, RecapHostName } from '#src/ports/recap-host.ts';
@@ -278,7 +279,7 @@ describe('legacy unowned tabs go to the store\'s host, not to whichever host is 
     let world: ColumnsWorld;
 
     before(async () => {
-        world = await columnsWorld({ TAB_RECAP_HOSTS: 'desktop', HC_SOCKET: absentCore(), TAB_RECAP_GUI_DIR: legacyGui() });
+        world = await columnsWorld({ TAB_RECAP_HOSTS: 'terminal,desktop', HC_SOCKET: absentCore(), TAB_RECAP_GUI_DIR: legacyGui() });
         seedStore(dbOf(world), [{ tab: 'w1:t1', pane: 'w1:p1', host: null }]);
         assert.equal(ownerRow(dbOf(world), 'w1:t1'), undefined);
         await world.started();
@@ -472,6 +473,37 @@ describe('in-process ownership', () => {
             terminal.visibility.writeHidden(change);
             assert.notDeepEqual(sameRows(was, dumpOf(path), ['tab_visibility']), []);
         } finally {
+            store.close();
+        }
+    });
+
+    test('TAB_RECAP_HOSTS=desktop alone keeps an existing desktop store\'s tabs on the desktop host, which publishes them', () => {
+        fresh('hosts-desktop');
+        const was = { hosts: process.env['TAB_RECAP_HOSTS'], frontend: process.env['TAB_RECAP_FRONTEND'] };
+        try {
+            seedTab(store, { tab: DESK, pane: DESK_PANE, host: null });
+            assert.equal(store.tabHosts.ownerOf(tabId(DESK)), null);
+            process.env['TAB_RECAP_HOSTS'] = 'desktop';
+            delete process.env['TAB_RECAP_FRONTEND'];
+            const logged: string[] = [];
+            const names = hostsSetting((line) => { logged.push(line); });
+            const staged = stageHosts(store, { names, storeHost: storeHostOf(names) });
+            assert.deepEqual(logged, []);
+            assert.equal(store.tabHosts.ownerOf(tabId(DESK)), 'desktop');
+            const lanes = hostView(staged.shared, store, 'desktop').views.liveLanes();
+            assert.ok(lanes.kind === 'read');
+            assert.deepEqual(lanes.lanes.map((lane) => lane.tab), [DESK]);
+            const published: string[] = [];
+            const gate = new DesktopGate(store.tabHosts);
+            gate.serve({ publish: (tab) => { published.push(tab); }, close: () => undefined });
+            const shared = sharedStore({ owned: staged.owned, opened: store, gate, terminal: 'absent' });
+            recordOps(shared, { scope: tabId(DESK), at: instant(9000), cause: 'requested', backend: textOf('fake'), language: textOf('en'), costUsd: usdOf(0), error: null, sessions: [cursor(DESK_PANE)], tasks: [{ id: textOf('t1'), name: textOf('again'), sessions: [paneIdOf(DESK_PANE)] }], ops: [] });
+            assert.deepEqual(published, [DESK]);
+            gate.close();
+        } finally {
+            for (const [key, value] of [['TAB_RECAP_HOSTS', was.hosts], ['TAB_RECAP_FRONTEND', was.frontend]] as const) {
+                if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; }
+            }
             store.close();
         }
     });
