@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { instant, must, textOf, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type Liveness, type LockAnswer } from '#src/adapters/os/daemon-lock.ts';
+import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -183,6 +184,53 @@ test('a leftover stale name older than 10 s is cleared', () => {
     assert.deepEqual(lock.acquire(pidOf(101), null), { kind: 'acquired' });
     assert.deepEqual(staleNames(root), []);
     assert.equal(lock.holder()?.pid, 101);
+});
+
+test('a lock still being written, under 10 s old, is held', () => {
+    const root = tempRoot();
+    writeFileSync(join(root, 'daemon.lock'), '');
+    const written = Math.trunc(statSync(join(root, 'daemon.lock')).mtimeMs);
+    const lock = new DaemonLock(fsPathOf(root), { alive: deadOnly([]), bootId: bootB, now: (): Instant => instant(written + 1_000) });
+    assert.deepEqual(lock.acquire(pidOf(101), null), { kind: 'held', holder: null });
+    assert.equal(readFileSync(join(root, 'daemon.lock'), 'utf8'), '');
+    assert.deepEqual(staleNames(root), []);
+});
+
+test('an unfinished lock older than 10 s is taken over', () => {
+    const root = tempRoot();
+    writeFileSync(join(root, 'daemon.lock'), 'not a lock');
+    const written = Math.trunc(statSync(join(root, 'daemon.lock')).mtimeMs);
+    const lock = new DaemonLock(fsPathOf(root), { alive: deadOnly([]), bootId: bootB, now: (): Instant => instant(written + 11_000) });
+    assert.deepEqual(lock.acquire(pidOf(101), null), { kind: 'acquired' });
+    assert.equal(lock.holder()?.pid, 101);
+    assert.deepEqual(staleNames(root), []);
+});
+
+test('the daemon waits for a lock that is still being written', { timeout: 30_000 }, async () => {
+    const root = tempRoot();
+    const path = join(root, 'daemon.lock');
+    writeFileSync(path, '');
+    const remover = spawn(process.execPath, ['-e', 'setTimeout(() => { require("node:fs").rmSync(process.env.LOCK_PATH); }, 1000)'], { env: { ...world.env, LOCK_PATH: path }, stdio: 'ignore' });
+    children.push(remover);
+    const started = Date.now();
+    assert.equal(new Pidfile(fsPathOf(root)).lock(pidOf(process.pid), null), null);
+    assert.ok(Date.now() - started >= 500);
+    assert.equal(new DaemonLock(fsPathOf(root)).holder()?.pid, process.pid);
+    await exitOf(remover);
+});
+
+test('a live legacy daemon.pid without a lock keeps a new daemon out', { timeout: 30_000 }, async () => {
+    const root = tempRoot();
+    const fake = spawn(process.execPath, [FAKE_DAEMON], { cwd: PLUGIN, env: { ...world.env, FAKE_ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] });
+    children.push(fake);
+    await lines(fake, 1);
+    const fakePid = fake.pid ?? 0;
+    assert.equal(readFileSync(join(root, 'daemon.pid'), 'utf8').trim(), String(fakePid));
+    assert.equal(new Pidfile(fsPathOf(root)).lock(pidOf(process.pid), null), fakePid);
+    assert.equal(existsSync(join(root, 'daemon.lock')), false);
+    assert.equal(alive(fakePid), true);
+    fake.kill('SIGKILL');
+    await exitOf(fake);
 });
 
 test('eight processes on a stale lock: one takes it over', { timeout: 60_000 }, async () => {
