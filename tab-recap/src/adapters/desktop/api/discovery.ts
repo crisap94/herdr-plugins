@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { Count } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
+import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
+import { must } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { textOf, type NonEmptyText } from '@stateforge-labs/session-ledger';
 import { API_FILE, API_VERSION } from '../constants.ts';
@@ -14,10 +16,12 @@ export interface Discovery {
     readonly startedAt: Instant;
 }
 
+export const SYSTEM_PID: Pid = must(parsePid(process.pid));
+
 const OWNER_ONLY = 0o600;
 
-export function writeDiscovery(dir: Directory, found: Discovery): void {
-    writeAtomically(fsPathOf(join(dir, API_FILE)), textOf(JSON.stringify({ version: API_VERSION, port: found.port, token: found.token, pid: process.pid, startedAt: found.startedAt })), OWNER_ONLY);
+export function writeDiscovery(dir: Directory, found: Discovery, self: Pid = SYSTEM_PID): void {
+    writeAtomically(fsPathOf(join(dir, API_FILE)), textOf(JSON.stringify({ version: API_VERSION, port: found.port, token: found.token, pid: self, startedAt: found.startedAt })), OWNER_ONLY);
 }
 
 export function removeDiscovery(dir: Directory, token: NonEmptyText): void {

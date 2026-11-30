@@ -213,8 +213,7 @@ export class CompactLimitFiles implements CompactLimits {
     }
 }
 
-export function systemCompactLimits(): CompactLimits {
-    const home = must(parseFsPath(homedir()));
+export function systemCompactLimits(home: FsPath = must(parseFsPath(homedir()))): CompactLimits {
     const managed = MANAGED_SETTINGS.map((path) => must(parseFsPath(path)));
     return new CompactLimitFiles({ home, managed }, new ClaudeLaunchPosix({ home, proc: must(parseFsPath('/proc')) }));
 }

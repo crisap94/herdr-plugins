@@ -2,10 +2,11 @@ import type { EventKind } from '#src/recap/domain/event-token.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { countOf, type Count } from '@stateforge-labs/session-ledger';
-import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import { instant, type Clock, type Instant } from '@stateforge-labs/session-ledger';
 import { EVENT_TOKEN, EVENT_TTL_MS, eventValue, seqOf } from '#src/recap/domain/event-token.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { WorkspaceTokenMap, WorkspaceTokenReporter } from '#src/ports/workspace-tokens.ts';
+import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import { tokenName, tokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds, uncheckedTokenValue, type SessionKey, type WorkspaceId } from '#src/recap/domain/ids.ts';
@@ -24,6 +25,7 @@ export interface EventDeps {
     readonly enabled: () => Presence;
     readonly startedAt: Instant;
     readonly log: (line: Text) => void;
+    readonly clock?: Clock;
 }
 
 type DaemonKind = 'daemon-started' | 'daemon-stopping';
@@ -118,7 +120,7 @@ export class EventStream implements LaneEvents {
 
     private nextFor(to: Carried): Text {
         const key = keyOf(to);
-        const now = instant(Date.now());
+        const now = (this.deps.clock ?? SYSTEM_CLOCK).now();
         const base = instant(Math.floor(this.used.has(key) ? now : this.deps.startedAt));
         const counter = this.counts.get(key) ?? { base, n: countOf(0), at: now };
         this.used.add(key);

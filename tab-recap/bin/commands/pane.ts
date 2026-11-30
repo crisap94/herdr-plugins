@@ -27,7 +27,17 @@ export function paneEnvOf(args: readonly string[], env: NodeJS.ProcessEnv): Node
     }
 }
 
-export function run(args: readonly string[]): number {
+export interface PaneProbes {
+    readonly execve: NonNullable<typeof process.execve> | null;
+    readonly spawn: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => number | null;
+}
+
+export const systemPane: PaneProbes = {
+    execve: typeof process.execve === 'function' ? process.execve.bind(process) : null,
+    spawn: (file, args, env) => spawnSync(file, [...args], { stdio: 'inherit', env }).status,
+};
+
+export function run(args: readonly string[], probes: PaneProbes = systemPane): number {
     if (settingGetter()('TAB_RECAP_VIEW_SERVER') === 'off') {
         console.error('tab-recap: 3 — pane: not available');
         return NOT_COVERED;
@@ -37,8 +47,6 @@ export function run(args: readonly string[]): number {
         console.error('tab-recap: 2 — USAGE: tab-recap pane [<tab>] [--mode column|modal|bar]');
         return USAGE;
     }
-    if (typeof process.execve === 'function') {
-        process.execve(process.execPath, [process.execPath, LAUNCH], env);
-    }
-    return spawnSync(process.execPath, [LAUNCH], { stdio: 'inherit', env }).status ?? FAILED;
+    probes.execve?.(process.execPath, [process.execPath, LAUNCH], env);
+    return probes.spawn(process.execPath, [LAUNCH], env) ?? FAILED;
 }

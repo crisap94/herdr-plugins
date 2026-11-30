@@ -3,24 +3,31 @@ import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import type { Duration } from '@stateforge-labs/session-ledger';
+import { duration, instant, type Duration, type Instant } from '@stateforge-labs/session-ledger';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { writeAtomically } from './atomic-file.ts';
 import { DaemonLock, type LockAnswer } from './daemon-lock.ts';
-import { processAlive } from '../../../bin/stop-marker.ts';
+import { blockingPause, daemonLiveness, SYSTEM_PROCESS_TABLE, type Pause, type ProcessTable } from './process-table.ts';
 
 const LOCK_WAIT_MS = 11_000;
-const LOCK_RETRY_MS = 100;
-const PAUSE = new Int32Array(new SharedArrayBuffer(4));
+const LOCK_RETRY_MS = duration(100);
 
 export type Wedging = 'wedged' | 'beating';
 export type Switching = 'disabled' | 'enabled';
 
-function acquireWaiting(lock: DaemonLock, pid: Pid, version: Text | null): LockAnswer {
-    const deadline = Date.now() + LOCK_WAIT_MS;
+export interface PidfileDeps {
+    readonly table: ProcessTable;
+    readonly pause: Pause;
+    readonly now: () => Instant;
+}
+
+const DEFAULTS: PidfileDeps = { table: SYSTEM_PROCESS_TABLE, pause: blockingPause, now: () => instant(Date.now()) };
+
+function acquireWaiting(lock: DaemonLock, pid: Pid, version: Text | null, deps: PidfileDeps): LockAnswer {
+    const deadline = deps.now() + LOCK_WAIT_MS;
     let answer = lock.acquire(pid, version);
-    while (answer.kind === 'held' && answer.holder === null && Date.now() < deadline) {
-        Atomics.wait(PAUSE, 0, 0, LOCK_RETRY_MS);
+    while (answer.kind === 'held' && answer.holder === null && deps.now() < deadline) {
+        deps.pause(LOCK_RETRY_MS);
         answer = lock.acquire(pid, version);
     }
     return answer;
@@ -28,9 +35,11 @@ function acquireWaiting(lock: DaemonLock, pid: Pid, version: Text | null): LockA
 
 export class Pidfile {
     private readonly root: FsPath;
+    private readonly deps: PidfileDeps;
 
-    constructor(root: FsPath) {
+    constructor(root: FsPath, deps: Partial<PidfileDeps> = {}) {
         this.root = root;
+        this.deps = { ...DEFAULTS, ...deps };
     }
 
     get logPath(): FsPath {
@@ -69,8 +78,8 @@ export class Pidfile {
     }
 
     lock(pid: Pid, version: Text | null): Pid | null {
-        const lock = new DaemonLock(this.root);
-        const answer = acquireWaiting(lock, pid, version);
+        const lock = new DaemonLock(this.root, { table: this.deps.table });
+        const answer = acquireWaiting(lock, pid, version, this.deps);
         if (answer.kind === 'held') {
             return answer.holder?.pid ?? lock.holder()?.pid ?? pid;
         }
@@ -84,7 +93,7 @@ export class Pidfile {
 
     liveDaemon(): Pid | null {
         const named = this.named();
-        return named !== null && processAlive(named) ? named : null;
+        return named !== null && daemonLiveness(this.deps.table, named) === 'live' ? named : null;
     }
 
     private named(): Pid | null {
@@ -98,7 +107,7 @@ export class Pidfile {
         if (this.alive() === pid) {
             rmSync(this.path, { force: true });
         }
-        new DaemonLock(this.root).release(pid);
+        new DaemonLock(this.root, { table: this.deps.table }).release(pid);
     }
 
     releaseAlias(pid: Pid): void {

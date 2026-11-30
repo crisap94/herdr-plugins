@@ -5,7 +5,7 @@ import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { HOOK_EVENTS } from '#src/wire/hooks/contract.ts';
 import { addCommandHooks, removeCommandHooks, type HarnessSettings } from './settings.ts';
 
-export const codexSettingsPath = (): FsPath => must(parseFsPath(join(homedir(), '.codex', 'hooks.json')));
+export const codexSettingsPath = (home: FsPath = must(parseFsPath(homedir()))): FsPath => must(parseFsPath(join(home, '.codex', 'hooks.json')));
 
 export function codexSettings(path: FsPath = codexSettingsPath()): HarnessSettings {
     const events = HOOK_EVENTS.codex;

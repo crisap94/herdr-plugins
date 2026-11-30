@@ -14,7 +14,8 @@ import { parseSessionStatusAtDecision } from '@stateforge-labs/session-ledger';
 import { parseHarnessKind, parseScopeId, parseSessionKey } from '@stateforge-labs/session-ledger';
 import type { Candidate, CompactionActivity, RecapReadiness, SafePointEvent, SessionSignals } from '@stateforge-labs/session-ledger/compaction-timing';
 import { flightReason, unreadable, type Observed } from '@stateforge-labs/session-ledger';
-import { instant } from '@stateforge-labs/session-ledger';
+import { instant, type Clock } from '@stateforge-labs/session-ledger';
+import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
 import { hasRecap } from '@stateforge-labs/session-ledger';
@@ -49,6 +50,7 @@ interface AutocompactParts {
     readonly decider: () => DeciderPort | null;
     readonly events: LaneEvents;
     readonly claims: LaneClaims;
+    readonly clock?: Clock;
     log(line: Text): void;
 }
 
@@ -115,10 +117,11 @@ export function wireAutocompact(parts: AutocompactParts): SafePointWatch {
     const { store } = parts;
     const flight = new TranscriptInFlight(parts.transcripts);
     const read = parts.config ?? loadSettings;
+    const clock = parts.clock ?? SYSTEM_CLOCK;
     return new SafePointWatch({
-        policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseSessionStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(Date.now() - process.uptime() * 1000),
+        policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseSessionStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(clock.now() - process.uptime() * 1000),
         ledger: store.ledger, sessions: signalsOf(store), activity: activityOf(parts), decisions: store.decisions, request: (ask) => { store.requests.requestCompact({ tab: must(parseTabId(ask.scope)), pane: must(parsePaneId(ask.key)), note: ask.note === null ? null : textOf(ask.note), origin: 'auto' }); },
         recaps: readinessOf(parts),
-        now: () => instant(Date.now()), log: (line) => { parts.log(line); },
+        now: () => clock.now(), log: (line) => { parts.log(line); },
     });
 }

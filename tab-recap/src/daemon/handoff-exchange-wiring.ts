@@ -8,7 +8,8 @@ import type { Board } from '#src/recap/domain/board.ts';
 import type { HandoffOffer } from '#src/recap/domain/handoff-ask.ts';
 import type { HandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
-import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import type { Clock, Instant } from '@stateforge-labs/session-ledger';
+import { SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
 
 export interface HandoffExchangeParts {
     readonly store: Pick<Store, 'asks' | 'db' | 'requests'>;
@@ -18,6 +19,8 @@ export interface HandoffExchangeParts {
     readonly sharing: () => HerdrEvents;
     readonly requests: () => HandoffRequests;
     readonly log: HandoffLog;
+    readonly clock?: Clock;
+    readonly timers?: Timers;
 }
 
 export interface HandoffExchangeWiring {
@@ -33,8 +36,9 @@ const offerOf = (sharing: HerdrEvents, requests: HandoffRequests): HandoffOffer 
 };
 
 export function handoffExchangeOf(parts: HandoffExchangeParts): HandoffExchangeWiring {
-    const mirror = new HandoffMirror({ asks: parts.store.asks, tokens: parts.tokens, events: parts.events, sharing: parts.sharing, log: parts.log });
+    const clock = parts.clock ?? SYSTEM_CLOCK;
+    const mirror = new HandoffMirror({ asks: parts.store.asks, tokens: parts.tokens, events: parts.events, sharing: parts.sharing, log: parts.log, timers: parts.timers ?? SYSTEM_TIMERS });
     const queue = new HandoffQueueRepository(parts.store.db, parts.store.asks, parts.store.requests);
-    const responder = new HandoffExchangeResponder({ offer: (): HandoffOffer => offerOf(parts.sharing(), parts.requests()), board: parts.board, queue, asks: parts.store.asks, mirror, tokens: parts.tokens, now: (): Instant => instant(Date.now()), log: parts.log });
+    const responder = new HandoffExchangeResponder({ offer: (): HandoffOffer => offerOf(parts.sharing(), parts.requests()), board: parts.board, queue, asks: parts.store.asks, mirror, tokens: parts.tokens, now: (): Instant => clock.now(), log: parts.log });
     return { mirror, responder };
 }

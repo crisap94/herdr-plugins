@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { instant, textOf, type Directory, type Instant, type Text } from '@stateforge-labs/session-ledger';
+import { duration, instant, must, textOf, type Directory, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import type { HostShown } from '#src/i18n/messages.ts';
 import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { writeAtomically } from './atomic-file.ts';
+import { blockingPause, type Pause } from './process-table.ts';
 
 export type HostState = HostShown;
 
@@ -39,8 +40,7 @@ const HOSTS_FILE = 'hosts.json';
 const LIVE_FILE = 'hosts.live.json';
 const LOCK_STALE_MS = 5_000;
 const LOCK_WAIT_MS = 6_000;
-const LOCK_RETRY_MS = 25;
-const PAUSE = new Int32Array(new SharedArrayBuffer(4));
+const LOCK_RETRY_MS = duration(25);
 const RUN_ROOT = '/run/user';
 const CORE_FOLDER = 'herdr-core';
 const DEFAULT_SESSION = 'default';
@@ -117,29 +117,38 @@ export function writeLiveHosts(root: Directory, hosts: LiveHosts, writer: Pid): 
     writeAtomically(fsPathOf(join(root, LIVE_FILE)), textOf(`${JSON.stringify({ pid: writer, ...hosts })}\n`));
 }
 
-function takeLock(path: FsPath): LockTaken {
+export interface HostsLockDeps {
+    readonly self: Pid;
+    readonly pause: Pause;
+    readonly now: () => Instant;
+}
+
+const HOSTS_LOCK_DEFAULTS: HostsLockDeps = { self: must(parsePid(process.pid)), pause: blockingPause, now: () => instant(Date.now()) };
+
+function takeLock(path: FsPath, deps: HostsLockDeps): LockTaken {
     try {
-        writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+        writeFileSync(path, `${deps.self}\n`, { flag: 'wx' });
         return 'taken';
     } catch (error) {
         if (Reflect.get(Object(error), 'code') !== 'EEXIST') {
             throw error;
         }
-        if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) > LOCK_STALE_MS) {
+        if (deps.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) > LOCK_STALE_MS) {
             rmSync(path, { force: true });
         }
         return 'busy';
     }
 }
 
-export function writeHostSocket(root: Directory, host: RecapHostName, socket: FsPath): void {
+export function writeHostSocket(root: Directory, host: RecapHostName, socket: FsPath, given: Partial<HostsLockDeps> = {}): void {
+    const deps = { ...HOSTS_LOCK_DEFAULTS, ...given };
     const lock = fsPathOf(join(root, `${HOSTS_FILE}.lock`));
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    while (takeLock(lock) === 'busy') {
-        if (Date.now() > deadline) {
+    const deadline = deps.now() + LOCK_WAIT_MS;
+    while (takeLock(lock, deps) === 'busy') {
+        if (deps.now() > deadline) {
             return;
         }
-        Atomics.wait(PAUSE, 0, 0, LOCK_RETRY_MS);
+        deps.pause(LOCK_RETRY_MS);
     }
     try {
         const next = { ...readHostSockets(root), [host]: { socket } };
@@ -149,10 +158,10 @@ export function writeHostSocket(root: Directory, host: RecapHostName, socket: Fs
     }
 }
 
-export function recordStarterSocket(root: Directory, host: RecapHostName, env: StarterEnv): void {
+export function recordStarterSocket(root: Directory, host: RecapHostName, env: StarterEnv, deps: Partial<HostsLockDeps> = {}): void {
     const socket = host === 'terminal' ? herdrSocketOf(env) : hcSocketOf(env);
     if (socket !== null) {
-        writeHostSocket(root, host, socket);
+        writeHostSocket(root, host, socket, deps);
     }
 }
 

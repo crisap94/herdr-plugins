@@ -1,5 +1,5 @@
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
 import type { DecisionBriefs } from '#src/ports/autocompact-briefs.ts';
 import type { AskBook } from '#src/ports/ask-ledger.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
@@ -21,7 +21,7 @@ import type { Informer } from '#src/recap/application/informer.ts';
 import type { TabRecaps } from '#src/engine/tab-recaps.ts';
 import { lanesOf, listsPane } from '#src/recap/domain/board.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import type { Clock } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { wireText, type AnswerStage, type RequestId, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
@@ -74,6 +74,8 @@ interface CompactionParts {
     readonly claims: LaneClaims;
     readonly preCompacts: PreCompacts;
     log(line: Text): void;
+    readonly clock?: Clock;
+    readonly timers?: Timers;
 }
 
 export function coverageOf(decider: DeciderPort | null, tuning: () => CompactTuning): CoverageCheck | null {
@@ -82,11 +84,13 @@ export function coverageOf(decider: DeciderPort | null, tuning: () => CompactTun
 
 export function wireCompaction(parts: CompactionParts): Compaction {
     const { fleet, informer, recaps } = parts;
+    const clock = parts.clock ?? SYSTEM_CLOCK;
+    const timers = parts.timers ?? SYSTEM_TIMERS;
     const brief = new BriefDesk({ writer: (): BriefWriter | null => parts.briefs(), log: (line: Text): void => { parts.log(line); } });
     return new Compaction({
         compactionPlans: compactionPlanner,
         agents: fleet.agents(), notifier: fleet, records: parts.records, boundaries: parts.boundaries, ledger: parts.ledger, compactions: parts.compactions, settling: parts.settling, webs: parts.webs, log: (line: Text) => { parts.log(line); },
-        brief, recent: (lane) => parts.recent.of(lane), marks: (lane) => parts.recent.marks(lane), pause: sleep, now: () => instant(Date.now()),
+        brief, recent: (lane) => parts.recent.of(lane), marks: (lane) => parts.recent.marks(lane), pause: (wait) => timers.sleep(wait), now: () => clock.now(),
         lanes: (tab: ScopeId) => lanesOf(informer.current, tab),
         listsPane: (pane: SessionKey): Presence => (listsPane(informer.current, pane) ? 'present' : 'absent'),
         focused: async (tab: ScopeId): Promise<SessionKey | null> => {

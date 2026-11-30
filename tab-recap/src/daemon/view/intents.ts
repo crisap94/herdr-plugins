@@ -8,10 +8,11 @@ import type { Observation } from '#src/recap/domain/fold.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import type { Intent } from '#src/wire/view/keys.ts';
 import type { Role } from '#src/wire/view/protocol.ts';
+import type { Launch } from './launch.ts';
 
 export type Action = Extract<Intent, { readonly kind: 'refresh' | 'compact' | 'configure' | 'hide' | 'show-modal' }>;
 
-export type Launch = { readonly kind: 'compact'; readonly tab: ScopeId } | { readonly kind: 'configure'; readonly tab: ScopeId; readonly role: Role };
+export type { Launch };
 
 export type EnvName = 'TAB_RECAP_TAB' | 'TAB_RECAP_COMPACT_DELAY_MS' | 'HERDR_PLUGIN_CONTEXT_JSON' | 'HERDR_TAB_ID' | 'TAB_RECAP_OPEN_DELAY_MS';
 

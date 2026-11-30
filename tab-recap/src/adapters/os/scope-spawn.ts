@@ -33,11 +33,15 @@ function probed(env: StarterEnv): Presence {
 
 const unitOf = (root: Directory, now: Instant): Text => textOf(`--unit=tab-recap-${createHash('sha256').update(root).digest('hex').slice(0, 8)}-${now}`);
 
-export function scopedLine(line: SpawnLine, root: Directory, env: StarterEnv, now: Instant): ScopedLine {
+export type ScopeProbe = (env: StarterEnv) => Presence;
+
+export const systemProbe: ScopeProbe = probed;
+
+export function scopedLine(line: SpawnLine, root: Directory, env: StarterEnv, now: Instant, probe: ScopeProbe = systemProbe): ScopedLine {
     if (env['TAB_RECAP_SCOPE'] === 'off') {
         return { line, scoping: 'off' };
     }
-    if (probed(env) === 'absent') {
+    if (probe(env) === 'absent') {
         return { line, scoping: 'unscoped' };
     }
     return { line: { command: SYSTEMD_RUN, args: [...SCOPE_FLAGS, unitOf(root, now), '--', line.command, ...line.args].map((word) => textOf(word)) }, scoping: 'scoped' };

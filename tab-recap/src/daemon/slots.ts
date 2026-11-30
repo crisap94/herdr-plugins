@@ -14,6 +14,10 @@ import type { IdleClaim } from '@stateforge-labs/session-ledger';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import type { Candidate } from '@stateforge-labs/session-ledger/compaction-timing';
 import type { Viewers } from './view/viewers.ts';
+import type { GlowSpawn } from './view/glow-cache.ts';
+import type { FsPath } from '#src/recap/domain/fs-path.ts';
+import type { Launch } from './view/launch.ts';
+import type { ActiveInstalls } from '#src/ports/active-install.ts';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 
 export type SlotName = 'hooks' | 'view' | 'roll' | 'timing';
@@ -29,6 +33,13 @@ export interface StatusEvent {
     readonly pane: SessionKey;
     readonly status: LaneStatus;
 }
+
+export interface Processes {
+    readonly spawnDetached: (launcher: FsPath, failed: (message: Message) => void) => void;
+    readonly terminateSelf: () => void;
+}
+
+export type LaunchPort = (launch: Launch) => void;
 
 export interface SlotContext {
     readonly root: Root;
@@ -51,6 +62,10 @@ export interface SlotContext {
     readonly claimIdle: (lane: FollowedSession) => IdleClaim;
     readonly setting: (key: SlotKey) => Switch;
     readonly log: (line: Line) => void;
+    readonly processes?: Processes;
+    readonly glow?: GlowSpawn;
+    readonly launch?: LaunchPort;
+    readonly installs?: ActiveInstalls;
 }
 
 export interface Running {

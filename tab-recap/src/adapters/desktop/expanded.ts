@@ -4,9 +4,10 @@ import { notesByPaneOf, warningTextsOf } from '#src/extensions/load.ts';
 import { storedNotes } from '#src/extensions/stored-notes.ts';
 import type { ExtensionPort, PaneNote } from '#src/ports/extension.ts';
 import type { TabViewRecord } from '#src/ports/tab-views.ts';
+import { DETACHED_TIMERS, type Cancel, type Timers } from '#src/ports/timers.ts';
 import { loadSettings } from '#src/daemon/config.ts';
 import { worktreeSwitch } from '#src/daemon/worktree-switch.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { duration, must } from '@stateforge-labs/session-ledger';
 import { EditCache, EditTally } from '#src/recap/application/edit-tally.ts';
 import { ExpandedModel, type ExpandedData, type ExpandedDeps } from '#src/recap/application/expanded-view.ts';
 import type { GuiReads } from '#src/recap/application/gui-tab-reads.ts';
@@ -32,6 +33,7 @@ export interface DesktopReadsDeps {
     readonly mode: DesktopMode;
     readonly now: () => Instant;
     readonly leases?: OpenLeases;
+    readonly timers?: Timers;
 }
 
 interface Held {
@@ -56,7 +58,7 @@ export class DesktopReads {
     private readonly watching: ExpandedModel;
     private readonly quiet: ExpandedModel;
     private readonly held = new Map<ScopeId, Held>();
-    private readonly timers = new Map<ScopeId, NodeJS.Timeout>();
+    private readonly pending = new Map<ScopeId, Cancel>();
     private settled: Settled | null = null;
 
     constructor(deps: DesktopReadsDeps) {
@@ -127,13 +129,11 @@ export class DesktopReads {
 
     private later(tab: ScopeId, wait: Count): void {
         if (this.deps.mode !== 'daemon') { return; }
-        const pending = this.timers.get(tab);
-        if (pending !== undefined) { clearTimeout(pending); }
-        const timer = setTimeout(() => {
-            this.timers.delete(tab);
+        this.pending.get(tab)?.();
+        const cancel = (this.deps.timers ?? DETACHED_TIMERS).after(duration(wait), () => {
+            this.pending.delete(tab);
             this.deps.republish(tab);
-        }, wait);
-        timer.unref();
-        this.timers.set(tab, timer);
+        });
+        this.pending.set(tab, cancel);
     }
 }

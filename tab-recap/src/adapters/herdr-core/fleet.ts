@@ -1,6 +1,7 @@
 import { AsyncQueue } from '#src/recap/application/async-queue.ts';
 import { parseCount } from '@stateforge-labs/session-ledger';
-import { instant, type Instant, type Milliseconds } from '@stateforge-labs/session-ledger';
+import { instant, type Clock, type Instant, type Milliseconds } from '@stateforge-labs/session-ledger';
+import { SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
 import { type TokenName, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
@@ -43,6 +44,8 @@ export interface HcCoreFleetParts {
     readonly path?: SocketPath;
     readonly linkTiming?: CoreLinkTiming;
     readonly eventsTiming?: CoreEventsTiming;
+    readonly clock?: Clock;
+    readonly timers?: Timers;
 }
 
 export class HcCoreFleet implements Fleet {
@@ -50,6 +53,8 @@ export class HcCoreFleet implements Fleet {
     private readonly sessions: SessionOfTerminal;
     private readonly path: SocketPath;
     private readonly eventsTiming: CoreEventsTiming | undefined;
+    private readonly clock: Clock;
+    private readonly timers: Timers;
     private readonly link: CoreLink;
     private readonly roster: HcCoreRoster;
     private readonly streams = new Set<CoreEvents>();
@@ -63,6 +68,8 @@ export class HcCoreFleet implements Fleet {
         this.sessions = parts.sessions;
         this.path = parts.path ?? hcCoreSocketPath();
         this.eventsTiming = parts.eventsTiming;
+        this.clock = parts.clock ?? SYSTEM_CLOCK;
+        this.timers = parts.timers ?? SYSTEM_TIMERS;
         this.link = new CoreLink(parts.linkTiming === undefined ? { path: this.path } : { path: this.path, timing: parts.linkTiming });
         this.roster = new HcCoreRoster(parts.sessions);
     }
@@ -177,7 +184,7 @@ export class HcCoreFleet implements Fleet {
 
     report(pane: SessionKey, tokens: LaneTokenMap, ttlMs: Milliseconds): Promise<Done> {
         const held = new Map(this.leases.get(pane));
-        const expires = instant(Date.now() + Number(ttlMs));
+        const expires = instant(this.clock.now() + Number(ttlMs));
         for (const [name, value] of tokens) {
             if (!name.startsWith(HC_LEASE_PREFIX)) { continue; }
             if (value === null) { held.delete(name); } else { held.set(name, { value, expires }); }
@@ -189,7 +196,7 @@ export class HcCoreFleet implements Fleet {
     read(pane: SessionKey): Promise<PaneTokensResult> {
         const live = new Map<Text, Text>();
         for (const [name, held] of this.leases.get(pane) ?? []) {
-            if (held.expires > instant(Date.now())) { live.set(textOf(name), textOf(held.value)); }
+            if (held.expires > this.clock.now()) { live.set(textOf(name), textOf(held.value)); }
         }
         return Promise.resolve({ kind: 'tokens', tokens: live });
     }
@@ -207,6 +214,6 @@ export class HcCoreFleet implements Fleet {
     }
 
     agents(): HcCoreAgents {
-        return new HcCoreAgents((pane) => this.seen(pane), this.link);
+        return new HcCoreAgents((pane) => this.seen(pane), this.link, (wait): Promise<void> => this.timers.sleep(wait));
     }
 }

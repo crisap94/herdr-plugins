@@ -9,8 +9,9 @@ import { shaOf, takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.
 import { mergeStore, type Merged } from '#src/adapters/db/merge/store-merge.ts';
 import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
 import { fsPathOf, parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
-import type { DesktopEndpoint, Hosts } from './hosts.ts';
+import type { DesktopEndpoint, Hosts, HostWiring } from './hosts.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
+import { socketsOf, type HostSockets } from './host-sockets.ts';
 import { LateNotifier } from './host-router.ts';
 import { frontendFor } from '#src/adapters/frontend.ts';
 import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
@@ -18,7 +19,7 @@ import { fleetFor } from '#src/adapters/desktop/frontend.ts';
 import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
-import { hcSocketOf, herdrSocketOf, readHostSockets, writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os/hosts-file.ts';
+import { readHostSockets, writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os/hosts-file.ts';
 import type { Frontend } from '#src/ports/frontend.ts';
 import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
@@ -138,19 +139,27 @@ export function wantedHosts(at: Booting, names: readonly RecapHostName[]): reado
     return names.filter((name) => (name === 'terminal' ? switchedOn(at.root) === 'present' : at.blocked.value === 'open' && switchedOn(desktopFolder(at.root)) === 'present'));
 }
 
-export type HostSockets = Readonly<Record<RecapHostName, FsPath | null>>;
+export type { HostSockets };
 
 export function applyHostSockets(root: Directory): HostSockets {
-    const terminal = readHostSockets(root).terminal?.socket;
+    const recorded = readHostSockets(root);
+    const terminal = recorded.terminal?.socket;
     if (terminal !== undefined) {
         process.env['HERDR_SOCKET_PATH'] = terminal;
     }
-    return { terminal: herdrSocketOf(process.env), desktop: readHostSockets(root).desktop?.socket ?? hcSocketOf(process.env) };
+    return socketsOf(recorded, process.env);
 }
 
-export function notifierOf(at: Booting, desktop: HcCoreFleet): Pick<Frontend, 'fleet' | 'bindRouter'> {
+export const terminalSocketOf = (sockets: HostSockets): SocketPath | undefined => (sockets.terminal === null ? undefined : must(parseSocketPath(sockets.terminal)));
+
+export const terminalOf = (opened: Opened): Pick<HostWiring, 'terminal'> => {
+    const socket = terminalSocketOf(opened.sockets);
+    return socket === undefined ? {} : { terminal: socket };
+};
+
+export function notifierOf(at: Booting, desktop: HcCoreFleet, terminal?: SocketPath): Pick<Frontend, 'fleet' | 'bindRouter'> {
     if (at.storeHost === 'terminal') {
-        return frontendFor(() => new HerdrFleetPorts(textOf(at.root)));
+        return frontendFor(() => new HerdrFleetPorts(textOf(at.root), terminal));
     }
     const late = new LateNotifier(desktop);
     return { fleet: late, bindRouter: (router): void => { late.bind(router); } };
@@ -158,19 +167,19 @@ export function notifierOf(at: Booting, desktop: HcCoreFleet): Pick<Frontend, 'f
 
 const unified = (at: Booting): Presence => (at.storeHost === 'terminal' && at.blocked.value === 'open' ? 'present' : 'absent');
 
-export function oldDesktopDaemon(at: Booting): Pid | null {
+export function oldDesktopDaemon(at: Booting, self: Pid = OWN_PID): Pid | null {
     const old = unified(at) === 'present' ? new Pidfile(fsPathOf(join(at.root, 'desktop'))).alive() : null;
-    return old === null || old === OWN_PID ? null : old;
+    return old === null || old === self ? null : old;
 }
 
-export function aliasOf(at: Booting): Pidfile | null {
+export function aliasOf(at: Booting, self: Pid = OWN_PID): Pidfile | null {
     if (unified(at) === 'absent') {
         return null;
     }
     const folder = join(at.root, 'desktop');
     mkdirSync(folder, { recursive: true });
     const alias = new Pidfile(fsPathOf(folder));
-    alias.claim(OWN_PID, codeVersion());
+    alias.claim(self, codeVersion());
     alias.beat();
     return alias;
 }
@@ -178,11 +187,13 @@ export function aliasOf(at: Booting): Pidfile | null {
 export class LiveFile {
     private readonly at: Booting;
     private readonly sockets: HostSockets;
+    private readonly self: Pid;
     private shown: Text = textOf('');
 
-    constructor(at: Booting, sockets: HostSockets) {
+    constructor(at: Booting, sockets: HostSockets, self: Pid = OWN_PID) {
         this.at = at;
         this.sockets = sockets;
+        this.self = self;
     }
 
     write(hosts: Hosts): void {
@@ -197,7 +208,7 @@ export class LiveFile {
         this.shown = shown;
         const now = instant(Date.now());
         const entries: LiveHosts = Object.fromEntries([...states].map(([name, state]) => [name, { socket: this.sockets[name], state, at: now }]));
-        writeLiveHosts(this.at.root, entries, OWN_PID);
+        writeLiveHosts(this.at.root, entries, this.self);
     }
 }
 
@@ -215,22 +226,22 @@ export function desktopEndpoint(opened: Opened): DesktopEndpoint {
     return path === undefined ? { first: opened.desktop } : { first: opened.desktop, path };
 }
 
-export async function openedFor(at: Booting, log: (line: Line) => void): Promise<Opened | 0 | 1> {
+export async function openedFor(at: Booting, log: (line: Line) => void, self: Pid = OWN_PID): Promise<Opened | 0 | 1> {
     const { root, pidfile } = at;
-    const other = pidfile.lock(OWN_PID, codeVersion()) ?? oldDesktopDaemon(at);
+    const other = pidfile.lock(self, codeVersion()) ?? oldDesktopDaemon(at, self);
     if (other !== null) {
         log(parseLine(`another daemon is running (pid ${other})`));
-        pidfile.release(OWN_PID);
+        pidfile.release(self);
         return 0;
     }
-    pidfile.claim(OWN_PID, codeVersion());
+    pidfile.claim(self, codeVersion());
     pidfile.beat();
     const sockets = applyHostSockets(root);
     const desktop = fleetFor(desktopSocketOf(sockets));
-    const frontend = notifierOf(at, desktop);
+    const frontend = notifierOf(at, desktop, terminalSocketOf(sockets));
     const store = await openStateAt(root, frontend.fleet, log);
     if (store === null) {
-        pidfile.release(OWN_PID);
+        pidfile.release(self);
         return 1;
     }
     if (at.storeHost === 'terminal') {

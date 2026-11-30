@@ -12,6 +12,7 @@ import type { Policy } from '#src/recap/domain/policy.ts';
 import type { Clock } from '@stateforge-labs/session-ledger';
 import type { FleetFeed, FleetFrames, FleetPaneTokens, FleetSnapshot, FleetSnapshotResult } from '#src/ports/fleet-source.ts';
 import type { SessionOf } from '#src/ports/session-identity.ts';
+import { DETACHED_TIMERS, SYSTEM_TIMERS, type Cancel, type Timers } from '#src/ports/timers.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import { AsyncQueue } from './async-queue.ts';
@@ -49,6 +50,7 @@ export interface Retry {
     readonly retryMaxMs: Milliseconds;
     readonly resyncDebounceMs?: Milliseconds;
     readonly watchdogMs?: Milliseconds;
+    readonly timers?: Timers;
 }
 
 const DEFAULT_RETRY: Retry = { retryBaseMs: uncheckedMilliseconds(1000), retryMaxMs: uncheckedMilliseconds(60_000) };
@@ -65,8 +67,10 @@ export class Informer {
     private readonly queue = new AsyncQueue<Step>();
     private board: Board = emptyBoard();
     private stream: FleetFrames | null = null;
-    private pendingResync: ReturnType<typeof setTimeout> | null = null;
-    private pendingRetry: ReturnType<typeof setTimeout> | null = null;
+    private pendingResync: Cancel | null = null;
+    private pendingRetry: Cancel | null = null;
+    private readonly retryTimers: Timers;
+    private readonly resyncTimers: Timers;
     private failures: Count = must(parseCount(0));
     private ticks: Count = must(parseCount(0));
     private lastLife: Instant;
@@ -74,6 +78,8 @@ export class Informer {
 
     constructor(source: FleetFeed, clock: Clock, policy: Policy, hooks: InformerHooks, retry: Retry = DEFAULT_RETRY) {
         this.retry = retry;
+        this.retryTimers = retry.timers ?? DETACHED_TIMERS;
+        this.resyncTimers = retry.timers ?? SYSTEM_TIMERS;
         this.lastLife = clock.now();
         this.source = source;
         this.clock = clock;
@@ -146,11 +152,10 @@ export class Informer {
         }
         const delay = Math.min(this.retry.retryMaxMs, this.retry.retryBaseMs * 2 ** this.failures);
         this.failures = must(parseCount(this.failures + 1));
-        this.pendingRetry = setTimeout(() => {
+        this.pendingRetry = this.retryTimers.after(duration(delay), () => {
             this.pendingRetry = null;
             void this.enterSubscription();
-        }, delay);
-        this.pendingRetry.unref();
+        });
     }
 
     async reconcile(): Promise<void> {
@@ -233,10 +238,10 @@ export class Informer {
         if (this.pendingResync !== null) {
             return;
         }
-        this.pendingResync = setTimeout(() => {
+        this.pendingResync = this.resyncTimers.after(duration(this.retry.resyncDebounceMs ?? RESYNC_DEBOUNCE_MS), () => {
             this.pendingResync = null;
             void this.reconcile();
-        }, this.retry.resyncDebounceMs ?? RESYNC_DEBOUNCE_MS);
+        });
     }
 
     async run(): Promise<void> {
@@ -259,7 +264,7 @@ export class Informer {
 
     stop(): void {
         if (this.pendingRetry !== null) {
-            clearTimeout(this.pendingRetry);
+            this.pendingRetry();
             this.pendingRetry = null;
         }
         this.retire();

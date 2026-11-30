@@ -3,6 +3,7 @@ import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import type { Duration, Instant } from '@stateforge-labs/session-ledger';
+import { DETACHED_TIMERS, type Timers } from '#src/ports/timers.ts';
 import { BUS_RING } from './constants.ts';
 
 export type BusTopic = 'index' | 'tab' | 'notice';
@@ -28,14 +29,16 @@ interface Waiter {
 export class DesktopBus {
     private readonly now: () => Instant;
     private readonly size: Count;
+    private readonly timers: Timers;
     private readonly ring: BusEvent[] = [];
     private readonly waiters = new Set<Waiter>();
     private last: Count = must(parseCount(0));
     private shut: Flag = NO;
 
-    constructor(now: () => Instant, size: Count = BUS_RING) {
+    constructor(now: () => Instant, size: Count = BUS_RING, timers: Timers = DETACHED_TIMERS) {
         this.now = now;
         this.size = size;
+        this.timers = timers;
     }
 
     current(): Count {
@@ -65,12 +68,11 @@ export class DesktopBus {
         if (this.shut === YES || gone.aborted || now.reset === YES || now.events.length > 0) { return Promise.resolve(now); }
         return new Promise((resolve) => {
             const leave = (): void => { waiter.release(this.since(seen)); };
-            const timer = setTimeout(leave, hold);
-            timer.unref();
+            const cancel = this.timers.after(hold, leave);
             const waiter: Waiter = {
                 since: seen,
                 release: (read): void => {
-                    clearTimeout(timer);
+                    cancel();
                     gone.removeEventListener('abort', leave);
                     this.waiters.delete(waiter);
                     resolve(read);

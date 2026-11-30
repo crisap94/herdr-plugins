@@ -8,8 +8,8 @@ import { GitWorksite } from '#src/adapters/git/worksite.ts';
 import { TranscriptInFlight } from '#src/adapters/transcripts/in-flight.ts';
 import { LOCAL_REQUESTER, type AskBook, type AskEntry, type AskKey } from '#src/ports/ask-ledger.ts';
 import type { HandoffAnswerStore } from '#src/ports/handoff-answers.ts';
-import type { Workplaces } from '@stateforge-labs/session-ledger';
-import type { TranscriptRegistry } from '@stateforge-labs/session-ledger';
+import type { TranscriptRegistry, Workplaces } from '@stateforge-labs/session-ledger';
+import { SYSTEM_TIME, SYSTEM_TIMERS, type Time, type Timers } from '#src/ports/timers.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import type { HandoffAskRecord, RequestPort } from '#src/ports/requests.ts';
 import { requestId, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
@@ -34,8 +34,7 @@ import { seatOf, type FollowedSession } from '#src/recap/domain/lane.ts';
 import { failureCauseOf, parseThrown } from '@stateforge-labs/session-ledger';
 import { parseHandoffId, type HandoffId, parseSessionId } from '#src/recap/domain/ids.ts';
 import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { duration, instant, type Duration, type Instant } from '@stateforge-labs/session-ledger';
-import { textOf, parseText, type Text } from '@stateforge-labs/session-ledger';
+import { duration, instant, parseText, textOf, type Duration, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import type { ClosedLaneDays } from '#src/recap/domain/retention.ts';
 import { awaitingPane } from './autocompact.ts';
 import { refreshVia } from './refresh-status.ts';
@@ -50,6 +49,7 @@ export interface HandoffRunnerDeps {
     readonly transaction: <T>(work: () => T) => T;
     readonly now: () => Instant;
     readonly log: (line: Text) => void;
+    readonly timers?: Timers;
 }
 
 const askIdOf = (id: HandoffId): RequestId | null => {
@@ -136,7 +136,7 @@ export class HandoffRunner {
 
     private async flowOf(row: HandoffAskRecord): Promise<HandoffRun> {
         const mark = new DeliveryTracker();
-        const run = await withinBy<HandoffRun | null>(this.executed(row, mark), duration(HANDOFF_FLOW_MAX_MS), null);
+        const run = await withinBy<HandoffRun | null>(this.executed(row, mark), duration(HANDOFF_FLOW_MAX_MS), null, this.deps.timers ?? SYSTEM_TIMERS);
         if (run !== null) { return run; }
         const abandoned = mark.abandon();
         if (abandoned === 'claimed') {
@@ -233,9 +233,8 @@ export interface HandoffWiring {
     readonly mirror: HandoffMirror;
     readonly pause: (span: Duration) => Promise<void>;
     readonly log: (line: Text) => void;
+    readonly time?: Time;
 }
-
-const now = (): Instant => instant(Date.now());
 
 async function sourceOf(transcripts: TranscriptRegistry, board: () => Board, lane: HandoffLane): Promise<FsPath | null> {
     const full = board().lanes.get(lane.pane);
@@ -251,7 +250,8 @@ async function sourceOf(transcripts: TranscriptRegistry, board: () => Board, lan
 
 export function wireHandoffs(parts: HandoffWiring): HandoffRunner {
     const { store, fleet, transcripts, repos, claims, recaps, board, mirror } = parts;
-    const { pause, log } = parts;
+    const { pause, log, time = SYSTEM_TIME } = parts;
+    const now = (): Instant => time.clock.now();
     const flow = new HandoffFlow({
         lanes: (): readonly FollowedSession[] => [...board().lanes.values()], records: store.records, ledger: store.ledger,
         closed: { closures: store.closedLanes, ledger: store.ledger, runs: store.closedLanes, closedDays: (): ClosedLaneDays => store.closedDays },
@@ -273,5 +273,5 @@ export function wireHandoffs(parts: HandoffWiring): HandoffRunner {
         }),
         pause, now, log,
     });
-    return new HandoffRunner({ flow, asks: store.asks, answers: store.handoffs, claims, mirror, transaction: (work) => writeTransaction(store.db, work), now, log: parts.log });
+    return new HandoffRunner({ flow, asks: store.asks, answers: store.handoffs, claims, mirror, transaction: (work) => writeTransaction(store.db, work), now, log: parts.log, timers: time.timers });
 }

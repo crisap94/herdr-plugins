@@ -22,8 +22,8 @@ import { saying } from '#src/recap/domain/saying.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
-import { instant } from '@stateforge-labs/session-ledger';
-import type { Instant } from '@stateforge-labs/session-ledger';
+import type { Clock, Instant } from '@stateforge-labs/session-ledger';
+import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import type { TabRecaps } from '#src/engine/tab-recaps.ts';
 import type { LaneEvents } from './lane-events.ts';
 import { countOf, parseCount } from '@stateforge-labs/session-ledger';
@@ -50,6 +50,7 @@ export interface LaneDispatchDeps {
     board(): Board;
     feedback(observation: Observation): void;
     log(line: Text): void;
+    readonly clock?: Clock;
 }
 
 export interface PaneSource<Found> {
@@ -174,7 +175,7 @@ export class LaneDispatch {
     }
 
     private publish(tab: ScopeId): void {
-        this.deps.views.writeTab(viewOf(this.deps.board(), tab, instant(Date.now()), { prompts: (pane) => this.deps.prompts.of(pane), webs: (pane) => this.deps.webs.of(pane), contexts: (pane) => this.deps.contexts?.of(pane) ?? null }));
+        this.deps.views.writeTab(viewOf(this.deps.board(), tab, (this.deps.clock ?? SYSTEM_CLOCK).now(), { prompts: (pane) => this.deps.prompts.of(pane), webs: (pane) => this.deps.webs.of(pane), contexts: (pane) => this.deps.contexts?.of(pane) ?? null }));
     }
 
     private failed(tab: ScopeId, why: Text): void {
@@ -213,7 +214,7 @@ export class LaneDispatch {
             await this.narrow(tab, opened.pane, axis, counted.value);
         }
         this.deps.log(must(parseText(`tab ${tab}: column opened (${opened.pane}, ${shape})`)));
-        this.deps.feedback({ kind: 'column-opened', tab, pane: opened.pane, shape, at: instant(Date.now()) });
+        this.deps.feedback({ kind: 'column-opened', tab, pane: opened.pane, shape, at: (this.deps.clock ?? SYSTEM_CLOCK).now() });
     }
 
     private async narrow(tab: ScopeId, pane: SessionKey, axis: Axis, cells: Count): Promise<void> {

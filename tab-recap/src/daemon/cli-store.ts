@@ -4,11 +4,11 @@ import type { NewerDatabase, StaleDatabase } from '#src/adapters/db/open.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
-import { loadSettings, stateDirectory } from './config.ts';
+import { systemConfig, type Config } from './config.ts';
 
 export type CliOpened = Store | NewerDatabase | StaleDatabase;
 
-export const openCliStore = (): CliOpened => openStoreAt(databaseFile(stateDirectory()), { closedDays: loadSettings().closedLaneDays }, 'reader');
+export const openCliStore = (config: Config = systemConfig()): CliOpened => openStoreAt(databaseFile(config.stateDirectory()), { closedDays: config.loadSettings().closedLaneDays }, 'reader');
 
 export const notReadyText = (opened: NewerDatabase | StaleDatabase, messages: Messages): Text =>
     must(parseText(opened.kind === 'newer-store' ? messages.database.newer(opened.backup === null ? null : must(parseText(opened.backup))) : messages.database.stale(opened.found, opened.known)));

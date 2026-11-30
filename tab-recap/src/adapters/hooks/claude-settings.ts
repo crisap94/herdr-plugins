@@ -5,7 +5,7 @@ import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { HOOK_EVENTS } from '#src/wire/hooks/contract.ts';
 import { addCommandHooks, dropCommandHook, removeCommandHooks, type HarnessSettings } from './settings.ts';
 
-export const claudeSettingsPath = (): FsPath => must(parseFsPath(join(homedir(), '.claude', 'settings.json')));
+export const claudeSettingsPath = (home: FsPath = must(parseFsPath(homedir()))): FsPath => must(parseFsPath(join(home, '.claude', 'settings.json')));
 
 export function claudeSettings(path: FsPath = claudeSettingsPath()): HarnessSettings {
     const events = HOOK_EVENTS.claude;
