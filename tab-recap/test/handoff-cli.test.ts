@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,8 +48,37 @@ function withRun(args: readonly string[], check: (ran: Run) => void, seed?: (sta
     }
 }
 
+const FAKE_DAEMON = join(import.meta.dirname, 'fixtures', 'unify', 'daemon', 'launch.mjs');
+
+async function fakeDaemon(root: string): Promise<ChildProcess> {
+    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
+    return child;
+}
+
+async function reaped(child: ChildProcess): Promise<void> {
+    if (child.exitCode === null && child.signalCode === null) {
+        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
+        child.kill('SIGKILL');
+        await gone;
+    }
+}
+
+let daemon: ChildProcess;
+let daemonRoot: string;
+
+before(async () => {
+    daemonRoot = mkdtempSync(join(tmpdir(), 'tab-recap-handoff-cli-daemon-'));
+    daemon = await fakeDaemon(daemonRoot);
+});
+
+after(async () => {
+    await reaped(daemon);
+    rmSync(daemonRoot, { recursive: true, force: true });
+});
+
 const runningDaemon = (version: string) => (state: string): void => {
-    writeFileSync(join(state, 'daemon.pid'), `${process.pid}\n`);
+    writeFileSync(join(state, 'daemon.pid'), `${daemon.pid ?? 0}\n`);
     writeFileSync(join(state, 'daemon.version'), `${version}\n`);
 };
 

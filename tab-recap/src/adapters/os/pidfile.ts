@@ -46,18 +46,7 @@ export class Pidfile {
     }
 
     alive(): Pid | null {
-        let pid = 0;
-        try { pid = Number(readFileSync(this.path, 'utf8').trim()); } catch { return null; }
-        if (!Number.isInteger(pid) || pid <= 0) {
-            return null;
-        }
-        try {
-            process.kill(pid, 0);
-        } catch {
-            return null;
-        }
-        const parsed = parsePid(pid);
-        return parsed.kind === 'ok' ? parsed.value : null;
+        return this.liveDaemon();
     }
 
     private get versionPath(): FsPath {

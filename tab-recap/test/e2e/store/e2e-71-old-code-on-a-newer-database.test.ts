@@ -1,7 +1,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { backupPath } from '@stateforge-labs/session-ledger-sqlite/unstable/backup.ts';
@@ -17,6 +18,21 @@ import { daemonWorld, type DaemonWorld, type Ran } from '../support/daemon-world
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
 const DESKTOP_ENTRY = join(PLUGIN, 'bin', 'tab-recap-desktop.mjs');
 const LATEST = MIGRATIONS.length;
+const FAKE_DAEMON = join(import.meta.dirname, '..', '..', 'fixtures', 'unify', 'daemon', 'launch.mjs');
+
+async function fakeDaemon(root: string): Promise<ChildProcess> {
+    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
+    return child;
+}
+
+async function reaped(child: ChildProcess): Promise<void> {
+    if (child.exitCode === null && child.signalCode === null) {
+        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
+        child.kill('SIGKILL');
+        await gone;
+    }
+}
 
 describe('old code meets a database written by a newer plugin', () => {
     let world: DaemonWorld;
@@ -96,13 +112,15 @@ describe('old code meets a database written by a newer plugin', () => {
     });
 
     test('a handoff to a running daemon exits 1 and names the backup', { timeout: 30_000 }, async () => {
-        const idle = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+        const daemonRoot = mkdtempSync(join(tmpdir(), 'e2e-71-daemon-'));
+        const idle = await fakeDaemon(daemonRoot);
         try {
             writeFileSync(join(world.stateDir, 'daemon.pid'), `${idle.pid}\n`);
             writeFileSync(join(world.stateDir, 'daemon.version'), `${codeVersion()}\n`);
             refused(await world.command('handoff', '--from', 'w1:p1', '--to', 'w1:p2'));
         } finally {
-            idle.kill();
+            await reaped(idle);
+            rmSync(daemonRoot, { recursive: true, force: true });
             rmSync(join(world.stateDir, 'daemon.pid'), { force: true });
             rmSync(join(world.stateDir, 'daemon.version'), { force: true });
         }

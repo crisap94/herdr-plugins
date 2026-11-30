@@ -4,6 +4,7 @@ import { must } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import { uncheckedMilliseconds } from '#src/recap/domain/ids.ts';
 import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,22 @@ import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
 import { duration, instant } from '@stateforge-labs/session-ledger';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
 import type { FleetFrame, FleetFeed, FleetSnapshotResult, FleetStreamResult } from '#src/ports/fleet-source.ts';
+
+const FAKE_DAEMON = join(import.meta.dirname, 'fixtures', 'unify', 'daemon', 'launch.mjs');
+
+async function fakeDaemon(root: string): Promise<ChildProcess> {
+    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
+    return child;
+}
+
+async function reaped(child: ChildProcess): Promise<void> {
+    if (child.exitCode === null && child.signalCode === null) {
+        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
+        child.kill('SIGKILL');
+        await gone;
+    }
+}
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -104,11 +121,12 @@ test('bounded: a task that takes too long is given up on, one that fails still f
     await assert.rejects(boundedBy(Promise.reject(new Error('boom')), duration(1000)), /boom/);
 });
 
-test('the daemon beat: beating makes it fresh; no beat for too long while the daemon lives makes it wedged; no beat file at all is not', () => {
+test('the daemon beat: beating makes it fresh; no beat for too long while the daemon lives makes it wedged; no beat file at all is not', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'recap-beat-'));
+    const daemon = await fakeDaemon(dir);
     try {
         const pidfile = new Pidfile(fsPathOf(dir));
-        pidfile.claim(must(parsePid(process.pid)));
+        pidfile.claim(must(parsePid(daemon.pid ?? 0)));
         assert.equal(pidfile.wedged(duration(1000)) === 'wedged', false, 'an older daemon that never beat is not called stuck');
         pidfile.beat();
         assert.equal(pidfile.wedged(duration(60_000)) === 'wedged', false);
@@ -122,6 +140,7 @@ test('the daemon beat: beating makes it fresh; no beat for too long while the da
         writeFileSync(join(dir, 'daemon.pid'), '999999999\n');
         assert.equal(pidfile.wedged(duration(180_000)) === 'wedged', false, 'a daemon that is not running is not wedged, just gone');
     } finally {
+        await reaped(daemon);
         rmSync(dir, { recursive: true });
     }
 });
