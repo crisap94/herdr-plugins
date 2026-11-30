@@ -1,14 +1,14 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { instant, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { instant, must, parseDirectory, parseText } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
 import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
 
 export { MERGE_BLOCKED };
-import { NOT_SCOPED, scopedLine } from '#src/adapters/os/scope-spawn.ts';
+import { spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
@@ -28,12 +28,11 @@ const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export type Ensured = 'running' | 'started' | 'stopping' | 'failed';
 
-export interface Spawned {
-    readonly pid?: number | undefined;
-    unref(): void;
-}
+export type { Spawned };
 
 export interface EnsureDeps {
+    readonly self: Pid;
+    readonly scope: ScopeLine;
     readonly alive: (pid: number) => boolean;
     readonly cmdline: (pid: number) => string;
     readonly sleep: (ms: number) => Promise<unknown>;
@@ -65,6 +64,8 @@ interface Target {
 }
 
 const DEFAULT_DEPS: EnsureDeps = {
+    self: must(parsePid(String(process.pid))),
+    scope: systemScope,
     alive: (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } },
     cmdline: commandOf,
     sleep: delay,
@@ -217,9 +218,9 @@ async function takeover(targets: readonly Target[], run: Ensure): Promise<'done'
 
 const isExisting = (error: unknown): boolean => typeof error === 'object' && error !== null && Reflect.get(error, 'code') === 'EEXIST';
 
-function createStarting(path: string): 'created' | 'exists' {
+function createStarting(path: string, self: Pid): 'created' | 'exists' {
     try {
-        writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+        writeFileSync(path, `${self}\n`, { flag: 'wx' });
         return 'created';
     } catch (error) {
         if (isExisting(error)) {
@@ -230,13 +231,13 @@ function createStarting(path: string): 'created' | 'exists' {
 }
 
 function claimStarting(path: string, deps: EnsureDeps): boolean {
-    if (createStarting(path) === 'created') {
+    if (createStarting(path, deps.self) === 'created') {
         return true;
     }
     const owner = namedPid(path);
     if (owner === null || !deps.alive(owner) || deps.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) > STARTING_STALE_MS) {
         rmSync(path, { force: true });
-        return createStarting(path) === 'created';
+        return createStarting(path, deps.self) === 'created';
     }
     return false;
 }
@@ -267,13 +268,7 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
-        const scoped = scopedLine({ command: textOf(process.execPath), args: [textOf(run.options.launcher)] }, must(parseDirectory(root)), run.options.env, instant(run.deps.now()));
-        if (scoped.scoping === 'unscoped') {
-            writeSync(out, `${new Date(run.deps.now()).toISOString()} ${NOT_SCOPED}\n`);
-        }
-        const child = run.deps.spawn(scoped.line.command, scoped.line.args, {
-            cwd: PLUGIN, detached: true, stdio: ['ignore', out, out], env: { ...run.options.env, TAB_RECAP_STATE: root },
-        });
+        const child = spawnScoped({ deps: run.deps, launcher: run.options.launcher, root, env: run.options.env, plugin: PLUGIN, log: out });
         child.unref();
         run.say(run.t.daemonStarted(must(parseText(String(child.pid ?? '?'))), must(parseText(logPath))));
         return 'started';

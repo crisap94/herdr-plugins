@@ -4,6 +4,8 @@ import type { Directory } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { guiFileName } from '#src/recap/domain/gui-tab.ts';
 import { NO } from '#src/recap/domain/gui-tab-parts.ts';
+import type { Pid } from '#src/recap/domain/pid.ts';
+import { SYSTEM_PID } from './discovery.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { API_FILE, API_NO_INDEX, API_VERSION, INDEX_FILE } from '../constants.ts';
@@ -13,9 +15,13 @@ import { eventsHandler } from './events.ts';
 import { answerHandler, compactHandler, compactStartHandler, handoffHandler, replyHandler } from './actions.ts';
 import { tabOf, withTab } from './tab.ts';
 
+type Verb = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+const isVerb = (method: unknown): method is Verb => method === 'GET' || method === 'POST' || method === 'PUT' || method === 'DELETE';
+
 interface Route {
     readonly pattern: RegExp;
-    readonly handlers: Readonly<Record<string, Handler | undefined>>;
+    readonly handlers: Readonly<Partial<Record<Verb, Handler>>>;
 }
 
 function fileText(dir: Directory, name: NonEmptyText): Text | null {
@@ -31,8 +37,8 @@ function tabFile(tab: ScopeId | null): NonEmptyText | null {
     return name === null || name === INDEX_FILE || name === API_FILE ? null : name;
 }
 
-const health: Handler = (call, context) => {
-    sendJson(call.response, 200, must(parseText(JSON.stringify({ ok: true, version: API_VERSION, pid: process.pid, startedAt: call.startedAt, seq: context.bus.current() }))));
+const healthOf = (self: Pid): Handler => (call, context) => {
+    sendJson(call.response, 200, must(parseText(JSON.stringify({ ok: true, version: API_VERSION, pid: self, startedAt: call.startedAt, seq: context.bus.current() }))));
 };
 
 const index: Handler = (call, context) => {
@@ -67,8 +73,8 @@ const release = withTab((tab, call, context) => {
     sendEmpty(call.response, 204);
 });
 
-export const ROUTES: readonly Route[] = [
-    { pattern: /^\/v1\/health$/u, handlers: { GET: health } },
+const routesFor = (self: Pid): readonly Route[] => [
+    { pattern: /^\/v1\/health$/u, handlers: { GET: healthOf(self) } },
     { pattern: /^\/v1\/index$/u, handlers: { GET: index } },
     { pattern: /^\/v1\/events$/u, handlers: { GET: eventsHandler } },
     { pattern: /^\/v1\/tabs\/([^/]+)$/u, handlers: { GET: document } },
@@ -81,11 +87,14 @@ export const ROUTES: readonly Route[] = [
     { pattern: /^\/v1\/tabs\/([^/]+)\/handoff-message$/u, handlers: { GET: handoffHandler } },
 ];
 
-export async function dispatch(call: ApiCall, context: ApiContext): Promise<void> {
-    for (const route of ROUTES) {
+export const ROUTES: readonly Route[] = routesFor(SYSTEM_PID);
+
+export async function dispatch(call: ApiCall, context: ApiContext, self: Pid = SYSTEM_PID): Promise<void> {
+    for (const route of routesFor(self)) {
         const found = route.pattern.exec(call.url.pathname);
         if (found === null) { continue; }
-        const handler = route.handlers[call.request.method ?? ''];
+        const verb = call.request.method;
+        const handler = isVerb(verb) ? route.handlers[verb] : undefined;
         if (handler === undefined) {
             sendFailure(call.response, 405, 'method-not-allowed');
             return;

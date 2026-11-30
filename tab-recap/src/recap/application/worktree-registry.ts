@@ -1,5 +1,6 @@
 import type { Clock } from '@stateforge-labs/session-ledger';
 import type { PerfSink } from '#src/ports/perf-sink.ts';
+import { DETACHED_TIMERS, type Timers } from '#src/ports/timers.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import type { GitDirWatch, GitDirWatcher, StatusRead, WorktreeLocator, WorktreeProbe, WorktreeStatusWriter } from '#src/ports/worktree-status.ts';
@@ -25,6 +26,7 @@ export interface WorktreeRegistryDeps {
     readonly gone: (pane: SessionKey) => void;
     readonly settle: Duration;
     readonly every: Duration;
+    readonly timers?: Timers;
 }
 
 interface Open {
@@ -191,12 +193,11 @@ export class WorktreeRegistry {
         }
         open.run = wantRun(open.run, tierOf(trigger));
         if (!waiting) {
-            const handle = setTimeout(() => {
+            const cancel = (this.deps.timers ?? DETACHED_TIMERS).after(this.deps.settle, () => {
                 this.scheduled.delete(root);
                 this.flush(root);
-            }, this.deps.settle);
-            handle.unref();
-            this.scheduled.set(root, () => { clearTimeout(handle); });
+            });
+            this.scheduled.set(root, cancel);
         }
     }
 

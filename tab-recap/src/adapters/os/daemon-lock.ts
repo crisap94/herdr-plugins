@@ -4,7 +4,7 @@ import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { processAlive } from '../../../bin/stop-marker.ts';
+import { daemonLiveness, SYSTEM_PROCESS_TABLE, type Liveness, type ProcessTable } from './process-table.ts';
 
 const LOCK_NAME = 'daemon.lock';
 const STALE_PREFIX = 'daemon.lock.stale.';
@@ -18,7 +18,7 @@ export interface LockHolder {
     readonly bootId: Text | null;
 }
 
-export type Liveness = 'live' | 'dead';
+export type { Liveness } from './process-table.ts';
 type Round = 'first' | 'retry';
 export type LockField = Text | null;
 export type ErrorCode = Text | null;
@@ -41,6 +41,7 @@ export interface LockDeps {
     readonly bootId: () => Text | null;
     readonly now: () => Instant;
     readonly afterStaleRead?: () => void;
+    readonly table?: ProcessTable;
 }
 
 interface LockRead {
@@ -65,7 +66,9 @@ export const currentBootId = (): Text | null => {
 const ACQUIRED: LockAcquired = { kind: 'acquired' };
 const IN_PROGRESS: LockHeld = { kind: 'held', holder: null };
 
-const DEFAULTS: LockDeps = { alive: (pid) => (processAlive(pid) ? 'live' : 'dead'), bootId: currentBootId, now: () => instant(Date.now()) };
+const tableAlive = (table: ProcessTable): LockDeps['alive'] => (pid) => daemonLiveness(table, pid);
+
+const DEFAULTS: LockDeps = { alive: tableAlive(SYSTEM_PROCESS_TABLE), bootId: currentBootId, now: () => instant(Date.now()) };
 
 const holderOf = (content: Text): LockHolder | null => {
     const [pidLine, versionLine, startedLine, bootLine] = content.split('\n');
@@ -87,7 +90,7 @@ export class DaemonLock {
 
     constructor(root: FsPath, deps: Partial<LockDeps> = {}) {
         this.root = root;
-        this.deps = { ...DEFAULTS, ...deps };
+        this.deps = { ...DEFAULTS, alive: tableAlive(deps.table ?? SYSTEM_PROCESS_TABLE), ...deps };
     }
 
     get path(): FsPath {

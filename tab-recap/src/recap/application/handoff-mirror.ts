@@ -1,11 +1,12 @@
 import type { AskKey, AskBook } from '#src/ports/ask-ledger.ts';
 import type { HandoffAskRecord } from '#src/ports/requests.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
+import { SYSTEM_TIMERS, type Cancel, type Timers } from '#src/ports/timers.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
 import { handoff, HANDOFF_EVENTS, HANDOFF_STAGES } from '#src/protocol/exchanges/handoff.ts';
 import { answerWrite, failureStage, requestId, terminalStage, wireText, type TokenWrite } from '@stateforge-labs/herdr-sdk/pane-tokens';
-import { must } from '@stateforge-labs/session-ledger';
+import { duration, must } from '@stateforge-labs/session-ledger';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
@@ -51,22 +52,23 @@ export interface HandoffMirrorDeps {
     readonly events: LaneEvents;
     readonly sharing: () => HerdrEvents;
     readonly log: HandoffLog;
+    readonly timers?: Timers;
 }
 
 export const askKeyOf = (route: Route): AskKey => ({ exchange: HANDOFF_EXCHANGE, id: must(requestId(route.id, 'token-safe')), pane: route.source });
 
-const REPORT_BOUND_MS = 5_000;
+const REPORT_BOUND = duration(5_000);
 const HANDOFF_ANSWER_TTL = uncheckedMilliseconds(HANDOFF_ANSWER_TTL_MS);
 
-async function settledOrBound(done: Promise<void>): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
+async function settledOrBound(done: Promise<void>, timers: Timers): Promise<void> {
+    let cancel: Cancel | undefined;
     const bound = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, REPORT_BOUND_MS);
+        cancel = timers.after(REPORT_BOUND, resolve);
     });
     try {
         await Promise.race([done.catch(() => undefined), bound]);
     } finally {
-        clearTimeout(timer);
+        cancel?.();
     }
 }
 
@@ -123,7 +125,7 @@ export class HandoffMirror {
     private report(pane: SessionKey, write: TokenWrite): void {
         const { tokens, log } = this.deps;
         const previous = this.pending.get(pane);
-        const next = previous === undefined ? reportWrite(tokens, log, pane, write) : settledOrBound(previous).then(() => reportWrite(tokens, log, pane, write));
+        const next = previous === undefined ? reportWrite(tokens, log, pane, write) : settledOrBound(previous, this.deps.timers ?? SYSTEM_TIMERS).then(() => reportWrite(tokens, log, pane, write));
         this.pending.set(pane, next);
         void this.release(pane, next);
     }

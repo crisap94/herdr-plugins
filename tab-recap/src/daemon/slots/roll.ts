@@ -1,4 +1,4 @@
-import type { Line, Mode, Running, SlotContext, SlotModule } from '../slots.ts';
+import type { Line, Mode, Processes, Running, SlotContext, SlotModule } from '../slots.ts';
 import type { Activity, Successor } from '../view/roll.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
 
@@ -8,7 +8,7 @@ const WAITER = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2" "$
 
 export const slot: SlotModule = {
     start: async (context: SlotContext): Promise<Running> => {
-        const processes = await import('node:child_process');
+        const children = await import('node:child_process');
         const url = await import('node:url');
         const plugin = await import('#src/adapters/os/plugin-version.ts');
         const installs = await import('#src/adapters/herdr/active-install.ts');
@@ -17,7 +17,19 @@ export const slot: SlotModule = {
         const slots = await import('../slots.ts');
         const view = await import('../view/roll.ts');
         const own = result.must(paths.parseFsPath(url.fileURLToPath(new URL('../../../bin/tab-recap.mjs', import.meta.url))));
-        const herdr = new installs.HerdrActiveInstalls();
+        const herdr = context.installs ?? new installs.HerdrActiveInstalls();
+        const processes: Processes = context.processes ?? {
+            spawnDetached: (launcher, failed): void => {
+                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), process.execPath, launcher], { detached: true, stdio: 'ignore' });
+                child.on('error', (error: Error): void => {
+                    failed(slots.parseMessage(error));
+                });
+                child.unref();
+            },
+            terminateSelf: (): void => {
+                process.kill(process.pid, 'SIGTERM');
+            },
+        };
         const report = (line: Line): void => {
             context.log(line);
         };
@@ -33,14 +45,12 @@ export const slot: SlotModule = {
             },
             spawnWaiter: (launcher: FsPath): void => {
                 report(slots.parseLine(`roll: handing over to ${launcher}`));
-                const child = processes.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), process.execPath, launcher], { detached: true, stdio: 'ignore' });
-                child.on('error', (error: Error): void => {
-                    report(slots.parseLine(`roll: waiter ${error.message}`));
+                processes.spawnDetached(launcher, (message): void => {
+                    report(slots.parseLine(`roll: waiter ${message}`));
                 });
-                child.unref();
             },
             terminate: (): void => {
-                process.kill(process.pid, 'SIGTERM');
+                processes.terminateSelf();
             },
             log: report,
         });

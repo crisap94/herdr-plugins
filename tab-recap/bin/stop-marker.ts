@@ -1,39 +1,30 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import { parsePid } from '#src/recap/domain/pid.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
+import { commandKind, daemonLiveness, SYSTEM_PROCESS_TABLE } from '#src/adapters/os/process-table.ts';
 
 export const STOP_WAIT_MS = 30_000;
 export const STOP_POLL_MS = 250;
 
 export type Alive = (pid: number) => boolean;
 
-const running = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-};
-
 export function isDaemonCommand(command: string): boolean {
-    return /daemon[\\/]launch(-desktop)?\.mjs/.test(command);
+    return commandKind(textOf(command)) === 'daemon';
 }
 
 export const commandOf = (pid: number): string => {
-    try {
-        return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ');
-    } catch {
-        const ps = spawnSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' });
-        return ps.status === 0 ? ps.stdout : '';
-    }
+    const parsed = parsePid(pid);
+    return parsed.kind === 'ok' ? SYSTEM_PROCESS_TABLE.command(parsed.value) ?? '' : '';
 };
 
-export const processAlive: Alive = (pid) => running(pid) && isDaemonCommand(commandOf(pid));
+export const processAlive: Alive = (pid) => {
+    const parsed = parsePid(pid);
+    return parsed.kind === 'ok' && daemonLiveness(SYSTEM_PROCESS_TABLE, parsed.value) === 'live';
+};
 
 const markerOf = (root: string): string => join(root, 'daemon.stopping');
 

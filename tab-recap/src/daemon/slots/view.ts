@@ -1,41 +1,37 @@
-import type { Mode, Running, SlotContext } from '../slots.ts';
+import type { LaunchPort, Mode, Running, SlotContext } from '../slots.ts';
 import type { GlowCache, GlowSpawn } from '../view/glow-cache.ts';
-import type { IntentSink, Launch } from '../view/intents.ts';
+import type { IntentSink } from '../view/intents.ts';
 import type { CompactStart } from '#src/recap/application/compact-start.ts';
 import type { Done } from '#src/ports/columns.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 
 export const defaultOn: Mode = 'on';
 
-export type ViewContext = Pick<SlotContext, 'root' | 'version' | 'store' | 'observe' | 'clock' | 'log' | 'viewers'>;
+export type ViewContext = Pick<SlotContext, 'root' | 'version' | 'store' | 'observe' | 'clock' | 'log' | 'viewers'> & Partial<Pick<SlotContext, 'glow' | 'launch'>>;
 
-const glowFor = async (): Promise<GlowCache> => {
+const systemGlow = (): GlowSpawn => async (args, input) => {
     const processes = await import('node:child_process');
-    const glow = await import('../view/glow-cache.ts');
     const text = await import('@stateforge-labs/session-ledger');
-    const run: GlowSpawn = async (args, input) => {
-        try {
-            const child = processes.spawn('glow', [...args], { timeout: 5000 });
-            const closed = new Promise<number | null>((resolve) => {
-                child.once('close', resolve);
-                child.once('error', () => resolve(null));
-            });
-            child.stdin.end(input);
-            let output = '';
-            for await (const chunk of child.stdout) {
-                output += String(chunk);
-            }
-            const code = await closed;
-            const parsed = code === 0 ? text.parseText(output) : null;
-            return parsed !== null && parsed.kind === 'ok' ? parsed.value : null;
-        } catch {
-            return null;
+    try {
+        const child = processes.spawn('glow', [...args], { timeout: 5000 });
+        const closed = new Promise<number | null>((resolve) => {
+            child.once('close', resolve);
+            child.once('error', () => resolve(null));
+        });
+        child.stdin.end(input);
+        let output = '';
+        for await (const chunk of child.stdout) {
+            output += String(chunk);
         }
-    };
-    return glow.glowCache(run);
+        const code = await closed;
+        const parsed = code === 0 ? text.parseText(output) : null;
+        return parsed !== null && parsed.kind === 'ok' ? parsed.value : null;
+    } catch {
+        return null;
+    }
 };
 
-const launcherFor = async (context: ViewContext): Promise<(launch: Launch) => void> => {
+const launcherFor = async (context: ViewContext): Promise<LaunchPort> => {
     const processes = await import('node:child_process');
     const command = await import('#src/column/command.ts');
     const intents = await import('../view/intents.ts');
@@ -47,6 +43,11 @@ const launcherFor = async (context: ViewContext): Promise<(launch: Launch) => vo
         });
         child.unref();
     };
+};
+
+const glowFor = async (context: ViewContext): Promise<GlowCache> => {
+    const glow = await import('../view/glow-cache.ts');
+    return glow.glowCache(context.glow ?? systemGlow());
 };
 
 const compactFor = async (context: ViewContext): Promise<CompactStart> => {
@@ -73,7 +74,7 @@ const intentsFor = async (context: ViewContext): Promise<IntentSink> => {
         show: (tab: ScopeId): Promise<Done> => new herdr.HerdrFleetPorts(text.textOf(context.root)).show(tab),
         compact: await compactFor(context),
         compactNote: () => config.loadSettings().compactNote,
-        launch: await launcherFor(context),
+        launch: context.launch ?? await launcherFor(context),
         log: context.log,
     });
 };
@@ -86,7 +87,7 @@ export const slot = {
         const config = await import('../config.ts');
         const slots = await import('../slots.ts');
         const paths = await import('#src/wire/paths.ts');
-        const cache = await glowFor();
+        const cache = await glowFor(context);
         const source = frames.frameSource({ store: context.store, glow: cache, clock: context.clock, version: () => context.version, config: config.loadSettings });
         const started = await server.startViewServer({
             socketPath: server.parseSocketPath(paths.viewSocketPath(context.root)),

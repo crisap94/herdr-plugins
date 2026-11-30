@@ -1,4 +1,5 @@
 import { usePlugin } from './client.ts';
+import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { agentPanesIn, columnsIn, deadColumnsIn } from './column-panes.ts';
 import { parseJsonList, parseJsonRect, parseJsonText } from './json.ts';
 import { parseJson, type JsonObject } from './json-object.ts';
@@ -29,20 +30,20 @@ export function reconciliationOf(snapshot: JsonObject): Reconciliation {
     return { focusedTab: focused === '' ? null : focused, lanes, panes: panes.map((pane) => parseJsonText(pane['pane_id'])), columns: columnsIn(panes, agents), dead: deadColumnsIn(panes, agents), widths, ...tabs };
 }
 
-export async function readPaneSession(pane: SessionKey): Promise<SessionId | null | Unknown> {
+export async function readPaneSession(pane: SessionKey, socket?: SocketPath): Promise<SessionId | null | Unknown> {
     try {
-        const info = parseJson(await usePlugin((client) => client.call('pane.get', { pane_id: pane })))['pane'];
+        const info = parseJson(await usePlugin((client) => client.call('pane.get', { pane_id: pane }), socket))['pane'];
         return typeof info === 'object' && info !== null ? sessionOf(parseJson(info), sessionOfForKind) : null;
     } catch (error) {
         return unknown({ why: 'unreachable', detail: causeOf(must(parseText(error instanceof Error ? error.message : String(error)))) });
     }
 }
 
-const paneInfoOf = async (pane: SessionKey): Promise<JsonObject> => parseJson(parseJson(await usePlugin((client) => client.call('pane.get', { pane_id: pane })))['pane']);
+const paneInfoOf = async (pane: SessionKey, socket: SocketPath | undefined): Promise<JsonObject> => parseJson(parseJson(await usePlugin((client) => client.call('pane.get', { pane_id: pane }), socket))['pane']);
 
-export async function readPaneTokens(pane: SessionKey): Promise<PaneTokensResult> {
+export async function readPaneTokens(pane: SessionKey, socket?: SocketPath): Promise<PaneTokensResult> {
     try {
-        const tokens = parseJson((await paneInfoOf(pane))['tokens']);
+        const tokens = parseJson((await paneInfoOf(pane, socket))['tokens']);
         return { kind: 'tokens', tokens: new Map(Object.entries(tokens).flatMap(([name, raw]) => (typeof raw === 'string' ? [[must(parseText(name)), must(parseText(raw))] as const] : []))) };
     } catch (error) {
         return unknown({ why: 'unreachable', detail: causeOf(must(parseText(error instanceof Error ? error.message : String(error)))) });

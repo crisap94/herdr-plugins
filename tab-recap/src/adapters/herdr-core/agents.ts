@@ -1,5 +1,5 @@
 import { laneStatus } from '#src/recap/domain/status.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { SYSTEM_TIMERS } from '#src/ports/timers.ts';
 import type { AgentPanes, AgentLookup, LineBehavior, PromptStance, PromptWaitFor, Prompted } from '#src/ports/agents.ts';
 import type { CompactionLine } from '#src/recap/domain/compaction-plan.ts';
 import type { Duration, Text } from '@stateforge-labs/session-ledger';
@@ -53,7 +53,7 @@ export class HcCoreAgents implements AgentPanes {
     private readonly wire: HcWire;
     private readonly pause: Pause;
 
-    constructor(lookup: HcSeenLookup, wire: HcWire, pause: Pause = (wait): Promise<void> => sleep(Number(wait))) {
+    constructor(lookup: HcSeenLookup, wire: HcWire, pause: Pause = (wait): Promise<void> => SYSTEM_TIMERS.sleep(wait)) {
         this.lookup = lookup;
         this.wire = wire;
         this.pause = pause;

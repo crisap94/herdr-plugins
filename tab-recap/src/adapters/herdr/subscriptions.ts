@@ -1,5 +1,6 @@
 import type { EventSubscription, Subscription } from '@stateforge-labs/herdr-sdk';
 import { subscribeOnOwnClient } from './client.ts';
+import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import type { FleetTopic } from '#src/ports/fleet-source.ts';
 
 const GLOBAL_SPECS = new Map<string, Subscription>([
@@ -13,7 +14,7 @@ const GLOBAL_SPECS = new Map<string, Subscription>([
     ['layout.updated', { type: 'layout.updated' }],
 ]);
 
-export function subscribeTopics(topics: readonly FleetTopic[]): Promise<EventSubscription> {
+export function subscribeTopics(topics: readonly FleetTopic[], socket?: SocketPath): Promise<EventSubscription> {
     const specs: Subscription[] = [];
     for (const topic of topics) {
         if (topic.pane !== undefined) {
@@ -27,5 +28,5 @@ export function subscribeTopics(topics: readonly FleetTopic[]): Promise<EventSub
             specs.push(spec);
         }
     }
-    return subscribeOnOwnClient(specs);
+    return subscribeOnOwnClient(specs, socket);
 }

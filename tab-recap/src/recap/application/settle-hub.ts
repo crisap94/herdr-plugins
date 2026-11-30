@@ -1,6 +1,7 @@
 import type { AgentPanes } from '#src/ports/agents.ts';
 import type { LaneSettler, Settling } from '#src/ports/lane-settling.ts';
-import { isUnknown } from '@stateforge-labs/session-ledger';
+import { DETACHED_TIMERS, type Timers } from '#src/ports/timers.ts';
+import { duration, isUnknown } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds, type SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { laneStatus, READY, type LaneStatus } from '#src/recap/domain/status.ts';
@@ -16,6 +17,7 @@ export interface SettleHubDeps {
     listening(): Presence;
     pause(ms: Milliseconds): Promise<void>;
     now(): Instant;
+    readonly timers?: Timers;
 }
 
 interface Waiter {
@@ -66,11 +68,10 @@ export class SettleHub implements LaneSettler {
         return new Promise((resolve) => {
             const waiters = this.waiters.get(pane) ?? new Set<Waiter>();
             this.waiters.set(pane, waiters);
-            const timer = setTimeout(() => { done({ kind: 'timeout' }); }, timeoutMs);
-            timer.unref();
+            const cancel = (this.deps.timers ?? DETACHED_TIMERS).after(duration(timeoutMs), () => { done({ kind: 'timeout' }); });
             const waiter: Waiter = { since, resolve: (settled) => { done(settled); } };
             const done = (settled: Settling): void => {
-                clearTimeout(timer);
+                cancel();
                 waiters.delete(waiter);
                 resolve(settled);
             };

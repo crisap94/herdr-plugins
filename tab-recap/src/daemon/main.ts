@@ -41,7 +41,7 @@ import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, taps, type
 import { Backends } from './backends.ts';
 import { boundedBy } from './bounded.ts';
 import { SHUTDOWN_MS } from './shutdown.ts';
-import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, OWN_PID, serveHosts, wantedHosts, type Booting, type Opened } from './state.ts';
+import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, OWN_PID, serveHosts, terminalOf, wantedHosts, type Booting, type Opened } from './state.ts';
 import { candidateOf, candidatesOf, wireAutocompact } from './autocompact.ts';
 import { wireCompaction } from './compaction.ts';
 import { createPreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
@@ -175,7 +175,7 @@ function staged(at: Booting, opened: Opened): Wired {
     const names = hostNamesOf(log);
     const stage = stageHosts(opened.store, { names, storeHost: at.storeHost });
     const shared = wire(at.root, stage.router, stage.shared, at.storeHost);
-    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened) });
+    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened), ...terminalOf(opened) });
     opened.frontend.bindRouter(stage.router);
     flushing.run = (tab, why): Promise<void> => shared.recaps.flush(tab, why);
     const live = new LiveFile(at, opened.sockets);

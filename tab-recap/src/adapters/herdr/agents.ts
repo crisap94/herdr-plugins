@@ -1,6 +1,7 @@
 import { AgentStatus } from '@stateforge-labs/herdr-sdk';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { usePlugin } from './client.ts';
+import { usePlugin as usePluginAt } from './client.ts';
+import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { parseJsonObject, type JsonObject } from './json-object.ts';
 import { parseAgentKind, type SessionKey, type ScopeId } from '#src/recap/domain/ids.ts';
 import { laneStatus } from '#src/recap/domain/status.ts';
@@ -115,52 +116,58 @@ const textOf = (result: ReturnType<typeof parseText>): Text => (result.kind === 
 
 type Handler = (params: JsonObject, timeoutMs: Milliseconds | undefined) => Promise<JsonObject>;
 
-const handlers: Record<WireMethod, Handler> = {
-    'agent.get': async (params): Promise<JsonObject> => {
-        const target = textOf(parseText(params['target']));
-        return objectOf(parseJsonObject(await usePlugin((client) => client.call('agent.get', { target }))));
-    },
-    'agent.prompt': async (params, timeoutMs): Promise<JsonObject> => {
-        const target = textOf(parseText(params['target']));
-        const text = textOf(parseText(params['text']));
-        const wait = objectOf(parseJsonObject(params['wait']));
-        const waitUntil = wait['until'];
-        const until = Object.values(AgentStatus).filter((status) => Array.isArray(waitUntil) && waitUntil.includes(status));
-        const timeout = typeof wait['timeout_ms'] === 'number' ? wait['timeout_ms'] : null;
-        const request = params['wait'] === undefined ? { target, text } : { target, text, wait: { until, timeout_ms: timeout } };
-        const options = timeoutMs === undefined ? undefined : { timeoutMs: Number(timeoutMs) };
-        return objectOf(parseJsonObject(await usePlugin((client) => client.call('agent.prompt', request, options))));
-    },
-    'pane.send_text': async (params): Promise<JsonObject> => {
-        const pane = textOf(parseText(params['pane_id']));
-        const text = textOf(parseText(params['text']));
-        return objectOf(parseJsonObject(await usePlugin((client) => client.call('pane.send_text', { pane_id: pane, text }))));
-    },
-    'pane.send_keys': async (params): Promise<JsonObject> => {
-        const pane = textOf(parseText(params['pane_id']));
-        const keys = params['keys'];
-        const names = Array.isArray(keys) ? keys.map((key) => String(key)) : [];
-        return objectOf(parseJsonObject(await usePlugin((client) => client.call('pane.send_keys', { pane_id: pane, keys: names }))));
-    },
-    'plugin.pane.open': async (params): Promise<JsonObject> => {
-        const env = objectOf(parseJsonObject(params['env']));
-        const pairs = Object.entries(env).flatMap(([key, item]) => {
-            const name = parseText(key);
-            const value = parseText(item);
-            return name.kind === 'ok' && value.kind === 'ok' ? [[name.value, value.value] as const] : [];
-        });
-        return objectOf(parseJsonObject(await usePlugin((client) => client.call('plugin.pane.open', {
-            plugin_id: textOf(parseText(params['plugin_id'])),
-            entrypoint: textOf(parseText(params['entrypoint'])),
-            placement: 'popup',
-            width: textOf(parseText(params['width'])),
-            height: textOf(parseText(params['height'])),
-            focus: true,
-            env: Object.fromEntries(pairs),
-        }))));
-    },
+const handlersAt = (socket: SocketPath | undefined): Record<WireMethod, Handler> => {
+    const usePlugin = <T>(run: Parameters<typeof usePluginAt<T>>[0]): Promise<T> => usePluginAt(run, socket);
+    return {
+        'agent.get': async (params): Promise<JsonObject> => {
+            const target = textOf(parseText(params['target']));
+            return objectOf(parseJsonObject(await usePlugin((client) => client.call('agent.get', { target }))));
+        },
+        'agent.prompt': async (params, timeoutMs): Promise<JsonObject> => {
+            const target = textOf(parseText(params['target']));
+            const text = textOf(parseText(params['text']));
+            const wait = objectOf(parseJsonObject(params['wait']));
+            const waitUntil = wait['until'];
+            const until = Object.values(AgentStatus).filter((status) => Array.isArray(waitUntil) && waitUntil.includes(status));
+            const timeout = typeof wait['timeout_ms'] === 'number' ? wait['timeout_ms'] : null;
+            const request = params['wait'] === undefined ? { target, text } : { target, text, wait: { until, timeout_ms: timeout } };
+            const options = timeoutMs === undefined ? undefined : { timeoutMs: Number(timeoutMs) };
+            return objectOf(parseJsonObject(await usePlugin((client) => client.call('agent.prompt', request, options))));
+        },
+        'pane.send_text': async (params): Promise<JsonObject> => {
+            const pane = textOf(parseText(params['pane_id']));
+            const text = textOf(parseText(params['text']));
+            return objectOf(parseJsonObject(await usePlugin((client) => client.call('pane.send_text', { pane_id: pane, text }))));
+        },
+        'pane.send_keys': async (params): Promise<JsonObject> => {
+            const pane = textOf(parseText(params['pane_id']));
+            const keys = params['keys'];
+            const names = Array.isArray(keys) ? keys.map((key) => String(key)) : [];
+            return objectOf(parseJsonObject(await usePlugin((client) => client.call('pane.send_keys', { pane_id: pane, keys: names }))));
+        },
+        'plugin.pane.open': async (params): Promise<JsonObject> => {
+            const env = objectOf(parseJsonObject(params['env']));
+            const pairs = Object.entries(env).flatMap(([key, item]) => {
+                const name = parseText(key);
+                const value = parseText(item);
+                return name.kind === 'ok' && value.kind === 'ok' ? [[name.value, value.value] as const] : [];
+            });
+            return objectOf(parseJsonObject(await usePlugin((client) => client.call('plugin.pane.open', {
+                plugin_id: textOf(parseText(params['plugin_id'])),
+                entrypoint: textOf(parseText(params['entrypoint'])),
+                placement: 'popup',
+                width: textOf(parseText(params['width'])),
+                height: textOf(parseText(params['height'])),
+                focus: true,
+                env: Object.fromEntries(pairs),
+            }))));
+        },
+    };
 };
 
-export function herdrWire(method: WireMethod, params: JsonObject, timeoutMs?: Milliseconds): Promise<JsonObject> {
-    return handlers[method](params, timeoutMs);
-}
+export const herdrWireAt = (socket: SocketPath | undefined): Wire => {
+    const handlers = handlersAt(socket);
+    return (method, params, timeoutMs) => handlers[method](params, timeoutMs);
+};
+
+export const herdrWire: Wire = herdrWireAt(undefined);

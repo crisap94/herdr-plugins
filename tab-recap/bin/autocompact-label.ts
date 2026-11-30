@@ -24,6 +24,8 @@ const asFsPath = (value: string): FsPath => must(parseFsPath(value));
 
 const IDS = [...QUESTIONS.keys()];
 const NEEDS_VERBATIM = asText('needs_verbatim');
+export type CodexVersion = () => Text;
+export const systemCodexVersion: CodexVersion = () => asText(spawnSync(CODEX_BINARY, ['--version'], { encoding: 'utf8' }).stdout.trim());
 const flag = (name: string): boolean => process.argv.includes(`--${name}`);
 const value = (name: string): string | null => {
     const at = process.argv.indexOf(`--${name}`);
@@ -46,14 +48,14 @@ async function labelPoints(dir: string, limit: number | null, runtime: HarnessRu
     });
 }
 
-function tally(dir: string): void {
+function tally(dir: string, codexVersion: CodexVersion = systemCodexVersion): void {
     const [points, labels] = [readPoints(asText(join(dir, 'corpus.jsonl'))), readLabelled(asText(join(dir, 'labels.jsonl')))];
     const byId = new Map<string, Point>(points.map((point) => [point.id, point]));
     const rows = labels.flatMap((label) => { const point = byId.get(label.id); return point === undefined ? [] : [{ model: label.labels.get(NEEDS_VERBATIM) ?? 0, code: crossCheck(point) }]; });
     const result = {
         labelled: labels.length, points: points.length, positives: Object.fromEntries(IDS.map((id) => [id, labels.filter((l) => l.labels.get(id) === 1).length])),
         crossCheck: { n: rows.length, agreement: rows.length === 0 ? Number.NaN : rows.filter((r) => r.model === r.code).length / rows.length, kappa: kappaOf(rows.map((r) => r.model), rows.map((r) => r.code)) ?? Number.NaN, labellerPositives: rows.filter((r) => r.model === 1).length, codePositives: rows.filter((r) => r.code === 1).length },
-        codex: spawnSync(CODEX_BINARY, ['--version'], { encoding: 'utf8' }).stdout.trim(), labeller: 'gpt-6.1-sol high',
+        codex: codexVersion(), labeller: 'gpt-6.1-sol high',
     };
     console.log(JSON.stringify(result, null, 2));
 }

@@ -1,14 +1,15 @@
 import { HerdrError } from '@stateforge-labs/herdr-sdk';
 import type { DecodedFrame, EventSubscription } from '@stateforge-labs/herdr-sdk';
 import { AsyncQueue } from '#src/recap/application/async-queue.ts';
-import { usePlugin, useAdmin } from './client.ts';
+import { herdrAt, type HerdrClients } from './client.ts';
+import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { subscribeTopics } from './subscriptions.ts';
 import { agentPanesIn, columnsIn, deadColumnsIn, parseOptionalPaneId, parseOptionalTabId } from './column-panes.ts';
 import { parseJsonList, parseJsonRect, parseJsonText } from './json.ts';
 import { paneTokensOf, readPaneTokens, reconciliationOf } from './snapshot-reading.ts';
 import { parseJson, type JsonObject } from './json-object.ts';
 import { refusalOfTokens } from './token-refusal.ts';
-import { HerdrAgentPanes, herdrWire } from './agents.ts';
+import { HerdrAgentPanes, herdrWireAt } from './agents.ts';
 import { OWNERS } from '#src/recap/domain/token-registry.ts';
 import { parseAgentKind, uncheckedPaneId, uncheckedRatio, uncheckedWorkspaceId, type SessionKey, type ScopeId, type WorkspaceId } from '#src/recap/domain/ids.ts';
 import type { Probability } from '@stateforge-labs/session-ledger';
@@ -58,17 +59,19 @@ export function pumpFrames<T>(live: EventSubscription, queue: AsyncQueue<T>, toI
 
 export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, HarnessDirectory, NotifierPort, LaneTokenReporter, PaneTokens, ScreenReader, WorkspaceTokenReporter {
     private readonly stateDir: Text;
+    private readonly wire: HerdrClients;
 
-    constructor(stateDir: Text) {
+    constructor(stateDir: Text, socket?: SocketPath) {
         this.stateDir = stateDir;
+        this.wire = herdrAt(socket);
     }
 
     agents(): HerdrAgentPanes {
-        return new HerdrAgentPanes(herdrWire, { id: must(parseText(PLUGIN_ID)), stateDir: this.stateDir });
+        return new HerdrAgentPanes(herdrWireAt(this.wire.socket), { id: must(parseText(PLUGIN_ID)), stateDir: this.stateDir });
     }
 
     async rawSnapshot(): Promise<JsonObject> {
-        return parseJson(parseJson(await usePlugin((client) => client.call('session.snapshot', {})))['snapshot']);
+        return parseJson(parseJson(await this.wire.plugin((client) => client.call('session.snapshot', {})))['snapshot']);
     }
 
     async snapshot(): Promise<FleetSnapshotResult> {
@@ -83,7 +86,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
     async subscribe(topics: readonly FleetTopic[]): Promise<FleetStreamResult> {
         const queue = new AsyncQueue<FleetFrame>();
         try {
-            const live = await subscribeTopics(topics);
+            const live = await subscribeTopics(topics, this.wire.socket);
             pumpFrames(live, queue, frameOf);
             return { kind: 'stream', stream: { frames: (): AsyncIterable<FleetFrame, void, undefined> => queue, close: (): void => { live.close(); queue.end(); } } };
         } catch (error) {
@@ -118,7 +121,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
 
     async open(tab: ScopeId, target: Text, shape: Shape): Promise<OpenResult> {
         try {
-            const result = parseJson(await usePlugin((client) => client.call('plugin.pane.open', {
+            const result = parseJson(await this.wire.plugin((client) => client.call('plugin.pane.open', {
                 plugin_id: PLUGIN_ID,
                 entrypoint: COLUMN_ENTRYPOINT,
                 placement: 'split',
@@ -135,7 +138,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
     }
 
     async show(tab: ScopeId): Promise<Done> {
-        return this.call(() => usePlugin((client) => client.call('plugin.pane.open', {
+        return this.call(() => this.wire.plugin((client) => client.call('plugin.pane.open', {
             plugin_id: PLUGIN_ID,
             entrypoint: COLUMN_ENTRYPOINT,
             placement: 'popup',
@@ -148,7 +151,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
 
     async setup(tab: ScopeId | null): Promise<SetupOpened> {
         try {
-            await usePlugin((client) => client.call('plugin.pane.open', {
+            await this.wire.plugin((client) => client.call('plugin.pane.open', {
                 plugin_id: PLUGIN_ID,
                 entrypoint: SETUP_ENTRYPOINT,
                 placement: 'popup',
@@ -165,7 +168,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
 
     async available(): Promise<HarnessList> {
         try {
-            const ids = parseJsonList(parseJson(await usePlugin((client) => client.call('integration.list', {})))['integrations'])
+            const ids = parseJsonList(parseJson(await this.wire.plugin((client) => client.call('integration.list', {})))['integrations'])
                 .filter((entry) => entry['available'] === true)
                 .flatMap((entry) => {
                     const found = parseAgentKind(entry['target']);
@@ -179,7 +182,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
 
     async readScreen(pane: SessionKey, lines: Count): Promise<ScreenOutcome> {
         try {
-            const fields = parseJson(parseJson(await usePlugin((client) => client.call('pane.read', { pane_id: pane, source: 'recent_unwrapped', lines, format: 'text' })))['read']);
+            const fields = parseJson(parseJson(await this.wire.plugin((client) => client.call('pane.read', { pane_id: pane, source: 'recent_unwrapped', lines, format: 'text' })))['read']);
             return typeof fields['text'] === 'string'
                 ? { kind: 'screen', text: textOf(fields['text']), revision: countOf(typeof fields['revision'] === 'number' ? fields['revision'] : 0), truncated: fields['truncated'] === true ? 'present' : 'absent' }
                 : unknown({ why: 'unreadable', detail: causeOf(must(parseText(`pane.read of ${pane} returned no text`))) });
@@ -191,21 +194,21 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
     async report(pane: SessionKey, tokens: LaneTokenMap, ttlMs: Milliseconds): Promise<Done> {
         const record = Object.fromEntries(tokens);
         const refused = refusalOfTokens(tokens, OWNERS.writable);
-        return refused ?? this.call(() => usePlugin((client) => client.call('pane.report_metadata', { pane_id: pane, source: PLUGIN_ID, tokens: record, ttl_ms: Number(ttlMs) })));
+        return refused ?? this.call(() => this.wire.plugin((client) => client.call('pane.report_metadata', { pane_id: pane, source: PLUGIN_ID, tokens: record, ttl_ms: Number(ttlMs) })));
     }
 
     async read(pane: SessionKey): Promise<PaneTokensResult> {
-        return readPaneTokens(pane);
+        return readPaneTokens(pane, this.wire.socket);
     }
 
     async reportWorkspace(workspace: WorkspaceId, tokens: WorkspaceTokenMap, ttlMs: Milliseconds): Promise<Done> {
         const refused = refusalOfTokens(tokens, WORKSPACE_WRITABLE);
-        return refused ?? this.call(() => usePlugin((client) => client.call('workspace.report_metadata', { workspace_id: workspace, source: PLUGIN_ID, tokens: Object.fromEntries(tokens), ttl_ms: Number(ttlMs) })));
+        return refused ?? this.call(() => this.wire.plugin((client) => client.call('workspace.report_metadata', { workspace_id: workspace, source: PLUGIN_ID, tokens: Object.fromEntries(tokens), ttl_ms: Number(ttlMs) })));
     }
 
     async workspaces(): Promise<WorkspaceList> {
         try {
-            const found = parseJsonList(parseJson(await usePlugin((client) => client.call('workspace.list', {})))['workspaces']);
+            const found = parseJsonList(parseJson(await this.wire.plugin((client) => client.call('workspace.list', {})))['workspaces']);
             return { kind: 'workspaces', ids: found.map((entry) => parseJsonText(entry['workspace_id'])).filter((id) => id !== '').map((id) => uncheckedWorkspaceId(id)) };
         } catch (error) {
             return unknown({ why: 'unreachable', detail: causeOf(must(parseText(error instanceof Error ? error.message : String(error)))) });
@@ -213,16 +216,16 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
     }
 
     async notify(title: Text, body: Text): Promise<Notice> {
-        const done = await this.call(() => usePlugin((client) => client.call('notification.show', { title, body })));
+        const done = await this.call(() => this.wire.plugin((client) => client.call('notification.show', { title, body })));
         return done.kind === 'done' ? { kind: 'shown' } : done;
     }
 
     async resize(pane: SessionKey, direction: ResizeDirection, amount: Probability): Promise<Done> {
-        return this.guarded(RESIZE, pane, () => usePlugin((client) => client.call('pane.resize', { pane_id: String(pane), direction, amount })));
+        return this.guarded(RESIZE, pane, () => this.wire.plugin((client) => client.call('pane.resize', { pane_id: String(pane), direction, amount })));
     }
 
     async close(pane: SessionKey): Promise<Done> {
-        return this.guarded(CLOSE, pane, () => useAdmin((client) => client.call('pane.close', { pane_id: String(pane) })));
+        return this.guarded(CLOSE, pane, () => this.wire.admin((client) => client.call('pane.close', { pane_id: String(pane) })));
     }
 
     async closeEvery(): Promise<ClosedEvery> {
@@ -233,7 +236,7 @@ export class HerdrFleetPorts implements FleetFeed, ColumnPanes, ModalHost, Harne
             let failed = 0;
             const agentPanes = agentPanesIn(panes, parseJsonList(snapshot['agents']));
             for (const target of [...columnsIn(panes, agentPanes).map((column) => column.paneId), ...deadColumnsIn(panes, agentPanes).map((dead) => String(dead.pane))]) {
-                const done = await this.call(() => useAdmin((client) => client.call('pane.close', { pane_id: target })));
+                const done = await this.call(() => this.wire.admin((client) => client.call('pane.close', { pane_id: target })));
                 closed += done.kind === 'done' ? 1 : 0;
                 failed += done.kind === 'done' ? 0 : 1;
             }

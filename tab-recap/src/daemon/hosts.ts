@@ -128,6 +128,7 @@ export interface HostWiring {
     readonly log: HostLog;
     readonly flush: FlushTab;
     readonly desktop: DesktopEndpoint;
+    readonly terminal?: SocketPath;
 }
 
 interface HostStage {
@@ -137,10 +138,10 @@ interface HostStage {
     readonly gate: DesktopGate;
 }
 
-function terminalSide(root: Directory): Side<HerdrFleetPorts> {
+function terminalSide(root: Directory, socket?: SocketPath): Side<HerdrFleetPorts> {
     return {
-        fresh: (): HerdrFleetPorts => new HerdrFleetPorts(textOf(root)),
-        session: (_fleet, pane): Promise<SessionId | null | Unknown> => readPaneSession(pane),
+        fresh: (): HerdrFleetPorts => new HerdrFleetPorts(textOf(root), socket),
+        session: (_fleet, pane): Promise<SessionId | null | Unknown> => readPaneSession(pane, socket),
         serve: (): (() => Promise<void>) => (): Promise<void> => Promise.resolve(),
     };
 }
@@ -167,7 +168,7 @@ function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
 
 export function hostFor(name: RecapHostName, stage: HostStage, wiring: HostWiring): RecapHost {
     const view = hostView(stage.shared, stage.opened, name);
-    return name === 'terminal' ? new LiveHost(name, view, terminalSide(wiring.root), wiring) : new LiveHost(name, view, desktopSide(stage, wiring), wiring);
+    return name === 'terminal' ? new LiveHost(name, view, terminalSide(wiring.root, wiring.terminal), wiring) : new LiveHost(name, view, desktopSide(stage, wiring), wiring);
 }
 
 const SETTLE_MS = 100;
