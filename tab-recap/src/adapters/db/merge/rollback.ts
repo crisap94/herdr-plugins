@@ -1,4 +1,4 @@
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { failureCauseOf, must, parseDirectory, parseText, parseThrown, type Count, type Directory, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
@@ -88,6 +88,26 @@ function restoreIn(dir: Directory, point: RollbackPointFile, now: Instant): Rest
     return { store, version: point.version, takenAt: point.takenAt, setAside };
 }
 
+function undo(restored: Restored): void {
+    rmSync(restored.store, { force: true });
+    putBack(restored.store, restored.setAside);
+    rmdirSync(restored.setAside);
+}
+
+function restoreBoth(root: Directory, point: RollbackPointFile, now: Instant): readonly Restored[] {
+    const first = restoreIn(root, point, now);
+    const desktopPoint = newestGoodPoint(desktopOf(root));
+    if (desktopPoint === null) {
+        return [first];
+    }
+    try {
+        return [first, restoreIn(desktopOf(root), desktopPoint, now)];
+    } catch (error) {
+        undo(first);
+        throw error;
+    }
+}
+
 function reopenDesktop(root: Directory, alive: DaemonAlive): void {
     const desktop = desktopOf(root);
     const store = databaseFile(desktop);
@@ -117,11 +137,7 @@ export function rollBack(root: Directory, alive: DaemonAlive, now: Instant): Rol
         return { kind: 'nothing' };
     }
     try {
-        const restored = [restoreIn(root, point, now)];
-        const desktopPoint = newestGoodPoint(desktopOf(root));
-        if (desktopPoint !== null) {
-            restored.push(restoreIn(desktopOf(root), desktopPoint, now));
-        }
+        const restored = restoreBoth(root, point, now);
         reopenDesktop(root, alive);
         return { kind: 'restored', restored };
     } catch (error) {

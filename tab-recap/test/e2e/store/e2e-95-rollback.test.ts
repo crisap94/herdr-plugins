@@ -236,6 +236,21 @@ describe('tab-recap rollback', () => {
         assert.equal(ran.stdout.match(/^tab-recap: restored /gm)?.length, 2, ran.stdout);
     });
 
+    test('a desktop restore that fails puts the root store back as it was', { timeout: 60_000 }, async () => {
+        filled(desktopFile(), V20, desktopFixture);
+        await upgrade(desktop());
+        await upgradedRoot();
+        const rootBefore = shaOf(rootFile());
+        const desktopBefore = shaOf(desktopFile());
+        const rootTree = readdirSync(join(world.stateDir, 'rollback')).toSorted();
+        chmodSync(desktop(), 0o555);
+        const ran = await world.command('rollback').finally(() => { chmodSync(desktop(), 0o755); });
+        assert.notEqual(ran.code, 0, ran.stdout);
+        assert.equal(shaOf(rootFile()), rootBefore);
+        assert.equal(shaOf(desktopFile()), desktopBefore);
+        assert.deepEqual(readdirSync(join(world.stateDir, 'rollback')).toSorted(), rootTree);
+    });
+
     test('rollback leaves an unopened desktop store alone', { timeout: 60_000 }, async () => {
         await upgradedRoot();
         filled(desktopFile(), MIGRATIONS, desktopFixture);
