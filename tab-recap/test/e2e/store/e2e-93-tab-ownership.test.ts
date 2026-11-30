@@ -43,7 +43,7 @@ const add = (text: string): Operation => ({ op: 'add', section: 'now', text: tex
 const opened = (path: string): Store => {
     const store = openStoreAt(path as FsPath);
     assert.equal(store.kind, 'ready');
-    return store as Store;
+    return store;
 };
 
 interface Seeded {
@@ -74,7 +74,7 @@ function seedStore(path: string, seeds: readonly Seeded[], hidden: readonly stri
 function rows(path: string, statement: string, ...values: readonly string[]): readonly Record<string, unknown>[] {
     const db = new Database(path, { readonly: true });
     try {
-        return db.prepare(statement).all(...values).map((row) => ({ ...row }));
+        return db.prepare(statement).all(...values).map((row) => Object.assign({}, row));
     } finally {
         db.close();
     }
@@ -121,6 +121,8 @@ after(() => {
 });
 
 const absentCore = (): string => join(scratch, 'hc-absent.sock');
+const legacyGui = (): string => join(scratch, 'g4');
+const withoutRemoved = (dump: Dump): Dump => ({ version: dump.version, tables: Object.fromEntries(Object.entries(dump.tables).map(([table, list]) => [table, list.filter((row) => !row.includes('"w1:t2"') && !row.includes(`"${ON_DESKTOP_BOARD}"`))])) });
 
 const DAEMON_WRITES = new Set(['tab', 'lane', 'run', 'chapter', 'closed_lane', 'tab_visibility', 'tab_host', 'ledger_task', 'task', 'fact', 'boundary', 'pane_worktree', 'request', 'lane_event', 'store_meta']);
 
@@ -236,9 +238,9 @@ describe('a tab first seen by a host is owned by it before anything is written f
         core.terminals = [deskAgent('t29', FIRST_SEEN)];
         world = await columnsWorld({ TAB_RECAP_HOSTS: 'terminal,desktop', HC_SOCKET: core.path, TAB_RECAP_GUI_DIR: join(scratch, 'g3') });
         opened(dbOf(world)).close();
-        let polling = true;
+        const state = { polling: true };
         const poll = (async (): Promise<void> => {
-            while (polling) {
+            while (state.polling) {
                 const seen = rows(dbOf(world), 'SELECT (SELECT count(*) FROM tab WHERE id = ?1) AS tabs, (SELECT count(*) FROM lane WHERE tab_id = ?1) AS lanes, (SELECT count(*) FROM run JOIN chapter ON chapter.id = run.chapter_id WHERE chapter.tab_id = ?1) AS runs, (SELECT count(*) FROM tab_host WHERE tab_id = ?1) AS owned', FIRST_SEEN)[0] ?? {};
                 if ((Number(seen['tabs']) > 0 || Number(seen['lanes']) > 0 || Number(seen['runs']) > 0) && Number(seen['owned']) === 0) {
                     orphans.push(JSON.stringify(seen));
@@ -249,7 +251,7 @@ describe('a tab first seen by a host is owned by it before anything is written f
         await world.started();
         await until(() => rows(dbOf(world), 'SELECT 1 FROM lane WHERE tab_id = ?', FIRST_SEEN).length > 0, 'the desktop lane was written', () => world.world.log());
         await nap(500);
-        polling = false;
+        state.polling = false;
         await poll;
         owner = ownerRow(dbOf(world), FIRST_SEEN);
     });
@@ -274,14 +276,13 @@ describe('a tab first seen by a host is owned by it before anything is written f
 
 describe('legacy unowned tabs go to the store\'s host, not to whichever host is enabled', () => {
     let world: ColumnsWorld;
-    const gui = (): string => join(scratch, 'g4');
 
     before(async () => {
-        world = await columnsWorld({ TAB_RECAP_HOSTS: 'desktop', HC_SOCKET: absentCore(), TAB_RECAP_GUI_DIR: gui() });
+        world = await columnsWorld({ TAB_RECAP_HOSTS: 'desktop', HC_SOCKET: absentCore(), TAB_RECAP_GUI_DIR: legacyGui() });
         seedStore(dbOf(world), [{ tab: 'w1:t1', pane: 'w1:p1', host: null }]);
         assert.equal(ownerRow(dbOf(world), 'w1:t1'), undefined);
         await world.started();
-        await until(() => existsSync(join(gui(), 'gui', 'api.json')), 'the desktop API is up', () => world.world.log());
+        await until(() => existsSync(join(legacyGui(), 'gui', 'api.json')), 'the desktop API is up', () => world.world.log());
         await world.quiet();
     });
 
@@ -290,7 +291,7 @@ describe('legacy unowned tabs go to the store\'s host, not to whichever host is 
     });
 
     test('no desktop GUI file is written for it', () => {
-        assert.ok(!readdirSync(join(gui(), 'gui')).some((name) => name.startsWith(encodeURIComponent('w1:t1'))));
+        assert.ok(!readdirSync(join(legacyGui(), 'gui')).some((name) => name.startsWith(encodeURIComponent('w1:t1'))));
     });
 
     after(async () => {
@@ -340,8 +341,7 @@ describe('retention with both hosts blind follows today\'s rule for each host\'s
     });
 
     test('no other tab\'s rows change', () => {
-        const kept = (dump: Dump): Dump => ({ version: dump.version, tables: Object.fromEntries(Object.entries(dump.tables).map(([table, list]) => [table, list.filter((row) => !row.includes('"w1:t2"') && !row.includes(`"${ON_DESKTOP_BOARD}"`))])) });
-        assert.deepEqual(sameRows(kept(was), kept(later), ['tab', 'lane', 'tab_host', 'chapter', 'closed_lane']), []);
+        assert.deepEqual(sameRows(withoutRemoved(was), withoutRemoved(later), ['tab', 'lane', 'tab_host', 'chapter', 'closed_lane']), []);
     });
 
     after(async () => {

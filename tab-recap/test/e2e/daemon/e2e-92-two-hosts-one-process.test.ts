@@ -62,7 +62,7 @@ function rows(path: string, statement: string, ...values: readonly string[]): re
     }
     const db = new Database(path, { readonly: true });
     try {
-        return db.prepare(statement).all(...values).map((row) => ({ ...row }));
+        return db.prepare(statement).all(...values).map((row) => Object.assign({}, row));
     } catch {
         return [];
     } finally {
@@ -237,13 +237,13 @@ describe('herdr disappears and comes back: no terminal tab is closed', () => {
 
     test('the terminal host goes blind, writes no closure, and reopens the column', { timeout: 60_000 }, async () => {
         await world.quiet();
-        const before = counts();
+        const start = counts();
         const path = world.world.herdr.path;
         const cursor = world.world.log().length;
         await world.world.herdr.stop();
         await world.world.awaitLog(/blind at /, { after: cursor });
         await nap(3_000);
-        assert.equal(counts(), before);
+        assert.equal(counts(), start);
         const fresh = await createFakeHerdr({ socketPath: path });
         again = fresh;
         fresh.reply(Method.SessionSnapshot, snapshotOf([TERMINAL_TAB]) as never);
@@ -252,7 +252,7 @@ describe('herdr disappears and comes back: no terminal tab is closed', () => {
         fresh.reply(Method.PaneClose, { type: 'ok' } as never);
         await until(() => fresh.requests().some((each) => each.method === 'plugin.pane.open'), 'the column was reopened', () => world.world.log());
         await nap(1_500);
-        assert.equal(counts(), before);
+        assert.equal(counts(), start);
     });
 });
 
@@ -332,7 +332,7 @@ describe('in-process recap hosts', () => {
         core.terminals = [deskAgent()];
         const opened = openStoreAt(join(root, 'state', 'tab-recap.db') as FsPath);
         assert.equal(opened.kind, 'ready');
-        store = opened as Store;
+        store = opened;
         const staged = stageHosts(store, { names: ['terminal', 'desktop'], storeHost: 'terminal' });
         router = staged.router;
         hosts = staged.hosts({
@@ -389,7 +389,7 @@ describe('in-process recap hosts', () => {
         const lane = (): string | undefined => router.informerOf('terminal')?.current.lanes.get(paneId('w1:p1'))?.status;
         const was = lane();
         const next = was === 'working' ? 'idle' : 'working';
-        herdr.push({ event: 'pane.agent_status_changed', data: { pane_id: 'w1:p1', agent_status: next } } as never);
+        herdr.push({ event: 'pane.agent_status_changed', data: { pane_id: 'w1:p1', agent_status: next } });
         await until(() => lane() === next, `the terminal host processed the lane event (${String(was)} -> ${next})`);
         assert.equal(coreSubscribes(), subscribed);
         await hosts.start('desktop');
