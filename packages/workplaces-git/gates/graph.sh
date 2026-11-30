@@ -24,19 +24,8 @@ bun "$VERDICT" tree "$work/tree.json" "$expected" \
     && echo "  ok    the tree: every rule holds, the cruise sees the $expected .ts modules" \
     || fail "the tree breaks a module-graph rule, or the cruise sees fewer modules than find$FOLDERS"
 
-for folder in "$PROBES"/depcruise/*/; do
-    [ -d "$folder" ] || { fail "no depcruise probe under $PROBES/depcruise"; break; }
-    rule="$(basename "$folder")"
-    for kind in bad good; do
-        fixture="$HERE/$PROBES/depcruise/$rule/$kind"
-        if [ ! -d "$fixture" ]; then fail "$rule — no $kind fixture"; continue; fi
-        (cd "$fixture" && bun --bun "$DC" --config "$CFG" --output-type json src > "$work/fixture.json" 2>"$work/fixture.err")
-        if [ "$kind" = bad ]; then mode=fires; else mode=silent; fi
-        bun "$VERDICT" "$mode" "$work/fixture.json" "$rule" \
-            && echo "  ok    $rule/$kind" \
-            || fail "$rule/$kind does not behave: a bad fixture must fire its rule, a good one must not"
-    done
-done
+bun --bun "$VERDICT" fixtures "$HERE" "$PROBES"
+failures=$((failures + $?))
 
 pattern="^$(printf '%s' "$EXCLUDE" | sed 's/[.]/\\./g')\$"
 bun --bun "$DC" --config "$CFG" --output-type json --exclude "$pattern" $FOLDERS > "$work/fewer.json" 2>"$work/fewer.err"

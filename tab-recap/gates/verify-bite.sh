@@ -41,7 +41,7 @@ for seed in $root_seeds; do
 export const seededCount: number = 'not a number';
 TS
 done
-output="$(NO_COLOR=1 bun --bun node_modules/.bin/oxlint --type-aware --format unix . 2>&1)"
+output="$(NO_COLOR=1 bun --bun node_modules/.bin/oxlint --type-aware --format unix "$rule_seed" "$type_seed" "$syntax_seed" "$option_seed" $root_seeds 2>&1)"
 status=$?
 rejected=1
 missing=""

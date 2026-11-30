@@ -341,11 +341,17 @@ expect fail "no second tag for a tagged version" grep -q "POST " "$CURL_LOG"
 undated() { sed -e 's/^### \[1.1.0\] — .*/### [1.1.0]/' "$scratch/CHANGELOG.md" > "$scratch/changelog.undated"; CHANGELOG="$scratch/changelog.undated" tagit; }
 expect pass "a version without a dated changelog section is not a release" undated
 expect fail "nothing is asked or created for it" test -s "$CURL_LOG"
+skip_out="$(undated 2>&1)"; skip_code=$?
+expect pass "the skip says why" test "$skip_code" = 0 -a "${skip_out#*not a release, nothing to tag}" != "$skip_out"
+skip_out="$(FAKE_TAG_CODE=200 tagit 2>&1)"; skip_code=$?
+expect pass "a tag that exists already says so and exits 0" test "$skip_code" = 0 -a "${skip_out#*exists already: nothing to tag}" != "$skip_out"
+: > "$CURL_LOG"
 FAKE_TAG_CODE=500 expect fail "a tag lookup that does not answer" tagit
 FAKE_TAG_POST_CODE=500 expect fail "a tag the forge refuses" tagit
 tag_exit() { bash "$HERE/tag-release.sh" > /dev/null 2>&1; echo $?; }
 [ "$(FAKE_TAG_POST_CODE=500 tag_exit)" = "3" ] || { echo "bite: a tag the forge refuses must end with exit 3, not a warning" >&2; wrong=$((wrong + 1)); }
 git tag demo-v1.2.0
+[ "$(tag_exit)" = "1" ] || { echo "bite: a version below the newest release is a real failure and must exit 1" >&2; wrong=$((wrong + 1)); }
 expect fail "a version below the newest release" tagit
 git tag -d demo-v1.2.0 >/dev/null
 nolink() { sed -e '/^\[1.1.0\]: /d' "$scratch/CHANGELOG.md" > "$scratch/changelog.nolink"; CHANGELOG="$scratch/changelog.nolink" tagit; }
@@ -394,10 +400,12 @@ git init --quiet --bare "$scratch/prep-remote.git" && git remote add origin "$sc
 export RELEASE_RETRY_INTERVAL=0
 prep_next() { printf '%s' "$1" > "$scratch/prep-next.json"; printf '#!/usr/bin/env bash\ncat "%s"\n' "$scratch/prep-next.json" > "$scratch/prep-next"; chmod +x "$scratch/prep-next"; }
 prep_exit() { RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" DRY_RUN=1 bash ci/prepare-release.sh > /dev/null 2>&1; echo $?; }
+prep_says() { RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" DRY_RUN=1 bash ci/prepare-release.sh 2>&1 | grep -q "$1"; }
 prep_next '{"previous":"tab-recap-v1.1.0","version":null,"bump":null,"section":null,"merged":1}'
+prep_says "no release due" || { echo "bite: no release due must say so" >&2; wrong=$((wrong + 1)); }
 [ "$(prep_exit)" = "0" ] || { echo "bite: after the release merge request lands and is tagged, the push pipeline on main must find no release due (exit 0)" >&2; wrong=$((wrong + 1)); }
 prep_next '{"previous":"tab-recap-v1.0.0","version":"1.1.0","bump":"minor","section":"### [1.1.0] — 2026-11-12","merged":2}'
-[ "$(prep_exit)" = "1" ] || { echo "bite: a release prepared but not yet tagged must refuse to prepare another (exit 1), so the merge request that lands does not loop" >&2; wrong=$((wrong + 1)); }
+[ "$(prep_exit)" = "0" ] && prep_says "already prepared and untagged" || { echo "bite: a release prepared but not yet tagged must skip with its reason (exit 0), so the merge request that lands does not loop" >&2; wrong=$((wrong + 1)); }
 printf '#!/usr/bin/env bash\necho "no" >&2\nexit 1\n' > "$scratch/prep-broken"; chmod +x "$scratch/prep-broken"
 [ "$(NEXT_RELEASE="$scratch/prep-broken" RELEASE_TOKEN=bite-token DRY_RUN=1 bash ci/prepare-release.sh >/dev/null 2>&1; echo $?)" = "3" ] || { echo "bite: a merge request the release cannot read must end with exit 3, not the refusal exit 1" >&2; wrong=$((wrong + 1)); }
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexit 1\n' "$scratch/prep-always.count" > "$scratch/prep-always"; chmod +x "$scratch/prep-always"; rm -f "$scratch/prep-always.count"
@@ -422,7 +430,7 @@ mkdir -p demo && printf 'id = "demo"\nname = "Demo"\nversion = "1.1.0"\nmin_herd
 prep_next '{"previous":"demo-v1.1.0","version":null,"bump":null,"section":null,"merged":0}'
 [ "$(prep_with demo)" = "0" ] && asked_for demo || { echo "bite: another plugin directory must be worked out for its own plugin id (next-release asked with --plugin demo)" >&2; wrong=$((wrong + 1)); }
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13","merged":1}'
-[ "$(prep_with tab-recap)" = "1" ] || { echo "bite: a previous tag of another plugin must not count as this plugin's version (exit 1)" >&2; wrong=$((wrong + 1)); }
+[ "$(prep_with tab-recap)" = "0" ] || { echo "bite: a previous tag of another plugin must not count as this plugin's version (skip, exit 0)" >&2; wrong=$((wrong + 1)); }
 cp "$HERE/apply-release.ts" "$HERE/units.ts" "$HERE/check-version.sh" "$HERE/release-notes.sh" ci/
 printf '# Changelog\n\n## demo\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- first\n\n[Unreleased]: https://example.invalid/r/compare/demo-v1.1.0...HEAD\n[1.1.0]: https://example.invalid/r/compare/demo-v1.0.0...demo-v1.1.0\n\n## tab-recap\n\n### [Unreleased]\n\n### [1.1.0] — 2026-11-01\n\n- other\n\n[Unreleased]: https://example.invalid/r/compare/tab-recap-v1.1.0...HEAD\n' > CHANGELOG.md
 prep_next '{"previous":"demo-v1.1.0","version":"1.2.0","bump":"minor","section":"### [1.2.0] — 2026-11-13\n\n#### Added\n\n- a demo thing (!5)","merged":1}'
@@ -456,7 +464,7 @@ prep_next '{"previous":"demo-lib-v0.1.0","version":"0.1.1","bump":"patch","secti
     || { echo "bite: a dry run for a unit must write that unit's package.json and changelog part and leave the other unit and tab-recap alone" >&2; wrong=$((wrong + 1)); }
 git checkout --quiet -- .
 prep_next '{"previous":"demo-lib-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- a lib fix (!6)","merged":1}'
-[ "$(prep_with packages/demo-app)" = "1" ] || { echo "bite: a previous tag of another unit must not count as this unit's version (exit 1)" >&2; wrong=$((wrong + 1)); }
+[ "$(prep_with packages/demo-app)" = "0" ] || { echo "bite: a previous tag of another unit must not count as this unit's version (skip, exit 0)" >&2; wrong=$((wrong + 1)); }
 printf '#!/usr/bin/env bash\necho "$BLOCKED_BY|$*" > "%s"\n' "$scratch/publish-args" > ci/release-publish.sh
 real() { RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh "$@" > /dev/null 2>&1; echo $?; }
 prep_next '{"previous":"demo-app-v0.1.0","version":"0.1.1","bump":"patch","section":"### [0.1.1] — 2026-11-13\n\n#### Fixed\n\n- an app fix (!7)","merged":1}'
@@ -470,7 +478,7 @@ git reset --quiet --hard origin/main
 rm -f ci/release-publish.sh
 unset UNITS_JSON
 echo "unpushed" > unpushed.txt && git add -A && git commit --quiet -m "a commit main has not carried" && prep_next '{"previous":"tab-recap-v1.1.0","version":null,"bump":null,"section":null,"merged":0}'
-[ "$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh >/dev/null 2>&1; echo $?)" = "1" ] || { echo "bite: a pipeline whose commit is not the tip of origin/main must refuse (exit 1)" >&2; wrong=$((wrong + 1)); }
+[ "$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh >/dev/null 2>&1; echo $?)" = "0" ] && [ -z "$(RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh 2>&1 >/dev/null)" ] && RELEASE_TOKEN=bite-token NEXT_RELEASE="$scratch/prep-next" bash ci/prepare-release.sh 2>&1 | grep -q "main has moved" || { echo "bite: a pipeline whose commit is not the tip of origin/main must skip with its reason (exit 0)" >&2; wrong=$((wrong + 1)); }
 cd "$repo" || exit 3
 
 ur="$scratch/unit-repo"; mkdir -p "$ur/packages/demo-lib" "$ur/packages/demo-app" "$ur/packages/stray" && cd "$ur" || exit 3

@@ -37,13 +37,8 @@ secret_detection:
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates
 
-.tab-recap:
-  before_script:
-    - !reference [.tools, before_script]
-    - cd tab-recap
-    - bun install --frozen-lockfile
-
 .unit:
+  interruptible: true
   variables:
     GIT_DEPTH: "0"
   before_script:
@@ -55,7 +50,18 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - &not-tag
+      if: $CI_COMMIT_TAG || $AUDIT_EXEC == "1"
+      when: never
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - &root-files
+      if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - bun.lock
+        - package.json
+        - bunfig.toml
+        - tsconfig.json
+        - .gitlab-ci.yml
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - ci/**/*
@@ -64,12 +70,6 @@ unit:root:
         - packages/*/gates/**/*
         - desktop/gates/**/*
         - claude-code/gates/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
-        - ci/lib/**/*
         - tab-recap/herdr-plugin.toml
         - tab-recap/ci/**/*
         - .github/workflows/**/*
@@ -81,7 +81,9 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - tab-recap/**/*
@@ -90,12 +92,6 @@ unit:root:
         - claude-code/**/*
         - ci/**/*
         - evals/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
-        - ci/lib/**/*
   script:
     - bash tab-recap/gates/run.sh lint
 
@@ -103,7 +99,9 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - tab-recap/**/*
@@ -111,11 +109,6 @@ unit:root:
         - desktop/**/*
         - claude-code/**/*
         - ci/codemod/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
   parallel: 4
   variables:
@@ -135,16 +128,13 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - packages/session-ledger/**/*
         - tab-recap/test/conformance/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
   script:
     - bash packages/session-ledger/gates/run.sh lint
@@ -154,16 +144,13 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - packages/session-ledger-sqlite/**/*
         - packages/session-ledger/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
   script:
     - bash packages/session-ledger-sqlite/gates/run.sh lint
@@ -173,16 +160,13 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - packages/recap-view/**/*
         - packages/session-ledger/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
   script:
     - bash packages/recap-view/gates/run.sh lint
@@ -192,16 +176,13 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - packages/workplaces-git/**/*
         - packages/session-ledger/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
   script:
     - bash packages/workplaces-git/gates/run.sh lint
@@ -211,18 +192,13 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - desktop/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
-      exists:
-        - desktop/gates/run.sh
   script:
     - bash desktop/gates/run.sh lint
     - bash desktop/gates/run.sh test
@@ -231,7 +207,9 @@ unit:root:
   extends: .unit
   stage: check
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - claude-code/**/*
@@ -242,25 +220,43 @@ unit:root:
         - packages/session-ledger-sqlite/**/*
         - packages/recap-view/**/*
         - packages/workplaces-git/**/*
-        - bun.lock
-        - package.json
-        - bunfig.toml
-        - tsconfig.json
-        - .gitlab-ci.yml
         - ci/lib/**/*
-      exists:
-        - claude-code/gates/run.sh
   script:
     - bash claude-code/gates/run.sh lint
     - bash claude-code/gates/run.sh test
     - bash claude-code/gates/run.sh typecheck
 
+"audit:exec":
+  extends: .unit
+  stage: check
+  timeout: 40 minutes
+  rules:
+    - if: $AUDIT_EXEC == "1" && $CI_PIPELINE_SOURCE == "web"
+    - if: $AUDIT_EXEC == "1" && $CI_PIPELINE_SOURCE == "api"
+  parallel: 4
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends strace libxml2-utils procps
+    - for c in "bun --version" "bash -c true" "git --version" "xmllint --version" "strace -V"; do TIMEFORMAT="cold-boot %R s $c"; time $c > /dev/null 2>&1; done 2>&1 | tee "boot-$CI_NODE_INDEX.log"
+    - strace -f --seccomp-bpf -qq -o /dev/null true || { echo "ptrace-denied" | tee "execve-summary-$CI_NODE_INDEX.txt"; exit 0; }
+    - bash ci/audit-exec.sh
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - execve-*.log
+      - execve-summary-*.txt
+      - manifest-*.tsv
+      - bun-*.log
+      - boot-*.log
+
 track-scope:
   extends: .tools
   stage: check
+  interruptible: true
   variables:
     GIT_DEPTH: "0"
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - git fetch --quiet origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
@@ -269,22 +265,28 @@ track-scope:
 install-smoke:
   extends: .tools
   stage: check
+  interruptible: true
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - bun.lock
         - "**/package.json"
         - tab-recap/herdr-plugin.toml
+        - tab-recap/src/**/*
+        - packages/*/src/**/*
   script:
     - bash ci/install-smoke.sh
 
 merge-request-notes:
   extends: .tools
   stage: check
+  interruptible: true
   variables:
     GIT_DEPTH: "0"
   rules:
+    - *not-tag
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
   script:
     - bash ci/check-mr.sh
@@ -292,9 +294,10 @@ merge-request-notes:
 publish:dry-run:
   stage: check
   image: $NODE_IMAGE
-  needs: []
+  interruptible: true
   timeout: 20 minutes
   rules:
+    - *not-tag
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
@@ -330,16 +333,14 @@ publish:dry-run:
 release:prepare:
   extends: .tools
   stage: release
-  resource_group: release-prepare
+  resource_group: release-prepare-$UNIT_DIR
   timeout: 20 minutes
   parallel:
     matrix:
       - UNIT_DIR: [tab-recap, packages/session-ledger]
-  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
+  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:desktop", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke, "publish:dry-run"]
   variables:
     GIT_DEPTH: "0"
-  allow_failure:
-    exit_codes: 1
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
   script:
@@ -352,9 +353,7 @@ release:tag:
   parallel:
     matrix:
       - UNIT_DIR: [tab-recap, packages/session-ledger, packages/session-ledger-sqlite, packages/recap-view]
-  allow_failure:
-    exit_codes: 1
-  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
+  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:desktop", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke, "publish:dry-run"]
   variables:
     GIT_DEPTH: "0"
   rules:
@@ -366,7 +365,7 @@ release:tag:
 release:prepare:dependents:
   extends: .tools
   stage: release
-  resource_group: release-prepare
+  resource_group: release-prepare-$UNIT_DIR
   timeout: 20 minutes
   parallel:
     matrix:
@@ -376,19 +375,23 @@ release:prepare:dependents:
       parallel:
         matrix:
           - UNIT_DIR: [packages/session-ledger]
+    - job: release:prepare
+      parallel:
+        matrix:
+          - UNIT_DIR: [packages/session-ledger]
     - "unit:root"
     - "unit:tab-recap:lint"
     - "unit:tab-recap:test"
     - "unit:claude-code"
+    - "unit:desktop"
     - "unit:session-ledger"
     - "unit:session-ledger-sqlite"
     - "unit:recap-view"
     - "unit:workplaces-git"
     - install-smoke
+    - "publish:dry-run"
   variables:
     GIT_DEPTH: "0"
-  allow_failure:
-    exit_codes: 1
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
   script:
@@ -398,7 +401,7 @@ release:prepare:dependents:
 release-notes:
   extends: .tools
   stage: release
-  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke]
+  needs: []
   variables:
     GIT_DEPTH: "0"
   timeout: 15 minutes

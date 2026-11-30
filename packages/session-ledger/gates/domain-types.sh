@@ -11,24 +11,28 @@ baseline="$(setting baseline)"
 failures=0
 fail() { echo "  FAIL  $*"; failures=$((failures + 1)); }
 
+verdicts="$(bun "$CHECK" --batch "$probes"/bad-*/ "$probes"/good-*/ 2>&1)"
+statusOf() { awk -v probe="$1" '$1 == "==" && $2 == probe { print $3 }' <<<"$verdicts"; }
+linesOf() { awk -v probe="$1" '$1 == "==" { on = ($2 == probe); next } on' <<<"$verdicts"; }
+
 for probe in "$probes"/bad-*/; do
     name="$(basename "$probe")"
     [ -f "$probe/expect" ] || { fail "$name: no expect file"; continue; }
     if [ -x "$probe/run-probe.sh" ]; then
         out="$("$probe/run-probe.sh" 2>&1)"
+        status=$?
     else
-        out="$(bun "$CHECK" --project "$probe/tsconfig.json" 2>&1)"
+        out="$(linesOf "$name")"
+        status="$(statusOf "$name")"
     fi
-    status=$?
-    if [ "$status" -ne 1 ]; then fail "$name: exit $status, expected 1"; continue; fi
+    if [ "$status" != 1 ]; then fail "$name: exit $status, expected 1"; continue; fi
     grep -qE "^not supported: $(cat "$probe/expect")" <<<"$out" || fail "$name: no 'not supported:' line matches $(cat "$probe/expect")"
 done
 
 for probe in "$probes"/good-*/; do
     name="$(basename "$probe")"
-    out="$(bun "$CHECK" --project "$probe/tsconfig.json" 2>&1)"
-    status=$?
-    [ "$status" -eq 0 ] || { fail "$name: exit $status, expected 0"; echo "$out" | sed 's/^/        /'; }
+    status="$(statusOf "$name")"
+    [ "$status" = 0 ] || { fail "$name: exit $status, expected 0"; linesOf "$name" | sed 's/^/        /'; }
 done
 [ "$failures" -eq 0 ] && echo "  ok    every bad probe bites and every good probe passes"
 
