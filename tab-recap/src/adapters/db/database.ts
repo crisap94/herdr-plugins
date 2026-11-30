@@ -49,6 +49,8 @@ import type { PaneAlertReader, PaneAlertWriter } from '#src/ports/pane-alerts.ts
 import { PaneAlertsRepository } from './pane-alerts.ts';
 import { PaneNotesRepository } from './pane-notes.ts';
 import { WorktreeStatusRepository } from './worktree-status.ts';
+import { TabHostsRepository } from './tab-hosts.ts';
+import type { TabOwners } from '#src/ports/recap-host.ts';
 
 export interface Store {
     readonly kind: 'ready';
@@ -74,6 +76,7 @@ export interface Store {
     readonly worktrees: WorktreeStatusWriter & WorktreeStatusReader;
     readonly paneNotes: PaneNoteWriter & PaneNoteReader;
     readonly paneAlerts: PaneAlertWriter & PaneAlertReader;
+    readonly tabHosts: TabOwners;
     checkpoint(): void;
     close(): void;
 }
@@ -95,7 +98,7 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         boundaries: new BoundaryLogRepository(db), retention: new RetentionRepository(db),
         closedLanes: new ClosedLanesRepository(db, options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS),
         closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
-        worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db),
+        worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts: new TabHostsRepository(db),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };
