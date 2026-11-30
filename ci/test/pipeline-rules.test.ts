@@ -97,7 +97,6 @@ const UNIT_JOBS: readonly string[] = [
     'unit:root',
     'unit:tab-recap:lint',
     'unit:tab-recap:test',
-    'unit:tab-recap:floor',
     'unit:session-ledger',
     'unit:session-ledger-sqlite',
     'unit:recap-view',
@@ -105,7 +104,7 @@ const UNIT_JOBS: readonly string[] = [
     'unit:desktop',
 ];
 const PACKAGE_JOBS: readonly string[] = ['unit:session-ledger', 'unit:session-ledger-sqlite', 'unit:recap-view', 'unit:workplaces-git'];
-const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test', 'unit:tab-recap:floor'];
+const PLUGIN_JOBS: readonly string[] = ['unit:tab-recap:lint', 'unit:tab-recap:test'];
 const RELEASE_JOBS: readonly string[] = ['release:prepare', 'release:prepare:dependents', 'release:tag', 'release-notes', 'release'];
 const MERGE_REQUEST: Env = {
     CI_PIPELINE_SOURCE: 'merge_request_event',
@@ -225,11 +224,23 @@ test('every unit job has the two rules: all non-merge-request pipelines, then me
     }
 });
 
-test('the release jobs need every unit job they used to need, and the install smoke', () => {
+test('the release jobs need every unit job they used to need, the jobs that took over the release bite and the claude-code suite, and the install smoke', () => {
     const { jobs } = pipeline();
-    const wanted = sorted(PLUGIN_JOBS, PACKAGE_JOBS, ['install-smoke']);
+    const wanted = sorted(PLUGIN_JOBS, PACKAGE_JOBS, ['unit:root', 'unit:claude-code', 'install-smoke']);
     for (const name of ['release:prepare', 'release:tag', 'release-notes']) {
         assert.deepEqual((jobs.get(name)?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)).toSorted(), wanted, name);
+    }
+    const dependents = new Set((jobs.get('release:prepare:dependents')?.needs ?? []).map((need) => (typeof need === 'string' ? need : need.job)));
+    for (const name of wanted) assert.ok(dependents.has(name), `release:prepare:dependents: ${name}`);
+});
+
+test('the plugin tests run in four shards, no job keeps the floor image, and the claude-code unit runs on what the plugin tests used to cover', () => {
+    const { jobs } = pipeline();
+    assert.equal(jobs.get('unit:tab-recap:test')?.parallel, 4);
+    assert.equal(jobs.has('unit:tab-recap:floor'), false);
+    assert.equal(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8').includes('BUN_FLOOR_IMAGE'), false);
+    for (const file of ['tab-recap/src/daemon/main.ts', 'desktop/src/contract.ts', 'ci/codemod/moves/ENG-E2b.tsv']) {
+        assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('unit:claude-code'), file);
     }
 });
 
@@ -311,6 +322,12 @@ test('path rules 4c: a gates folder of any unit runs the root unit, which holds 
 test('path rules 4d: the sqlite ledger runs its own unit, and .oxlintrc.json runs the root unit', () => {
     assert.ok(checked(MERGE_REQUEST, ['packages/session-ledger-sqlite/src/index.ts']).includes('unit:session-ledger-sqlite'));
     assert.ok(checked(MERGE_REQUEST, ['.oxlintrc.json']).includes('unit:root'));
+});
+
+test('path rules 4e: what the release bite reads outside ci/ runs the root unit, which holds the release bite', () => {
+    for (const file of ['tab-recap/herdr-plugin.toml', 'tab-recap/ci/check-mr.sh', '.github/workflows/release.yml']) {
+        assert.ok(jobsThatRun(MERGE_REQUEST, [file]).includes('unit:root'), file);
+    }
 });
 
 test('path rules 5: the lockfile runs every unit job and the install smoke', () => {
@@ -395,10 +412,10 @@ test('path rules 9: the conformance pending files run the ledger unit that reads
     assert.ok(checked(MERGE_REQUEST, ['tab-recap/test/conformance/pending-1.json']).includes('unit:session-ledger'));
 });
 
-test('path rules 10: the codemod move maps run the plugin test and floor jobs that read them', () => {
-    const running = checked(MERGE_REQUEST, ['ci/codemod/moves/ENG-E2b.tsv']);
+test('path rules 10: the codemod move maps run the plugin test and claude-code jobs that read them', () => {
+    const running = jobsThatRun(MERGE_REQUEST, ['ci/codemod/moves/ENG-E2b.tsv']);
     assert.ok(running.includes('unit:tab-recap:test'));
-    assert.ok(running.includes('unit:tab-recap:floor'));
+    assert.ok(running.includes('unit:claude-code'));
 });
 
 const NPM_VALUE_OPTIONS = new Set(['--access', '--tag', '--otp', '--registry', '--workspace', '-w']);
@@ -443,7 +460,7 @@ test('every npm publish names its tarball with a ./ path, so npm does not read o
 test('every image variable names an exact version: no latest and no floating minor', () => {
     const parsed = Bun.YAML.parse(readFileSync(join(repository, '.gitlab-ci.yml'), 'utf8')) as Readonly<{ variables: Readonly<Record<string, string>> }>;
     const images = Object.entries(parsed.variables).filter(([name]) => name.endsWith('_IMAGE'));
-    assert.ok(images.length >= 4);
+    assert.deepEqual(images.map(([name]) => name).toSorted(), ['BUN_IMAGE', 'GLAB_IMAGE', 'NODE_IMAGE']);
     for (const [name, image] of images) {
         assert.match(image, /:v?\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/u, `${name} is ${image}`);
     }
