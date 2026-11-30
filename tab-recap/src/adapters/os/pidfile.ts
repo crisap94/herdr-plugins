@@ -101,6 +101,14 @@ export class Pidfile {
         new DaemonLock(this.root).release(pid);
     }
 
+    releaseAlias(pid: Pid): void {
+        if (this.named() === pid) {
+            rmSync(this.path, { force: true });
+            rmSync(this.versionPath, { force: true });
+            rmSync(this.beatPath, { force: true });
+        }
+    }
+
     private get beatPath(): FsPath {
         return fsPathOf(join(this.root, 'daemon.beat'));
     }

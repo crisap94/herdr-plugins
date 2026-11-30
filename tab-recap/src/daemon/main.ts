@@ -1,12 +1,9 @@
-import { must } from '@stateforge-labs/session-ledger';
+import { AutocompactSweep, countOf, duration, instant, must, textOf, type BriefRetention, type Clock, type Directory, type Engine, type Instant, type LedgerEvent, type NonEmptyText, type SafePointWatch, type Text, type TranscriptRegistry } from '@stateforge-labs/session-ledger';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { BriefRetention } from '@stateforge-labs/session-ledger';
 import { daemonTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
-import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
-import { frontendFor } from '#src/adapters/frontend.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
@@ -39,21 +36,16 @@ import type { TabRecaps } from '#src/engine/tab-recaps.ts';
 import { wireEngine } from './engine-wire.ts';
 import type { Viewers } from './view/viewers.ts';
 import { onBeatOf } from './follow-board.ts';
-import type { Engine, LedgerEvent } from '@stateforge-labs/session-ledger';
-import type { Clock } from '@stateforge-labs/session-ledger';
-import type { TranscriptRegistry } from '@stateforge-labs/session-ledger';
 import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, taps, type Line, type Slots, type SlotKey, type StatusEvent, type Switch, type Version } from './slots.ts';
 import { Backends } from './backends.ts';
 import { boundedBy } from './bounded.ts';
 import { SHUTDOWN_MS } from './shutdown.ts';
-import { OWN_PID, openStateAt } from './state.ts';
-import type { SafePointWatch } from '@stateforge-labs/session-ledger';
+import { aliasOf, blockOf, followHosts, hostNamesOf, LiveFile, openedFor, OWN_PID, serveHosts, wantedHosts, type Booting, type Opened } from './state.ts';
 import { candidateOf, candidatesOf, wireAutocompact } from './autocompact.ts';
-import { AutocompactSweep } from '@stateforge-labs/session-ledger';
 import { wireCompaction } from './compaction.ts';
 import { createPreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
-import { advertisedCapability, herdrEventsPresence, hostsSetting, screenWanted, settingGetter, loadSettings, messagesOf, stateDirectory } from './config.ts';
+import { advertisedCapability, herdrEventsPresence, screenWanted, settingGetter, loadSettings, messagesOf, stateDirectory } from './config.ts';
 import { curated, curationOf } from './curate.ts';
 import { InputRetention } from '#src/recap/application/input-retention.ts';
 import { forgetClosedTabs } from './retention.ts';
@@ -66,15 +58,11 @@ import { LaneTokenPublisher } from '#src/recap/application/lane-tokens.ts';
 import { factsOf } from '#src/recap/application/lane-facts.ts';
 import type { LaneTokenFacts } from '#src/recap/domain/lane-tokens.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
-import { duration, instant, type Instant } from '@stateforge-labs/session-ledger';
-import type { Directory } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { textOf, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import type { HandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import { lazyRuntime } from '#src/adapters/harness/library.ts';
 import { routePaneTokens, wireWorktrees, type Worktrees } from './worktrees.ts';
 import { ASK_KEEP_MS, CHECKPOINT_EVERY, EVENT_STOP_MS, FLUSH_STOP_MS, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
-import { countOf } from '@stateforge-labs/session-ledger';
 
 type ExitCode = 0 | 1;
 
@@ -116,6 +104,9 @@ interface Shared {
 
 interface Wired extends Shared {
     readonly hosts: Hosts;
+    readonly wanted: () => readonly RecapHostName[];
+    readonly alias: Pidfile | null;
+    readonly live: LiveFile;
 }
 
 const handoffRequestsOn = (): HandoffRequests => loadSettings().handoffRequests;
@@ -158,9 +149,10 @@ function wire(root: Directory, router: HostRouter, store: Store, storeHost: Reca
 
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
-function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'router' | 'storeHost' | 'compaction' | 'engine' | 'laneTokens' | 'answers' | 'events' | 'handoffs'>): void {
-    const { store, router, storeHost, compaction, engine, laneTokens, answers, events, handoffs } = wired;
+function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'router' | 'storeHost' | 'compaction' | 'engine' | 'laneTokens' | 'answers' | 'events' | 'handoffs' | 'alias'>): void {
+    const { store, router, storeHost, compaction, engine, laneTokens, answers, events, handoffs, alias } = wired;
     pidfile.beat();
+    alias?.beat();
     laneTokens.tick();
     answers.tick();
     events.tick();
@@ -177,38 +169,31 @@ function poll(pidfile: Pidfile, wired: Pick<Wired, 'store' | 'router' | 'storeHo
     }
 }
 
-async function boot(root: Directory, pidfile: Pidfile): Promise<Wired | ExitCode> {
-    const other = pidfile.lock(OWN_PID, codeVersion());
-    if (other !== null) {
-        log(textOf(`another daemon is running (pid ${other})`));
-        return 0;
-    }
-    pidfile.claim(OWN_PID, codeVersion());
-    pidfile.beat();
-    const frontend = frontendFor(() => new HerdrFleetPorts(textOf(root)));
-    const opened = await openStateAt(root, frontend.fleet, log);
-    if (opened === null) {
-        pidfile.release(OWN_PID);
-        return 1;
-    }
+function staged(at: Booting, opened: Opened): Wired {
     const flushing: { run: FlushTab | null } = { run: null };
     const flush: FlushTab = (tab, why) => flushing.run === null ? Promise.resolve() : flushing.run(tab, why);
-    const names = hostsSetting(log);
-    const storeHost = storeHostOf(names);
-    const staged = stageHosts(opened, { names, storeHost });
-    const shared = wire(root, staged.router, staged.shared, storeHost);
-    const hosts = staged.hosts({ root, informerFor: shared.informerFor, log, flush, desktop: {} });
-    frontend.bindRouter(staged.router);
+    const names = hostNamesOf(log);
+    const stage = stageHosts(opened.store, { names, storeHost: at.storeHost });
+    const shared = wire(at.root, stage.router, stage.shared, at.storeHost);
+    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: { first: opened.desktop } });
+    opened.frontend.bindRouter(stage.router);
     flushing.run = (tab, why): Promise<void> => shared.recaps.flush(tab, why);
-    return { ...shared, hosts };
+    const live = new LiveFile(at, opened.sockets);
+    live.write(hosts);
+    return { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live };
+}
+
+async function boot(at: Booting): Promise<Wired | ExitCode> {
+    const opened = await openedFor(at, log);
+    return typeof opened === 'number' ? opened : staged(at, opened);
 }
 
 async function start(): Promise<ExitCode> {
     const root = stateDirectory();
     const pidfile = new Pidfile(fsPathOf(root));
-    const booted = await boot(root, pidfile);
+    const booted = await boot({ root, pidfile, storeHost: storeHostOf(), blocked: { value: blockOf(root) } });
     if (typeof booted === 'number') return booted;
-    const { hosts, router, fleet, backends, store, retention, sweep, events, handoffs, worktrees, engine, recaps, transcripts, clock, viewers, statuses, ledger } = booted;
+    const { hosts, alias, router, fleet, backends, store, retention, sweep, events, handoffs, worktrees, engine, recaps, transcripts, clock, viewers, statuses, ledger } = booted;
     let stopping = false;
     let slots: Slots | null = null;
     const stop = (): void => {
@@ -216,7 +201,7 @@ async function start(): Promise<ExitCode> {
             return;
         }
         stopping = true;
-        void boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).finally(() => { store.close(); pidfile.release(OWN_PID); process.exit(0); });
+        void boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).finally(() => { store.close(); alias?.releaseAlias(OWN_PID); pidfile.release(OWN_PID); process.exit(0); });
     };
     process.on('SIGTERM', stop).on('SIGINT', stop);
     const restarted = restartAnswers({
@@ -226,7 +211,7 @@ async function start(): Promise<ExitCode> {
         log, now: nowInstant, restartedWhy: textOf(messagesOf().compaction.stage.restarted),
     });
     if (restarted > 0) { log(textOf(`${restarted} compaction(s) were in progress when the daemon stopped: not confirmed`)); }
-    setInterval(() => { poll(pidfile, booted); slots?.poll(); }, REQUEST_POLL_MS).unref();
+    setInterval(() => { poll(pidfile, booted); followHosts(booted, stop); slots?.poll(); }, REQUEST_POLL_MS).unref();
     let ticks = 0;
     setInterval(() => {
         ticks += 1;
@@ -251,10 +236,7 @@ async function start(): Promise<ExitCode> {
     slots = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => booted.autocompact.consider(candidate), clock, viewers, preCompacts, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : booted.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetter()(key))));
     log(textOf(`daemon ${process.pid} up, state in ${root}`));
     void events.daemon('daemon-started', textOf(codeVersion() ?? 'unknown'));
-    await hosts.start();
-    await hosts.stopped();
-    pidfile.release(OWN_PID);
-    return 0;
+    return serveHosts(booted, stop);
 }
 
 process.exitCode = await start();

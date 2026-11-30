@@ -95,9 +95,9 @@ export function stateDirectory(): Directory {
     return directoryOr(parseDirectory(environmentReader(keyOf('TAB_RECAP_STATE')) ?? environmentReader(keyOf('HERDR_PLUGIN_STATE_DIR'))), must(parseDirectory(defaults.stateDir)));
 }
 
-export const guiDirectory = (): Directory => directoryOr(parseDirectory(environmentReader(keyOf('TAB_RECAP_GUI_DIR'))), stateDirectory());
-
 export const guiFrontend = (): Presence => (environmentReader(keyOf('TAB_RECAP_FRONTEND')) === 'gui' ? 'present' : 'absent');
+
+export const guiDirectory = (): Directory => directoryOr(parseDirectory(environmentReader(keyOf('TAB_RECAP_GUI_DIR'))), guiFrontend() === 'present' ? stateDirectory() : must(parseDirectory(join(stateDirectory(), 'desktop'))));
 
 export function hostsSetting(log: (line: Text) => void): readonly RecapHostName[] {
     const raw = environmentReader(keyOf('TAB_RECAP_HOSTS'));
