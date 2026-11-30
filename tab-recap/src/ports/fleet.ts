@@ -8,6 +8,8 @@ import type { PaneTokens } from './pane-tokens.ts';
 import type { ScreenReader } from './screens.ts';
 import type { WorkspaceTokenReporter } from './workspace-tokens.ts';
 
-export interface Fleet extends FleetFeed, ColumnPanes, HarnessDirectory, NotifierPort, ScreenReader, LaneTokenReporter, PaneTokens, WorkspaceTokenReporter {
+export interface SharedFleet extends ColumnPanes, HarnessDirectory, NotifierPort, ScreenReader, LaneTokenReporter, PaneTokens, WorkspaceTokenReporter {
     agents(): AgentPanes;
 }
+
+export interface Fleet extends FleetFeed, SharedFleet {}

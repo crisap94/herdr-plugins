@@ -44,6 +44,7 @@ import { handoff } from '#src/protocol/exchanges/handoff.ts';
 import { type OptIn, type Setting, type TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { numberIn, type NumberRange } from '#src/recap/domain/number-in.ts';
 import type { CompactionSettings, Glow, Models, SettingGet, SettingName, SettingReader, Settings } from './settings.ts';
+import { parseRecapHosts, type RecapHostName } from '#src/ports/recap-host.ts';
 
 export type SettingsFile = ReadonlyMap<EnvironmentName, Text>;
 
@@ -93,6 +94,17 @@ export function configDirectory(): Directory {
 
 export function stateDirectory(): Directory {
     return directoryOr(parseDirectory(environmentReader(keyOf('TAB_RECAP_STATE')) ?? environmentReader(keyOf('HERDR_PLUGIN_STATE_DIR'))), must(parseDirectory(defaults.stateDir)));
+}
+
+export const guiDirectory = (): Directory => directoryOr(parseDirectory(environmentReader(keyOf('TAB_RECAP_GUI_DIR'))), stateDirectory());
+
+export const guiFrontend = (): Presence => (environmentReader(keyOf('TAB_RECAP_FRONTEND')) === 'gui' ? 'present' : 'absent');
+
+export function hostsSetting(log: (line: Text) => void): readonly RecapHostName[] {
+    const chosen = parseRecapHosts(environmentReader(keyOf('TAB_RECAP_HOSTS')));
+    if (chosen.kind === 'ok') { return chosen.value; }
+    if (guiFrontend() === 'present') { log(must(parseText('TAB_RECAP_FRONTEND=gui is deprecated: use TAB_RECAP_HOSTS=desktop'))); return ['desktop']; }
+    return ['terminal'];
 }
 
 export function parseSettingsFile(input: unknown): Result<SettingsFile, ParseFailure> {
