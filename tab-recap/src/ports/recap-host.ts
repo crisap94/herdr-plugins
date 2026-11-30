@@ -17,7 +17,7 @@ interface IdShape {
 }
 
 const ID_SHAPES: readonly IdShape[] = [
-    { host: 'terminal', pattern: /^w\d+:[pt]\d+$/ },
+    { host: 'terminal', pattern: /^w[0-9A-Za-z]+:[pt][0-9A-Za-z]+$/ },
     { host: 'desktop', pattern: /^t[0-9a-z]+$/ },
 ];
 

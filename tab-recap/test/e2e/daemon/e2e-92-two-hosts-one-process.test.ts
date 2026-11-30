@@ -656,4 +656,20 @@ describe('an observation for a host that has not started yet waits for that host
         assert.deepEqual(terminal.seen, [refresh, detected]);
         assert.deepEqual(desktop.seen, []);
     });
+
+    test('herdr ids with letters, such as w2Q:tA and w2Q:pB, are terminal-shaped too and never reach the running desktop host', async () => {
+        const router = new HostRouter();
+        const terminal = new BootingHost('terminal');
+        const desktop = new BootingHost('desktop');
+        const hosts = new Hosts(router, [terminal, desktop]);
+        await hosts.start('desktop');
+        const refresh: Observation = { kind: 'requested', tab: tabId('w2Q:tA') };
+        const detected: Observation = { kind: 'detected', lane: { paneId: textOf('w2Q:pB'), tabId: textOf('w2Q:tA'), workspaceId: textOf('w2Q'), agent: textOf('claude'), status: textOf('working') } };
+        router.push(refresh);
+        router.push(detected);
+        assert.deepEqual([terminal.seen, desktop.seen], [[], []]);
+        await hosts.start('terminal');
+        assert.deepEqual(terminal.seen, [refresh, detected]);
+        assert.deepEqual(desktop.seen, []);
+    });
 });
