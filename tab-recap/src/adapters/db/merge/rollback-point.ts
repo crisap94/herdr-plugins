@@ -30,6 +30,8 @@ export type RollbackPoint =
     | { readonly kind: 'not-needed' }
     | { readonly kind: 'failed'; readonly why: Text };
 
+const STAMP_STEP_MS = 1_000;
+
 export function stampOf(at: Instant): Text {
     return must(parseText(new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z').replaceAll(/[-:]/g, '')));
 }
@@ -120,6 +122,16 @@ function prune(root: Directory): void {
     }
 }
 
+type FreePoint = { readonly path: FsPath; readonly takenAt: Instant };
+
+function freePointPath(stem: FsPath, now: Instant): FreePoint {
+    const pathAt = (at: Instant): FsPath => fsPathOf(`${stem}.${stampOf(at)}`);
+    let takenAt = now;
+    while (existsSync(pathAt(takenAt)) || existsSync(shaFileOf(pathAt(takenAt)))) {
+        takenAt = instant(takenAt + STAMP_STEP_MS);
+    }
+    return { path: pathAt(takenAt), takenAt };
+}
 
 export function takeRollbackPoint(root: Directory, now: Instant = instant(Date.now())): RollbackPoint {
     const file = databaseFile(root);
@@ -134,7 +146,7 @@ export function takeRollbackPoint(root: Directory, now: Instant = instant(Date.n
         }
         const folder = rollbackFolderOf(root);
         mkdirSync(folder, { recursive: true });
-        const path = fsPathOf(join(folder, `${basename(file)}.v${version}.${stampOf(now)}`));
+        const { path, takenAt } = freePointPath(fsPathOf(join(folder, `${basename(file)}.v${version}`)), now);
         aside = fsPathOf(`${path}.tmp`);
         rmSync(aside, { force: true });
         copyInto(file, aside);
@@ -143,7 +155,7 @@ export function takeRollbackPoint(root: Directory, now: Instant = instant(Date.n
         aside = null;
         writeFileSync(shaFileOf(path), `${shaOf(path)}\n`);
         prune(root);
-        return { kind: 'taken', point: { path, version, takenAt: now } };
+        return { kind: 'taken', point: { path, version, takenAt } };
     } catch (error) {
         if (aside !== null) {
             rmSync(aside, { force: true });

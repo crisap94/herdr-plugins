@@ -2,10 +2,10 @@ import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { must, parseDirectory } from '@stateforge-labs/session-ledger';
+import { instant, must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import type { Migration } from '#src/adapters/db/schema/migration.ts';
-import { checkPoint, pointsIn } from '#src/adapters/db/merge/rollback-point.ts';
+import { checkPoint, pointsIn, takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.ts';
 import { openStateAt } from '#src/daemon/state.ts';
 import type { Notice, NotifierPort } from '#src/ports/notifier.ts';
 import { scratchDir } from '#test/db/support.ts';
@@ -124,6 +124,26 @@ test('only the three newest rollback points are kept, and nothing else in the fo
         assert.ok(left.includes('tab-recap.db.v19.20200103T000000Z'));
         assert.ok(left.includes('set-aside-20200101T000000Z'));
         assert.equal(pointsIn(must(parseDirectory(dir))).length, 3);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('two rollback points taken in the same second both keep their own file', () => {
+    const dir = scratchDir('rollback-point-same-second');
+    try {
+        v20Root(dir);
+        const root = must(parseDirectory(dir));
+        const now = instant(Date.UTC(2026, 10, 30, 1, 2, 3));
+        const first = takeRollbackPoint(root, now);
+        const second = takeRollbackPoint(root, now);
+        assert.equal(first.kind, 'taken');
+        assert.equal(second.kind, 'taken');
+        assert.notEqual(first.point.path, second.point.path);
+        assert.ok(second.point.takenAt > first.point.takenAt);
+        assert.equal(checkPoint(first.point), 'matches');
+        assert.equal(checkPoint(second.point), 'matches');
+        assert.deepEqual(pointsIn(root).map((point) => point.path), [second.point.path, first.point.path]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
