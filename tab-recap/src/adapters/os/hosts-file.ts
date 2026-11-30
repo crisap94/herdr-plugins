@@ -91,22 +91,26 @@ export function readHostSockets(root: Directory): HostSockets {
     }
 }
 
-function readLiveFile(root: Directory): unknown {
+export interface LiveRecord {
+    readonly writer: Pid | null;
+    readonly hosts: LiveHosts;
+}
+
+export function parseLiveRecord(input: unknown): LiveRecord {
+    const pid = parsePid(typeof input === 'object' && input !== null ? Reflect.get(input, 'pid') : undefined);
+    return { writer: pid.kind === 'ok' ? pid.value : null, hosts: parseLiveHosts(input) };
+}
+
+function readLiveRecord(root: Directory): LiveRecord {
     try {
-        return JSON.parse(readFileSync(join(root, LIVE_FILE), 'utf8'));
+        return parseLiveRecord(JSON.parse(readFileSync(join(root, LIVE_FILE), 'utf8')));
     } catch {
-        return {};
+        return { writer: null, hosts: {} };
     }
 }
 
 export function readLiveHosts(root: Directory): LiveHosts {
-    return parseLiveHosts(readLiveFile(root));
-}
-
-export function liveWriter(root: Directory): Pid | null {
-    const found = readLiveFile(root);
-    const parsed = parsePid(typeof found === 'object' && found !== null ? Reflect.get(found, 'pid') : undefined);
-    return parsed.kind === 'ok' ? parsed.value : null;
+    return readLiveRecord(root).hosts;
 }
 
 export function writeLiveHosts(root: Directory, hosts: LiveHosts, writer: Pid): void {
@@ -153,8 +157,9 @@ export function recordStarterSocket(root: Directory, host: RecapHostName, env: S
 }
 
 export function hostsMatch(root: Directory, host: RecapHostName, holder: Pid): HostsMatch {
-    const live = readLiveHosts(root)[host];
-    if (live === undefined || liveWriter(root) !== holder) {
+    const record = readLiveRecord(root);
+    const live = record.hosts[host];
+    if (live === undefined || record.writer !== holder) {
         return 'same';
     }
     if (live.state === 'blocked') {
