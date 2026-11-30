@@ -143,7 +143,9 @@ export class DesktopGate {
     }
 
     publish(tab: ScopeId): void {
-        this.serving?.publish(tab);
+        if (this.owns(tab) === 'present') {
+            this.serving?.publish(tab);
+        }
     }
 
     close(): void {
