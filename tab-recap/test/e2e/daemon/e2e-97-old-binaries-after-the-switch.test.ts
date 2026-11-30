@@ -3,15 +3,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { connect } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
-import { migrate } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
-import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { DESKTOP_ONE } from '#test/unify/prompt-world.ts';
 import { dumpOf } from '#test/unify/store-dump.ts';
 import { OLD_OPEN, PLUGIN, alive, lockPid, modeOf, pidIn, readText, rows, shaOf, switchWorld, until, type SwitchWorld } from '../support/switch-world.ts';
 
 const WEDGED_MS = 180_000;
-const OLD = MIGRATIONS.slice(0, 20);
 
 const beatOf = (root: string): number => statSync(join(root, 'daemon.beat'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
@@ -71,13 +67,9 @@ describe('old binaries after the switch', () => {
     test('an old desktop daemon started on the archive cannot change it', { timeout: 30_000 }, () => {
         assert.equal(modeOf(at.desktopFile), 0o444);
         const sha = shaOf(at.desktopFile);
-        const db = connect(at.desktopFile);
-        try {
-            migrate(db, OLD);
-            assert.throws(() => { db.prepare("INSERT INTO request (id, at, kind, target) VALUES (randomblob(16), 1, 'refresh', 'x')").run(); }, /readonly/);
-        } finally {
-            db.close();
-        }
+        const tried = spawnSync(process.execPath, [OLD_OPEN, at.desktopFile, 'desktop-daemon'], { cwd: PLUGIN, env: at.env, encoding: 'utf8' });
+        assert.equal(tried.status, 0, tried.stderr);
+        assert.match(tried.stdout, /^refused .*readonly/);
         assert.equal(shaOf(at.desktopFile), sha);
     });
 });
