@@ -162,12 +162,14 @@ describe('the switch to one daemon', () => {
 
     test('both switches off makes the daemon exit', { timeout: 60_000 }, async () => {
         assert.ok(existsSync(join(at.root, 'disabled')));
+        assert.ok(existsSync(join(at.desktop, 'daemon.beat')));
         writeFileSync(join(at.desktop, 'disabled'), `${Date.now()}\n`);
         await until(() => !alive(daemon), 'the daemon exits', () => at.log());
         assert.match(at.log(), new RegExp(`daemon ${daemon} stopped|stopping`));
         assert.equal(existsSync(join(at.root, 'daemon.lock')), false);
         assert.equal(existsSync(join(at.root, 'daemon.pid')), false);
         assert.equal(existsSync(join(at.desktop, 'daemon.pid')), false);
+        assert.equal(existsSync(join(at.desktop, 'daemon.beat')), false);
     });
 
     test('the desktop archive becomes read-only and a later change is reported', { timeout: 60_000 }, async () => {
