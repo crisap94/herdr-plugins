@@ -369,6 +369,8 @@ const stubHost = (name: RecapHostName, board: Board): RecapHost => ({
     fleet: () => ({}) as Fleet,
     live: () => ({ fleet: {} as Fleet, informer: { current: board } as Informer }),
     start: () => Promise.resolve(),
+    halt: () => Promise.resolve(),
+    release: () => Promise.resolve(),
     stop: () => Promise.resolve(),
     stopping: () => Promise.resolve(),
 });

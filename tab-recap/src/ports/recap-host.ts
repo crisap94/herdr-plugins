@@ -45,6 +45,8 @@ export interface RecapHost {
     fleet(): Fleet;
     live(): RecapHostLive | null;
     start(): Promise<void>;
+    halt(): Promise<void>;
+    release(): Promise<void>;
     stop(): Promise<void>;
     stopping(): Promise<void>;
 }

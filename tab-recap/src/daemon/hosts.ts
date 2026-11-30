@@ -47,6 +47,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
     private current: F;
     private used: Presence = 'absent';
     private running: Running<F> | null = null;
+    private halted: Presence = 'absent';
     private loop: Promise<void> = Promise.resolve();
 
     constructor(name: RecapHostName, view: Store, side: Side<F>, wiring: HostWiring) {
@@ -88,14 +89,28 @@ class LiveHost<F extends Fleet> implements RecapHost {
         this.loop = informer.run();
     }
 
-    async stop(): Promise<void> {
+    async halt(): Promise<void> {
+        const running = this.running;
+        if (running === null || this.halted === 'present') {
+            return;
+        }
+        this.halted = 'present';
+        await shutDownWithin(running.fleet, running.informer, this.log);
+    }
+
+    async release(): Promise<void> {
         const running = this.running;
         if (running === null) {
             return;
         }
-        await shutDownWithin(running.fleet, running.informer, this.log);
         this.running = null;
+        this.halted = 'absent';
         await running.close();
+    }
+
+    async stop(): Promise<void> {
+        await this.halt();
+        await this.release();
     }
 }
 
@@ -168,6 +183,14 @@ export class Hosts {
 
     async stop(name?: RecapHostName): Promise<void> {
         await Promise.all(this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.stop()));
+    }
+
+    async halt(): Promise<void> {
+        await Promise.all(this.hosts.map((host) => host.halt()));
+    }
+
+    async release(): Promise<void> {
+        await Promise.all(this.hosts.map((host) => host.release()));
     }
 
     async stopped(): Promise<void> {

@@ -306,6 +306,49 @@ describe('the old desktop setting and the GUI folder', () => {
     });
 });
 
+const CART = 'Add a cart to the shop';
+
+describe('SIGTERM on the default desktop daemon flushes a waiting recap to its GUI file', () => {
+    let core: FakeHcCore;
+    let model: ScriptedModel;
+    let world: DaemonWorld;
+    let child: Child;
+    const db = (): string => join(world.stateDir, 'tab-recap.db');
+    const deskFile = (): string => join(world.stateDir, 'gui', `${DESK}.json`);
+
+    before(async () => {
+        core = await FakeHcCore.start();
+        core.terminals = [deskAgent()];
+        model = scriptedModel();
+        model.answer('default', JSON.stringify({ ops: [{ op: 'add', section: 'goal', text: CART, anchor: CART }] }));
+        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: core.path, TAB_RECAP_HOOKS: 'on', TAB_RECAP_CUSTOM_CMD: model.command } });
+        seedClaude(world.home);
+        child = world.daemon();
+        await world.awaitLog(/daemon \d+ up, state in \S+/);
+        await until(() => readText(join(world.stateDir, 'gui', 'index.json')).includes(DESK), 'the desktop host published its tab', () => world.log());
+        await until(() => rows(db(), 'SELECT status FROM lane WHERE pane = ?', DESK_PANE)[0]?.['status'] === 'working', 'the desktop lane is working', () => world.log());
+    });
+
+    after(async () => {
+        await reap(child.pid);
+        await world.close();
+        await core.stop();
+        model.clean();
+    });
+
+    test('the run waiting for quiet is written at shutdown and reaches gui/<tab>.json before the daemon exits', { timeout: 30_000 }, async () => {
+        assert.equal(await hook(join(world.stateDir, 'hooks', 'hooks.sock'), { session_id: SESSION, hook_event_name: 'Stop', cwd: '/work' }), 200);
+        await until(() => rows(db(), 'SELECT status FROM lane WHERE pane = ?', DESK_PANE)[0]?.['status'] === 'idle', 'the desktop Informer saw status idle', () => world.log());
+        assert.deepEqual(model.calls(), []);
+        assert.ok(!readText(deskFile()).includes(CART), readText(deskFile()));
+        const cursor = world.log().length;
+        process.kill(child.pid, 'SIGTERM');
+        assert.equal(await child.exited, 0);
+        assert.match(world.log().slice(cursor), new RegExp(`recap ${DESK}: written in `));
+        assert.ok(readText(deskFile()).includes(CART), `${readText(deskFile())}\n${world.log().slice(cursor)}`);
+    });
+});
+
 const QUIET: InformerHooks = { onIntents: () => Promise.resolve(), onBlind: () => undefined, onUnknownKind: () => undefined, onBeat: () => undefined, sessionIdentity: () => null };
 
 describe('in-process recap hosts', () => {
@@ -400,6 +443,16 @@ describe('in-process recap hosts', () => {
         await until(() => coreSubscribes() > subscribed, 'the desktop host subscribed again');
         await until(() => router.hostOfPane(paneId(DESK_PANE)) !== null, 'the desktop board holds its pane again');
     });
+
+    test('halted hosts keep their last board until they are released, as a stopped Informer did', { timeout: 30_000 }, async () => {
+        await hosts.halt();
+        assert.ok(router.current.lanes.has(paneId('w1:p1')));
+        assert.ok(router.current.lanes.has(paneId(DESK_PANE)));
+        assert.notEqual(router.hostOfPane(paneId(DESK_PANE)), null);
+        await hosts.release();
+        assert.equal(router.current.lanes.size, 0);
+        assert.equal(router.named('desktop'), null);
+    });
 });
 
 class BootingHost implements RecapHost {
@@ -427,9 +480,17 @@ class BootingHost implements RecapHost {
         return Promise.resolve();
     }
 
-    stop(): Promise<void> {
+    halt(): Promise<void> {
+        return Promise.resolve();
+    }
+
+    release(): Promise<void> {
         this.running = null;
         return Promise.resolve();
+    }
+
+    stop(): Promise<void> {
+        return this.release();
     }
 
     stopping(): Promise<void> {
@@ -478,5 +539,14 @@ describe('requests that arrive before a recap host has started', () => {
         router.pushTo('terminal', { kind: 'visibility', target: 'all', hidden: 'toggle' });
         await hosts.start();
         assert.deepEqual(desktop.seen, []);
+    });
+
+    test('with one recap host, a pane its board does not hold yet asks that host for its session; with two, no host answers', async () => {
+        const sole = new HostRouter();
+        sole.attach([new BootingHost('desktop')]);
+        assert.equal(await sole.session(paneId(DESK_PANE)), null);
+        const both = new HostRouter();
+        both.attach([new BootingHost('terminal'), new BootingHost('desktop')]);
+        assert.match(JSON.stringify(await both.session(paneId(DESK_PANE))), /no recap host shows this pane/);
     });
 });
