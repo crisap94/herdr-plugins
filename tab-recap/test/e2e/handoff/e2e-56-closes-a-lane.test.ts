@@ -1,7 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Database } from 'bun:sqlite';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
@@ -118,6 +118,7 @@ describe('a lane closes', () => {
         const stopped = Date.now();
         alive = ['w1:p6'];
         world.announce(alive);
+        rmSync(join(world.world.stateDir, 'disabled'), { force: true });
         world.world.daemon();
         await world.world.awaitLog(/daemon \d+ up, state in /u, { after: resumed });
         const row = await closureOf('w1:p5');
