@@ -167,14 +167,18 @@ class Ensure {
 
 }
 
+function recordOwnSocket(options: EnsureOptions): void {
+    if (options.host !== undefined && existsSync(options.root)) {
+        recordStarterSocket(must(parseDirectory(options.root)), options.host, options.env);
+    }
+}
+
 export async function ensureDaemon(options: EnsureOptions): Promise<Ensured> {
     const run = new Ensure(options);
     if (await run.stopping()) {
         return run.stillClosing();
     }
-    if (options.host !== undefined && existsSync(options.root)) {
-        recordStarterSocket(must(parseDirectory(options.root)), options.host, options.env);
-    }
+    recordOwnSocket(options);
     const holder = run.lock.liveHolder();
     const live = run.unwedged(holder === null ? run.liveAt(options.root) : { root: options.root, pid: holder.pid });
     const kept = run.kept(live, holder);
