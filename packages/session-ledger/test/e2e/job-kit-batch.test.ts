@@ -9,7 +9,7 @@ import type { Section } from '@stateforge-labs/session-ledger';
 import type { Operation } from '@stateforge-labs/session-ledger';
 import { brand } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
-import { factOf } from './fakes/facts.ts';
+import { factOf } from '../fakes/facts.ts';
 import { factIdOf } from '@stateforge-labs/session-ledger';
 
 const textOf = brand<string, 'Text'>;

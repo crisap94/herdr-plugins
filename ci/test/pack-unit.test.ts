@@ -1,12 +1,12 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { optionsOf } from '../pack-unit.ts';
 import { NotCovered, Refused } from '../pack/errors.ts';
 import { stagedManifest } from '../pack/manifest.ts';
+import { tarList, tarRead } from './tarball.ts';
 import type { Mode, Sibling } from '../pack/manifest.ts';
 import { declarationImports, leftovers, rewriteSrcImports, strays } from '../pack/source.ts';
 import { pack } from '../pack/stage.ts';
@@ -22,8 +22,8 @@ const none = (): undefined => undefined;
 const siblingAt = (version: string) => (name: string): Sibling | undefined =>
     name === '@stateforge-labs/demo-core' ? { version } : undefined;
 const publish = (tag: string): Mode => ({ kind: 'publish', tag });
-const list = (tarball: string): string[] => spawnSync('tar', ['tzf', tarball], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
-const read = (tarball: string, file: string): string => spawnSync('tar', ['xzOf', tarball, `package/${file}`], { encoding: 'utf8' }).stdout;
+const list = (tarball: string): string[] => [...tarList(tarball)];
+const read = (tarball: string, file: string): string => tarRead(tarball, `package/${file}`);
 const tagged = (...tags: string[]) => (tag: string): boolean => tags.includes(tag);
 
 const workspace = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({

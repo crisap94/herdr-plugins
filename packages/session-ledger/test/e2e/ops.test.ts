@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { apply } from '@stateforge-labs/session-ledger';
 import type { Operation } from '@stateforge-labs/session-ledger';
-import { factOf, runAt } from './fakes/facts.ts';
+import { factOf, runAt } from '../fakes/facts.ts';
 import { instant } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { factIdOf } from '@stateforge-labs/session-ledger';

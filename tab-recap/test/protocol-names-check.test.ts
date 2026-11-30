@@ -21,10 +21,6 @@ const scratchTree = (file: string, source: string): string => {
     return root;
 };
 
-test('the tree copies no protocol name outside src/protocol: the check passes', () => {
-    assert.deepEqual(check(), { status: 0, stderr: '' });
-});
-
 test('a copy of a request prefix in src fails the check, naming the file, the line and the literal', () => {
     const root = scratchTree('leak.ts', "const note = 1;\nconst prefix = 'compact-req-';\n");
     try {

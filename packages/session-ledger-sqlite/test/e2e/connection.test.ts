@@ -25,6 +25,11 @@ test('connect sets the busy timeout, foreign keys and full synchronous', () => {
     assert.deepEqual(db.prepare('PRAGMA busy_timeout').get(), { timeout: 2000 });
     assert.deepEqual(db.prepare('PRAGMA foreign_keys').get(), { foreign_keys: 1 });
     assert.deepEqual(db.prepare('PRAGMA synchronous').get(), { synchronous: 2 });
+    db.exec('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+    db.exec('CREATE TABLE kid (parent INTEGER REFERENCES parent(id))');
+    assert.throws(() => {
+        db.exec('INSERT INTO kid VALUES (99)');
+    }, /FOREIGN KEY/);
     db.close();
 });
 
@@ -39,16 +44,17 @@ test('closeDatabase empties the WAL file before it closes', () => {
     });
 });
 
-test('connectReadOnly reads and refuses a write', () => {
+test('connectReadOnly waits as long as a writer, reads and refuses a write', () => {
     inFolder((file) => {
         const db = connect(file);
         db.exec('CREATE TABLE t (a INTEGER)');
         db.close();
         const reader = connectReadOnly(file);
+        assert.deepEqual(reader.prepare('PRAGMA busy_timeout').get(), { timeout: 2000 });
         assert.deepEqual(reader.prepare('SELECT count(*) AS n FROM t').get(), { n: 0 });
         assert.throws(() => {
             reader.exec('INSERT INTO t VALUES (1)');
-        });
+        }, /readonly/);
         reader.close();
     });
 });
@@ -73,6 +79,17 @@ test('writeTransaction commits a value, rolls back a throw and joins an open tra
             }),
         /outer/,
     );
+    assert.throws(
+        () =>
+            writeTransaction(db, () => {
+                db.exec('INSERT INTO t VALUES (3)');
+                writeTransaction(db, () => {
+                    throw new Error('inner');
+                });
+            }),
+        /inner/,
+    );
+    assert.equal(db.inTransaction, false);
     assert.deepEqual(db.prepare('SELECT count(*) AS n FROM t').get(), { n: 1 });
     db.close();
 });

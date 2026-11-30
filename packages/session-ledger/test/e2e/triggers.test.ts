@@ -5,7 +5,7 @@ import { capStubs, MAX_STUBS, triggersOf } from '@stateforge-labs/session-ledger
 import type { Stub } from '@stateforge-labs/session-ledger';
 import { brand } from '@stateforge-labs/session-ledger';
 import { QUOTE_CHARS, quotedIn } from '@stateforge-labs/session-ledger';
-import { longTurn } from '#test/fakes/long-turn.ts';
+import { longTurn } from '../fakes/long-turn.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 

@@ -8,7 +8,7 @@ import { autocompactState, replyOf } from '@stateforge-labs/session-ledger';
 import { QUESTIONS } from '@stateforge-labs/session-ledger/compaction-timing';
 import { MUST_BE_LOW, ONE_MUST_BE_HIGH } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
-import { textOf } from './fakes/decider-fixtures.ts';
+import { textOf } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
 import type { Section } from '@stateforge-labs/session-ledger';
 
@@ -20,7 +20,7 @@ const unwrap = (raw: string): Text => {
 
 const fact =(section: Section, text: string, over: Partial<HistoryFact> = {}): HistoryFact => ({ section, text: textOf(text), why: null, state: 'open', closedWhy: null, closedAt: null, firstAt: instant(1), lastAt: instant(2), ...over });
 const FIELDS = ['last_prompt', 'last_reply', 'recent_turns', 'goal', 'open_work'];
-const FIXTURES = join(import.meta.dirname, 'fixtures', 'autocompact');
+const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'autocompact');
 const OFFERS: Readonly<Record<string, true>> = { closes_request: true, announces_continuation: true };
 
 test('the six questions are the ones the verdict uses; each has instructions and both criteria, and names a field in backticks', () => {

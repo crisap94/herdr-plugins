@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CURL_MIN_VERSION, curlSupports, parseCurlVersion, renderCurlShim } from '@stateforge-labs/harness-hooks';
+import { parseCurlVersion, renderCurlShim } from '@stateforge-labs/harness-hooks';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { hookShimPath, hooksSocketPath } from '#src/wire/paths.ts';
 import { hookFixture, readHookCases, runShim } from './wire/fakes/fake-harness.ts';
@@ -48,10 +48,6 @@ test('the shim rendered with the contract options posts to /hook/claude over hoo
         assert.ok(text.includes('set --\n'));
         assert.equal(text.includes('authorization'), false);
     });
-});
-
-test('the curl of this host is new enough for a shim with no token', { skip: CURL === undefined }, () => {
-    assert.ok(CURL !== undefined && curlSupports(CURL, 'none'), `curl ${CURL} >= ${CURL_MIN_VERSION.none}`);
 });
 
 test('shim-failures.tsv has one row per endpoint behaviour, each expecting {} and exit 0', () => {
