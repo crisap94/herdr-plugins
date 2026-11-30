@@ -23,7 +23,18 @@ export type PipelineJob = Readonly<{
     resource_group?: string;
     parallel?: number | Readonly<{ matrix?: readonly Matrix[] }>;
 }>;
-export type Pipeline = Readonly<{ stages: readonly string[]; templates: ReadonlyMap<string, PipelineJob>; jobs: ReadonlyMap<string, PipelineJob> }>;
+export type WorkflowRule = Rule & Readonly<{ variables?: Env }>;
+export type Pipeline = Readonly<{
+    stages: readonly string[];
+    templates: ReadonlyMap<string, PipelineJob>;
+    jobs: ReadonlyMap<string, PipelineJob>;
+    workflow: readonly WorkflowRule[];
+}>;
+
+export const SCAN_SWITCHES: ReadonlyMap<string, string> = new Map([
+    ['sast', 'SAST_DISABLED'],
+    ['secret_detection', 'SECRET_DETECTION_DISABLED'],
+]);
 
 const GLOBAL_KEYS: ReadonlySet<string> = new Set(['include', 'variables', 'default', 'workflow', 'stages']);
 
@@ -55,7 +66,8 @@ function parse(): Pipeline {
         const job = resolved(name);
         if (job.script !== undefined || job.stage !== undefined) jobs.set(name, job);
     }
-    return { stages: (parsed['stages'] ?? []) as readonly string[], templates, jobs };
+    const workflow = ((parsed['workflow'] ?? {}) as Readonly<{ rules?: readonly WorkflowRule[] }>).rules ?? [];
+    return { stages: (parsed['stages'] ?? []) as readonly string[], templates, jobs, workflow };
 }
 
 const PIPELINE = parse();
@@ -115,9 +127,21 @@ export function runs(job: PipelineJob, env: Env, files: readonly string[] = []):
     return first !== undefined && first.when !== 'never';
 }
 
+export function workflowVariables(env: Env): Env {
+    const first = PIPELINE.workflow.find((rule) => ruleMatches(rule, env, []));
+    return first === undefined || first.when === 'never' ? {} : first.variables ?? {};
+}
+
+function scanRuns(name: string, env: Env): boolean {
+    const off = env[SCAN_SWITCHES.get(name) ?? ''];
+    const scanned = (env['CI_COMMIT_BRANCH'] ?? '') !== '' || env['CI_PIPELINE_SOURCE'] === 'merge_request_event';
+    return scanned && off !== 'true' && off !== '1';
+}
+
 export function jobsThatRun(env: Env, files: readonly string[] = []): readonly string[] {
+    const full: Env = { ...env, ...workflowVariables(env) };
     return [...PIPELINE.jobs]
-        .filter(([, job]) => runs(job, env, files))
+        .filter(([name, job]) => (SCAN_SWITCHES.has(name) ? scanRuns(name, full) : runs(job, full, files)))
         .map(([name]) => name)
         .toSorted();
 }

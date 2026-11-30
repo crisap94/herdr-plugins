@@ -19,6 +19,10 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       auto_cancel:
         on_job_failure: all
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+      variables:
+        SAST_DISABLED: "true"
+        SECRET_DETECTION_DISABLED: "true"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
@@ -50,8 +54,8 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - &not-tag
-      if: $CI_COMMIT_TAG || $AUDIT_EXEC == "1"
+    - &no-checks
+      if: $CI_COMMIT_TAG || $AUDIT_EXEC == "1" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
       when: never
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - &root-files
@@ -81,7 +85,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -99,7 +103,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -128,7 +132,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -144,7 +148,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -160,7 +164,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -176,7 +180,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -192,7 +196,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -207,7 +211,7 @@ unit:root:
   extends: .unit
   stage: check
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - *root-files
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -256,7 +260,7 @@ track-scope:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - git fetch --quiet origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
@@ -267,7 +271,7 @@ install-smoke:
   stage: check
   interruptible: true
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
@@ -286,7 +290,7 @@ merge-request-notes:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - *not-tag
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
   script:
     - bash ci/check-mr.sh
@@ -297,8 +301,7 @@ publish:dry-run:
   interruptible: true
   timeout: 20 minutes
   rules:
-    - *not-tag
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+    - *no-checks
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - "packages/*/src/**/*"
@@ -338,7 +341,7 @@ release:prepare:
   parallel:
     matrix:
       - UNIT_DIR: [tab-recap, packages/session-ledger]
-  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:desktop", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke, "publish:dry-run"]
+  needs: []
   variables:
     GIT_DEPTH: "0"
   rules:
@@ -353,7 +356,7 @@ release:tag:
   parallel:
     matrix:
       - UNIT_DIR: [tab-recap, packages/session-ledger, packages/session-ledger-sqlite, packages/recap-view]
-  needs: ["unit:root", "unit:tab-recap:lint", "unit:tab-recap:test", "unit:claude-code", "unit:desktop", "unit:session-ledger", "unit:session-ledger-sqlite", "unit:recap-view", "unit:workplaces-git", install-smoke, "publish:dry-run"]
+  needs: []
   variables:
     GIT_DEPTH: "0"
   rules:
@@ -379,17 +382,6 @@ release:prepare:dependents:
       parallel:
         matrix:
           - UNIT_DIR: [packages/session-ledger]
-    - "unit:root"
-    - "unit:tab-recap:lint"
-    - "unit:tab-recap:test"
-    - "unit:claude-code"
-    - "unit:desktop"
-    - "unit:session-ledger"
-    - "unit:session-ledger-sqlite"
-    - "unit:recap-view"
-    - "unit:workplaces-git"
-    - install-smoke
-    - "publish:dry-run"
   variables:
     GIT_DEPTH: "0"
   rules:

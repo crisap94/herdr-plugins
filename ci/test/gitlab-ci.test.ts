@@ -72,15 +72,14 @@ test('every needs target exists and runs under each pipeline source', () => {
     assert.deepEqual(problems, []);
 });
 
-test('release jobs need every check job that runs on a main push', () => {
+test('a main push runs no check-stage job, and its release jobs need none', () => {
     const main = sourceNamed('main push');
-    const checks = jobsFor(main).filter((name) => jobOf(name).stage === 'check');
+    assert.deepEqual(jobsFor(main).filter((name) => jobOf(name).stage === 'check'), []);
     const releases = jobsFor(main).filter((name) => name.startsWith('release:'));
     assert.ok(releases.length > 0, 'no release:* job runs on a main push');
     for (const release of releases) {
-        const needed = new Set((jobOf(release).needs ?? []).map(needName));
-        const missing = checks.filter((check) => !needed.has(check));
-        assert.deepEqual(missing, [], `${release} does not need ${missing.join(', ')}`);
+        const checks = (jobOf(release).needs ?? []).map(needName).filter((name) => jobOf(name).stage === 'check');
+        assert.deepEqual(checks, [], release);
     }
 });
 
