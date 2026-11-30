@@ -2,6 +2,9 @@ import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.env.FAKE_ROOT ?? '';
+if (root === '') {
+    process.exit(2);
+}
 const stopMs = Number(process.env.FAKE_STOP_MS ?? '0');
 const beating = (process.env.FAKE_BEAT ?? 'on') === 'on';
 const beatPath = join(root, 'daemon.beat');

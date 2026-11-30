@@ -109,7 +109,7 @@ export class DaemonLock {
 
     release(pid: Pid): void {
         if (this.holder()?.pid === pid) {
-            unlinkSync(this.path);
+            rmSync(this.path, { force: true });
         }
     }
 
