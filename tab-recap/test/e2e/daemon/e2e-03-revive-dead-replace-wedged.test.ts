@@ -33,7 +33,7 @@ test('ensure leaves a running daemon alone', { timeout: 30_000 }, async () => {
 });
 
 test('ensure starts a new daemon when the old one was killed', { timeout: 30_000 }, async () => {
-    process.kill(first, 'SIGKILL');
+    world.signal(first, 'SIGKILL');
     await world.awaitGone(first);
     assert.equal(world.pidfile().pid, first);
     const ran = await world.command('ensure');
@@ -46,7 +46,7 @@ test('ensure starts a new daemon when the old one was killed', { timeout: 30_000
 });
 
 test('ensure kills a daemon whose beat went stale and says so', { timeout: 30_000 }, async () => {
-    process.kill(second, 'SIGSTOP');
+    world.signal(second, 'SIGSTOP');
     const old = new Date(Date.now() - TEN_MINUTES);
     utimesSync(join(world.stateDir, 'daemon.beat'), old, old);
     assert.ok(Date.now() - statSync(join(world.stateDir, 'daemon.beat')).mtimeMs > TEN_MINUTES / 2);
@@ -68,7 +68,7 @@ test('the replacement is a new daemon that owns the pidfile', { timeout: 30_000 
 
 test('start also kills a daemon whose beat went stale and says so', { timeout: 30_000 }, async () => {
     const stuck = pidOf(replacement);
-    process.kill(stuck, 'SIGSTOP');
+    world.signal(stuck, 'SIGSTOP');
     const old = new Date(Date.now() - TEN_MINUTES);
     utimesSync(join(world.stateDir, 'daemon.beat'), old, old);
     assert.ok(Date.now() - statSync(join(world.stateDir, 'daemon.beat')).mtimeMs > TEN_MINUTES / 2);

@@ -281,7 +281,7 @@ describe('the old desktop setting and the GUI folder', () => {
     test('TAB_RECAP_FRONTEND=gui still means the desktop host only', { timeout: 30_000 }, async () => {
         const desktop = join(scratch, 'desktop');
         mkdirSync(desktop, { recursive: true });
-        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_STATE: desktop, HC_SOCKET: core.path } });
+        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_STATE: desktop, HC_SOCKET: core.path }, run: 'process' });
         children.push(world.daemon());
         await world.awaitLog(/daemon \d+ up, state in \S+/);
         await until(() => readText(join(desktop, 'gui', 'index.json')).includes(DESK), 'the GUI is in the desktop folder', () => world.log());
@@ -293,7 +293,7 @@ describe('the old desktop setting and the GUI folder', () => {
 
     test('TAB_RECAP_GUI_DIR moves only the GUI tree', { timeout: 30_000 }, async () => {
         const moved = join(scratch, 'g-moved');
-        const other = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_GUI_DIR: moved, HC_SOCKET: core.path } });
+        const other = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_GUI_DIR: moved, HC_SOCKET: core.path }, run: 'process' });
         try {
             other.daemon();
             await other.awaitLog(/daemon \d+ up, state in \S+/);
@@ -306,7 +306,7 @@ describe('the old desktop setting and the GUI folder', () => {
     });
 
     test('a TAB_RECAP_HOSTS that names no host is logged once and the daemon follows the terminal host only', { timeout: 30_000 }, async () => {
-        const typo = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal,desktopx', HC_SOCKET: core.path } });
+        const typo = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal,desktopx', HC_SOCKET: core.path }, run: 'process' });
         try {
             typo.daemon();
             await typo.awaitLog(/daemon \d+ up, state in \S+/);
@@ -333,7 +333,7 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
         core.terminals = [deskAgent()];
         model = scriptedModel();
         model.answer('default', JSON.stringify({ ops: [{ op: 'add', section: 'goal', text: CART, anchor: CART }] }));
-        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: core.path, TAB_RECAP_HOOKS: 'on', TAB_RECAP_CUSTOM_CMD: model.command } });
+        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: core.path, TAB_RECAP_HOOKS: 'on', TAB_RECAP_CUSTOM_CMD: model.command }, run: 'process' });
         seedClaude(world.home);
         child = world.daemon();
         await world.awaitLog(/daemon \d+ up, state in \S+/);

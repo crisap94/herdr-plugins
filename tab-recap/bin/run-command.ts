@@ -1,4 +1,6 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { herdrConfigPathOf } from '#src/adapters/herdr/host-check.ts';
 import { environmentName, hasModel, must, parseText, textOf, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
 import { BACKEND_IDS, type BackendChoice, type Config, settingGetOf, parseSettingsFile } from '#src/daemon/config.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
@@ -78,7 +80,7 @@ function actionsOf(context: CliContext, modelArg: string | undefined, note: stri
         ensure: () => (disabled(context) ? OK : launch(context, 'quiet')),
         stop: () => stop(context),
         toggle: (arg) => (disabled(context) || pidfileOf(context).alive() === null ? start(arg) : stop(context)),
-        status: () => statusCommand(pidfileOf(context), m(context).cli),
+        status: () => statusCommand(pidfileOf(context), m(context).cli, herdrConfigPathOf(context.env, textOf(context.env['HOME'] ?? homedir()))),
         column: () => toggle(context, false),
         columns: () => toggle(context, true),
         refresh: () => refresh(context),

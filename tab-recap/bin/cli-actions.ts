@@ -21,7 +21,7 @@ export const NOT_COVERED = 3;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const m = (context: CliContext): Messages => context.config.messagesOf();
-export const pidfileOf = (context: CliContext): Pidfile => new Pidfile(fsPathOf(context.config.stateDirectory()));
+export const pidfileOf = (context: CliContext): Pidfile => new Pidfile(fsPathOf(context.config.stateDirectory()), { table: context.deps.processes });
 const desktopRoot = (context: CliContext): string => join(context.config.stateDirectory(), 'desktop');
 
 export async function launch(context: CliContext, running: 'say' | 'quiet' = 'say'): Promise<ExitCode> {

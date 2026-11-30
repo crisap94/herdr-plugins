@@ -34,7 +34,7 @@ function toolsIn(name: string, scope: 'fake' | 'none'): { readonly bin: string; 
 }
 
 async function started(env: Readonly<Record<string, string>>): Promise<DaemonWorld> {
-    const world = await daemonWorld({ env });
+    const world = await daemonWorld({ env, run: 'process' });
     worlds.push(world);
     const ran = await world.command('start');
     assert.equal(ran.code, 0, ran.stderr);

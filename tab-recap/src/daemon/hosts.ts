@@ -1,5 +1,4 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-import { textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
+import { duration, textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import { fleetFor, serveDesktop, sessionThrough } from '#src/adapters/desktop/frontend.ts';
 import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
@@ -14,7 +13,7 @@ import type { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { SessionId, SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { guiFrontend } from './config.ts';
+import { SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
 import { HostRouter } from './host-router.ts';
 import { DesktopGate, hostView, ownedStore, ownerForOf, sharedStore } from './owned-store.ts';
 import { bootObservations } from './restored-lanes.ts';
@@ -23,7 +22,7 @@ import type { Line } from './slots.ts';
 
 export type HostLog = (line: Text | NonEmptyText | Line) => void;
 
-export const storeHostOf = (names: readonly RecapHostName[]): RecapHostName => (guiFrontend() === 'present' && !names.includes('terminal') ? 'desktop' : 'terminal');
+export const storeHostOf = (names: readonly RecapHostName[], gui: Presence): RecapHostName => (gui === 'present' && !names.includes('terminal') ? 'desktop' : 'terminal');
 
 export type InformerFor = (fleet: Fleet, view: Store) => Informer;
 
@@ -184,11 +183,13 @@ function stateOf(host: RecapHost): HostState {
 export class Hosts {
     readonly router: HostRouter;
     private readonly hosts: readonly RecapHost[];
+    private readonly timers: Timers;
     private switching: Promise<void> | null = null;
 
-    constructor(router: HostRouter, hosts: readonly RecapHost[]) {
+    constructor(router: HostRouter, hosts: readonly RecapHost[], timers: Timers = SYSTEM_TIMERS) {
         this.router = router;
         this.hosts = hosts;
+        this.timers = timers;
         router.attach(hosts);
     }
 
@@ -212,6 +213,10 @@ export class Hosts {
 
     async release(): Promise<void> {
         await Promise.all(this.hosts.map((host) => host.release()));
+    }
+
+    kill(): void {
+        this.hosts.forEach((host) => { host.live()?.informer.stop(); });
     }
 
     states(): ReadonlyMap<RecapHostName, HostState> {
@@ -244,7 +249,7 @@ export class Hosts {
             if (this.switching === null && this.hosts.every((host) => host.live() === null)) {
                 return;
             }
-            await (this.switching ?? sleep(SETTLE_MS));
+            await (this.switching ?? this.timers.sleep(duration(SETTLE_MS)));
         }
     }
 }
@@ -252,6 +257,7 @@ export class Hosts {
 export interface HostSetup {
     readonly names: readonly RecapHostName[];
     readonly storeHost: RecapHostName;
+    readonly timers?: Timers;
 }
 
 export interface Staged {
@@ -270,6 +276,6 @@ export function stageHosts(opened: Store, setup: HostSetup): Staged {
     const stage: HostStage = { opened, owned, shared, gate };
     return {
         router, owned, shared,
-        hosts: (wiring): Hosts => new Hosts(router, setup.names.map((name) => hostFor(name, stage, wiring))),
+        hosts: (wiring): Hosts => new Hosts(router, setup.names.map((name) => hostFor(name, stage, wiring)), setup.timers),
     };
 }

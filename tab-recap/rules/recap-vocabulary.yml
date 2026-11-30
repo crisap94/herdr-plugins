@@ -6,12 +6,15 @@ message: >-
   sidebar/panel -> column, offset -> cursor, worker -> daemon.
 note: >-
   Words from the outside world (Claude's `away_summary`, a herdr field) may appear
-  as STRING LITERALS at an adapter's edge — never as our own names.
+  as STRING LITERALS at an adapter's edge — never as our own names. test/support/threads.ts is
+  the one node:worker_threads edge: Node's own Worker names stay there and nowhere else.
 files:
   - "**/src/**"
   - "**/bin/**"
   - "**/test/**"
   - "**/probes/recap-vocabulary/**"
+ignores:
+  - "**/test/support/threads.ts"
 rule:
   any:
     - kind: identifier

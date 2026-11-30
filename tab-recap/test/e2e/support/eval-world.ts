@@ -11,11 +11,18 @@ import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 import { tabId } from '#test/support/ids.ts';
 import { oneTask, withFacts } from '#test/support.ts';
+import { runCommand } from '../../../bin/run-command.ts';
+import type { CliDeps } from '../../../bin/cli-ports.ts';
+import { environmentOf } from '#src/daemon/config.ts';
+import { configOf } from '#src/daemon/config-of.ts';
 import type { Ran } from './daemon-world.ts';
+import { swapStreams } from '#test/support/streams.ts';
+import { FakeProcessTable } from '#test/support/fake-process-table.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const COMMAND_ENTRY = join(PLUGIN, 'bin', 'tab-recap.mjs');
 const FAKE_MODEL = join(import.meta.dirname, 'fake-judge.sh');
+const COMMAND_ENTRY = join(PLUGIN, 'bin', 'tab-recap.mjs');
+const HOME_READERS = new Set(['status']);
 const TOOLS = ['sh', 'cat', 'grep'];
 const FORBIDDEN = ['herdr', 'hc', 'claude', 'codex', 'opencode'];
 const WITHIN = 25_000;
@@ -106,6 +113,69 @@ function findOnPathIn(directory: string, name: string): boolean {
     }
 }
 
+async function spawned(entry: string, args: readonly string[], env: Record<string, string>, cwd: string, input: string): Promise<Ran> {
+    const child = spawn(process.execPath, [entry, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(input);
+    const timer = setTimeout(() => { child.kill('SIGKILL'); }, WITHIN);
+    const code = await new Promise<number | null>((resolve) => { child.on('close', resolve); });
+    clearTimeout(timer);
+    return { code, stdout, stderr };
+}
+
+function swapEnvironment(env: Record<string, string>): () => void {
+    const saved = { ...process.env };
+    for (const key of Object.keys(process.env)) {
+        delete process.env[key];
+    }
+    Object.assign(process.env, env);
+    return () => {
+        for (const key of Object.keys(process.env)) {
+            delete process.env[key];
+        }
+        Object.assign(process.env, saved);
+    };
+}
+
+const NO_PROCESSES: CliDeps = {
+    ensure: { spawn: (): never => { throw new Error('the eval world starts no process'); } },
+    kill: (pid): never => { throw new Error(`the eval world signals no process (pid ${pid})`); },
+    sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+    processes: new FakeProcessTable(),
+};
+
+async function inProcess(args: readonly string[], env: Record<string, string>, cwd: string, input: string): Promise<Ran> {
+    const sink = { out: '', err: '' };
+    const origin = process.cwd();
+    const frozen = Object.freeze({ ...env });
+    const restoreEnvironment = swapEnvironment(env);
+    const restoreStreams = swapStreams(input, sink);
+    process.chdir(cwd);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const io = { out: (line: string): void => { sink.out += `${line}\n`; }, err: (line: string): void => { sink.err += `${line}\n`; } };
+    const finished = runCommand(args, frozen, io, NO_PROCESSES, configOf(environmentOf(frozen), fsPathOf(frozen['HOME'] ?? '')));
+    try {
+        const expired = new Promise<'expired'>((resolve) => { timer = setTimeout(() => { resolve('expired'); }, WITHIN); });
+        const code = await Promise.race([finished, expired]);
+        if (code === 'expired') {
+            await finished.catch(() => undefined);
+            throw new Error(`tab-recap ${args.join(' ')} did not finish within ${WITHIN} ms`);
+        }
+        return { code, stdout: sink.out, stderr: sink.err };
+    } finally {
+        clearTimeout(timer);
+        process.chdir(origin);
+        restoreStreams();
+        restoreEnvironment();
+    }
+}
+
+let turn: Promise<void> = Promise.resolve();
+
 export function evalWorld(options: { readonly judge?: 'fake' | 'none' } = {}): EvalWorld {
     const fixture = scratch('tab-recap-eval-e2e-');
     const root = fixture.root;
@@ -126,19 +196,14 @@ export function evalWorld(options: { readonly judge?: 'fake' | 'none' } = {}): E
         ...BUN_CACHE_OFF,
     };
 
-    const run: EvalWorld['run'] = async (args, more = {}) => {
-        const entry = more.script ?? COMMAND_ENTRY;
-        const child = spawn(process.execPath, [entry, ...args], { cwd: more.cwd ?? PLUGIN, env: { ...base, ...more.env }, stdio: ['pipe', 'pipe', 'pipe'] });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-        child.stdin.on('error', () => undefined);
-        child.stdin.end(more.input ?? '');
-        const timer = setTimeout(() => { child.kill('SIGKILL'); }, WITHIN);
-        const code = await new Promise<number | null>((resolve) => { child.on('close', resolve); });
-        clearTimeout(timer);
-        return { code, stdout, stderr };
+    const run: EvalWorld['run'] = (args, more = {}) => {
+        const env = { ...base, ...more.env };
+        const cwd = more.cwd ?? PLUGIN;
+        const script = more.script ?? (HOME_READERS.has(args[0] ?? '') ? COMMAND_ENTRY : undefined);
+        const ranAfter = (): Promise<Ran> => (script === undefined ? inProcess(args, env, cwd, more.input ?? '') : spawned(script, args, env, cwd, more.input ?? ''));
+        const result = turn.then(ranAfter, ranAfter);
+        turn = result.then(() => undefined, () => undefined);
+        return result;
     };
 
     const seed: EvalWorld['seed'] = (count, over = {}) => {

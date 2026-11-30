@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { EnsureDeps } from './ensure-daemon.ts';
 import type { Config } from '#src/daemon/config.ts';
+import { SYSTEM_PROCESS_TABLE, type ProcessTable } from '#src/adapters/os/process-table.ts';
 
 export type ExitCode = number;
 export type CliEnv = Readonly<Record<string, string | undefined>>;
@@ -14,6 +15,7 @@ export interface CliDeps {
     readonly ensure: Partial<EnsureDeps>;
     readonly kill: (pid: number, signal: NodeJS.Signals) => void;
     readonly sleep: (ms: number) => Promise<unknown>;
+    readonly processes: ProcessTable;
 }
 
 export interface CliContext {
@@ -32,6 +34,7 @@ export const systemDeps: CliDeps = {
     ensure: {},
     kill: (pid, signal) => { process.kill(pid, signal); },
     sleep: delay,
+    processes: SYSTEM_PROCESS_TABLE,
 };
 
 const fieldOf = (parsed: unknown, key: string): unknown => (typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, key) : undefined);

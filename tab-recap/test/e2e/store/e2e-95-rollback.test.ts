@@ -97,7 +97,7 @@ describe('tab-recap rollback', () => {
     };
 
     beforeEach(async () => {
-        world = await daemonWorld();
+        world = await daemonWorld({ run: 'process' });
         spare = scratchDir('e2e-95');
         fakes = [];
     });
