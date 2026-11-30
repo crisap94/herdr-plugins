@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { Method } from '@stateforge-labs/herdr-sdk';
 import { createFakeHerdr, type FakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
-import { must, parseCount, parseDirectory } from '@stateforge-labs/session-ledger';
+import { instant, must, parseCount, parseDirectory, textOf } from '@stateforge-labs/session-ledger';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { SystemClock } from '#src/adapters/os/system-clock.ts';
-import { Hosts, stageHosts } from '#src/daemon/hosts.ts';
-import { HostRouter } from '#src/daemon/host-router.ts';
+import { Hosts, stageHosts, type Staged } from '#src/daemon/hosts.ts';
+import { HostRouter, holdsPane, holdsTab } from '#src/daemon/host-router.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHost, RecapHostLive, RecapHostName } from '#src/ports/recap-host.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
@@ -468,6 +468,82 @@ describe('in-process recap hosts', () => {
     });
 });
 
+describe('a hook names a desktop agent before herdr-core shows it', () => {
+    const NEW_TAB = 'tb00000000000000000000000002';
+    const NEW_PANE = 't2b';
+    const saved = new Map<string, string | undefined>();
+    let herdr: FakeHerdr;
+    let core: FakeHcCore;
+    let store: Store;
+    let staged: Staged;
+    let hosts: Hosts;
+    let root: string;
+    const newAgent = (): Record<string, unknown> => ({ ...deskAgent(), address: NEW_PANE, labels: { 'herdr.tab': NEW_TAB, 'herdr.space': 'sp1', where: 'S / 2' } });
+    const holds = (name: RecapHostName): boolean => {
+        const board = staged.router.informerOf(name)?.current;
+        return board !== undefined && (holdsPane(board, paneId(NEW_PANE)) === 'present' || holdsTab(board, tabId(NEW_TAB)) === 'present');
+    };
+
+    before(async () => {
+        root = mkdtempSync(join(scratch, 'early-hook-'));
+        for (const directory of ['run', 'home', 'state', 'g']) {
+            mkdirSync(join(root, directory), { recursive: true });
+        }
+        const pinned = { HERDR_SOCKET_PATH: join(root, 'h.sock'), HERDR_SOCKET: join(root, 'h.sock'), HC_SOCKET: join(root, 'hc-absent.sock'), XDG_RUNTIME_DIR: join(root, 'run'), HOME: join(root, 'home'), TAB_RECAP_STATE: join(root, 'state'), TAB_RECAP_GUI_DIR: join(root, 'g') };
+        for (const [key, value] of Object.entries(pinned)) {
+            saved.set(key, process.env[key]);
+            process.env[key] = value;
+        }
+        herdr = await createFakeHerdr({ socketPath: join(root, 'h.sock') });
+        herdr.reply(Method.SessionSnapshot, snapshotOf([TERMINAL_TAB]) as never);
+        core = await FakeHcCore.start();
+        core.terminals = [deskAgent()];
+        const opened = openStoreAt(join(root, 'state', 'tab-recap.db') as FsPath);
+        assert.equal(opened.kind, 'ready');
+        store = opened;
+        staged = stageHosts(store, { names: ['terminal', 'desktop'], storeHost: 'terminal' });
+        hosts = staged.hosts({
+            root: must(parseDirectory(root)),
+            informerFor: (fleet) => new Informer(fleet, new SystemClock(), DEFAULT_POLICY, QUIET),
+            log: () => undefined,
+            flush: () => Promise.resolve(),
+            desktop: { path: core.path, claudeHome: must(parseDirectory(join(root, 'home', '.claude'))) },
+        });
+        await hosts.start();
+        await until(() => staged.router.hostOfPane(paneId('w1:p1')) !== null && staged.router.hostOfPane(paneId(DESK_PANE)) !== null, 'both boards hold their pane');
+    });
+
+    after(async () => {
+        await hosts.stop();
+        store.close();
+        await herdr.stop();
+        await core.stop();
+        for (const [key, value] of saved) {
+            if (value === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = value;
+            }
+        }
+    });
+
+    test('the terminal host never shows the desktop pane, the desktop host does once it seeds, and no tab_host row says terminal', { timeout: 30_000 }, async () => {
+        const lane = { paneId: textOf(NEW_PANE), tabId: textOf(NEW_TAB), workspaceId: textOf('sp1'), agent: textOf('claude'), status: textOf('working') };
+        staged.router.push({ kind: 'detected', lane });
+        await nap(300);
+        assert.equal(holds('terminal'), false);
+        assert.notEqual(staged.router.hostOfTab(tabId(NEW_TAB)), 'terminal');
+        assert.notEqual(staged.router.hostOfPane(paneId(NEW_PANE))?.host.name, 'terminal');
+        staged.owned.records.beginRun(tabId(NEW_TAB), textOf('fake'), instant(7000));
+        core.terminals = [deskAgent(), newAgent()];
+        core.event('created', NEW_PANE, newAgent());
+        await until(() => holds('desktop'), 'the desktop board holds the new pane');
+        assert.equal(staged.router.hostOfPane(paneId(NEW_PANE))?.host.name, 'desktop');
+        assert.equal(holds('terminal'), false);
+        assert.notEqual(store.tabHosts.ownerOf(tabId(NEW_TAB)), 'terminal');
+    });
+});
+
 class BootingHost implements RecapHost {
     readonly name: RecapHostName;
     readonly seen: Observation[] = [];
@@ -561,5 +637,23 @@ describe('requests that arrive before a recap host has started', () => {
         const both = new HostRouter();
         both.attach([new BootingHost('terminal'), new BootingHost('desktop')]);
         assert.match(JSON.stringify(await both.session(paneId(DESK_PANE))), /no recap host shows this pane/);
+    });
+});
+
+describe('an observation for a host that has not started yet waits for that host', () => {
+    test('a terminal-shaped id is held for the terminal and never reaches the running desktop host', async () => {
+        const router = new HostRouter();
+        const terminal = new BootingHost('terminal');
+        const desktop = new BootingHost('desktop');
+        const hosts = new Hosts(router, [terminal, desktop]);
+        await hosts.start('desktop');
+        const refresh: Observation = { kind: 'requested', tab: tabId('w1:t5') };
+        const detected: Observation = { kind: 'detected', lane: { paneId: textOf('w1:p5'), tabId: textOf('w1:t5'), workspaceId: textOf('w1'), agent: textOf('claude'), status: textOf('working') } };
+        router.push(refresh);
+        router.push(detected);
+        assert.deepEqual([terminal.seen, desktop.seen], [[], []]);
+        await hosts.start('terminal');
+        assert.deepEqual(terminal.seen, [refresh, detected]);
+        assert.deepEqual(desktop.seen, []);
     });
 });

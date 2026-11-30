@@ -7,7 +7,7 @@ import type { DesktopServing } from '#src/adapters/desktop/frontend.ts';
 import { PublishingRecords } from '#src/adapters/desktop/publishing-records.ts';
 import { PublishingViews } from '#src/adapters/desktop/publishing-views.ts';
 import type { GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
-import type { RecapHostName, TabOwners } from '#src/ports/recap-host.ts';
+import type { HostedId, RecapHostName, TabOwners } from '#src/ports/recap-host.ts';
 import type { LiveLanes, LiveLanesRead, TabViewRecord, TabViewStore } from '#src/ports/tab-views.ts';
 import { parseTabId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -16,6 +16,7 @@ export type OwnerFor = (tab: ScopeId) => RecapHostName;
 
 export interface TabsOnBoards {
     hostOfTab(tab: ScopeId): RecapHostName | null;
+    followedByShape(id: HostedId): RecapHostName | null;
 }
 
 type Claim = <T>(tab: ScopeId, work: () => T) => T;
@@ -118,7 +119,7 @@ export function ownedLanes(views: TabViewStore & LiveLanes, owners: TabOwners, h
 }
 
 export function ownerForOf(owners: TabOwners, router: TabsOnBoards, storeHost: RecapHostName): OwnerFor {
-    return (tab) => owners.ownerOf(tab) ?? router.hostOfTab(tab) ?? storeHost;
+    return (tab) => owners.ownerOf(tab) ?? router.hostOfTab(tab) ?? router.followedByShape(tab) ?? storeHost;
 }
 
 export function ownedStore(opened: Store, ownerFor: OwnerFor): Store {

@@ -2,12 +2,28 @@ import { err, ok, type Result } from '@stateforge-labs/session-ledger';
 import type { ParseFailure, Text } from '@stateforge-labs/session-ledger';
 import type { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
-import type { ScopeId } from '#src/recap/domain/ids.ts';
+import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
 import type { Fleet } from './fleet.ts';
 
 export type RecapHostName = 'terminal' | 'desktop';
 
 export const RECAP_HOST_NAMES: readonly RecapHostName[] = ['terminal', 'desktop'];
+
+export type HostedId = ScopeId | SessionKey;
+
+interface IdShape {
+    readonly host: RecapHostName;
+    readonly pattern: RegExp;
+}
+
+const ID_SHAPES: readonly IdShape[] = [
+    { host: 'terminal', pattern: /^w\d+:[pt]\d+$/ },
+    { host: 'desktop', pattern: /^t[0-9a-z]+$/ },
+];
+
+export function hostOfIdShape(id: HostedId): RecapHostName | null {
+    return ID_SHAPES.find((shape) => shape.pattern.test(id))?.host ?? null;
+}
 
 export function parseRecapHostName(input: unknown): Result<RecapHostName, ParseFailure> {
     if (typeof input !== 'string') {

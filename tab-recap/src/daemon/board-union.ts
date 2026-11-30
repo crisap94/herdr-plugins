@@ -1,5 +1,7 @@
 import { allHiddenOf, emptyBoard, enabledOf, seededOf, type Board } from '#src/recap/domain/board.ts';
-import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
+import type { HostedId } from '#src/ports/recap-host.ts';
+import type { Observation } from '#src/recap/domain/fold.ts';
+import { parsePaneId, parseTabId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 
 export function holdsPane(board: Board, pane: SessionKey): Presence {
@@ -39,4 +41,16 @@ export function unionOf(boards: readonly Board[]): Board {
         shown: mergedSet(boards.map((board) => board.shown)),
         persisted: persisted.length === 0 ? null : persisted.flat(),
     };
+}
+
+export function idsOf(observation: Observation): readonly HostedId[] {
+    if (observation.kind === 'detected') {
+        const tab = parseTabId(observation.lane.tabId);
+        const pane = parsePaneId(observation.lane.paneId);
+        return [...(tab.kind === 'ok' ? [tab.value] : []), ...(pane.kind === 'ok' ? [pane.value] : [])];
+    }
+    if (observation.kind === 'visibility') {
+        return observation.target === 'all' ? [] : [observation.target.tab];
+    }
+    return [...('tab' in observation ? [observation.tab] : []), ...('pane' in observation ? [observation.pane] : [])];
 }

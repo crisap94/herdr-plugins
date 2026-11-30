@@ -8,13 +8,13 @@ import type { HarnessList } from '#src/ports/harnesses.ts';
 import type { LaneTokenMap } from '#src/ports/lane-tokens.ts';
 import type { Notice, NotifierPort } from '#src/ports/notifier.ts';
 import type { PaneTokensResult } from '#src/ports/pane-tokens.ts';
-import type { RecapHost, RecapHostName } from '#src/ports/recap-host.ts';
+import { hostOfIdShape, type HostedId, type RecapHost, type RecapHostName } from '#src/ports/recap-host.ts';
 import type { ScreenOutcome } from '#src/ports/screens.ts';
 import type { WorkspaceList, WorkspaceTokenMap } from '#src/ports/workspace-tokens.ts';
 import { Informer } from '#src/recap/application/informer.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import { seededOf, type Board, type Shape } from '#src/recap/domain/board.ts';
-import { holdsPane, holdsTab, unionOf } from './board-union.ts';
+import { holdsPane, holdsTab, idsOf, unionOf } from './board-union.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { parsePaneId, parseTabId, type ScopeId, type SessionId, type SessionKey, type WorkspaceId } from '#src/recap/domain/ids.ts';
 import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
@@ -77,7 +77,12 @@ export class HostRouter implements NotifierPort, Routes {
 
     hostOfPane(pane: SessionKey): Hosted | null {
         const running = this.running();
-        return running.find((each) => holdsPane(each.live.informer.current, pane) === 'present') ?? running.find((each) => each.live.fleet === this.reporters.get(pane)) ?? null;
+        const held = running.find((each) => holdsPane(each.live.informer.current, pane) === 'present') ?? running.find((each) => each.live.fleet === this.reporters.get(pane));
+        return held ?? this.shaped(this.followedByShape(pane));
+    }
+
+    private shaped(name: RecapHostName | null): Hosted | null {
+        return name === null ? null : this.named(name);
     }
 
     sawPane(pane: SessionKey, fleet: Fleet): void {
@@ -122,7 +127,22 @@ export class HostRouter implements NotifierPort, Routes {
     }
 
     push(observation: Observation): void {
-        this.deliver(this.routeOf(observation) ?? this.fallback(), null, observation);
+        const routed = this.routeOf(observation);
+        const owner = routed === null ? this.ownerByShape(observation) : null;
+        if (owner === null) {
+            this.deliver(routed ?? this.fallback(), null, observation);
+        } else {
+            this.pushTo(owner, observation);
+        }
+    }
+
+    private ownerByShape(observation: Observation): RecapHostName | null {
+        return idsOf(observation).map((id) => this.followedByShape(id)).find((name) => name !== null) ?? null;
+    }
+
+    followedByShape(id: HostedId): RecapHostName | null {
+        const owner = hostOfIdShape(id);
+        return this.hosts.some((host) => host.name === owner) ? owner : null;
     }
 
     pushTo(name: RecapHostName, observation: Observation): void {
