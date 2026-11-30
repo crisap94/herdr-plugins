@@ -251,6 +251,23 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         assert.equal(upLines(at.log()), 1);
     });
 
+    test('a blocked boot neither retries the merge nor takes over the desktop-dir daemon', { timeout: 90_000 }, async () => {
+        const blocked = readText(join(at.root, 'merge-blocked'));
+        const own = pidIn(at.desktop) ?? 0;
+        assert.equal((await at.columns.world.command('stop')).code, 0);
+        await until(() => !alive(rootDaemon), 'the root daemon stopped', () => at.log());
+        const started = await at.columns.world.command('start');
+        assert.equal(started.code, 0, started.stderr);
+        await until(() => upLines(at.log()) === 2 && lockPid(at.root) !== null, 'the root daemon booted again', () => at.log());
+        rootDaemon = lockPid(at.root) ?? 0;
+        await until(() => liveState(at.root, 'desktop') === 'blocked', 'the live file shows the desktop blocked', () => readText(join(at.root, 'hosts.live.json')));
+        assert.equal(at.log().match(/merge aborted: fact .*; nothing changed/g)?.length, 1, at.log());
+        assert.equal(readText(join(at.root, 'merge-blocked')), blocked);
+        assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
+        assert.ok(alive(own));
+        assert.equal(pidIn(at.desktop), own);
+    });
+
     test('a merge fallback followed by rollback leaves both stores usable by 3.9.0', { timeout: 90_000 }, async () => {
         assert.ok(readdirSync(join(at.desktop, 'rollback')).some((name) => name.startsWith('tab-recap.db.v20.')));
         const own = pidIn(at.desktop) ?? 0;
