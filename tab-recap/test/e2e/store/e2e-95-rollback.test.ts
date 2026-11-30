@@ -150,7 +150,35 @@ describe('tab-recap rollback', () => {
         }
     });
 
-    test('rollback refuses while a daemon runs', { timeout: 60_000 }, async () => {
+    test('rollback sets a leftover -wal and -shm aside with the store, not beside the restored copy', { timeout: 60_000 }, async () => {
+        const r20 = await upgradedRoot();
+        const db = connect(rootFile());
+        try {
+            db.exec('PRAGMA wal_autocheckpoint = 0');
+            db.exec('CREATE TABLE stale_wal (x TEXT)');
+            db.exec("INSERT INTO stale_wal VALUES ('only in the wal')");
+            copyFileSync(`${rootFile()}-wal`, join(spare, 'left-wal'));
+        } finally {
+            db.close();
+        }
+        copyFileSync(join(spare, 'left-wal'), `${rootFile()}-wal`);
+        writeFileSync(`${rootFile()}-shm`, Buffer.alloc(32_768));
+        assert.ok(statSync(`${rootFile()}-wal`).size > 0);
+        const walSha = shaOf(`${rootFile()}-wal`);
+        const shmSha = shaOf(`${rootFile()}-shm`);
+        const ran = await world.command('rollback');
+        assert.equal(ran.code, 0, ran.stderr);
+        const asides = readdirSync(join(world.stateDir, 'rollback')).filter((name) => name.startsWith('set-aside-'));
+        assert.equal(asides.length, 1);
+        const aside = join(world.stateDir, 'rollback', asides[0] ?? '');
+        assert.equal(shaOf(join(aside, 'tab-recap.db-wal')), walSha);
+        assert.equal(shaOf(join(aside, 'tab-recap.db-shm')), shmSha);
+        assert.ok(!existsSync(`${rootFile()}-wal`));
+        assert.ok(!existsSync(`${rootFile()}-shm`));
+        assert.deepEqual(dumpFromCopy(rootFile()), r20);
+    });
+
+    test('rollback refuses while a daemon runs',{ timeout: 60_000 }, async () => {
         await upgradedRoot();
         const before = treeOf(world.stateDir);
         const daemon = await fake(join('daemon', 'launch.mjs'));
