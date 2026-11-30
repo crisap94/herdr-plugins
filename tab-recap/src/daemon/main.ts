@@ -191,7 +191,7 @@ async function boot(at: Booting): Promise<Wired | ExitCode> {
 async function start(): Promise<ExitCode> {
     const root = stateDirectory();
     const pidfile = new Pidfile(fsPathOf(root));
-    const booted = await boot({ root, pidfile, storeHost: storeHostOf(), blocked: { value: blockOf(root) } });
+    const booted = await boot({ root, pidfile, storeHost: storeHostOf(hostNamesOf(() => undefined)), blocked: { value: blockOf(root) } });
     if (typeof booted === 'number') return booted;
     const { hosts, alias, router, fleet, backends, store, retention, sweep, events, handoffs, worktrees, engine, recaps, transcripts, clock, viewers, statuses, ledger } = booted;
     let stopping = false;

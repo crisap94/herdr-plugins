@@ -259,9 +259,7 @@ async function awaitHolder(run: Ensure, attempt: Attempt): Promise<Ensured> {
 
 async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured> {
     const root = run.options.root;
-    if (run.options.makeRoot) {
-        mkdirSync(root, { recursive: true });
-    }
+    if (run.options.makeRoot) { mkdirSync(root, { recursive: true }); }
     const starting = join(root, 'daemon.starting');
     if (!claimStarting(starting, run.deps)) {
         return awaitHolder(run, attempt);
