@@ -165,7 +165,8 @@ export interface SharedParts {
 }
 
 export function sharedStore(parts: SharedParts): Store {
-    const publish = (tab: ScopeId): void => { publishedViews(parts.owned.scopes, tab).forEach((view) => { parts.gate.publish(view); }); };
+    const laned = (tab: ScopeId): Presence => ((parts.owned.views.readTab(tab)?.lanes.length ?? 0) > 0 ? 'present' : 'absent');
+    const publish = (tab: ScopeId): void => { publishedViews(parts.owned.scopes, tab, laned).forEach((view) => { parts.gate.publish(view); }); };
     parts.owned.scopes.onAttach((view) => { parts.gate.publish(view); });
     return {
         ...parts.owned,

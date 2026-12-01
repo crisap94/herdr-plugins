@@ -126,9 +126,9 @@ export const issuerOf = (book: Pick<ScopeBook, 'viewsOf' | 'pinOf'>, scope: Scop
 
 export const paneIn = (book: Pick<ScopeBook, 'scopesOf'>, view: ScopeId, pane: SessionKey): ViewScope | null => book.scopesOf(view).find((scope) => scope.pane === pane) ?? null;
 
-export const publishedViews = (book: Pick<ScopeBook, 'viewsOf' | 'synced'>, written: ScopeId): readonly ScopeId[] => {
+export const publishedViews = (book: Pick<ScopeBook, 'viewsOf' | 'synced'>, written: ScopeId, laned: (view: ScopeId) => Presence): readonly ScopeId[] => {
     if (scopeKindOf(written) === 'session') {
         return [...new Set(book.viewsOf(written).map((held) => held.view))];
     }
-    return book.synced(written) === 'present' ? [written] : [];
+    return book.synced(written) === 'absent' && laned(written) === 'present' ? [] : [written];
 };
