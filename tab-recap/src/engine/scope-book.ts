@@ -144,7 +144,8 @@ export class MemoryScopeBook implements ScopeBook {
 
     private closedOf(view: ScopeId, live: ReadonlySet<ScopeId>, top: Count): readonly ViewScope[] {
         const since = this.closedSince();
-        const shown = [...this.closed.values()].filter((pair) => pair.view === view && pair.closedAt >= since && !live.has(pair.scope)).toSorted(newestClosed);
+        const panes = new Set((this.panes.get(view) ?? []).map((pair) => pair.pane));
+        const shown = [...this.closed.values()].filter((pair) => pair.view === view && pair.closedAt >= since && !live.has(pair.scope) && !panes.has(pair.pane)).toSorted(newestClosed);
         const scopes = [...new Map(shown.map((pair) => [pair.scope, pair])).values()];
         return scopes.map((pair, at): ViewScope => ({ view: pair.view, pane: pair.pane, scope: pair.scope, key: pair.key, rank: countOf(top + at + 1) }));
     }
