@@ -105,7 +105,22 @@ export function pairFixture(store: Store, options: { readonly desktopRun?: boole
     viewTab(store, PAIR_VIEW.tab, PAIR_VIEW.pane);
 }
 
-export const MIRROR_VIEW = { tab: 'w9:t1', pane: 'w9:p1' } as const;
+export const CROWD: readonly (readonly [string, number, readonly string[]])[] = [
+    ['w31:t1', 118_000_000, ['Crowd one A', 'Crowd one B', 'Crowd one C']],
+    ['w32:t1', 117_000_000, ['Crowd two']],
+    ['w33:t1', 116_000_000, ['Crowd three']],
+];
+
+export function crowdFixture(store: Store): void {
+    pairFixture(store);
+    for (const [tab, cursor, names] of CROWD) {
+        const tasks = names.map((name, n) => ({ key: `${tab}-${n}`, name, ops: [add('now', `${name} now`)] }));
+        step(store, { tab, at: BASE_AT - 1_000_000, lanes: [{ pane: tab.replace(':t1', ':p1'), source: sourceOf('-home-u-shop'), cursor }], tasks });
+        claim(store, tab, 'terminal');
+    }
+}
+
+export const MIRROR_VIEW ={ tab: 'w9:t1', pane: 'w9:p1' } as const;
 export const MIRROR_ORIGIN = { tab: DESKTOP_ONE, pane: 't19' } as const;
 export const MIRROR_FACTS: readonly (readonly [Section, number])[] = [['goal', 1], ['now', 1], ['needs', 1], ['decisions', 1], ['next', 2]];
 

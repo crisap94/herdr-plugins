@@ -4,13 +4,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { instant, must, parseDirectory, textOf, type Instant } from '@stateforge-labs/session-ledger';
 import { DesktopReads } from '#src/adapters/desktop/expanded.ts';
+import { fleetFor, serveDesktopWith } from '#src/adapters/desktop/frontend.ts';
+import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { knownOr } from '#src/ports/guarded-reads.ts';
 import { messagesFor } from '#src/i18n/index.ts';
 import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts';
 import { panesOf, withShared } from '#src/recap/application/shared-view.ts';
 import { GUI_TAB_LIMIT } from '#src/recap/domain/gui-tab.ts';
+import { overlay } from '#test/support/env-overlay.ts';
 import { tabId } from '#test/support/ids.ts';
-import { BASE_AT, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, add, guiRig, manyOps, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, step, withShareSetting, type GuiRig, type SharedWorld } from '#test/unify/shared-world.ts';
+import { BASE_AT, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, add, crowdFixture, guiRig, manyOps, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, step, withShareSetting, type GuiRig, type SharedWorld } from '#test/unify/shared-world.ts';
 
 interface Section { readonly [name: string]: readonly string[] | string }
 interface Task { readonly id: string; readonly name: string; readonly sections: Section; readonly markdown: string; readonly facts: readonly { readonly text: string; readonly section: string }[] }
@@ -121,6 +124,43 @@ test('off gives today\'s document', () => {
         const on = sharing(world, 'on');
         on.publisher.publish(tabId(PAIR_VIEW.tab));
         assert.notEqual(steadyIds(on.fileOf(PAIR_VIEW.tab)), readFileSync(FIXTURE, 'utf8'));
+    } finally {
+        world.done();
+    }
+});
+
+function daemonDocument(world: SharedWorld, setting: string): Document {
+    const dir = join(world.dir, `daemon-${setting}`);
+    const restore = overlay({ TAB_RECAP_STATE: world.dir, TAB_RECAP_GUI_DIR: dir, TAB_RECAP_API: 'off', TAB_RECAP_SESSION_SHARE: setting });
+    try {
+        const fleet = fleetFor(must(parseSocketPath(join(world.dir, 'none.sock'))), null);
+        const serving = serveDesktopWith({ store: world.store, fleet, log: (): void => undefined, flush: (): Promise<void> => Promise.resolve(), gate: () => 'present', time: { clock: { now: (): Instant => instant(world.clock.at) } } });
+        serving.publish(tabId(PAIR_VIEW.tab));
+        serving.close();
+        return JSON.parse(readFileSync(join(dir, 'gui', `${encodeURIComponent(PAIR_VIEW.tab)}.json`), 'utf8')) as Document;
+    } finally {
+        restore();
+    }
+}
+
+test('the daemon\'s own publisher honours TAB_RECAP_SESSION_SHARE', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        assert.deepEqual(daemonDocument(world, 'off').tasks.map((task) => task.name), ['Desktop review']);
+        assert.deepEqual(daemonDocument(world, 'on').tasks.map((task) => task.name), ['Desktop review', 'Login flow · from herdr TUI']);
+    } finally {
+        world.done();
+    }
+});
+
+test('the document lists at most three origins with two tasks each', () => {
+    const world = sharedWorld();
+    try {
+        crowdFixture(world.store);
+        const names = published(world, sharing(world)).tasks.map((task) => task.name);
+        assert.deepEqual(names, ['Desktop review', ...['Crowd one A', 'Crowd one B', 'Crowd two', 'Crowd three'].map((name) => `${name} · from herdr TUI`)]);
+        assert.ok(!names.some((name) => name.startsWith('Login flow') || name.startsWith('Crowd one C')));
     } finally {
         world.done();
     }

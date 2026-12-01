@@ -5,7 +5,7 @@ import type { SharedLane, SharedOrigin } from '#src/ports/session-history.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { dumpOf, sameRows } from '#test/unify/store-dump.ts';
 import {
-    BASE_AT, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, splitFixture, step, add,
+    BASE_AT, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, crowdFixture, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, splitFixture, step, add,
 } from '#test/unify/shared-world.ts';
 
 const originsOf = (lanes: readonly SharedLane[]): readonly SharedOrigin[] => lanes.flatMap((lane) => lane.origins);
@@ -66,6 +66,19 @@ test('caps and the more count', () => {
         assert.equal(task.facts.length, 18);
         assert.equal(task.more, PAIR_ORIGIN_FACTS - task.facts.length);
         assert.equal(PAIR_ORIGIN_FACTS, 319);
+    } finally {
+        world.done();
+    }
+});
+
+test('at most three origins, newest reader first, and two tasks from each', () => {
+    const world = sharedWorld();
+    try {
+        crowdFixture(world.store);
+        const origins = originsOf(world.store.sessionHistory.sharedFor(tabId(PAIR_VIEW.tab), [paneId(PAIR_VIEW.pane)]));
+        assert.deepEqual(origins.map((origin) => origin.tab), ['w31:t1', 'w32:t1', 'w33:t1']);
+        assert.deepEqual(origins.map((origin) => origin.tasks.map((task) => task.name)), [['Crowd one A', 'Crowd one B'], ['Crowd two'], ['Crowd three']]);
+        assert.ok(!origins.some((origin) => origin.tab === PAIR_ORIGIN.tab));
     } finally {
         world.done();
     }
