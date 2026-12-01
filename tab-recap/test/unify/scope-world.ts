@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { FULL_WRITER_VIEW, brand, causeOf, cursorOf, exitCodeOf, grewOf, instant, sourcePathOf, textOf, unknown } from '@stateforge-labs/session-ledger';
-import type { ChunkResult, Engine, Instant, LegacySessionReader as SessionReader, Located, Position, PromptResult, LegacyKeepInput as KeepInput, LegacyWriter as Writer, Pacing, RecapRequest, Shown, Text, Written } from '@stateforge-labs/session-ledger';
+import type { ChunkResult, Clock, Engine, Instant, LegacySessionReader as SessionReader, Located, Position, PromptResult, LegacyKeepInput as KeepInput, LegacyWriter as Writer, Pacing, RecapRequest, Shown, Text, TranscriptRegistry, Written } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import { mintFactId } from '#src/adapters/db/ledger-rows.ts';
 import { promptText } from '#src/adapters/job/prompts/recap-prompt.ts';
@@ -35,7 +35,16 @@ export interface ScopeCall {
     readonly request: RecapRequest;
 }
 
+export interface WirePlugs {
+    readonly store: Store;
+    readonly transcripts: TranscriptRegistry;
+    readonly writer: Writer;
+    readonly clock: Clock;
+    readonly log: (line: string) => void;
+}
+
 export interface ScopeParts {
+    readonly wire?: (plugs: WirePlugs) => { readonly engine: Engine; readonly recaps: TabRecaps };
     readonly recaps?: (engine: Engine, store: Store) => TabRecaps;
     readonly writer?: (inner: Writer, store: Store) => Writer;
     readonly visible?: (store: Store) => (scope: ScopeId) => Shown;
@@ -112,6 +121,22 @@ function recordingWriter(calls: ScopeCall[], failing: { next: boolean }): Writer
     };
 }
 
+function plainEngine(parts: ScopeParts, plugs: WirePlugs): Engine {
+    const settings = { sessionShare: 'on' as SessionShare };
+    const visible = parts.visible?.(plugs.store);
+    return pluginEngine({
+        source: { transcripts: new FlooredRegistry(plugs.transcripts, plugs.store.floors, () => settings, plugs.clock) },
+        store: { records: checkedRecords(plugs.store.records), ledger: checkedLedger(plugs.store.ledger) },
+        models: { summarizer: (): Writer => plugs.writer, enumerator: () => null },
+        environment: { clock: plugs.clock, repos: NO_REPOS, mint: mintFactId, log: plugs.log },
+        settings: {
+            language: (): Text => brand<string, 'Text'>('en'), writerView: () => FULL_WRITER_VIEW, keepInput: (): KeepInput => brand<boolean, 'KeepInput'>(true),
+            ...(parts.pacing === undefined ? {} : { pacing: (): Pacing => parts.pacing ?? { kind: 'turn' } }),
+            ...(visible === undefined ? {} : { visible }),
+        },
+    });
+}
+
 export function scopeWorld(parts: ScopeParts = {}): ScopeWorld {
     const dir = scratchDir(parts.name ?? 'scope');
     const path = join(dir, 'tab-recap.db');
@@ -123,25 +148,16 @@ export function scopeWorld(parts: ScopeParts = {}): ScopeWorld {
     const projects = join(dir, 'projects');
     const sourceOf = (session: string): string => join(projects, '-scope', `${session}.jsonl`);
     const time = { now: (): Instant => instant(clock.at) };
-    const settings = { sessionShare: 'on' as SessionShare };
     const inner = recordingWriter(calls, failing);
     const wrapped = parts.writer === undefined ? inner : parts.writer(inner, store);
     const asked: string[] = [];
     const logs: string[] = [];
     const writer: Writer = { backend: wrapped.backend, contract: wrapped.contract, write: (request) => { asked.push(String(request.input.scope.id)); return wrapped.write(request); } };
-    const visible = parts.visible?.(store);
-    const engine = pluginEngine({
-        source: { transcripts: new FlooredRegistry(registryWith({ claude: new ClaudeTranscripts(fsPathOf(projects)), codex: codexOf(codexPending) }), store.floors, () => settings, time) },
-        store: { records: checkedRecords(store.records), ledger: checkedLedger(store.ledger) },
-        models: { summarizer: (): Writer => writer, enumerator: () => null },
-        environment: { clock: time, repos: NO_REPOS, mint: mintFactId, log: (line): void => { logs.push(line); } },
-        settings: {
-            language: (): Text => brand<string, 'Text'>('en'), writerView: () => FULL_WRITER_VIEW, keepInput: (): KeepInput => brand<boolean, 'KeepInput'>(true),
-            ...(parts.pacing === undefined ? {} : { pacing: (): Pacing => parts.pacing ?? { kind: 'turn' } }),
-            ...(visible === undefined ? {} : { visible }),
-        },
-    });
-    const recaps = parts.recaps === undefined ? tabRecaps(engine) : parts.recaps(engine, store);
+    const transcripts = registryWith({ claude: new ClaudeTranscripts(fsPathOf(projects)), codex: codexOf(codexPending) });
+    const plugs: WirePlugs = { store, transcripts, writer, clock: time, log: (line): void => { logs.push(line); } };
+    const wired = parts.wire?.(plugs);
+    const engine = wired?.engine ?? plainEngine(parts, plugs);
+    const recaps = wired?.recaps ?? (parts.recaps === undefined ? tabRecaps(engine) : parts.recaps(engine, store));
     const say = (session: string, turns: readonly Turn[]): void => {
         const file = sourceOf(session);
         mkdirSync(dirname(file), { recursive: true });

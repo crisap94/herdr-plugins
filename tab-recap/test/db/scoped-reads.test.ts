@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { duration, instant, textOf } from '@stateforge-labs/session-ledger';
-import { scopedStore, taskResolver } from '#src/adapters/db/scoped-reads.ts';
+import { duration, instant, must, parseSessionKey, textOf } from '@stateforge-labs/session-ledger';
+import { ScopedRecords, scopedStore, taskResolver } from '#src/adapters/db/scoped-reads.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import { refreshWithin } from '#src/daemon/refresh-status.ts';
 import { knownOr } from '#src/ports/guarded-reads.ts';
@@ -116,7 +116,6 @@ test('a curate request for a scope task names the scope', async () => {
     }
 });
 
-
 test('a handoff from a view with only scope rows is fresh, not ledger-empty', async () => {
     const world = scopeWorld(scopesOn({ name: 'scoped-freshness' }));
     try {
@@ -126,6 +125,47 @@ test('a handoff from a view with only scope rows is fresh, not ledger-empty', as
         const outcome = await freshnessOf({ records: scopedStore(world.store).records, transcripts: registryWith({}), unreported: () => undefined }, input);
         assert.ok(outcome.kind === 'fresh', outcome.kind);
         assert.equal(outcome.freshness.lastRun.at, knownOr(world.store.records.lastRunOf(tabId(SCOPE_X)), null)?.at);
+    } finally {
+        world.done();
+    }
+});
+
+test('the history of a session lane is its scope\'s, and a view\'s own while the book is inert', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-history' }));
+    const inert = scopeWorld({ name: 'scoped-history-inert' });
+    try {
+        await oneTurn(world, 'history');
+        const scope = world.store.ledger.historyOf(tabId(SCOPE_X), must(parseSessionKey(SESSION_X)));
+        assert.ok(scope.length > 0);
+        assert.deepEqual(world.store.ledger.historyOf(VIEW, PANE), [], 'the view holds no fact of its own');
+        assert.deepEqual(scopedStore(world.store).ledger.historyOf(VIEW, PANE), scope);
+        await oneTurn(inert, 'inert');
+        const own = inert.store.ledger.historyOf(VIEW, PANE);
+        assert.ok(own.length > 0);
+        assert.deepEqual(scopedStore(inert.store).ledger.historyOf(VIEW, PANE), own);
+    } finally {
+        world.done();
+        inert.done();
+    }
+});
+
+test('stories read and kept by a composed task id reach the scope\'s task', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-composed-story' }));
+    try {
+        const first = world.lane(TERMINAL_LANE);
+        const second = world.lane({ ...TERMINAL_LANE, pane: 'w1:p2' }, SESSION_Y);
+        world.say(SESSION_X, askOf('story x', 1));
+        world.say(SESSION_Y, askOf('story y', 1));
+        await world.turn(TERMINAL_LANE, [first, second]);
+        const composed = new ScopedRecords(world.store.records, world.store.scopes).composed(VIEW);
+        assert.ok(!('kind' in composed));
+        const idOf = (scope: string): string => [...composed.ids].find(([, real]) => real.scope === scope)?.[0] ?? '';
+        assert.match(idOf(SCOPE_Y), /^\d+\.t1$/);
+        world.store.stories.keep({ task: { scope: tabId(SCOPE_Y), key: textOf('t1') }, at: instant(world.clock.at + 1), language: textOf('en') }, { story: textOf('Y got a story.'), merges: [] });
+        const stories = scopedStore(world.store).stories;
+        assert.equal(stories.read(VIEW, textOf(idOf(SCOPE_Y)))?.text, 'Y got a story.');
+        stories.keep({ task: { scope: VIEW, key: textOf(idOf(SCOPE_X)) }, at: instant(world.clock.at + 2), language: textOf('en') }, { story: textOf('X got a story.'), merges: [] });
+        assert.equal(world.store.stories.read(tabId(SCOPE_X), textOf('t1'))?.text, 'X got a story.');
     } finally {
         world.done();
     }
