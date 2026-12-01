@@ -1,20 +1,20 @@
+import { runScriptInThread } from '#test/support/cli-thread.ts';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESKTOP_ONE } from '#test/unify/prompt-world.ts';
 import { dumpOf } from '#test/unify/store-dump.ts';
-import { OLD_OPEN, PLUGIN, alive, lockPid, modeOf, pidIn, readText, rows, shaOf, switchWorld, until, type SwitchWorld } from '../support/switch-world.ts';
+import { OLD_OPEN, lockPid, modeOf, pidIn, readText, rows, shaOf, switchWorld, until, type SwitchWorld } from '../support/switch-world.ts';
 
 const WEDGED_MS = 180_000;
 const ROOT_IGNORES_MODES = process.getuid?.() === 0;
 
 const beatOf = (root: string): number => statSync(join(root, 'daemon.beat'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
-const oldStarterSeesRunning = (root: string, now: number): boolean => {
+const oldStarterSeesRunning = (at: SwitchWorld, root: string, now: number): boolean => {
     const pid = pidIn(root);
-    return pid !== null && alive(pid) && now - beatOf(root) < WEDGED_MS;
+    return pid !== null && at.alive(pid) && now - beatOf(root) < WEDGED_MS;
 };
 
 describe('old binaries after the switch', () => {
@@ -40,7 +40,7 @@ describe('old binaries after the switch', () => {
             await until(() => beatOf(at.root) > (seen[0] ?? 0) && beatOf(at.desktop) > (seen[1] ?? 0), 'both beats advance each poll', () => at.log());
             for (const root of [at.root, at.desktop]) {
                 assert.equal(pidIn(root), daemon, root);
-                assert.ok(oldStarterSeesRunning(root, Date.now() + ahead), `${root} at +${ahead} ms`);
+                assert.ok(oldStarterSeesRunning(at, root, Date.now() + ahead), `${root} at +${ahead} ms`);
             }
         }
     });
@@ -49,11 +49,11 @@ describe('old binaries after the switch', () => {
         const archive = shaOf(at.desktopFile);
         assert.equal((await at.desktopCommand('stop')).code, 0);
         assert.equal((await at.columns.world.command('stop')).code, 0);
-        await until(() => !alive(daemon), 'the daemon stopped', () => at.log());
+        await until(() => !at.alive(daemon), 'the daemon stopped', () => at.log());
         const was = statSync(at.rootFile);
         const sha = shaOf(at.rootFile);
         const dump = dumpOf(at.rootFile);
-        const opened = spawnSync(process.execPath, [OLD_OPEN, at.rootFile], { cwd: PLUGIN, env: at.env, encoding: 'utf8' });
+        const opened = await runScriptInThread(OLD_OPEN, [at.rootFile], at.env);
         assert.equal(opened.status, 0, opened.stderr);
         assert.match(opened.stdout, /^newer-store /);
         const now = statSync(at.rootFile);
@@ -69,9 +69,9 @@ describe('old binaries after the switch', () => {
         assert.equal(modeOf(at.desktopFile), 0o444);
     });
 
-    test('an old desktop daemon started on the archive cannot change it (not as root, which ignores file modes)', { timeout: 30_000, skip: ROOT_IGNORES_MODES }, () => {
+    test('an old desktop daemon started on the archive cannot change it (not as root, which ignores file modes)', { timeout: 30_000, skip: ROOT_IGNORES_MODES }, async () => {
         const sha = shaOf(at.desktopFile);
-        const tried = spawnSync(process.execPath, [OLD_OPEN, at.desktopFile, 'desktop-daemon'], { cwd: PLUGIN, env: at.env, encoding: 'utf8' });
+        const tried = await runScriptInThread(OLD_OPEN, [at.desktopFile, 'desktop-daemon'], at.env);
         assert.equal(tried.status, 0, tried.stderr);
         assert.match(tried.stdout, /^refused .*readonly/);
         assert.equal(shaOf(at.desktopFile), sha);

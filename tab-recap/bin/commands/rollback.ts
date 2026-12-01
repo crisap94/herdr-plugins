@@ -2,14 +2,14 @@ import { instant, must, parseText } from '@stateforge-labs/session-ledger';
 import { rollBack, type Liveness } from '#src/adapters/db/merge/rollback.ts';
 import { stateDirectory } from '#src/daemon/config.ts';
 import type { Messages } from '#src/i18n/index.ts';
-import { processAlive } from '../stop-marker.ts';
+import { daemonLiveness, type ProcessTable } from '#src/adapters/os/process-table.ts';
+import type { Pid } from '#src/recap/domain/pid.ts';
 
 const OK = 0;
 const FAILED = 1;
 
-const liveness = (pid: number): Liveness => (processAlive(pid) ? 'alive' : 'gone');
-
-export function rollbackCommand(t: Messages['rollback']): number {
+export function rollbackCommand(t: Messages['rollback'], processes: ProcessTable): number {
+    const liveness = (pid: Pid): Liveness => (daemonLiveness(processes, pid) === 'live' ? 'alive' : 'gone');
     const outcome = rollBack(stateDirectory(), liveness, instant(Date.now()));
     if (outcome.kind === 'running') {
         console.error(`tab-recap: 1 — ${t.stopFirst}`);

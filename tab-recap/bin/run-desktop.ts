@@ -1,4 +1,3 @@
-import { ROOT } from './desktop-env.ts';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import { messagesOf } from '#src/daemon/config.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
@@ -10,6 +9,7 @@ import { enableDesktopDaemon, ensureDesktopDaemon, stopDesktopDaemon } from './d
 import { parseText } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import type { CliIo, ExitCode } from './cli-ports.ts';
+import type { DesktopContext } from './desktop-roots.ts';
 
 const OK = 0;
 const FAILED = 1;
@@ -39,9 +39,11 @@ function document(tab: string | undefined, io: CliIo): ExitCode {
     return desktopDocumentCommand(must(parseTabId(tab)));
 }
 
-function status(io: CliIo): ExitCode {
+function status(context: DesktopContext): ExitCode {
     const t = m().cli;
-    io.out(`tab-recap: ${[...hostLines(ROOT, t), lockedDaemon(ROOT, t), `${t.statusState} ${ROOT}`, rollbackLine(ROOT, t)].join('\n')}`);
+    const { root } = context.roots;
+    const table = context.deps.processes;
+    context.io.out(`tab-recap: ${[...hostLines(root, t, table), lockedDaemon(root, t, table), `${t.statusState} ${root}`, rollbackLine(root, t)].join('\n')}`);
     return OK;
 }
 
@@ -55,17 +57,18 @@ function lookup(argv: readonly string[], commands: Readonly<Record<string, Actio
     return name === undefined ? undefined : commands[name];
 }
 
-const commandsOf = (io: CliIo): Readonly<Record<string, Action>> => ({
-    ensure: ensureDesktopDaemon,
-    start: enableDesktopDaemon,
-    stop: stopDesktopDaemon,
-    status: () => status(io),
-    refresh: (tab) => refresh(tab, io),
-    doc: (tab) => document(tab, io),
+const commandsOf = (context: DesktopContext): Readonly<Record<string, Action>> => ({
+    ensure: () => ensureDesktopDaemon(context),
+    start: () => enableDesktopDaemon(context),
+    stop: () => stopDesktopDaemon(context),
+    status: () => status(context),
+    refresh: (tab) => refresh(tab, context.io),
+    doc: (tab) => document(tab, context.io),
 });
 
-export async function runDesktopCommand(argv: readonly string[], io: CliIo): Promise<ExitCode> {
-    const commands = commandsOf(io);
+export async function runDesktopCommand(argv: readonly string[], context: DesktopContext): Promise<ExitCode> {
+    const { io } = context;
+    const commands = commandsOf(context);
     const arg = argv[1];
     const command = lookup(argv, commands);
     if (command === undefined) {

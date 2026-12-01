@@ -73,19 +73,19 @@ function actionsOf(context: CliContext, modelArg: string | undefined, note: stri
     return {
         show: () => show(context),
         compact: () => compact(context, note),
-        handoff: () => (handoff === null ? USAGE : handoffCommand(handoff, productionWiring())),
+        handoff: () => (handoff === null ? USAGE : handoffCommand(handoff, productionWiring(context.deps.processes))),
         configure: () => configure(context),
         start,
         startup: () => (disabled(context) ? OK : launch(context)),
         ensure: () => (disabled(context) ? OK : launch(context, 'quiet')),
         stop: () => stop(context),
         toggle: (arg) => (disabled(context) || pidfileOf(context).alive() === null ? start(arg) : stop(context)),
-        status: () => statusCommand(pidfileOf(context), m(context).cli, herdrConfigPathOf(context.env, textOf(context.env['HOME'] ?? homedir()))),
+        status: () => statusCommand(pidfileOf(context), m(context).cli, herdrConfigPathOf(context.env, textOf(context.env['HOME'] ?? homedir())), context.config, context.deps.processes),
         column: () => toggle(context, false),
         columns: () => toggle(context, true),
         refresh: () => refresh(context),
         backend: (arg) => backend(context, arg, modelArg),
-        rollback: () => rollbackCommand(m(context).rollback),
+        rollback: () => rollbackCommand(m(context).rollback, context.deps.processes),
     };
 }
 

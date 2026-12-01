@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -591,26 +590,21 @@ test('q and Esc end the modal locally even with no daemon; q in the column is no
     });
 });
 
-const SCRIPT = spawnSync('script', ['--version'], { encoding: 'utf8' }).status === 0;
-if (!SCRIPT) process.stdout.write('NOT COVERED: no script (util-linux) for the pseudo-terminal test\n');
-
-test('bun bin/tab-recap.mjs pane with no daemon draws the daemon-down lines within 4 s of entering the screen, in a pseudo-terminal', { skip: !SCRIPT }, async () => {
-    const state = mkdtempSync(join(tmpdir(), 'pane-pty-'));
-    const command = `stty cols 40 rows 6; exec '${process.execPath}' bin/tab-recap.mjs pane t1`;
-    const child = spawn('script', ['-qfec', command, '/dev/null'], { cwd: ROOT, env: { ...process.env, TAB_RECAP_VIEW_SERVER: 'on', TAB_RECAP_STATE: state, HERDR_PLUGIN_STATE_DIR: '', HERDR_PLUGIN_CONFIG_DIR: state, TAB_RECAP_LOCALE: 'en' }, stdio: ['pipe', 'pipe', 'pipe'] });
-    let output = '';
-    let entered = 0;
-    child.stdout.on('data', (chunk: Buffer) => {
-        output += chunk.toString('utf8');
-        entered = entered === 0 && output.includes('\u001B[?1049h') ? Date.now() : entered;
+test('the pane with no daemon draws the daemon-down lines within 4 s of entering the screen', async () => {
+    await withPluginDir('9.9.9', async (directory) => {
+        const scheduler = new Scheduler();
+        const pane = fakeProcess({ connect: realConnect, scheduler, cols: 40, rows: 6, colour: false, exec: 'replaced' });
+        const done = runRelay(envFor(directory, 'column'), pane.io);
+        const drawn = (): boolean => pane.writes.join('').includes(DEFAULT_TEXTS.down) && pane.writes.join('').includes(DEFAULT_TEXTS.downHint);
+        await until(() => pane.writes[0] === ENTER('column', 'tab-recap'));
+        const entered = scheduler.now();
+        for (let step = 0; step < 40 && !drawn(); step += 1) {
+            await delay(5);
+            scheduler.advance(100);
+        }
+        assert.ok(drawn(), JSON.stringify(pane.writes.join('')));
+        assert.ok(scheduler.now() - entered <= 4000, `took ${scheduler.now() - entered} ms`);
+        pane.input(CTRL_C);
+        await done;
     });
-    try {
-        const drawn = await until(() => output.includes(DEFAULT_TEXTS.down) && output.includes(DEFAULT_TEXTS.downHint), 10_000);
-        const took = Date.now() - entered;
-        assert.ok(drawn, JSON.stringify(output));
-        assert.ok(entered > 0 && took <= 4000, `took ${took} ms`);
-    } finally {
-        child.kill('SIGKILL');
-        rmSync(state, { recursive: true, force: true });
-    }
 });

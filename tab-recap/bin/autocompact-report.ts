@@ -177,9 +177,9 @@ export function main(dir: string): string {
     return sections.join('\n\n');
 }
 
-if (import.meta.main) {
-    const at = process.argv.indexOf('--dir');
-    const dir = at < 0 ? undefined : process.argv[at + 1];
+export function runScript(argv: readonly string[]): void {
+    const at = argv.indexOf('--dir');
+    const dir = at < 0 ? undefined : argv[at + 1];
     if (dir === undefined) {
         console.error('usage: autocompact-report.ts --dir <exp002 dir>');
         process.exitCode = 2;
@@ -188,4 +188,8 @@ if (import.meta.main) {
         writeFileSync(join(dir, 'report.md'), `${text}\n`);
         console.log(text);
     }
+}
+
+if (import.meta.main) {
+    runScript(process.argv);
 }

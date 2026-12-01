@@ -1,8 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { backupPath } from '@stateforge-labs/session-ledger-sqlite/unstable/backup.ts';
@@ -14,25 +12,13 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { daemonWorld, type DaemonWorld, type Ran } from '../support/daemon-world.ts';
+import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
+import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
+import { runDesktopInThread } from '#test/support/cli-thread.ts';
 
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const DESKTOP_ENTRY = join(PLUGIN, 'bin', 'tab-recap-desktop.mjs');
+const DAEMON_PID = 4242;
+const DAEMON_COMMAND = 'bun /opt/tab-recap/src/daemon/launch.mjs';
 const LATEST = MIGRATIONS.length;
-const FAKE_DAEMON = join(import.meta.dirname, '..', '..', 'fixtures', 'unify', 'daemon', 'launch.mjs');
-
-async function fakeDaemon(root: string): Promise<ChildProcess> {
-    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
-    return child;
-}
-
-async function reaped(child: ChildProcess): Promise<void> {
-    if (child.exitCode === null && child.signalCode === null) {
-        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
-        child.kill('SIGKILL');
-        await gone;
-    }
-}
 
 describe('old code meets a database written by a newer plugin', () => {
     let world: DaemonWorld;
@@ -41,15 +27,10 @@ describe('old code meets a database written by a newer plugin', () => {
     let refusal: string;
     let pristine: string;
 
-    const desktop = (...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
-        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...world.env, TAB_RECAP_STATE: join(world.stateDir, 'desktop') }, stdio: ['ignore', 'pipe', 'pipe'] });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-        const timer = setTimeout(() => { child.kill('SIGKILL'); }, 20_000);
-        child.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
-    });
+    const desktop = async (...args: readonly string[]): Promise<Ran> => {
+        const done = await runDesktopInThread(args, { ...world.env, TAB_RECAP_STATE: join(world.stateDir, 'desktop') });
+        return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+    };
 
     const versionOnDisk = (): number => {
         const db = new Database(file, { readonly: true });
@@ -74,7 +55,7 @@ describe('old code meets a database written by a newer plugin', () => {
     };
 
     before(async () => {
-        world = await daemonWorld({ run: 'process' });
+        world = await daemonWorld();
         file = join(world.stateDir, 'tab-recap.db');
         openDatabase(fsPathOf(file), MIGRATIONS.slice(0, -1)).db.close();
         const store = openStoreAt(databaseFile(must(parseDirectory(world.stateDir))), { daemonVersion: textOf('1.0.0') });
@@ -112,15 +93,12 @@ describe('old code meets a database written by a newer plugin', () => {
     });
 
     test('a handoff to a running daemon exits 1 and names the backup', { timeout: 30_000 }, async () => {
-        const daemonRoot = mkdtempSync(join(tmpdir(), 'e2e-71-daemon-'));
-        const idle = await fakeDaemon(daemonRoot);
         try {
-            writeFileSync(join(world.stateDir, 'daemon.pid'), `${idle.pid}\n`);
+            writeFileSync(join(world.stateDir, 'daemon.pid'), `${DAEMON_PID}\n`);
             writeFileSync(join(world.stateDir, 'daemon.version'), `${codeVersion()}\n`);
-            refused(await world.command('handoff', '--from', 'w1:p1', '--to', 'w1:p2'));
+            const done = await runCli(['handoff', '--from', 'w1:p1', '--to', 'w1:p2'], { env: world.env }, fakeCliDeps(new FakeProcessTable([processRow(DAEMON_PID, DAEMON_COMMAND)])));
+            refused({ code: done.status, stdout: done.stdout, stderr: done.stderr });
         } finally {
-            await reaped(idle);
-            rmSync(daemonRoot, { recursive: true, force: true });
             rmSync(join(world.stateDir, 'daemon.pid'), { force: true });
             rmSync(join(world.stateDir, 'daemon.version'), { force: true });
         }

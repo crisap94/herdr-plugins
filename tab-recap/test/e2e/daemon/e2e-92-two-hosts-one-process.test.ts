@@ -1,11 +1,10 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { request } from 'node:http';
 import { Database } from 'bun:sqlite';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Method } from '@stateforge-labs/herdr-sdk';
 import { createFakeHerdr, type FakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
@@ -22,18 +21,16 @@ import { Informer, type InformerHooks } from '#src/recap/application/informer.ts
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
-import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
 import { daemonWorld, type Child, type DaemonWorld } from '../support/daemon-world.ts';
 import { columnsWorld, paneOpened, snapshotOf, type ColumnsWorld, type TabSpec } from '../support/columns-world.ts';
 import { scriptedModel, type ScriptedModel } from '../support/scripted-model-world.ts';
+import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 
 const DESK = 'tb00000000000000000000000001';
 const DESK_PANE = 't19';
 const DESK_PID = 4242;
 const SESSION = '00000000-0000-4000-8000-0000000000d1';
 const WITHIN = 20_000;
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const DESKTOP_ENTRY = join(PLUGIN, 'bin', 'tab-recap-desktop.ts');
 const TURNS = readFileSync(join(import.meta.dirname, '..', '..', 'fixtures', 'replay-claude.jsonl'), 'utf8').split('\n').filter((line) => line !== '');
 
 const AREA = { x: 0, y: 0, width: 189, height: 40 };
@@ -101,34 +98,23 @@ function hook(socket: string, body: Readonly<Record<string, unknown>>): Promise<
     });
 }
 
-function desktopCommand(env: Readonly<Record<string, string>>, ...args: readonly string[]): Promise<number | null> {
-    return new Promise((resolve) => {
-        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...env, TAB_RECAP_STATE: join(env['TAB_RECAP_STATE'] ?? '', 'desktop') }, stdio: ['ignore', 'ignore', 'ignore'] });
-        child.on('close', resolve);
-    });
-}
-
-const alive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-};
-
-async function reap(pid: number): Promise<void> {
-    if (!alive(pid)) {
+async function reap(world: DaemonWorld, pid: number): Promise<void> {
+    if (!world.alive(pid)) {
         return;
     }
-    process.kill(pid, 'SIGTERM');
-    const deadline = Date.now() + 20_000;
-    while (alive(pid) && Date.now() < deadline) {
-        await nap(25);
+    world.signal(pid, 'SIGTERM');
+    await world.awaitGone(pid, { within: WITHIN });
+}
+
+async function exitOf(world: DaemonWorld, child: Child): Promise<number> {
+    const seen: { code: number | null } = { code: null };
+    void child.exited.then((code) => { seen.code = code; return code; });
+    const deadline = Date.now() + WITHIN;
+    while (seen.code === null && Date.now() < deadline) {
+        await world.advance(250);
     }
-    if (alive(pid)) {
-        process.kill(pid, 'SIGKILL');
-    }
+    assert.notEqual(seen.code, null, `pid ${child.pid} did not exit; the log ends: ${world.log().slice(-800)}`);
+    return seen.code ?? -1;
 }
 
 let scratch: string;
@@ -167,7 +153,7 @@ describe('one daemon with both recap hosts', () => {
     });
 
     after(async () => {
-        await reap(child.pid);
+        await reap(world.world, child.pid);
         await world.close();
         await core.stop();
         model.clean();
@@ -202,7 +188,8 @@ describe('one daemon with both recap hosts', () => {
         const cursor = world.world.log().length;
         appendFileSync(join(world.world.home, '.claude', 'projects', '-work', `${SESSION}.jsonl`), TURNS.slice(4, 6).map((line) => `${line}\n`).join(''));
         await nap(20);
-        assert.equal(await desktopCommand({ ...world.world.env, ...BUN_CACHE_OFF }, 'refresh', DESK), 0);
+        const refreshed = await world.world.desktop(['refresh', DESK], { TAB_RECAP_STATE: join(world.world.stateDir, 'desktop') });
+        assert.equal(refreshed.code, 0, refreshed.stderr);
         await world.world.awaitLog(new RegExp(`recap ${DESK}: written in .*\\(requested\\)`), { after: cursor, within: WITHIN });
         await until(() => statSync(deskFile()).mtimeMs > was, 'the desktop file was republished', () => world.world.log());
         assert.equal(world.requests('plugin.pane.open').length, opens);
@@ -210,8 +197,8 @@ describe('one daemon with both recap hosts', () => {
 
     test('SIGTERM stops every host', { timeout: 30_000 }, async () => {
         assert.ok(existsSync(join(gui, 'gui', 'api.json')));
-        process.kill(child.pid, 'SIGTERM');
-        assert.equal(await child.exited, 0);
+        world.world.signal(child.pid, 'SIGTERM');
+        assert.equal(await exitOf(world.world, child), 0);
         assert.equal(world.world.log().match(/stopping: closing every column/g)?.length, 2);
         assert.ok(!existsSync(join(gui, 'gui', 'api.json')));
     });
@@ -234,7 +221,7 @@ describe('herdr disappears and comes back: no terminal tab is closed', () => {
     });
 
     after(async () => {
-        await reap(child.pid);
+        await reap(world.world, child.pid);
         await again?.stop();
         await world.close();
     });
@@ -272,7 +259,7 @@ describe('the old desktop setting and the GUI folder', () => {
 
     after(async () => {
         for (const each of children) {
-            await reap(each.pid);
+            await reap(world, each.pid);
         }
         await world.close();
         await core.stop();
@@ -281,19 +268,20 @@ describe('the old desktop setting and the GUI folder', () => {
     test('TAB_RECAP_FRONTEND=gui still means the desktop host only', { timeout: 30_000 }, async () => {
         const desktop = join(scratch, 'desktop');
         mkdirSync(desktop, { recursive: true });
-        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_STATE: desktop, HC_SOCKET: core.path }, run: 'process' });
+        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_STATE: desktop, HC_SOCKET: core.path }, paced: true });
         children.push(world.daemon());
         await world.awaitLog(/daemon \d+ up, state in \S+/);
         await until(() => readText(join(desktop, 'gui', 'index.json')).includes(DESK), 'the GUI is in the desktop folder', () => world.log());
         assert.deepEqual(world.herdr.requests(), []);
         assert.equal(world.log().match(/TAB_RECAP_FRONTEND=gui is deprecated: use TAB_RECAP_HOSTS=desktop/g)?.length, 1);
-        assert.ok(!existsSync(join(world.stateDir, 'gui')));
-        await reap(children[0]?.pid ?? -1);
+        assert.equal(world.stateDir, desktop);
+        assert.ok(!existsSync(join(dirname(world.home), 'state', 'gui')));
+        await reap(world, children[0]?.pid ?? -1);
     });
 
     test('TAB_RECAP_GUI_DIR moves only the GUI tree', { timeout: 30_000 }, async () => {
         const moved = join(scratch, 'g-moved');
-        const other = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_GUI_DIR: moved, HC_SOCKET: core.path }, run: 'process' });
+        const other = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_GUI_DIR: moved, HC_SOCKET: core.path }, paced: true });
         try {
             other.daemon();
             await other.awaitLog(/daemon \d+ up, state in \S+/);
@@ -306,7 +294,7 @@ describe('the old desktop setting and the GUI folder', () => {
     });
 
     test('a TAB_RECAP_HOSTS that names no host is logged once and the daemon follows the terminal host only', { timeout: 30_000 }, async () => {
-        const typo = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal,desktopx', HC_SOCKET: core.path }, run: 'process' });
+        const typo = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal,desktopx', HC_SOCKET: core.path }, paced: true });
         try {
             typo.daemon();
             await typo.awaitLog(/daemon \d+ up, state in \S+/);
@@ -333,7 +321,7 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
         core.terminals = [deskAgent()];
         model = scriptedModel();
         model.answer('default', JSON.stringify({ ops: [{ op: 'add', section: 'goal', text: CART, anchor: CART }] }));
-        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: core.path, TAB_RECAP_HOOKS: 'on', TAB_RECAP_CUSTOM_CMD: model.command }, run: 'process' });
+        world = await daemonWorld({ env: { TAB_RECAP_FRONTEND: 'gui', HC_SOCKET: core.path, TAB_RECAP_HOOKS: 'on', TAB_RECAP_CUSTOM_CMD: model.command }, paced: true });
         seedClaude(world.home);
         child = world.daemon();
         await world.awaitLog(/daemon \d+ up, state in \S+/);
@@ -343,7 +331,7 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
     });
 
     after(async () => {
-        await reap(child.pid);
+        await reap(world, child.pid);
         await world.close();
         await core.stop();
         model.clean();
@@ -355,8 +343,9 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
         assert.deepEqual(model.calls(), []);
         assert.ok(!readText(deskFile()).includes(CART), readText(deskFile()));
         const cursor = world.log().length;
-        process.kill(child.pid, 'SIGTERM');
-        assert.equal(await child.exited, 0);
+        world.signal(child.pid, 'SIGTERM');
+        assert.equal(await exitOf(world, child), 0);
+        assert.equal(world.pidfile().pid, null, 'the stopped daemon released daemon.pid');
         assert.match(world.log().slice(cursor), new RegExp(`recap ${DESK}: written in `));
         assert.ok(readText(deskFile()).includes(CART), `${readText(deskFile())}\n${world.log().slice(cursor)}`);
     });
@@ -397,6 +386,7 @@ describe('in-process recap hosts', () => {
         router = staged.router;
         hosts = staged.hosts({
             root: must(parseDirectory(root)),
+            time: { clock: SYSTEM_CLOCK },
             informerFor: (fleet) => new Informer(fleet, new SystemClock(), DEFAULT_POLICY, QUIET),
             log: () => undefined,
             flush: () => Promise.resolve(),
@@ -504,6 +494,7 @@ describe('a hook names a desktop agent before herdr-core shows it', () => {
         staged = stageHosts(store, { names: ['terminal', 'desktop'], storeHost: 'terminal' });
         hosts = staged.hosts({
             root: must(parseDirectory(root)),
+            time: { clock: SYSTEM_CLOCK },
             informerFor: (fleet) => new Informer(fleet, new SystemClock(), DEFAULT_POLICY, QUIET),
             log: () => undefined,
             flush: () => Promise.resolve(),

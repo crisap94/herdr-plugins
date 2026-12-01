@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fakeOutput } from '@stateforge-labs/harness-adapters/testing';
 import { lazyRuntime, RuntimeLoadError } from '#src/adapters/harness/library.ts';
 import type { RuntimeLoader } from '#src/adapters/harness/library.ts';
-import { spawnSync } from 'node:child_process';
+import { askThread } from '#test/support/threads.ts';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -165,29 +165,6 @@ test('no static value import in the closure of the daemon entry reaches the harn
     assert.deepEqual(heavyReachedFrom(ENTRY, 'static and lazy'), ['src/adapters/harness/library.ts -> @stateforge-labs/harness-adapters/runtime']);
 });
 
-test('a fresh process has the harness runtime in no module cache until the loader runs, and the loader finds it', () => {
-    const home = mkdtempSync(join(tmpdir(), 'daemon-lazy-home-'));
-    const script = `
-        const isRuntime = (path) => /harness-adapters\\/dist\\/src\\/runtime\\/index\\.js$/.test(path);
-        const loaded = () => Object.keys(require.cache).some(isRuntime);
-        (async () => {
-            const seen = [];
-            await import('#src/daemon/backends.ts');
-            await import('#src/daemon/deciders.ts');
-            const library = await import('#src/adapters/harness/library.ts');
-            seen.push(loaded());
-            library.lazyRuntime();
-            seen.push(loaded());
-            library.libraryRuntime();
-            seen.push(loaded());
-            console.log(JSON.stringify(seen));
-        })();
-    `;
-    try {
-        const ran = spawnSync('bun', ['-e', script], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, HOME: home, HERDR_PLUGIN_CONFIG_DIR: join(home, 'config'), HERDR_PLUGIN_STATE_DIR: join(home, 'state') } });
-        assert.equal(ran.status, 0, ran.stderr);
-        assert.deepEqual(JSON.parse(ran.stdout.trim()), [false, false, true]);
-    } finally {
-        rmSync(home, { recursive: true, force: true });
-    }
+test('a fresh thread has the harness runtime in no module cache until the loader runs, and the loader finds it', async () => {
+    assert.deepEqual(await askThread(new URL('daemon-lazy.thread.ts', import.meta.url)), [false, false, true]);
 });

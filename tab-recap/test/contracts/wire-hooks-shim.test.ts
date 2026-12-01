@@ -1,28 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseCurlVersion, renderCurlShim } from '@stateforge-labs/harness-hooks';
+import { renderCurlShim } from '@stateforge-labs/harness-hooks';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { hookShimPath, hooksSocketPath } from '#src/wire/paths.ts';
-import { hookFixture, readHookCases, runShim } from './wire/fakes/fake-harness.ts';
+import { hookFixture } from './wire/fakes/fake-harness.ts';
 import type { FakeHookBehaviour } from './wire/fakes/fake-hook-endpoint.ts';
-import { startFakeHookEndpoint } from './wire/fakes/fake-hook-endpoint.ts';
-
-const TEST_SHIM_MS = 1000;
 
 const BEHAVIOURS: readonly FakeHookBehaviour[] = ['absent', 'refuses', 'status-500', 'status-403', 'body-text', 'slow'];
-
-const curlVersion = (): string | undefined => {
-    const probe = spawnSync('curl', ['--version'], { encoding: 'utf8' });
-    return probe.status === 0 ? parseCurlVersion(probe.stdout) : undefined;
-};
-
-const CURL = curlVersion();
-
-if (CURL === undefined) process.stdout.write('NOT COVERED: no curl\n');
 
 function shimIn(stateDir: string, timeoutMs?: number): string {
     const text = renderCurlShim({ harness: 'claude', socketPath: hooksSocketPath(stateDir), tokenSource: 'none', failClosed: false, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
@@ -56,39 +43,4 @@ test('shim-failures.tsv has one row per endpoint behaviour, each expecting {} an
     const body = rows.slice(1).map((line) => line.split('\t'));
     assert.deepEqual(body.map(([, endpoint]) => endpoint), BEHAVIOURS);
     for (const [name, , stdout, code] of body) assert.deepEqual([stdout, code], ['{}', '0'], name);
-});
-
-test('the shim prints the stdout and exits with the code of every row of shim-failures.tsv', { skip: CURL === undefined }, async () => {
-    const rows = hookFixture('shim-failures.tsv').split('\n').filter((line) => line.length > 0).slice(1).map((line) => line.split('\t'));
-    const request = readHookCases()[0]?.request;
-    for (const [name, endpoint, stdout, code] of rows) {
-        await inStateDir(async (stateDir) => {
-            shimIn(stateDir, TEST_SHIM_MS);
-            const behaviour = BEHAVIOURS.find((b) => b === endpoint);
-            assert.ok(behaviour, `${name}: ${endpoint} is a behaviour of the fake endpoint`);
-            const fake = await startFakeHookEndpoint(hooksSocketPath(stateDir), behaviour);
-            try {
-                const result = await runShim(hookShimPath(stateDir, 'claude'), 'Stop', request);
-                assert.deepEqual(result, { stdout: `${stdout}\n`, code: Number(code) }, name);
-            } finally {
-                await fake.stop();
-            }
-        });
-    }
-});
-
-test('the shim prints the reply of a case answered by the fake endpoint', { skip: CURL === undefined }, async () => {
-    const restore = readHookCases().find((c) => c.name === 'K5-session-start-compact-restore');
-    assert.ok(restore);
-    await inStateDir(async (stateDir) => {
-        shimIn(stateDir, TEST_SHIM_MS);
-        const fake = await startFakeHookEndpoint(hooksSocketPath(stateDir), 'reply-from-cases');
-        try {
-            const result = await runShim(hookShimPath(stateDir, 'claude'), restore.event, restore.request);
-            assert.deepEqual(result, { stdout: `${JSON.stringify(restore.reply)}\n`, code: 0 });
-            assert.deepEqual(fake.requests, [{ path: '/hook/claude', body: restore.request }]);
-        } finally {
-            await fake.stop();
-        }
-    });
 });

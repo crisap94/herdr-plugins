@@ -158,7 +158,7 @@ describe('another pane asks for a compaction over its herdr tokens', () => {
         const dead = made.world.world.pidfile().pid;
         assert.ok(dead !== null);
         const watching = subscriptions(made);
-        process.kill(dead, 'SIGKILL');
+        made.world.world.signal(dead, 'SIGKILL');
         await made.world.world.awaitGone(dead);
         await made.world.start();
         await made.world.until(() => (subscriptions(made) > watching ? true : undefined), 'the new daemon watches the lane');

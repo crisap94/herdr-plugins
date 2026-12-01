@@ -1,6 +1,5 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
@@ -10,9 +9,7 @@ import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { ensureDaemon } from '../../../bin/ensure-daemon.ts';
 import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
 
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const LAUNCHER = join(PLUGIN, 'src', 'daemon', 'launch.mjs');
-const DESKTOP_ENTRY = join(PLUGIN, 'bin', 'tab-recap-desktop.ts');
+const LAUNCHER = join(import.meta.dirname, 'never-spawned');
 const WITHIN = 20_000;
 const fixture = scratch('e2e-98-');
 const worlds: DaemonWorld[] = [];
@@ -60,15 +57,16 @@ function inProcess(root: string, host: RecapHostName, env: Readonly<Record<strin
     });
 }
 
-const desktopRun = (env: Readonly<Record<string, string>>, command: string): Promise<number | null> => new Promise((resolve) => {
-    const child = spawn(process.execPath, [DESKTOP_ENTRY, command], { cwd: PLUGIN, env, stdio: ['ignore', 'ignore', 'ignore'] });
-    child.on('close', resolve);
-});
+async function desktopRun(world: DaemonWorld, env: Readonly<Record<string, string>>, command: string): Promise<number | null> {
+    const ran = await world.desktop([command], env);
+    assert.equal(ran.stderr, '');
+    return ran.code;
+}
 
 test('two starters with different envs are both followed', { timeout: 60_000 }, async () => {
     const core = await FakeHcCore.start();
     cores.push(core);
-    const world = await daemonWorld({ run: 'process' });
+    const world = await daemonWorld({ paced: true });
     worlds.push(world);
     const root = world.stateDir;
     const h1 = world.env['HERDR_SOCKET_PATH'] ?? '';
@@ -77,7 +75,7 @@ test('two starters with different envs are both followed', { timeout: 60_000 }, 
     await world.awaitLog(/daemon \d+ up, state in /);
     const first = world.pidfile().pid ?? 0;
     await until(() => readJson(join(root, 'hosts.live.json'))['terminal']?.['state'] === 'connected', 'the first daemon wrote hosts.live.json', () => world.log());
-    const ran = await desktopRun({ ...world.env, TAB_RECAP_STATE: join(root, 'desktop'), HERDR_SOCKET_PATH: '', HERDR_SOCKET: '', HC_SOCKET: core.path }, 'ensure');
+    const ran = await desktopRun(world, { TAB_RECAP_STATE: join(root, 'desktop'), HERDR_SOCKET_PATH: '', HERDR_SOCKET: '', HC_SOCKET: core.path }, 'ensure');
     assert.equal(ran, 0);
     await world.awaitGone(first);
     await until(() => {
@@ -94,14 +92,13 @@ test('two starters with different envs are both followed', { timeout: 60_000 }, 
     assert.ok(core.seen.length > 0);
     const subscribedAfter = world.herdr.requests().length;
     assert.ok(subscribedAfter > 0);
-    const environ = readFileSync(`/proc/${second}/environ`, 'utf8').split('\0');
-    assert.ok(environ.includes('HERDR_SOCKET_PATH='), 'the new daemon reached h1 only through hosts.json');
+    assert.equal(world.envOf(second)?.['HERDR_SOCKET_PATH'], '', 'the new daemon reached h1 only through hosts.json');
 });
 
 test('a desktop stop and start keeps the hc socket hosts.json names, not the daemon env one', { timeout: 60_000 }, async () => {
     const core = await FakeHcCore.start();
     cores.push(core);
-    const world = await daemonWorld({ run: 'process' });
+    const world = await daemonWorld({ paced: true });
     worlds.push(world);
     const root = world.stateDir;
     const liveDesktop = (): unknown => readJson(join(root, 'hosts.live.json'))['desktop']?.['state'];
@@ -112,17 +109,17 @@ test('a desktop stop and start keeps the hc socket hosts.json names, not the dae
     assert.equal(started.code, 0, started.stderr);
     await until(() => liveDesktop() === 'connected', 'the desktop host follows hosts.json', () => world.log());
     const daemon = world.pidfile().pid ?? 0;
-    const mod = { ...world.env, TAB_RECAP_STATE: join(root, 'desktop'), HERDR_SOCKET_PATH: '', HERDR_SOCKET: '', HC_SOCKET: core.path };
-    assert.equal(await desktopRun(mod, 'stop'), 0);
+    const mod = { TAB_RECAP_STATE: join(root, 'desktop'), HERDR_SOCKET_PATH: '', HERDR_SOCKET: '', HC_SOCKET: core.path };
+    assert.equal(await desktopRun(world, mod, 'stop'), 0);
     await until(() => liveDesktop() === 'off', 'the desktop host is off', () => world.log());
-    assert.equal(await desktopRun(mod, 'start'), 0);
+    assert.equal(await desktopRun(world, mod, 'start'), 0);
     await until(() => liveDesktop() === 'connected', 'the restarted desktop host is on the hosts.json socket', () => `${readFileSync(join(root, 'hosts.live.json'), 'utf8')}\n${world.log()}`);
     assert.equal(world.pidfile().pid, daemon);
     assert.equal(readJson(join(root, 'hosts.live.json'))['desktop']?.['socket'], core.path);
 });
 
 test('a hosts.live.json left by an earlier daemon does not make the starter take over the one booting now', { timeout: 60_000 }, async () => {
-    const world = await daemonWorld({ run: 'process' });
+    const world = await daemonWorld({ paced: true });
     worlds.push(world);
     const root = world.stateDir;
     const started = await world.command('start');

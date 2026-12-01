@@ -1,6 +1,5 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,71 +10,36 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
+import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
 
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const FAKE_DAEMON = join(PLUGIN, 'test', 'fixtures', 'unify', 'daemon', 'launch.mjs');
+const FAKE_DAEMON_COMMAND = 'plugin/daemon/launch.mjs';
 const BOOT_ID = '/proc/sys/kernel/random/boot_id';
 const OTHER_BOOT = '00000000-0000-0000-0000-000000000000';
 
 const pidOf = (value: number): Pid => must(parsePid(value));
 const deadOnly = (dead: readonly number[]) => (pid: Pid): Liveness => (dead.includes(pid) ? 'dead' : 'live');
 const bootB = (): Text => textOf('b');
-const alive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-};
 const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 const lockText = (pid: number, startedAt: number, bootId: string, version = ''): string => `${pid}\n${version}\n${startedAt}\n${bootId}\n`;
 const staleNames = (root: string): string[] => readdirSync(root).filter((name) => name.startsWith('daemon.lock.stale.'));
 const holderPid = (answer: LockAnswer): number | null => (answer.kind === 'held' ? answer.holder?.pid ?? null : null);
 
 let roots: string[] = [];
-let children: ChildProcess[] = [];
 const tempRoot = (): string => {
     const root = mkdtempSync(join(tmpdir(), 'daemon-lock-'));
     roots.push(root);
     return root;
 };
-const lines = (child: ChildProcess, count: number): Promise<string[]> => new Promise((resolve) => {
-    let text = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-        text += chunk.toString();
-        const seen = text.split('\n').filter((line) => line !== '');
-        if (seen.length >= count) {
-            resolve(seen);
-        }
-    });
-});
-const exitOf = (child: ChildProcess): Promise<number | null> => new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-        resolve(child.exitCode);
-        return;
-    }
-    child.on('exit', (code) => { resolve(code); });
-});
 
 let world: DaemonWorld;
-let reusedWorld: DaemonWorld;
 
 before(async () => {
     const sockets = tempRoot();
-    world = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') }, run: 'process' });
-    reusedWorld = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') }, run: 'process' });
+    world = await daemonWorld({ env: { HC_SOCKET: join(sockets, 'hc-absent.sock') } });
 });
 
 after(async () => {
-    for (const child of children) {
-        if (child.pid !== undefined && alive(child.pid)) {
-            child.kill('SIGKILL');
-        }
-    }
-    children = [];
     await world.close();
-    await reusedWorld.close();
     for (const root of roots) {
         rmSync(root, { recursive: true, force: true });
     }
@@ -201,71 +165,54 @@ test('an unfinished lock older than 10 s is taken over', () => {
     assert.deepEqual(staleNames(root), []);
 });
 
-test('the daemon waits for a lock that is still being written', { timeout: 30_000 }, async () => {
+test('the daemon waits for a lock that is still being written', () => {
     const root = tempRoot();
     const path = join(root, 'daemon.lock');
     writeFileSync(path, '');
-    const remover = spawn(process.execPath, ['-e', 'setTimeout(() => { require("node:fs").rmSync(process.env.LOCK_PATH); }, 1000)'], { env: { ...world.env, LOCK_PATH: path }, stdio: 'ignore' });
-    children.push(remover);
-    const started = Date.now();
-    assert.equal(new Pidfile(fsPathOf(root)).lock(pidOf(process.pid), null), null);
-    assert.ok(Date.now() - started >= 500);
+    let clock = 0;
+    let pauses = 0;
+    const pidfile = new Pidfile(fsPathOf(root), {
+        table: new FakeProcessTable(),
+        now: (): Instant => instant(clock),
+        pause: (span): void => {
+            pauses += 1;
+            clock += span;
+            rmSync(path, { force: true });
+        },
+    });
+    assert.equal(pidfile.lock(pidOf(process.pid), null), null);
+    assert.equal(pauses, 1);
     assert.equal(new DaemonLock(fsPathOf(root)).holder()?.pid, process.pid);
-    await exitOf(remover);
 });
 
-test('a live legacy daemon.pid without a lock keeps a new daemon out', { timeout: 30_000 }, async () => {
+test('a live legacy daemon.pid without a lock keeps a new daemon out', () => {
     const root = tempRoot();
-    const fake = spawn(process.execPath, [FAKE_DAEMON], { cwd: PLUGIN, env: { ...world.env, FAKE_ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] });
-    children.push(fake);
-    await lines(fake, 1);
-    const fakePid = fake.pid ?? 0;
-    assert.equal(readFileSync(join(root, 'daemon.pid'), 'utf8').trim(), String(fakePid));
-    assert.equal(new Pidfile(fsPathOf(root)).lock(pidOf(process.pid), null), fakePid);
+    const table = new FakeProcessTable([processRow(4242, `bun ${FAKE_DAEMON_COMMAND}`)]);
+    writeFileSync(join(root, 'daemon.pid'), '4242\n');
+    assert.equal(new Pidfile(fsPathOf(root), { table }).lock(pidOf(process.pid), null), 4242);
     assert.equal(existsSync(join(root, 'daemon.lock')), false);
-    assert.equal(alive(fakePid), true);
-    fake.kill('SIGKILL');
-    await exitOf(fake);
+    assert.equal(table.alive(pidOf(4242)), 'live');
 });
 
-test('a reused pid is not a holder', { timeout: 60_000 }, async () => {
+test('a reused pid is not a holder', () => {
+    const root = tempRoot();
     const boot = readFileSync(BOOT_ID, 'utf8').trim();
     assert.notEqual(boot, '');
-    const idle = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { env: reusedWorld.env, stdio: 'ignore' });
-    children.push(idle);
-    const idlePid = idle.pid ?? 0;
-    assert.ok(idlePid > 0);
-    writeFileSync(join(reusedWorld.stateDir, 'daemon.lock'), lockText(idlePid, Date.now(), boot, codeVersion() ?? ''));
-    writeFileSync(join(reusedWorld.stateDir, 'daemon.pid'), `${idlePid}\n`);
-    const read = new DaemonLock(fsPathOf(reusedWorld.stateDir)).holder();
-    if (read === null) {
-        assert.fail('the written lock does not read back');
-    }
-    assert.equal(read.bootId, boot);
-    assert.equal(read.pid, idlePid);
-    assert.equal(alive(idlePid), true);
-    const ran = await reusedWorld.command('start');
-    assert.equal(ran.code, 0, ran.stderr);
-    const started = Number(/daemon started \(pid (\d+)\)/.exec(ran.stdout)?.[1]);
-    assert.ok(started > 0, ran.stdout);
-    await reusedWorld.awaitLog(new RegExp(`daemon ${started} up, state in `));
-    assert.equal(new DaemonLock(fsPathOf(reusedWorld.stateDir)).holder()?.pid, started);
-    assert.equal(alive(idlePid), true);
-    assert.equal(idle.signalCode, null);
-    idle.kill('SIGKILL');
-    await exitOf(idle);
+    const table = new FakeProcessTable([processRow(4343, 'bun -e setInterval(()=>{},1000)')]);
+    writeFileSync(join(root, 'daemon.lock'), lockText(4343, Date.now(), boot, codeVersion() ?? ''));
+    writeFileSync(join(root, 'daemon.pid'), '4343\n');
+    const lock = new DaemonLock(fsPathOf(root), { table });
+    assert.equal(lock.holder()?.pid, 4343);
+    assert.equal(lock.holder()?.bootId, boot);
+    assert.deepEqual(lock.acquire(pidOf(4444), null), { kind: 'acquired' });
+    assert.equal(lock.holder()?.pid, 4444);
+    assert.equal(table.alive(pidOf(4343)), 'live');
 });
 
-test('a lock from another boot is stale', { timeout: 30_000 }, async () => {
+test('a lock from another boot is stale', () => {
     const root = tempRoot();
-    const fake = spawn(process.execPath, [FAKE_DAEMON], { cwd: PLUGIN, env: { ...world.env, FAKE_ROOT: root }, stdio: ['ignore', 'pipe', 'inherit'] });
-    children.push(fake);
-    await lines(fake, 1);
-    const fakePid = fake.pid ?? 0;
-    writeFileSync(join(root, 'daemon.lock'), lockText(fakePid, Date.now(), OTHER_BOOT));
-    assert.deepEqual(new DaemonLock(fsPathOf(root)).acquire(pidOf(process.pid), null), { kind: 'acquired' });
-    assert.equal(alive(fakePid), true);
-    assert.equal(fake.signalCode, null);
-    fake.kill('SIGKILL');
-    await exitOf(fake);
+    const table = new FakeProcessTable([processRow(4545, `bun ${FAKE_DAEMON_COMMAND}`)]);
+    writeFileSync(join(root, 'daemon.lock'), lockText(4545, Date.now(), OTHER_BOOT));
+    assert.deepEqual(new DaemonLock(fsPathOf(root), { table }).acquire(pidOf(process.pid), null), { kind: 'acquired' });
+    assert.equal(table.alive(pidOf(4545)), 'live');
 });

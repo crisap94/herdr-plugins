@@ -2,8 +2,8 @@ import { Database } from 'bun:sqlite';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Method, PROTOCOL } from '@stateforge-labs/herdr-sdk';
-import { screenOf, type Screen } from './view-world.ts';
-import { daemonWorld, type DaemonWorld, type Waiting } from './daemon-world.ts';
+import { inProcessPane, type Screen } from './view-world.ts';
+import { daemonWorld, type DaemonWorld, type Waiting, type WorldOptions } from './daemon-world.ts';
 import { scriptedModel, type ScriptedModel } from './scripted-model-world.ts';
 
 export const TAB = 'w1:t1';
@@ -13,13 +13,6 @@ export const SESSION = '00000000-0000-4000-8000-0000000000a1';
 const TURNS = readFileSync(join(import.meta.dirname, '..', '..', 'fixtures', 'replay-claude.jsonl'), 'utf8').split('\n').filter((line) => line !== '');
 const EVERY = 25;
 const WITHIN = 15_000;
-
-const PANE_ENTRY = join(import.meta.dirname, '..', '..', '..', 'src', 'pane', 'launch.mjs');
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-
-interface Terminal { close(): void }
-interface Spawned { readonly pid: number; readonly exited: Promise<number>; readonly terminal: Terminal; kill(signal?: number | string): void }
-interface BunSpawn { spawn(command: readonly string[], options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly terminal: { readonly cols: number; readonly rows: number; data(terminal: Terminal, data: Uint8Array): void } }): Spawned }
 
 export interface Column {
     screen(): Screen | null;
@@ -37,7 +30,7 @@ export interface RecapDaemonWorld {
     transcript(session: string, said: readonly string[]): { grow(said: readonly string[]): void };
     reports(session: string): void;
     detects(): void;
-    typing(): void;
+    typing(status?: string): void;
     turnEnds(pane?: string): void;
     start(): Promise<void>;
     turn(): void;
@@ -51,9 +44,9 @@ const paneInfo = (): Record<string, unknown> => ({ pane_id: PANE, tab_id: TAB, w
 
 const otherSession = (pane: string): string => `00000000-0000-4000-8000-0000000000${pane.replace(/\D/g, '').padStart(2, '0')}`;
 
-export async function recapDaemonWorld(env: Readonly<Record<string, string>> = {}): Promise<RecapDaemonWorld> {
+export async function recapDaemonWorld(env: Readonly<Record<string, string>> = {}, runtime?: WorldOptions['runtime']): Promise<RecapDaemonWorld> {
     const model = scriptedModel();
-    const world = await daemonWorld({ env: { TAB_RECAP_CUSTOM_CMD: model.command, ...env }, run: 'process' });
+    const world = await daemonWorld({ env: { TAB_RECAP_VIEW_SERVER: 'on', TAB_RECAP_CUSTOM_CMD: model.command, ...env }, paced: true, ...(runtime === undefined ? {} : { runtime }) });
     const project = join(world.home, '.claude', 'projects', '-work');
     mkdirSync(project, { recursive: true });
     const records = join(project, `${SESSION}.jsonl`);
@@ -110,26 +103,14 @@ export async function recapDaemonWorld(env: Readonly<Record<string, string>> = {
 
     const columns: Column[] = [];
     const column = (cols: number, tall: number): Column => {
-        const chunks = { text: '' };
-        const spawned = (Reflect.get(globalThis, 'Bun') as BunSpawn).spawn([process.execPath, PANE_ENTRY], {
-            cwd: PLUGIN,
-            env: { ...world.env, TERM: 'xterm-256color', TAB_RECAP_TAB: TAB, LC_ALL: 'C', LC_MESSAGES: 'C', LANG: 'C' },
-            terminal: { cols, rows: tall, data: (_terminal, data) => { chunks.text += Buffer.from(data).toString(); } },
-        });
-        let closed = false;
+        const pane = inProcessPane('pane', { ...world.env, TERM: 'xterm-256color', TAB_RECAP_TAB: TAB, LC_ALL: 'C', LC_MESSAGES: 'C', LANG: 'C' }, world.home, { cols, rows: tall });
         const opened: Column = {
-            screen: () => screenOf(chunks.text),
+            screen: () => pane.screen(),
             painted: (predicate, what) => until(() => {
-                const screen = screenOf(chunks.text);
+                const screen = pane.screen();
                 return screen !== null && predicate(screen) ? screen : undefined;
-            }, `${what}; the screen reads ${JSON.stringify(screenOf(chunks.text)?.plain ?? null)}`),
-            close: async () => {
-                if (closed) { return; }
-                closed = true;
-                spawned.kill('SIGTERM');
-                await Promise.race([spawned.exited, new Promise<void>((resolve) => { setTimeout(resolve, 5_000); })]);
-                spawned.terminal.close();
-            },
+            }, `${what}; the screen reads ${JSON.stringify(pane.screen()?.plain ?? null)}`),
+            close: () => pane.close(),
         };
         columns.push(opened);
         return opened;
@@ -154,8 +135,8 @@ export async function recapDaemonWorld(env: Readonly<Record<string, string>> = {
         reports: (session) => {
             world.herdr.push({ event: 'pane_updated', data: { type: 'pane_updated', pane: { ...paneInfo(), agent_session: { source: 'claude', agent: 'claude', kind: 'id', value: session } } } });
         },
-        typing: () => {
-            const agent = { agent: 'claude', agent_status: 'idle', pane_id: PANE, tab_id: TAB, workspace_id: 'w1', terminal_id: 'term1', revision: 1, focused: true };
+        typing: (status = 'idle') => {
+            const agent = { agent: 'claude', agent_status: status, pane_id: PANE, tab_id: TAB, workspace_id: 'w1', terminal_id: 'term1', revision: 1, focused: true };
             world.herdr.reply(Method.AgentGet, { type: 'agent_info', agent } as never);
             world.herdr.reply(Method.PaneGet, { type: 'pane_info', pane: { ...agent, tokens: {} } } as never);
             world.herdr.reply(Method.PaneSendText, { type: 'ok' });

@@ -77,7 +77,7 @@ describe('hide and show one tab, then all tabs, then restart the daemon', () => 
 
     const stopDaemon = async (): Promise<void> => {
         assert.ok(alive > 0);
-        process.kill(alive, 'SIGTERM');
+        world.world.signal(alive, 'SIGTERM');
         await world.world.awaitGone(alive);
     };
 

@@ -1,48 +1,46 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { daemonWorld, type DaemonWorld, type Ran } from '../support/daemon-world.ts';
+import type { Ran } from '../support/daemon-world.ts';
+import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
+import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
 import { handoffWorld, SOURCE, TARGET, type HandoffWorld } from '../support/handoff-world.ts';
 
 const refusal = (text: string): string => `tab-recap: 1 — ${text}\n`;
 const database = (world: DaemonWorld): boolean => existsSync(join(world.stateDir, 'tab-recap.db'));
-const FAKE_DAEMON = join(import.meta.dirname, '..', '..', 'fixtures', 'unify', 'daemon', 'launch.mjs');
+const DAEMON_PID = 4242;
+const DAEMON_COMMAND = 'bun /opt/tab-recap/src/daemon/launch.mjs';
 
-async function fakeDaemon(root: string): Promise<ChildProcess> {
-    const child = spawn(process.execPath, [FAKE_DAEMON], { env: { ...process.env, FAKE_ROOT: root, FAKE_BEAT: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
-    return child;
+interface CommandWorld {
+    readonly stateDir: string;
+    command(...args: readonly string[]): Promise<Ran>;
+    close(): void;
 }
 
-async function reaped(child: ChildProcess): Promise<void> {
-    if (child.exitCode === null && child.signalCode === null) {
-        const gone = new Promise<void>((resolve) => { child.on('exit', () => { resolve(); }); });
-        child.kill('SIGKILL');
-        await gone;
-    }
+function commandWorld(): CommandWorld {
+    const root = mkdtempSync(join(tmpdir(), 'e2e-51-'));
+    const stateDir = join(root, 'state');
+    mkdirSync(stateDir, { recursive: true });
+    const env = { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'), TAB_RECAP_STATE: stateDir, TAB_RECAP_LOCALE: 'en' };
+    return {
+        stateDir,
+        command: async (...args) => {
+            const done = await runCli(args, { env }, fakeCliDeps(new FakeProcessTable([processRow(DAEMON_PID, DAEMON_COMMAND)])));
+            return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+        },
+        close: () => { rmSync(root, { recursive: true, force: true }); },
+    };
 }
 
-let daemon: ChildProcess;
-let daemonRoot: string;
-
-before(async () => {
-    daemonRoot = mkdtempSync(join(tmpdir(), 'e2e-51-daemon-'));
-    daemon = await fakeDaemon(daemonRoot);
-});
-
-after(async () => {
-    await reaped(daemon);
-    rmSync(daemonRoot, { recursive: true, force: true });
-});
+type DaemonWorld = CommandWorld;
 
 const daemonRecorded = (world: DaemonWorld, version: string): void => {
-    writeFileSync(join(world.stateDir, 'daemon.pid'), `${daemon.pid ?? 0}\n`);
+    writeFileSync(join(world.stateDir, 'daemon.pid'), `${DAEMON_PID}\n`);
     writeFileSync(join(world.stateDir, 'daemon.version'), `${version}\n`);
 };
 
@@ -50,11 +48,11 @@ describe('a handoff the command refuses before a daemon is asked', () => {
     let world: DaemonWorld;
 
     before(async () => {
-        world = await daemonWorld({ run: 'process' });
+        world = commandWorld();
     });
 
-    after(async () => {
-        await world.close();
+    after(() => {
+        world.close();
     });
 
     test('a handoff to the same lane is refused on stderr with exit 1 and writes no state', { timeout: 30_000 }, async () => {

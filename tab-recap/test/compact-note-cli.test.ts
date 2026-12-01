@@ -1,21 +1,19 @@
 import { test } from 'node:test';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from './db/support.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
-import { BUN_CACHE_OFF } from './support/bun-env.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
 
-const entry = join(import.meta.dirname, '..', 'bin', 'tab-recap.ts');
 const CONTEXT = JSON.stringify({ tab_id: 'w1:t1', pane_id: 'w1:p2' });
 
-function run(args: readonly string[], setting?: string, newer = false): { status: number | null; stdout: string; stderr: string; queued: unknown[]; done: () => void } {
+async function run(args: readonly string[], setting?: string, newer = false): Promise<{ status: number | null; stdout: string; stderr: string; queued: unknown[]; done: () => void }> {
     const root = mkdtempSync(join(tmpdir(), 'tab-recap-compact-'));
     const state = join(root, 'state');
-    const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'), TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', HERDR_PLUGIN_CONTEXT_JSON: CONTEXT, ...BUN_CACHE_OFF };
+    const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'), TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', HERDR_PLUGIN_CONTEXT_JSON: CONTEXT };
     if (setting !== undefined) {
         env['TAB_RECAP_COMPACT_NOTE'] = setting;
     }
@@ -30,7 +28,7 @@ function run(args: readonly string[], setting?: string, newer = false): { status
             owner.close();
         }
     }
-    const ran = spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', env });
+    const ran = await runCli(args, { env });
     const store = openStoreAt(databaseFile(state as Directory));
     const queued = store.kind === 'ready' ? store.requests.takeCompactions().map(({ tab, pane, note }) => ({ tab, pane, note })) : [];
     if (store.kind === 'ready') {
@@ -39,8 +37,8 @@ function run(args: readonly string[], setting?: string, newer = false): { status
     return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr, queued, done: () => { rmSync(root, { recursive: true, force: true }); } };
 }
 
-test('the default (ask): the popup is the path, and with no herdr behind it the popup fails and nothing is queued', () => {
-    const ran = run(['compact']);
+test('the default (ask): the popup is the path, and with no herdr behind it the popup fails and nothing is queued', async () => {
+    const ran = await run(['compact']);
     try {
         assert.equal(ran.status, 1, ran.stdout);
         assert.match(ran.stderr, /the modal did not open/);
@@ -50,8 +48,8 @@ test('the default (ask): the popup is the path, and with no herdr behind it the 
     }
 });
 
-test('TAB_RECAP_COMPACT_NOTE=skip: no popup, the request is queued with no note', () => {
-    const ran = run(['compact'], 'skip');
+test('TAB_RECAP_COMPACT_NOTE=skip: no popup, the request is queued with no note', async () => {
+    const ran = await run(['compact'], 'skip');
     try {
         assert.equal(ran.status, 0, ran.stderr);
         assert.match(ran.stdout, /compaction requested/);
@@ -61,9 +59,9 @@ test('TAB_RECAP_COMPACT_NOTE=skip: no popup, the request is queued with no note'
     }
 });
 
-test('compact --note "<text>": queued at once with that note, no popup, whatever the setting says', () => {
+test('compact --note "<text>": queued at once with that note, no popup, whatever the setting says', async () => {
     for (const setting of ['ask', 'skip']) {
-        const ran = run(['compact', '--note', 'keep the tests'], setting);
+        const ran = await run(['compact', '--note', 'keep the tests'], setting);
         try {
             assert.equal(ran.status, 0, ran.stderr);
             assert.doesNotMatch(ran.stderr, /modal/);
@@ -74,8 +72,8 @@ test('compact --note "<text>": queued at once with that note, no popup, whatever
     }
 });
 
-test('a multi-line --note is queued as one line', () => {
-    const ran = run(['compact', '--note', 'line one\nline two\tend']);
+test('a multi-line --note is queued as one line', async () => {
+    const ran = await run(['compact', '--note', 'line one\nline two\tend']);
     try {
         assert.equal(ran.status, 0, ran.stderr);
         assert.deepEqual(ran.queued, [{ tab: 'w1:t1', pane: 'w1:p2', note: 'line one line two end' }]);
@@ -84,8 +82,8 @@ test('a multi-line --note is queued as one line', () => {
     }
 });
 
-test('a request the state store cannot take says it was not requested, with the reason', () => {
-    const ran = run(['compact'], 'skip', true);
+test('a request the state store cannot take says it was not requested, with the reason', async () => {
+    const ran = await run(['compact'], 'skip', true);
     try {
         assert.equal(ran.status, 1, ran.stdout);
         assert.match(ran.stderr, /the compaction was not requested \(unreadable: the state store is not ready\)/);
@@ -96,8 +94,8 @@ test('a request the state store cannot take says it was not requested, with the 
     }
 });
 
-test('compact --note "": queued with no note, and no popup even when the setting is ask', () => {
-    const ran = run(['compact', '--note', '']);
+test('compact --note "": queued with no note, and no popup even when the setting is ask', async () => {
+    const ran = await run(['compact', '--note', '']);
     try {
         assert.equal(ran.status, 0, ran.stderr);
         assert.doesNotMatch(ran.stderr, /modal/);
@@ -107,15 +105,15 @@ test('compact --note "": queued with no note, and no popup even when the setting
     }
 });
 
-test('--note on another command is a usage error naming it, and a --note with no text is one too', () => {
-    const other = run(['show', '--note', 'keep']);
+test('--note on another command is a usage error naming it, and a --note with no text is one too', async () => {
+    const other = await run(['show', '--note', 'keep']);
     try {
         assert.equal(other.status, 2);
         assert.match(other.stderr, /--note applies to compact and handoff only/);
     } finally {
         other.done();
     }
-    const missing = run(['compact', '--note']);
+    const missing = await run(['compact', '--note']);
     try {
         assert.equal(missing.status, 2);
         assert.match(missing.stderr, /--note/);

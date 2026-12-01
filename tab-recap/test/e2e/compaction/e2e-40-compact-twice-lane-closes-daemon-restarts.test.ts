@@ -1,6 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIEF, compactionWorld, type CompactionWorld } from '../support/compaction-world.ts';
+import { runCliInThread } from '#test/support/cli-thread.ts';
 
 const ASKED = 'tab-recap: compaction requested\n';
 
@@ -29,8 +30,8 @@ describe('compact asked twice for one lane at the same moment', () => {
     });
 
     test('both asks are taken', { timeout: 30_000 }, async () => {
-        const asked = await Promise.all([made.world.world.command('compact'), made.world.world.command('compact')]);
-        assert.deepEqual(asked.map((each) => [each.code, each.stdout]), [[0, ASKED], [0, ASKED]]);
+        const asked = await Promise.all([runCliInThread(['compact'], made.world.world.env), runCliInThread(['compact'], made.world.world.env)]);
+        assert.deepEqual(asked.map((each) => [each.status, each.stdout]), [[0, ASKED], [0, ASKED]]);
         await made.world.until(() => (made.world.rows('SELECT kind FROM request').length === 0 ? true : undefined), 'both requests taken');
     });
 
@@ -138,7 +139,7 @@ describe('compact under way when the daemon restarts', () => {
     test('the daemon dies and starts again: the ask is not confirmed, and the reason is the restart', { timeout: 30_000 }, async () => {
         const dead = made.world.world.pidfile().pid;
         assert.ok(dead !== null);
-        process.kill(dead, 'SIGKILL');
+        made.world.world.signal(dead, 'SIGKILL');
         await made.world.world.awaitGone(dead);
         await made.world.start();
         const row = await made.awaitStage('unconfirmed');

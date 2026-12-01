@@ -99,7 +99,7 @@ const snapshots = (world: ColumnsWorld): number => world.requests('session.snaps
 async function stopDaemon(world: ColumnsWorld): Promise<void> {
     const pid = world.world.pidfile().pid;
     if (pid !== null) {
-        process.kill(pid, 'SIGTERM');
+        world.world.signal(pid, 'SIGTERM');
         await world.world.awaitGone(pid, { within: 25_000 });
     }
 }

@@ -26,6 +26,7 @@ test('systemDeps binds the real process: its pid, process table, lock pause, clo
     assert.equal(deps.processes, SYSTEM_PROCESS_TABLE);
     assert.equal(deps.pause, blockingPause);
     assert.equal(deps.clock, SYSTEM_CLOCK);
+    assert.equal(deps.desktopTimers, undefined, 'the desktop host keeps its detached bus and read timers');
     assert.equal(deps.exit, processExit);
     assert.equal(deps.signals, processSignals);
     assert.equal(deps.sockets, applyHostSockets);

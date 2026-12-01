@@ -1,22 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { connect } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
+import { startThread } from '#test/support/threads.ts';
 import { openFixture, scratchDir } from './support.ts';
-
-const CONNECTION = import.meta.resolve('@stateforge-labs/session-ledger-sqlite/unstable/connection.ts');
 
 const parentFile = (dir: string): string => join(dir, 'lock.db');
 
-function child(script: string): Promise<{ code: number | null; stderr: string }> {
-    return new Promise((resolve) => {
-        const proc = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'pipe'] });
-        let stderr = '';
-        proc.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-        proc.on('exit', (code) => resolve({ code, stderr }));
-    });
+function insertFromAnotherThread(path: string): Promise<void> {
+    return startThread(new URL('./connection.thread.ts', import.meta.url), path);
 }
 
 test('openFixture turns foreign keys on too', () => {
@@ -30,19 +23,17 @@ test('openFixture turns foreign keys on too', () => {
     }
 });
 
-test('a second process waits out a 300 ms writer and then commits', async () => {
+test('a second connection on another thread waits out a 300 ms writer and then commits', async () => {
     const dir = scratchDir('connection-contend-ok');
     try {
         const path = parentFile(dir);
         const parent = connect(path);
         parent.exec('CREATE TABLE t (x INTEGER)');
         parent.exec('BEGIN IMMEDIATE');
-        const script = `import { connect, writeTransaction } from ${JSON.stringify(CONNECTION)};\nconst db = connect(${JSON.stringify(path)});\nwriteTransaction(db, () => db.exec('INSERT INTO t VALUES (1)'));\ndb.close();`;
-        const run = child(script);
+        const run = insertFromAnotherThread(path);
         setTimeout(() => parent.exec('COMMIT'), 300);
-        const result = await run;
+        await run;
         parent.close();
-        assert.equal(result.code, 0, result.stderr);
         const check = connect(path);
         assert.equal(check.prepare('SELECT count(*) AS n FROM t').get()?.n, 1);
         check.close();
@@ -51,19 +42,17 @@ test('a second process waits out a 300 ms writer and then commits', async () => 
     }
 });
 
-test('a second process gives up on a 2 s writer with SQLITE_BUSY', async () => {
+test('a second connection on another thread gives up on a 2 s writer with SQLITE_BUSY', async () => {
     const dir = scratchDir('connection-contend-busy');
     try {
         const path = parentFile(dir);
         const parent = connect(path);
         parent.exec('CREATE TABLE t (x INTEGER)');
         parent.exec('BEGIN IMMEDIATE');
-        const script = `import { connect, writeTransaction } from ${JSON.stringify(CONNECTION)};\nconst db = connect(${JSON.stringify(path)});\nwriteTransaction(db, () => db.exec('INSERT INTO t VALUES (1)'));`;
-        const result = await child(script);
+        const blocked = await insertFromAnotherThread(path).then(() => null, (error: unknown) => String(error));
         parent.exec('COMMIT');
         parent.close();
-        assert.notEqual(result.code, 0);
-        assert.match(result.stderr, /database is locked|SQLITE_BUSY/);
+        assert.match(blocked ?? '', /database is locked|SQLITE_BUSY/);
     } finally {
         rmSync(dir, { recursive: true });
     }

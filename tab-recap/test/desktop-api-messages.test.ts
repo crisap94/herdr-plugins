@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Briefing } from '#src/recap/application/compaction-briefing.ts';
@@ -18,7 +17,7 @@ import { requestNoteOf } from './fakes/compact-note.ts';
 import { cursor } from '#test/db/support.ts';
 import { apiProblems } from '#test/gui-schema-support.ts';
 import { add, api, OTHER_PANE, PANE, seedOther, seedRun, startWorld, TAB, type World } from '#test/desktop-engine-world.ts';
-import { BUN_CACHE_OFF } from './support/bun-env.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
 import { paneIdOf, tabIdOf } from '#src/recap/domain/ids.ts';
 import { laneRecord } from '#test/support/tab-view-records.ts';
 
@@ -99,9 +98,7 @@ test('the handoff message is what handoff --print prints for the same lane', asy
         const reply = await api(world, 'GET', handoffPath(`from=${PANE}`));
         assert.equal(reply.status, 200);
         assert.deepEqual(apiProblems(reply.body, 'handoffMessage'), []);
-        const ran = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'tab-recap.ts'), 'handoff', '--from', PANE, '--print'], {
-            encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', HOME: world.root, HERDR_PLUGIN_CONFIG_DIR: join(world.root, 'config'), TAB_RECAP_STATE: world.root, TAB_RECAP_LOCALE: 'en', ...BUN_CACHE_OFF },
-        });
+        const ran = await runCli(['handoff', '--from', PANE, '--print'], { env: { PATH: process.env['PATH'] ?? '', HOME: world.root, HERDR_PLUGIN_CONFIG_DIR: join(world.root, 'config'), TAB_RECAP_STATE: world.root, TAB_RECAP_LOCALE: 'en' } });
         assert.equal(ran.status, 0, ran.stderr);
         assert.deepEqual(reply.body, { kind: 'handoff', text: ran.stdout.replace(/\n$/u, '') });
     } finally { world.close(); }

@@ -1,7 +1,5 @@
-import { spawn } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { parseCount, must } from '@stateforge-labs/session-ledger';
 import { parseText } from '@stateforge-labs/session-ledger';
 import type { CheckedFact, DecidedAnswersResult, DeciderPort } from '@stateforge-labs/session-ledger';
@@ -26,9 +24,9 @@ import { seenLane } from '#test/support/seen.ts';
 import { candidateFor } from '#test/autocompact-world.ts';
 import { configText, prepareStateStore, seedConfig, viewWorld, type Pane, type ViewWorld } from '../support/view-world.ts';
 import { NOW, VERSION } from '../support/view-seeds.ts';
+import { runCliInThread } from '#test/support/cli-thread.ts';
 
 const START = '# my notes\nTAB_RECAP_BACKEND=codex\n# keep me\nTAB_RECAP_GLOW=450\n';
-const ENTRY = join(import.meta.dirname, '..', '..', '..', 'bin', 'tab-recap.mjs');
 const STYLE_ROW = 14;
 
 let world: ViewWorld;
@@ -60,13 +58,8 @@ const onStyleRow = (pane: Pane): Promise<void> => typed(pane, Array.from({ lengt
 const text = (pane: Pane): string => pane.screen()?.text ?? '';
 
 async function command(...args: readonly string[]): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
-    const child = spawn(process.execPath, [ENTRY, ...args], { cwd: world.plugin, env: world.childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-    const code = await new Promise<number | null>((resolve) => { child.on('close', resolve); });
-    return { code, stdout, stderr };
+    const done = await runCliInThread(args, world.childEnv());
+    return { code: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
 function inertTranscripts(): SessionReader {

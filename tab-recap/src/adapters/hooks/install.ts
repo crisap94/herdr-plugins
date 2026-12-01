@@ -77,11 +77,21 @@ export function retireSharedShim(stateDir: FsPath, everyHarness: readonly Harnes
     return YES;
 }
 
+const curlOnPath = (): Text | null => {
+    const probe = spawnSync('curl', ['--version'], { encoding: 'utf8' });
+    return probe.status === 0 ? must(parseText(probe.stdout)) : null;
+};
+
+let curlProbe: () => Text | null = curlOnPath;
+
+export function swapCurlProbe(next: () => Text | null): () => void {
+    const before = curlProbe;
+    curlProbe = next;
+    return () => { curlProbe = before; };
+}
+
 export const systemInstallIo: InstallIo = {
-    curlVersionText: () => {
-        const probe = spawnSync('curl', ['--version'], { encoding: 'utf8' });
-        return probe.status === 0 ? must(parseText(probe.stdout)) : null;
-    },
+    curlVersionText: () => curlProbe(),
 };
 
 export function harnessSettings(name: Text | null): readonly HarnessSettings[] | null {

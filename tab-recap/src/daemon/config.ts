@@ -28,7 +28,7 @@ export const environmentOf = (env: Readonly<NodeJS.ProcessEnv>): SettingReader =
 
 export const environmentReader: SettingReader = environmentOf(process.env);
 
-export const systemConfig = (): Config => configOf(environmentReader, fsPathOf(homedir()));
+export const systemConfig = (): Config => configOf(environmentReader, fsPathOf(process.env['HOME'] ?? homedir()));
 
 const system = systemConfig;
 

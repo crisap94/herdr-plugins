@@ -1,11 +1,10 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { HOOK_EVENTS } from '#src/wire/hooks/contract.ts';
-import { addCommandHooks, dropCommandHook, removeCommandHooks, type HarnessSettings } from './settings.ts';
+import { addCommandHooks, dropCommandHook, removeCommandHooks, userHome, type HarnessSettings } from './settings.ts';
 
-export const claudeSettingsPath = (home: FsPath = must(parseFsPath(homedir()))): FsPath => must(parseFsPath(join(home, '.claude', 'settings.json')));
+export const claudeSettingsPath = (home: FsPath = userHome()): FsPath => must(parseFsPath(join(home, '.claude', 'settings.json')));
 
 export function claudeSettings(path: FsPath = claudeSettingsPath()): HarnessSettings {
     const events = HOOK_EVENTS.claude;

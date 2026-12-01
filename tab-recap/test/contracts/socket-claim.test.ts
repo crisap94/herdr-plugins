@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -39,17 +38,11 @@ function answers(path: string): Promise<boolean> {
     });
 }
 
-const LISTEN_THEN_WAIT = "require('node:net').createServer().listen(process.argv[1], () => process.stdout.write('up\\n'))";
-
-function staleSocket(path: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, ['-e', LISTEN_THEN_WAIT, path], { stdio: ['ignore', 'pipe', 'inherit'] });
-        child.once('error', reject);
-        child.stdout.once('data', () => {
-            child.once('exit', () => resolve());
-            child.kill('SIGKILL');
-        });
-    });
+async function staleSocket(path: string): Promise<void> {
+    const server = await listen(path);
+    renameSync(path, `${path}.kept`);
+    await close(server);
+    renameSync(`${path}.kept`, path);
 }
 
 test('SOCKET_PATH_MAX is 107 bytes and is the same constant as in paths.ts', () => {

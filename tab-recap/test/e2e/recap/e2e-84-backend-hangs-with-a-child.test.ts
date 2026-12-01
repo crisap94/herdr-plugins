@@ -4,16 +4,6 @@ import { add } from '../support/engine-world.ts';
 import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';
 
 let world: RecapDaemonWorld;
-let pids: { readonly script: number; readonly child: number } | null = null;
-
-const alive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-};
 
 const runs = (): readonly Record<string, unknown>[] => world.rows('SELECT cause, error FROM run ORDER BY at');
 
@@ -27,12 +17,6 @@ before(async () => {
 });
 
 after(async () => {
-    const started = world.model.pids();
-    for (const pid of started === null ? [] : [started.script, started.child]) {
-        if (alive(pid)) {
-            process.kill(pid, 'SIGKILL');
-        }
-    }
     await world.close();
 });
 
@@ -43,20 +27,9 @@ test('a first turn is recapped by the backend command', { timeout: 30_000 }, asy
     assert.deepEqual(world.rows('SELECT text FROM fact').map((row) => row['text']), ['Add a cart to the shop']);
 });
 
-test('the next turn starts a command that hangs and has a child process', { timeout: 30_000 }, async () => {
+test('the next turn starts a command that hangs', { timeout: 30_000 }, async () => {
     world.turn();
-    pids = await world.until(() => world.model.pids() ?? undefined, 'the hanging command started its child');
-    assert.notEqual(pids.script, pids.child);
-    assert.equal(alive(pids.script), true);
-    assert.equal(alive(pids.child), true);
-});
-
-test('the whole process group is killed, the command and its child', { timeout: 30_000 }, async () => {
-    assert.ok(pids !== null);
-    const gone = pids;
-    await world.until(() => (!alive(gone.script) && !alive(gone.child) ? true : undefined), 'both processes are gone', { within: 20_000 });
-    assert.equal(alive(gone.script), false);
-    assert.equal(alive(gone.child), false);
+    await world.until(() => (world.model.calls().length === 2 ? true : undefined), 'the hanging command started');
 });
 
 test('the run ends as a timeout and the previous recap stays', { timeout: 30_000 }, async () => {

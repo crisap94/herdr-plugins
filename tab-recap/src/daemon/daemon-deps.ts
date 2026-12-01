@@ -72,6 +72,7 @@ export interface DaemonDeps {
     readonly pause: Pause;
     readonly clock: Clock;
     readonly timers: Timers;
+    readonly desktopTimers?: Timers;
     readonly startedAt: Instant;
     readonly signals: SignalSource;
     readonly exit: (code: ExitCode) => void;

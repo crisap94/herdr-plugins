@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { join } from 'node:path';
 import { visibleLength } from '@stateforge-labs/recap-view/unstable/wrap.ts';
-import { screenOf, withWorld, type Screen, type ViewWorld } from '../support/view-world.ts';
+import { withWorld, type Screen, type ViewWorld } from '../support/view-world.ts';
 import { MIN, NOW, sections, showRecap, showTab, VERSION } from '../support/view-seeds.ts';
 
 const AT = NOW - 3 * MIN;
@@ -99,22 +97,13 @@ test('the one-row bar draws colour on a colour terminal and none under the colou
 
 test('a pipe, not a terminal, gets no colour from the settings screen, drawn at the 40-cell default', { timeout: 30_000 }, async () => {
     await inWorld(async (world) => {
-        const child = spawn(process.execPath, [join(world.plugin, 'src', 'setup', 'launch.mjs')], { cwd: world.plugin, env: world.childEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
-        const closed = new Promise((resolve) => { child.once('close', resolve); });
-        let bytes = '';
-        child.stdout.on('data', (chunk: Buffer) => { bytes += chunk.toString(); });
+        const pane = await world.settings({ cols: 0, rows: 0, tty: false });
         try {
-            const deadline = Date.now() + 15_000;
-            while (screenOf(bytes)?.text.includes('TAB RECAP') !== true && Date.now() < deadline) {
-                await new Promise((resolve) => { setTimeout(resolve, 20); });
-            }
-            const screen = screenOf(bytes);
-            assert.ok(screen !== null && screen.text.includes('TAB RECAP'), `the settings paint into a pipe: ${JSON.stringify(bytes.slice(-300))}`);
+            const screen = await pane.painted((seen) => seen.text.includes('TAB RECAP'), 'the settings paint into a pipe');
             assert.ok(screen.lines.every((line) => !SGR.test(line)));
             assert.ok(screen.plain.every((line) => visibleLength(line) <= 40));
         } finally {
-            child.kill('SIGTERM');
-            await closed;
+            await pane.close();
         }
     });
 });
@@ -122,23 +111,13 @@ test('a pipe, not a terminal, gets no colour from the settings screen, drawn at 
 test('a pipe, not a terminal, gets the recap from the column, in no colour, never the protocol mismatch screen', { timeout: 30_000 }, async () => {
     await inWorld(async (world) => {
         seeded(world);
-        const child = spawn(process.execPath, [join(world.plugin, 'src', 'pane', 'launch.mjs')], { cwd: world.plugin, env: world.childEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
-        const closed = new Promise((resolve) => { child.once('close', resolve); });
-        let bytes = '';
-        child.stdout.on('data', (chunk: Buffer) => { bytes += chunk.toString(); });
+        const pane = await world.pane({ cols: 0, rows: 0, tty: false });
         try {
-            const deadline = Date.now() + 15_000;
-            while (screenOf(bytes)?.text.includes('Ship the uploader') !== true && Date.now() < deadline) {
-                await new Promise((resolve) => { setTimeout(resolve, 20); });
-            }
-            const screen = screenOf(bytes);
-            assert.ok(screen !== null && screen.text.includes('Ship the uploader'), `the column paints the recap into a pipe: ${JSON.stringify(bytes.slice(-300))}`);
-            assert.ok(screen.text.includes('Ship the uploader'));
+            const screen = await pane.painted((seen) => seen.text.includes('Ship the uploader'), 'the column paints the recap into a pipe');
             assert.doesNotMatch(screen.text, /protocol/iu);
             assert.ok(screen.lines.every((line) => !SGR.test(line)));
         } finally {
-            child.kill('SIGTERM');
-            await closed;
+            await pane.close();
         }
     });
 });

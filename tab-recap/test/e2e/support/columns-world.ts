@@ -118,7 +118,7 @@ const settle = (): Promise<void> => new Promise((resolve) => { setImmediate(reso
 const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export async function columnsWorld(env: Readonly<Record<string, string>> = {}): Promise<ColumnsWorld> {
-    const world = await daemonWorld({ env, run: 'process' });
+    const world = await daemonWorld({ env: { TAB_RECAP_VIEW_SERVER: 'on', ...env }, paced: true });
     world.herdr.reply(Method.PluginPaneOpen, paneOpened(COLUMN_PANE) as never);
     world.herdr.reply(Method.PaneResize, { type: 'ok' } as never);
     world.herdr.reply(Method.PaneClose, { type: 'ok' } as never);

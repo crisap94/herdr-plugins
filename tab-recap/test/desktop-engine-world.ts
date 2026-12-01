@@ -14,6 +14,7 @@ import { tabId } from '#test/support/ids.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { usdOf } from '@stateforge-labs/session-ledger';
 import { paneIdOf, tabIdOf } from '#src/recap/domain/ids.ts';
+import { overlay } from '#test/support/env-overlay.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';
 
 export const OTHER_TAB = 'w2:t9';
@@ -46,9 +47,7 @@ export const add = (section: 'now' | 'needs' | 'goal' | 'decisions' | 'next' | '
 
 export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World> {
     const root = mkdtempSync(join(tmpdir(), 'desktop-engine-'));
-    process.env['TAB_RECAP_STATE'] = root;
-    delete process.env['TAB_RECAP_API'];
-    delete process.env['TAB_RECAP_GUI_DIR'];
+    const restore = overlay({ TAB_RECAP_STATE: root });
     const opened = openStoreAt(join(root, 'tab-recap.db') as FsPath);
     if (opened.kind !== 'ready') { throw new Error('store'); }
     const frontend = desktopFrontend(core);
@@ -56,7 +55,7 @@ export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World>
     const path = join(root, 'desktop', 'gui', 'api.json');
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));
-    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, close: (): void => { wrapped.close(); } };
+    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, close: (): void => { wrapped.close(); restore(); } };
 }
 
 export function seedRun(world: World, at: number, ops: readonly Operation[]): void {

@@ -1,13 +1,10 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { runCliInThread } from '#test/support/cli-thread.ts';
 import { add } from '../support/engine-world.ts';
 import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';
 import type { Ran } from '../support/daemon-world.ts';
 
-const BIN = join(import.meta.dirname, '..', '..', '..', 'bin', 'tab-recap.mjs');
-const PLUGIN = join(import.meta.dirname, '..', '..', '..');
 const TABS = Array.from({ length: 12 }, (_, at) => `w1:t${at + 2}`);
 const FIRST = JSON.stringify({ ops: [add('goal', 'Add a cart to the shop', 'Add a cart to the shop')] });
 const LOCKED = /database is locked|SQLITE_BUSY/iu;
@@ -17,16 +14,11 @@ describe('commands run while the daemon writes', () => {
     let ran: readonly Ran[] = [];
     let status: readonly Ran[] = [];
 
-    const asTab = (tab: string, ...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
+    const asTab = async (tab: string, ...args: readonly string[]): Promise<Ran> => {
         const env = { ...world.world.env, HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ tab_id: tab, pane_id: `${tab}.p` }) };
-        const child = spawn(process.execPath, [BIN, ...args], { cwd: PLUGIN, env, stdio: ['ignore', 'pipe', 'pipe'] });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-        const timer = setTimeout(() => { child.kill('SIGKILL'); }, 20_000);
-        child.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
-    });
+        const done = await runCliInThread(args, env);
+        return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+    };
 
     before(async () => {
         world = await recapDaemonWorld({ TAB_RECAP_RUN_PACING: 'turn', TAB_RECAP_COMPACT_NOTE: 'skip' });

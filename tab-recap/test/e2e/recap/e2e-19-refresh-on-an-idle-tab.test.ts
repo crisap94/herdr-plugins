@@ -94,6 +94,7 @@ for (const [name, answer, line, error] of [
                 const sent = world.world.herdr.requests().find((request) => request.method === 'agent.prompt');
                 return sent === undefined ? undefined : (sent.params as { text: string }).text;
             }, 'the handoff was sent to the target lane');
+            world.typing('working');
             assert.equal(prompt.split('\n').filter((each) => each === line).length, 1, prompt);
             assert.ok(prompt.includes('## Goal') && prompt.includes('Add a cart to the shop'));
         });

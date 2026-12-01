@@ -1,10 +1,10 @@
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCli } from '#test/support/cli-in-process.ts';
 import { codeVersion, parseVersion } from '#src/adapters/os/plugin-version.ts';
 import { bindingsIn, boundKeysIn, herdrConfigPathOf, bunAtLeast, bunMajorOf } from '#src/adapters/herdr/host-check.ts';
 import { en } from '#src/i18n/en.ts';
@@ -126,34 +126,34 @@ test('the config is HERDR_CONFIG_PATH, else ~/.config/herdr/config.toml; a missi
     assert.deepEqual(boundKeysIn(textOf('/nonexistent/config.toml')), []);
 });
 
-test('status says which bun runs it and which keys are bound, or that none is', () => {
+test('status says which bun runs it and which keys are bound, or that none is', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tab-recap-version-'));
     try {
-        const run = (config: string, locale = 'en'): string => spawnSync(process.execPath, ['bin/tab-recap.ts', 'status'], {
-            encoding: 'utf8', env: { ...process.env, TAB_RECAP_STATE: dir, HERDR_PLUGIN_CONFIG_DIR: dir, TAB_RECAP_LOCALE: locale, HERDR_CONFIG_PATH: config },
-        }).stdout;
+        const run = async (config: string, locale = 'en'): Promise<string> => (await runCli(['status'], {
+            env: { ...process.env as Record<string, string>, HOME: dir, TAB_RECAP_STATE: dir, HERDR_PLUGIN_CONFIG_DIR: dir, TAB_RECAP_LOCALE: locale, HERDR_CONFIG_PATH: config },
+        })).stdout;
         writeFileSync(join(dir, 'config.toml'), CONFIG);
-        const bound = run(join(dir, 'config.toml'));
+        const bound = await run(join(dir, 'config.toml'));
         assert.match(bound, new RegExp(`^bun      ${process.execPath.replaceAll('/', '\\/')} ${(process.versions.bun ?? '').replaceAll('.', '\\.')}$`, 'm'));
         assert.match(bound, /^keys     prefix\+r → tab-recap\.column, ctrl\+alt\+r → tab-recap\.columns$/m);
         assert.doesNotMatch(bound, /warning/, 'this bun is new enough');
-        assert.match(run(join(dir, 'missing.toml')), /^keys     no key bound — see README/m);
-        assert.match(run(join(dir, 'missing.toml'), 'es'), /^teclas   ninguna tecla asignada — mira el README/m);
+        assert.match(await run(join(dir, 'missing.toml')), /^keys     no key bound — see README/m);
+        assert.match(await run(join(dir, 'missing.toml'), 'es'), /^teclas   ninguna tecla asignada — mira el README/m);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });
 
-test('status names the recap language and where it came from', () => {
+test('status names the recap language and where it came from', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tab-recap-version-'));
     try {
-        const run = (locale: string): string => spawnSync(process.execPath, ['bin/tab-recap.ts', 'status'], {
-            encoding: 'utf8', env: { ...process.env, TAB_RECAP_STATE: dir, HERDR_PLUGIN_CONFIG_DIR: dir, TAB_RECAP_LOCALE: locale, TAB_RECAP_RECAP_LANG: '' },
-        }).stdout;
-        assert.match(run('en'), /^language en \(environment variable\)$/m);
+        const run = async (locale: string): Promise<string> => (await runCli(['status'], {
+            env: { ...process.env as Record<string, string>, HOME: dir, TAB_RECAP_STATE: dir, HERDR_PLUGIN_CONFIG_DIR: dir, TAB_RECAP_LOCALE: locale, TAB_RECAP_RECAP_LANG: '' },
+        })).stdout;
+        assert.match(await run('en'), /^language en \(environment variable\)$/m);
         writeFileSync(join(dir, 'config.env'), 'TAB_RECAP_RECAP_LANG=es\n');
-        assert.match(run('en'), /^language es \(settings file\)$/m);
-        assert.match(run('es'), /^idioma   es \(archivo de ajustes\)$/m);
+        assert.match(await run('en'), /^language es \(settings file\)$/m);
+        assert.match(await run('es'), /^idioma   es \(archivo de ajustes\)$/m);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
