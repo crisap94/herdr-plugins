@@ -68,7 +68,7 @@ test('both hosts blind for keepDays: a scope whose transcript grew is kept', () 
     const later = then + (KEEP + 5) * DAY;
     const kept = adoptedLongAgo('e2e119-grew', then);
     appendFileSync(kept.source, 'more bytes the agent wrote');
-    utimesSync(kept.source, new Date(then), new Date(then));
+    utimesSync(kept.source, new Date(later - DAY), new Date(later - DAY));
     const store = storeWithClock(kept.path, later);
     try {
         sweep(store, later);
@@ -93,6 +93,27 @@ test('both hosts blind, nothing grew, no view: the scope goes with its rows', ()
             assert.equal(countIn(store, `SELECT count(*) AS n FROM ${table}`), 0, `${table} is empty`);
         }
         assert.equal(tabRows(store, ORIGIN.tab), 0, 'the origin then follows keepDays');
+    } finally {
+        store.close();
+        rmSync(kept.dir, { recursive: true, force: true });
+    }
+});
+
+test('bytes nobody summarised, written before the cutoff, do not keep the scope', () => {
+    const then = Date.parse('2026-09-01T10:00:00Z');
+    const later = then + (KEEP + 5) * DAY;
+    const kept = adoptedLongAgo('e2e119-stale', then);
+    appendFileSync(kept.source, 'a last turn no run summarised');
+    utimesSync(kept.source, new Date(then + DAY), new Date(then + DAY));
+    const store = storeWithClock(kept.path, later);
+    try {
+        assert.ok(countIn(store, `SELECT max(cursor) AS n FROM transcript WHERE tab_id = '${SCOPE}'`) < BYTES.length + 1, 'the stored cursor is below the file size');
+        sweep(store, later);
+        sweep(store, later);
+        assert.equal(tabRows(store, SCOPE), 0, 'the scope expires');
+        for (const table of SCOPE_ROWS) {
+            assert.equal(countIn(store, `SELECT count(*) AS n FROM ${table}`), 0, `${table} is empty`);
+        }
     } finally {
         store.close();
         rmSync(kept.dir, { recursive: true, force: true });

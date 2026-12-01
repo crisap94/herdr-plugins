@@ -79,7 +79,7 @@ export interface ScopeRows {
 export type Grown = 'grew' | 'still';
 
 export interface TranscriptGrowth {
-    grew(source: SourcePath, cursor: Count, since: Instant): Grown;
+    grew(source: SourcePath, since: Instant): Grown;
 }
 
 export interface ScopeBook {

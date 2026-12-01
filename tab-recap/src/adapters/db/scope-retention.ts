@@ -10,7 +10,6 @@ import { ormOf, type Orm } from './orm.ts';
 interface SourceRow {
     readonly scope: ScopeId;
     readonly source: SourcePath;
-    readonly cursor: Count;
 }
 
 interface TabRow {
@@ -49,8 +48,8 @@ export class ScopeRetention {
     }
 
     private grownSince(cutoff: Instant, now: Instant): readonly ScopeId[] {
-        const rows = this.orm.all<SourceRow>(sql`SELECT t.tab_id AS scope, t.source, t.cursor FROM transcript t JOIN session_scope s ON s.scope_id = t.tab_id WHERE t.source <> ''`);
-        const grown = [...new Set(rows.filter((row) => this.growth.grew(row.source, row.cursor, cutoff) === 'grew').map((row) => row.scope))];
+        const rows = this.orm.all<SourceRow>(sql`SELECT t.tab_id AS scope, t.source FROM transcript t JOIN session_scope s ON s.scope_id = t.tab_id WHERE t.source <> ''`);
+        const grown = [...new Set(rows.filter((row) => this.growth.grew(row.source, cutoff) === 'grew').map((row) => row.scope))];
         grown.forEach((scope) => { this.orm.run(sql`UPDATE tab SET last_seen = MAX(last_seen, ${now}) WHERE id = ${scope}`); });
         return grown;
     }
