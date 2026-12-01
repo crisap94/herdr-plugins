@@ -93,6 +93,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
         }
         this.halted = 'present';
         await shutDownWithin(running.fleet, running.informer, this.log);
+        await this.loop;
     }
 
     async release(): Promise<void> {
@@ -207,19 +208,20 @@ export class Hosts {
 
     async halt(): Promise<void> {
         this.closing = 'present';
+        this.hosts.forEach((host) => { host.live()?.informer.stop(); });
         await this.switching;
         await Promise.all(this.hosts.map((host) => host.halt()));
     }
 
     async release(): Promise<void> {
-        this.closing = 'present';
+        this.kill();
         await this.switching;
         await Promise.all(this.hosts.map((host) => host.release()));
     }
 
     kill(): void {
         this.closing = 'present';
-        this.hosts.forEach((host) => { host.live()?.informer.stop(); });
+        this.hosts.forEach((host) => { host.live()?.informer.drop(); });
     }
 
     states(): ReadonlyMap<RecapHostName, HostState> {

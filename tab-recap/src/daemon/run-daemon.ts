@@ -1,4 +1,4 @@
-import { duration, instant, must, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { duration, instant, must, textOf } from '@stateforge-labs/session-ledger';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { stageHosts, storeHostOf, type Hosts } from './hosts.ts';
@@ -12,8 +12,7 @@ import { parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, type Slots, type SlotKey, type Switch, type Version } from './slots.ts';
-import { boundedBy } from './bounded.ts';
-import { SHUTDOWN_MS } from './shutdown.ts';
+import { failureLog, killDaemon, stopDaemon, type StopParts } from './daemon-stop.ts';
 import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, serveHosts, terminalOf, wantedHosts, type Booting, type Opened } from './state.ts';
 import { candidateOf, candidatesOf } from './autocompact.ts';
 import { settingGetOf } from './config.ts';
@@ -21,7 +20,7 @@ import { curated } from './curate.ts';
 import { forgetClosedTabs } from './retention.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
-import { ASK_KEEP_MS, CHECKPOINT_EVERY, EVENT_STOP_MS, FLUSH_STOP_MS, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
+import { ASK_KEEP_MS, CHECKPOINT_EVERY, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
 import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger, type Shared } from './daemon-deps.ts';
 
 export type { DaemonDeps, ExitCode } from './daemon-deps.ts';
@@ -38,8 +37,6 @@ interface Daemon {
     readonly log: Logger;
     readonly pidfile: Pidfile;
 }
-
-async function failureLog(sink: Logger, what: Text, running: Promise<void>): Promise<void> { try { await running; } catch (error) { sink(textOf(`${what}: ${error instanceof Error ? error.message : String(error)}`)); } }
 
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
@@ -129,19 +126,17 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     const halted = (): Presence => stopping;
     let slots: Slots | null = null;
     const cancels: (() => void)[] = [];
+    const parts: StopParts = { announce: () => events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), hosts, slots: () => slots?.stop() ?? Promise.resolve(), flush: () => recaps.flushAll(), registry: wired.worktrees.registry, store, cancels, log };
     const stop = (): void => {
         if (stopping === 'present') {
             return;
         }
         stopping = 'present';
-        void failureLog(log, textOf('stopping'), boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).then((): void => undefined)).finally(() => { cancels.forEach((cancel) => { cancel(); }); wired.worktrees.registry.stop(); store.close(); alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
+        void stopDaemon(parts).finally(() => { alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
     };
     const kill = (): void => {
         stopping = 'present';
-        cancels.forEach((cancel) => { cancel(); });
-        hosts.kill();
-        wired.worktrees.registry.stop();
-        void failureLog(log, textOf('killed'), boundedBy(hosts.release(), duration(EVENT_STOP_MS)).then((): void => undefined)).finally(() => { store.close(); });
+        void killDaemon(parts);
     };
     cancels.push(deps.signals.onStop(stop), deps.signals.onKill(kill));
     if (halted() === 'present') {

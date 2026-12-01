@@ -79,9 +79,6 @@ export function hostInformerOf(parts: HostInformerParts, log: (line: Text) => vo
             onPaneTokens: (pane, tokens): void => { parts.reported(pane, fleet); parts.hooks.onPaneTokens?.(pane, tokens); },
             onIntents: async (intents: readonly Intent[]): Promise<void> => {
                 for (const intent of intents) {
-                    if (box.informer?.stopped === 'present') {
-                        return;
-                    }
                     if (await boundedBy(dispatch.send(intent), duration(INTENT_MS)) === 'timeout') {
                         log(textOf(`intent ${intent.kind} took more than ${INTENT_MS / 1000} s: moving on`));
                     }

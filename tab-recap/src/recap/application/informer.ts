@@ -76,6 +76,7 @@ export class Informer {
     private lastLife: Instant;
     private readonly retry: Retry;
     private ended: Presence = 'absent';
+    private dropped: Presence = 'absent';
 
     constructor(source: FleetFeed, clock: Clock, policy: Policy, hooks: InformerHooks, retry: Retry = DEFAULT_RETRY) {
         this.retry = retry;
@@ -89,15 +90,11 @@ export class Informer {
         this.identityForSession = hooks.sessionIdentity;
     }
 
-    get current(): Board {
-        return this.board;
-    }
+    get current(): Board { return this.board; }
 
     get stopped(): Presence { return this.ended; }
 
-    get listening(): Presence {
-        return this.stream === null ? 'absent' : 'present';
-    }
+    get listening(): Presence { return this.stream === null ? 'absent' : 'present'; }
 
     private async stamped(): Promise<FleetSnapshotResult> {
         const requested = this.clock.now();
@@ -117,7 +114,9 @@ export class Informer {
     }
 
     async enterSubscription(): Promise<void> {
+        if (this.ended === 'present') { return; }
         const opened = await this.source.subscribe(specsFor(watchSet(this.board)));
+        if (!isUnknown(opened) && this.stopped === 'present') { opened.stream.close(); return; }
         if (isUnknown(opened)) {
             this.hooks.onBlind({ at: 'subscribe', saying: saying(opened.why) });
             await this.recoverWithoutStream();
@@ -187,14 +186,9 @@ export class Informer {
         }
     }
 
-    private silentFor(): Duration {
-        return duration(this.clock.now() - this.lastLife);
-    }
+    private silentFor(): Duration { return duration(this.clock.now() - this.lastLife); }
 
-    private retire(): void {
-        this.stream?.close();
-        this.stream = null;
-    }
+    private retire(): void { this.stream?.close(); this.stream = null; }
 
     private async pump(stream: FleetFrames): Promise<void> {
         for await (const frame of stream.frames()) {
@@ -247,7 +241,7 @@ export class Informer {
 
     async run(): Promise<void> {
         for await (const step of this.queue) {
-            if (this.ended === 'present') { return; }
+            if (this.dropped === 'present') { return; }
             if (step.kind === 'tokens') {
                 this.hooks.onPaneTokens?.(step.pane, step.tokens);
                 continue;
@@ -257,7 +251,7 @@ export class Informer {
             if (outcome.intents.length > 0) {
                 await this.hooks.onIntents(outcome.intents);
             }
-            if (outcome.watchSet === 'changed') {
+            if (outcome.watchSet === 'changed' && this.ended === 'absent') {
                 await this.enterSubscription();
             }
             this.hooks.onBeat();
@@ -275,4 +269,6 @@ export class Informer {
         this.retire();
         this.queue.end();
     }
+
+    drop(): void { this.dropped = 'present'; this.stop(); }
 }
