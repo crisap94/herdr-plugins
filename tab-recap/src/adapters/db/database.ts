@@ -51,6 +51,9 @@ import { PaneNotesRepository } from './pane-notes.ts';
 import { WorktreeStatusRepository } from './worktree-status.ts';
 import { TabHostsRepository } from './tab-hosts.ts';
 import type { TabOwners } from '#src/ports/recap-host.ts';
+import type { SessionHistory } from '#src/ports/session-history.ts';
+import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
+import { SessionHistoryRepository } from './session-history.ts';
 
 export interface Store {
     readonly kind: 'ready';
@@ -77,6 +80,7 @@ export interface Store {
     readonly paneNotes: PaneNoteWriter & PaneNoteReader;
     readonly paneAlerts: PaneAlertWriter & PaneAlertReader;
     readonly tabHosts: TabOwners;
+    readonly sessionHistory: SessionHistory;
     checkpoint(): void;
     close(): void;
 }
@@ -90,6 +94,7 @@ export interface StoreSettings {
 
 export function storeOver(db: Database, options: StoreSettings = {}): Store {
     const ledger = new LedgerRepository(db);
+    const tabHosts = new TabHostsRepository(db);
     return {
         kind: 'ready', db, records: new RecapRecordsRepository(db), ledger, views: new TabViewRowStore(db, options.daemonVersion ?? null),
         visibility: new ColumnVisibilityRepository(db), requests: new RequestsStore(db, options.now), handoffs: new HandoffAnswerRepository(db, options.now), compactions: new CompactionLogRepository(db), asks: new AskBookRepository(db, options.log), decisions: new DecisionLedgerRepository(db), autocompactBriefs: new DecisionBriefsRepository(db),
@@ -98,7 +103,8 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         boundaries: new BoundaryLogRepository(db), retention: new RetentionRepository(db),
         closedLanes: new ClosedLanesRepository(db, options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS),
         closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
-        worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts: new TabHostsRepository(db),
+        worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
+        sessionHistory: new SessionHistoryRepository(db, tabHosts, options.now ?? ((): Instant => SYSTEM_CLOCK.now())),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

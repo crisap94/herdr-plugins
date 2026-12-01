@@ -209,6 +209,13 @@ export const english: Catalog = {
             'failed.notAnsweredMayDeliver': must(parseText('no answer in time; the handoff may still be delivered')),
         },
     },
+    shared: {
+        task: (name, from) => must(parseText(`${name} · ${from}`)),
+        fromTerminal: must(parseText('from herdr TUI')),
+        fromDesktop: must(parseText('from herdr-app')),
+        fromTab: (tab) => must(parseText(`from ${tab}`)),
+        more: (n) => must(parseText(`and ${n} more in the other view`)),
+    },
     rollback: {
         stopFirst: must(parseText('a tab-recap daemon is running: stop it first with tab-recap stop and tab-recap-desktop stop, then run tab-recap rollback again')),
         nothing: must(parseText('there is no rollback copy to restore, or the newest one does not match its sha256: nothing was changed')),

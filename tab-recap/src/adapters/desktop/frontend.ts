@@ -3,7 +3,7 @@ import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
 import type { Clock, Instant } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
-import { guiDirectory } from '#src/daemon/config.ts';
+import { guiDirectory, loadSettings, messagesOf } from '#src/daemon/config.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Store } from '../db/database.ts';
@@ -74,7 +74,8 @@ function publisherFor(parts: DesktopServeParts, shared: Shared): Publishing {
     const later: { publisher: GuiPublisher | null } = { publisher: null };
     const publish = (tab: ScopeId): void => { if (gate(tab) === 'present') { later.publisher?.publish(tab); } };
     const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS });
-    const deps: GuiPublisherDeps = { dir, records: store.records, views: store.views, now, log, bus: shared.bus, reads: (tab, view): GuiReads => reads.read(tab, view) };
+    const deps: GuiPublisherDeps = { dir, records: store.records, views: store.views, now, log, bus: shared.bus, reads: (tab, view): GuiReads => reads.read(tab, view),
+        shared: store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare };
     later.publisher = new GuiPublisher(deps);
     return { publish, forget: (tab): void => { reads.forget(tab); } };
 }
