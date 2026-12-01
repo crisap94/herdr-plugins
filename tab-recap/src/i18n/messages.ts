@@ -5,11 +5,9 @@ import type { DeciderBy } from '#src/recap/domain/job.ts';
 import type { Refusal } from '#src/host/policy.mjs';
 import type { HandoffMessageKey } from '#src/recap/domain/handoff-outcome.ts';
 import type { ClosePoint } from '#src/recap/domain/lane-closed.ts';
-import type { RecapHostName } from '#src/ports/recap-host.ts';
+import type { HostMessages, RollbackMessages } from './unify-messages.ts';
 
-export type HostShown = 'connected' | 'blind' | 'off' | 'blocked';
-
-export interface HostMessages { readonly offTerminalOnly: (pid: Pid) => Text; readonly offDesktopOnly: (pid: Pid) => Text; readonly status: (host: RecapHostName, state: HostShown, pid: Pid | null) => Text; readonly mergeBlocked: (table: Text, why: Text, path: Text) => Text; readonly rollback: (path: Text, takenAt: Text) => Text; readonly noRollback: Text }
+export type { HostShown } from './unify-messages.ts';
 
 export type Messages = Catalog;
 
@@ -246,14 +244,6 @@ export interface CliMessages {
     readonly handoff: Readonly<Record<HandoffMessageKey, Text>>;
     readonly none: Text;
     readonly hosts: HostMessages;
-}
-
-export interface RollbackMessages {
-    readonly stopFirst: Text;
-    readonly nothing: Text;
-    readonly done: (path: Text, version: Count, takenAt: Text, setAside: Text) => Text;
-    readonly reinstall: Text;
-    readonly refusedCopy: (why: Text) => Text;
 }
 
 export interface Catalog {
