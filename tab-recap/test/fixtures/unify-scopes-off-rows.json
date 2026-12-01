@@ -1,0 +1,78 @@
+{
+ "version": 22,
+ "tables": {
+  "ask": [],
+  "autocompact_brief": [],
+  "autocompact_decision": [],
+  "autocompact_skip": [],
+  "boundary": [],
+  "chapter": [
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"tb00000000000000000000000000000001\"],[\"n\",1],[\"started_at\",1795600920000]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"n\",1],[\"started_at\",1795600860000]]"
+  ],
+  "closed_lane": [],
+  "column_state": [],
+  "compaction": [],
+  "fact": [
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"tb00000000000000000000000000000001\"],[\"task_id\",\"x'id'\"],[\"section\",\"needs\"],[\"text\",\"Wired the hollow garnet timber reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600920000],[\"last_at\",1795600920000],[\"state\",\"open\"],[\"closed_why\",null],[\"closed_at\",null],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 2 item 001\"]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"tb00000000000000000000000000000001\"],[\"task_id\",\"x'id'\"],[\"section\",\"now\"],[\"text\",\"Wired the island harbor umber reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600920000],[\"last_at\",1795600920000],[\"state\",\"open\"],[\"closed_why\",null],[\"closed_at\",null],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 2 item 002\"]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"task_id\",\"x'id'\"],[\"section\",\"needs\"],[\"text\",\"Wired the estuary delta quartz reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600980000],[\"last_at\",1795600980000],[\"state\",\"open\"],[\"closed_why\",null],[\"closed_at\",null],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 3 item 001\"]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"task_id\",\"x'id'\"],[\"section\",\"needs\"],[\"text\",\"Wired the knoll juniper willow reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600860000],[\"last_at\",1795600860000],[\"state\",\"open\"],[\"closed_why\",null],[\"closed_at\",null],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 1 item 001\"]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"task_id\",\"x'id'\"],[\"section\",\"now\"],[\"text\",\"Wired the fjord ember raven reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600980000],[\"last_at\",1795600980000],[\"state\",\"open\"],[\"closed_why\",null],[\"closed_at\",null],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 3 item 002\"]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"task_id\",\"x'id'\"],[\"section\",\"now\"],[\"text\",\"Wired the lagoon kestrel xenon reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600860000],[\"last_at\",1795600980000],[\"state\",\"closed\"],[\"closed_why\",\"superseded\"],[\"closed_at\",1795600980000],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 1 item 002\"]]"
+  ],
+  "fact_turn": [],
+  "handoff_answer": [],
+  "item": [],
+  "lane": [],
+  "merged_store": [],
+  "pane_alert": [],
+  "pane_note": [],
+  "pane_worktree": [],
+  "request": [],
+  "run": [
+   "[[\"id\",\"x'id'\"],[\"chapter_id\",\"x'id'\"],[\"at\",1795600860000],[\"cause\",\"turn-ended\"],[\"backend\",\"fake\"],[\"language\",\"en\"],[\"cost_micro_usd\",0],[\"error\",null],[\"gate_stats\",\"{\\\"refused\\\":{},\\\"flagged\\\":{\\\"G8\\\":2},\\\"dropped\\\":0}\"]]",
+   "[[\"id\",\"x'id'\"],[\"chapter_id\",\"x'id'\"],[\"at\",1795600920000],[\"cause\",\"turn-ended\"],[\"backend\",\"fake\"],[\"language\",\"en\"],[\"cost_micro_usd\",0],[\"error\",null],[\"gate_stats\",\"{\\\"refused\\\":{},\\\"flagged\\\":{\\\"G8\\\":2},\\\"dropped\\\":0}\"]]",
+   "[[\"id\",\"x'id'\"],[\"chapter_id\",\"x'id'\"],[\"at\",1795600980000],[\"cause\",\"turn-ended\"],[\"backend\",\"fake\"],[\"language\",\"en\"],[\"cost_micro_usd\",0],[\"error\",null],[\"gate_stats\",\"{\\\"refused\\\":{},\\\"flagged\\\":{\\\"G8\\\":2},\\\"dropped\\\":0}\"]]"
+  ],
+  "run_input": [
+   "[[\"run_id\",\"x'id'\"],[\"document\",\"x'id'\"],[\"bytes\",469]]",
+   "[[\"run_id\",\"x'id'\"],[\"document\",\"x'id'\"],[\"bytes\",496]]",
+   "[[\"run_id\",\"x'id'\"],[\"document\",\"x'id'\"],[\"bytes\",732]]"
+  ],
+  "run_read": [
+   "[[\"run_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"from_cursor\",444],[\"to_cursor\",1332]]",
+   "[[\"run_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"from_cursor\",444],[\"to_cursor\",444]]",
+   "[[\"run_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"from_cursor\",888],[\"to_cursor\",888]]"
+  ],
+  "run_task": [
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"position\",0],[\"name\",null],[\"legacy_markdown\",null]]",
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"position\",0],[\"name\",null],[\"legacy_markdown\",null]]",
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"position\",0],[\"name\",null],[\"legacy_markdown\",null]]"
+  ],
+  "run_task_lane": [
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"position\",0]]",
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"position\",0]]",
+   "[[\"run_id\",\"x'id'\"],[\"task_id\",\"x'id'\"],[\"transcript_id\",\"x'id'\"],[\"position\",0]]"
+  ],
+  "store_meta": [
+   "[[\"id\",1],[\"files_imported_at\",null]]"
+  ],
+  "tab": [
+   "[[\"id\",\"tb00000000000000000000000000000001\"],[\"first_seen\",1795600920000],[\"last_seen\",1795600920000],[\"column_pane\",null],[\"view_at\",null],[\"daemon_version\",null],[\"running\",0],[\"backend\",\"fake\"],[\"error\",null]]",
+   "[[\"id\",\"w1:t1\"],[\"first_seen\",1795600860000],[\"last_seen\",1795600980000],[\"column_pane\",null],[\"view_at\",null],[\"daemon_version\",null],[\"running\",0],[\"backend\",\"fake\"],[\"error\",null]]"
+  ],
+  "tab_host": [],
+  "tab_visibility": [],
+  "task": [
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"tb00000000000000000000000000000001\"],[\"key\",\"t1\"],[\"story_text\",null],[\"story_at\",null]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"key\",\"t1\"],[\"story_text\",null],[\"story_at\",null]]"
+  ],
+  "transcript": [
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"tb00000000000000000000000000000001\"],[\"pane\",\"t19\"],[\"agent\",\"claude\"],[\"source\",\"<dir>/projects/-scope/a1005eba-1111-2222-3333-444455556666.jsonl\"],[\"attached\",1],[\"position\",0],[\"cursor\",888],[\"tail\",null],[\"title\",null],[\"last_prompt\",null],[\"claude_note\",null],[\"first_seen\",1795600920000]]",
+   "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"pane\",\"w1:p1\"],[\"agent\",\"claude\"],[\"source\",\"<dir>/projects/-scope/a1005eba-1111-2222-3333-444455556666.jsonl\"],[\"attached\",1],[\"position\",0],[\"cursor\",1332],[\"tail\",null],[\"title\",null],[\"last_prompt\",null],[\"claude_note\",null],[\"first_seen\",1795600860000]]"
+  ],
+  "verdict": [],
+  "worktree_status": []
+ }
+}
