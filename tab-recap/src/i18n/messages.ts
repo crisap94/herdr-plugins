@@ -5,7 +5,7 @@ import type { DeciderBy } from '#src/recap/domain/job.ts';
 import type { Refusal } from '#src/host/policy.mjs';
 import type { HandoffMessageKey } from '#src/recap/domain/handoff-outcome.ts';
 import type { ClosePoint } from '#src/recap/domain/lane-closed.ts';
-import type { HostMessages, RollbackMessages } from './unify-messages.ts';
+import type { HostMessages, RollbackMessages, SharedMessages } from './unify-messages.ts';
 
 export type { HostShown } from './unify-messages.ts';
 
@@ -271,5 +271,6 @@ export interface Catalog {
     readonly chapters: ChaptersMessages;
     readonly database: DatabaseMessages;
     readonly cli: CliMessages;
+    readonly shared: SharedMessages;
     readonly rollback: RollbackMessages;
 }

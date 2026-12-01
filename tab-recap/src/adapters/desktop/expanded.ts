@@ -5,7 +5,7 @@ import { storedNotes } from '#src/extensions/stored-notes.ts';
 import type { ExtensionPort, PaneNote } from '#src/ports/extension.ts';
 import type { TabViewRecord } from '#src/ports/tab-views.ts';
 import { DETACHED_TIMERS, type Cancel, type Timers } from '#src/ports/timers.ts';
-import { loadSettings } from '#src/daemon/config.ts';
+import { loadSettings, messagesOf } from '#src/daemon/config.ts';
 import { worktreeSwitch } from '#src/daemon/worktree-switch.ts';
 import { duration, must } from '@stateforge-labs/session-ledger';
 import { EditCache, EditTally } from '#src/recap/application/edit-tally.ts';
@@ -67,6 +67,7 @@ export class DesktopReads {
         const base: Omit<ExpandedDeps, 'requests'> = {
             records: deps.store.records, ledger: deps.store.ledger, stories: deps.store.stories, session: deps.store.session, autocompact: deps.store.decisions, boundaries: deps.store.boundaries,
             edits: deps.mode === 'daemon' ? edits.of.bind(edits) : nobody,
+            shared: deps.store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare,
         };
         this.watching = new ExpandedModel({ ...base, requests: deps.store.requests });
         this.quiet = new ExpandedModel({ ...base, requests: { requestCurate: (): void => undefined } });

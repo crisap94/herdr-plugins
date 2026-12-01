@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseCount } from '@stateforge-labs/session-ledger';
-import { blankRecap } from '@stateforge-labs/session-ledger';
+import { blankRecap, type Count, type Recap } from '@stateforge-labs/session-ledger';
+import type { Messages } from '#src/i18n/index.ts';
+import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts';
+import { SHARED_PREFIX, panesOf, withShared } from '#src/recap/application/shared-view.ts';
 import type { TabViewRecord, TabViewStore } from '#src/ports/tab-views.ts';
 import { BLANK_READS, type GuiReads } from '#src/recap/application/gui-tab-reads.ts';
 import { guiIndexRow } from '#src/recap/application/gui-index-build.ts';
@@ -29,6 +32,25 @@ export interface GuiPublisherDeps {
     readonly reads?: (tab: ScopeId, view: TabViewRecord | null) => GuiReads;
     readonly log: (line: NonEmptyText) => void;
     readonly bus?: DesktopBus;
+    readonly shared?: SessionHistory;
+    readonly messages?: Messages;
+    readonly share?: () => SessionShare;
+}
+
+interface Dropped {
+    readonly document: GuiTab;
+    readonly dropped: Count;
+}
+
+const sizeOf = (document: GuiTab): Count => must(parseCount(Buffer.byteLength(JSON.stringify(document))));
+
+function droppedToFit(document: GuiTab, dropped: Count = must(parseCount(0))): Dropped {
+    const last = document.tasks.at(-1);
+    if (last === undefined || !last.id.startsWith(SHARED_PREFIX) || sizeOf(document) <= limit) {
+        return { document, dropped };
+    }
+    const tasks = document.tasks.slice(0, -1);
+    return droppedToFit({ ...document, tasks, groups: document.groups.filter((group) => group.task !== last.id) }, must(parseCount(dropped + 1)));
 }
 
 function rowsOn(dir: Directory): GuiIndex {
@@ -52,7 +74,13 @@ export class GuiPublisher {
         const view = this.deps.views.readTab(tab);
         if (recap === null && view === null) { return null; }
         const reads = this.deps.reads === undefined ? BLANK_READS : this.deps.reads(tab, view);
-        return guiTabOf(recap ?? blankRecap(tab), view, this.deps.now(), reads);
+        return guiTabOf(this.composed(tab, view, recap ?? blankRecap(tab)), view, this.deps.now(), reads);
+    }
+
+    private composed(tab: ScopeId, view: TabViewRecord | null, own: Recap): Recap {
+        const { shared, messages, share } = this.deps;
+        if (shared === undefined || messages === undefined || share === undefined || share() === 'off') { return own; }
+        return withShared(own, shared.sharedFor(tab, panesOf(own, view)), messages, 'on');
     }
 
     publish(tab: ScopeId): void {
@@ -64,8 +92,12 @@ export class GuiPublisher {
     }
 
     private write(tab: ScopeId): void {
-        const document = this.document(tab);
-        if (document === null) { return; }
+        const whole = this.document(tab);
+        if (whole === null) { return; }
+        const { document, dropped } = droppedToFit(whole);
+        if (dropped > 0) {
+            this.deps.log(must(parseNonEmptyText(`gui: tab ${tab} dropped ${dropped} shared tasks to fit`)));
+        }
         const fitted = fitGuiTab(document, limit);
         if (fitted.cuts.length > 0) {
             this.deps.log(must(parseNonEmptyText(`gui: tab ${tab} was cut to fit: ${fitted.cuts.map((each) => `${each.part} ${each.kept}/${each.total}`).join(', ')}`)));

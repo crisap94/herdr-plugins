@@ -210,6 +210,13 @@ export const spanish: Catalog = {
             'failed.notAnsweredMayDeliver': must(parseText('sin respuesta a tiempo; el traspaso podría aún entregarse')),
         },
     },
+    shared: {
+        task: (name, from) => must(parseText(`${name} · ${from}`)),
+        fromTerminal: must(parseText('desde herdr TUI')),
+        fromDesktop: must(parseText('desde herdr-app')),
+        fromTab: (tab) => must(parseText(`desde ${tab}`)),
+        more: (n) => must(parseText(`y ${n} más en la otra vista`)),
+    },
     rollback: {
         stopFirst: must(parseText('hay un daemon de tab-recap en marcha: detenlo primero con tab-recap stop y tab-recap-desktop stop, y vuelve a ejecutar tab-recap rollback')),
         nothing: must(parseText('no hay copia de reversión que restaurar, o la más reciente no coincide con su sha256: no se cambió nada')),

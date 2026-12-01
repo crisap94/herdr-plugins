@@ -42,6 +42,7 @@ import { type OptIn, type Setting } from '@stateforge-labs/herdr-sdk/pane-tokens
 import { numberIn, type NumberRange } from '#src/recap/domain/number-in.ts';
 import type { CompactionSettings, Glow, Models, SettingGet, SettingName, SettingReader, Settings } from './settings.ts';
 import { parseRecapHosts, type RecapHostName } from '#src/ports/recap-host.ts';
+import { sessionShareOf } from '#src/ports/session-history.ts';
 
 
 export type SettingsFile = ReadonlyMap<EnvironmentName, Text>;
@@ -201,6 +202,7 @@ const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
         writerViewSettings,
         telemetryTags: telemetryTagsOf(get('TAB_RECAP_TELEMETRY_TAGS')),
         claudePolicyAck: CLAUDE_POLICY_ACKS.find((ack) => ack === get('TAB_RECAP_CLAUDE_POLICY_ACK')?.trim().toLowerCase()) ?? CLAUDE_POLICY_ACK_DEFAULT,
+        sessionShare: sessionShareOf(get('TAB_RECAP_SESSION_SHARE')),
     };
 };
 

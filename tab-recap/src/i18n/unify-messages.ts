@@ -1,6 +1,7 @@
 import type { Count, Text } from '@stateforge-labs/session-ledger';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
+import type { ScopeId } from '#src/recap/domain/ids.ts';
 
 export type HostShown = 'connected' | 'blind' | 'off' | 'blocked';
 
@@ -13,3 +14,5 @@ export interface RollbackMessages {
     readonly reinstall: Text;
     readonly refusedCopy: (why: Text) => Text;
 }
+
+export interface SharedMessages { readonly task: (name: Text, from: Text) => Text; readonly fromTerminal: Text; readonly fromDesktop: Text; readonly fromTab: (tab: ScopeId) => Text; readonly more: (n: Count) => Text }

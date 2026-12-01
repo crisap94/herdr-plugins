@@ -4,6 +4,8 @@ import { modalTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { EditCache, EditTally } from '#src/recap/application/edit-tally.ts';
 import { ExpandedModel } from '#src/recap/application/expanded-view.ts';
 import { expanded } from '#src/view-model/expanded.ts';
+import { loadSettings, messagesOf } from '#src/daemon/config.ts';
+import type { SessionShare } from '#src/ports/session-history.ts';
 import type { ColumnView } from '#src/view-model/present.ts';
 import { parseText } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
@@ -12,7 +14,7 @@ import { instant } from '@stateforge-labs/session-ledger';
 
 export function expandedScreen(store: Store | null): (view: ColumnView, width: number) => readonly Text[] {
     const edits = new EditCache(new EditTally(modalTranscriptRegistry()));
-    const model = store === null ? null : new ExpandedModel({ records: store.records, ledger: store.ledger, stories: store.stories, session: store.session, autocompact: store.decisions, boundaries: store.boundaries, requests: store.requests, edits: edits.of.bind(edits) });
+    const model = store === null ? null : new ExpandedModel({ records: store.records, ledger: store.ledger, stories: store.stories, session: store.session, autocompact: store.decisions, boundaries: store.boundaries, requests: store.requests, edits: edits.of.bind(edits), shared: store.sessionHistory, messages: messagesOf(), share: (): SessionShare => loadSettings().sessionShare });
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return (view, width) => {
         const style = view.style ?? coloured;

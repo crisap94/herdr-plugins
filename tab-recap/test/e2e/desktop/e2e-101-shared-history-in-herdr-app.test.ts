@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { textOf } from '@stateforge-labs/session-ledger';
+import { knownOr } from '#src/ports/guarded-reads.ts';
+import { messagesFor } from '#src/i18n/index.ts';
+import type { SessionShare } from '#src/ports/session-history.ts';
+import { panesOf, withShared } from '#src/recap/application/shared-view.ts';
+import { GUI_TAB_LIMIT } from '#src/recap/domain/gui-tab.ts';
+import { tabId } from '#test/support/ids.ts';
+import { BASE_AT, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, add, guiRig, manyOps, pairFixture, sharedWorld, sourceOf, step, type GuiRig, type SharedWorld } from '#test/unify/shared-world.ts';
+
+interface Section { readonly [name: string]: readonly string[] | string }
+interface Task { readonly id: string; readonly name: string; readonly sections: Section; readonly markdown: string; readonly facts: readonly { readonly text: string; readonly section: string }[] }
+interface Document { readonly name: string; readonly recapAt: number | null; readonly tasks: readonly Task[] }
+
+const OWN_FACTS = 230;
+const long = (n: number): string => `${'own fact text that fills the document '.repeat(95)} ${n}`;
+const FIXTURE = join(import.meta.dirname, '..', '..', 'fixtures', 'unify-shared-off-gui.json');
+
+const sharing = (world: SharedWorld, share: SessionShare = 'on'): GuiRig => guiRig(world, { shared: world.store.sessionHistory, messages: messagesFor('en'), share: () => share });
+
+function published(world: SharedWorld, rig: GuiRig): Document {
+    rig.publisher.publish(tabId(PAIR_VIEW.tab));
+    return JSON.parse(rig.fileOf(PAIR_VIEW.tab)) as Document;
+}
+
+const steadyIds = (written: string): string => {
+    const seen = new Map<string, string>();
+    return written.replace(/fct_[0-9a-z]+/g, (id) => {
+        const known = seen.get(id) ?? `fct_${seen.size}`;
+        seen.set(id, known);
+        return known;
+    });
+};
+
+test('herdr-app shows the terminal tab\'s open tasks for the same session', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        const document = published(world, sharing(world));
+        assert.deepEqual(document.tasks.map((task) => task.name), ['Desktop review', 'Login flow · from herdr TUI']);
+        const [, shared] = document.tasks;
+        assert.ok(shared !== undefined);
+        const counted = (section: string): number => shared.facts.filter((fact) => fact.section === section).length;
+        assert.deepEqual([counted('goal'), counted('needs'), counted('now'), counted('decisions'), counted('next'), counted('rules')], [1, 3, 3, 3, 5, 3]);
+        assert.ok(shared.facts.every((fact) => fact.text.startsWith('terminal ')));
+        const more = PAIR_ORIGIN_FACTS - shared.facts.length;
+        assert.equal(more, 301);
+        assert.ok(shared.markdown.endsWith(`and ${more} more in the other view`), shared.markdown);
+        const recap = knownOr(world.store.records.readRecap(tabId(PAIR_VIEW.tab)), null);
+        assert.ok(recap !== null);
+        const composed = withShared(recap, world.store.sessionHistory.sharedFor(tabId(PAIR_VIEW.tab), panesOf(recap, world.store.views.readTab(tabId(PAIR_VIEW.tab)))), messagesFor('en'), 'on');
+        assert.equal(composed.tasks[1]?.markdown, shared.markdown);
+        const index = JSON.parse(readFileSync(join(sharing(world).dir, 'index.json'), 'utf8')) as { tabs: readonly { tab: string; name: string }[] };
+        assert.deepEqual(index.tabs.map((row) => [row.tab, row.name]), [[PAIR_VIEW.tab, 'Desktop review']]);
+    } finally {
+        world.done();
+    }
+});
+
+test('a new herdr-app view with no own run is named from the session\'s task', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store, { desktopRun: false });
+        const document = published(world, sharing(world));
+        assert.equal(document.name, 'Login flow · from herdr TUI');
+        assert.equal(document.recapAt, null);
+        assert.deepEqual(document.tasks.map((task) => task.name), ['Login flow · from herdr TUI']);
+    } finally {
+        world.done();
+    }
+});
+
+test('a document at the size limit keeps every own task', () => {
+    const world = sharedWorld();
+    try {
+        const originOps = manyOps('terminal').map((op) => (op.op === 'add' ? Object.assign({}, op, { text: textOf(long(0).replace('own', op.text)) }) : op));
+        pairFixture(world.store, { ownOps: Array.from({ length: OWN_FACTS }, (_, n) => add(n % 2 === 0 ? 'needs' : 'next', long(n))), originOps });
+        const plainRig = sharing(world, 'off');
+        const own = plainRig.publisher.document(tabId(PAIR_VIEW.tab));
+        assert.ok(own !== null);
+        const ownSize = Buffer.byteLength(JSON.stringify(own));
+        const whole = sharing(world).publisher.document(tabId(PAIR_VIEW.tab));
+        assert.ok(whole !== null);
+        assert.ok(ownSize <= GUI_TAB_LIMIT, `own ${ownSize}`);
+        assert.ok(Buffer.byteLength(JSON.stringify(whole)) > GUI_TAB_LIMIT, 'the shared block pushes the document over the limit');
+        const rig = sharing(world);
+        const document = published(world, rig);
+        assert.deepEqual(document.tasks.map((task) => task.name), ['Desktop review']);
+        assert.deepEqual(JSON.parse(JSON.stringify(document.tasks[0])), JSON.parse(JSON.stringify(own.tasks[0])));
+        assert.deepEqual(rig.logged, [`gui: tab ${PAIR_VIEW.tab} dropped 1 shared tasks to fit`]);
+    } finally {
+        world.done();
+    }
+});
+
+test('an origin tab with no tab_host row is named by its id', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        step(world.store, { tab: 'w29:t1', at: BASE_AT - 5_000_000, lanes: [{ pane: 'w29:p1', source: sourceOf('-home-u-other'), cursor: 90_000_000 }], tasks: [{ key: 'side', name: 'Side work', ops: [add('now', 'second terminal origin')] }] });
+        const document = published(world, sharing(world));
+        assert.deepEqual(document.tasks.map((task) => task.name), ['Desktop review', 'Login flow · from herdr TUI', 'Side work · from w29:t1']);
+        assert.equal(world.store.tabHosts.ownerOf(tabId('w29:t1')), null);
+        assert.equal(world.store.tabHosts.ownerOf(tabId(PAIR_ORIGIN.tab)), 'terminal');
+    } finally {
+        world.done();
+    }
+});
+
+test('off gives today\'s document', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        const rig = sharing(world, 'off');
+        rig.publisher.publish(tabId(PAIR_VIEW.tab));
+        assert.equal(steadyIds(rig.fileOf(PAIR_VIEW.tab)), readFileSync(FIXTURE, 'utf8'));
+        const on = sharing(world, 'on');
+        on.publisher.publish(tabId(PAIR_VIEW.tab));
+        assert.notEqual(steadyIds(on.fileOf(PAIR_VIEW.tab)), readFileSync(FIXTURE, 'utf8'));
+    } finally {
+        world.done();
+    }
+});

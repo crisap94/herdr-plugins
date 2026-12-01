@@ -11,6 +11,7 @@ import { storedNotes } from '#src/extensions/stored-notes.ts';
 import { messagesFor } from '#src/i18n/index.ts';
 import { worktreeSwitch } from '#src/daemon/worktree-switch.ts';
 import { must } from '@stateforge-labs/session-ledger';
+import { panesOf, withShared } from '#src/recap/application/shared-view.ts';
 import type { Clock } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
@@ -62,9 +63,11 @@ export function frameSource(parts: FrameParts): FrameSource {
             const style = screen.style;
             const stored = parts.store.views.readTab(screen.tab);
             const extensions = [storedNotes({ statuses: parts.store.worktrees, notes: parts.store.paneNotes, alerts: parts.store.paneAlerts, gitNote: worktreeSwitch })];
+            const own = knownOr(parts.store.records.readRecap(screen.tab), null);
+            const recap = own === null || config.sessionShare === 'off' ? own : withShared(own, parts.store.sessionHistory.sharedFor(screen.tab, panesOf(own, stored)), messages, config.sessionShare);
             const view: ColumnView = {
                 tab: stored,
-                recap: knownOr(parts.store.records.readRecap(screen.tab), null),
+                recap,
                 notes: notesByPaneOf(extensions, stored?.lanes, config.locale),
                 warnings: warningTextsOf(extensions, config.locale),
                 now: parts.clock.now(),

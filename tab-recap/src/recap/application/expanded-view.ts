@@ -17,6 +17,10 @@ import { parseCurating, parseInstant, parseProse, parseTaskName } from '@statefo
 import { viewBreakOf, webOf } from '#src/view-model/column.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import type { Recap } from '@stateforge-labs/session-ledger';
+import type { Messages } from '#src/i18n/index.ts';
+import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts';
+import { panesOf, sharedPicks, withPicks, type SharedPick } from './shared-view.ts';
 
 export interface FileCount {
     readonly path: Text;
@@ -36,6 +40,9 @@ export interface ExpandedDeps {
     readonly boundaries: Pick<BoundaryLog, 'breaksOf' | 'chapterCount'>;
     readonly requests: Pick<RequestPort, 'requestCurate'>;
     readonly edits: (lanes: readonly SessionCursor[], now: Instant) => readonly FileCount[];
+    readonly shared?: SessionHistory;
+    readonly messages?: Messages;
+    readonly share?: () => SessionShare;
 }
 
 export type ExpandedData = Pick<ExpandedView, 'tasks' | 'session' | 'webs' | 'breaks'>;
@@ -46,6 +53,11 @@ interface TaskRef {
 }
 
 type CurateAsk = 'asks' | 'holds';
+
+interface Composed {
+    readonly recap: Recap | null;
+    readonly picks: ReadonlyMap<Text, SharedPick>;
+}
 
 interface FoundTask {
     readonly task: ExpandedTask;
@@ -89,6 +101,19 @@ export class ExpandedModel {
         return { task: { name: parseTaskName(task.name), facts, story: toldOf(story), curating: parseCurating(stale && waiting !== undefined && now - waiting.at < CURATING_MS) }, asks };
     }
 
+    private sharedTaskOf(pick: SharedPick, task: TaskRef): FoundTask {
+        return { task: { name: parseTaskName(task.name), facts: pick.task.facts, story: toldOf(pick.task.story), curating: parseCurating(false) }, asks: 'holds' };
+    }
+
+    private composed(tab: ScopeId, view: TabViewRecord | null, own: Recap | null): Composed {
+        const { shared, messages, share } = this.deps;
+        if (own === null || shared === undefined || messages === undefined || share === undefined || share() === 'off') {
+            return { recap: own, picks: new Map() };
+        }
+        const picks = sharedPicks(shared.sharedFor(tab, panesOf(own, view)));
+        return { recap: withPicks(own, picks, messages), picks: new Map(picks.map((pick) => [pick.id, pick])) };
+    }
+
     private sessionReads(tab: ScopeId): SessionReads {
         const counted = parseTabId(tab);
         if (counted.kind !== 'ok') {
@@ -104,8 +129,11 @@ export class ExpandedModel {
     }
 
     read(tab: ScopeId, view: TabViewRecord | null, now: Instant): ExpandedData {
-        const recap = knownOr(this.deps.records.readRecap(tab), null);
-        const found = (recap?.tasks ?? []).map((task) => this.taskOf(tab, task, now));
+        const { recap, picks } = this.composed(tab, view, knownOr(this.deps.records.readRecap(tab), null));
+        const found = (recap?.tasks ?? []).map((task) => {
+            const pick = picks.get(task.id);
+            return pick === undefined ? this.taskOf(tab, task, now) : this.sharedTaskOf(pick, task);
+        });
         if (found.some((one) => one.asks === 'asks')) {
             this.deps.requests.requestCurate(tab);
         }
