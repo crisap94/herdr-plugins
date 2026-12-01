@@ -47,6 +47,7 @@ export class WorktreeRegistry {
     private readonly scheduled = new Map<Directory, () => void>();
     private known: ReadonlyMap<SessionKey, LaneGlance> = new Map();
     private state: WorktreeSwitch;
+    private stopped: WorktreeSwitch = 'off';
 
     constructor(deps: WorktreeRegistryDeps) {
         this.deps = deps;
@@ -66,7 +67,7 @@ export class WorktreeRegistry {
     }
 
     tick(board: Board): void {
-        this.state = this.deps.enabled();
+        this.state = this.stopped === 'on' ? 'off' : this.deps.enabled();
         if (this.state === 'off') {
             this.release();
             return;
@@ -79,6 +80,12 @@ export class WorktreeRegistry {
                 this.request(root, 'safety');
             }
         }
+    }
+
+    stop(): void {
+        this.stopped = 'on';
+        this.state = 'off';
+        this.release();
     }
 
     release(): void {

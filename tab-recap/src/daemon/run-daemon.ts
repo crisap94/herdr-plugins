@@ -1,4 +1,4 @@
-import { duration, instant, must, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { duration, instant, must, textOf } from '@stateforge-labs/session-ledger';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { stageHosts, storeHostOf, type Hosts } from './hosts.ts';
@@ -7,12 +7,12 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { handoffRestartOf, pollHandoffs, pruneHandoffAnswers } from './handoff.ts';
 import { withdrawAsked } from '#src/recap/application/handoff-exchange.ts';
 import type { Board } from '#src/recap/domain/board.ts';
+import type { Presence } from '#src/recap/domain/presence.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, type Slots, type SlotKey, type Switch, type Version } from './slots.ts';
-import { boundedBy } from './bounded.ts';
-import { SHUTDOWN_MS } from './shutdown.ts';
+import { failureLog, killDaemon, stopDaemon, type StopParts } from './daemon-stop.ts';
 import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, serveHosts, terminalOf, wantedHosts, type Booting, type Opened } from './state.ts';
 import { candidateOf, candidatesOf } from './autocompact.ts';
 import { settingGetOf } from './config.ts';
@@ -20,7 +20,7 @@ import { curated } from './curate.ts';
 import { forgetClosedTabs } from './retention.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
-import { ASK_KEEP_MS, CHECKPOINT_EVERY, EVENT_STOP_MS, FLUSH_STOP_MS, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
+import { ASK_KEEP_MS, CHECKPOINT_EVERY, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
 import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger, type Shared } from './daemon-deps.ts';
 
 export type { DaemonDeps, ExitCode } from './daemon-deps.ts';
@@ -37,8 +37,6 @@ interface Daemon {
     readonly log: Logger;
     readonly pidfile: Pidfile;
 }
-
-async function failureLog(sink: Logger, what: Text, running: Promise<void>): Promise<void> { try { await running; } catch (error) { sink(textOf(`${what}: ${error instanceof Error ? error.message : String(error)}`)); } }
 
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
@@ -124,24 +122,37 @@ function bootingOf(deps: DaemonDeps): Booting {
 function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     const { deps, log, pidfile } = daemon;
     const { hosts, alias, router, fleet, store, events, engine, recaps, transcripts, clock, viewers, statuses, ledger, preCompacts } = wired;
-    let stopping = false;
+    let stopping: Presence = 'absent';
+    const halted = (): Presence => stopping;
     let slots: Slots | null = null;
     const cancels: (() => void)[] = [];
+    const parts: StopParts = { announce: () => events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), hosts, slots: () => slots?.stop() ?? Promise.resolve(), flush: () => recaps.flushAll(), registry: wired.worktrees.registry, store, cancels, log };
     const stop = (): void => {
-        if (stopping) {
+        if (stopping === 'present') {
             return;
         }
-        stopping = true;
-        void boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).finally(() => { cancels.forEach((cancel) => { cancel(); }); store.close(); alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
+        stopping = 'present';
+        void stopDaemon(parts).finally(() => { alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
     };
-    const kill = (): void => { stopping = true; cancels.forEach((cancel) => { cancel(); }); hosts.kill(); store.close(); void hosts.release(); };
+    const kill = (): void => {
+        stopping = 'present';
+        void killDaemon(parts);
+    };
     cancels.push(deps.signals.onStop(stop), deps.signals.onKill(kill));
+    if (halted() === 'present') {
+        return Promise.resolve(1);
+    }
     restarted(daemon, wired);
     cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, stop); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
     return (async (): Promise<ExitCode> => {
         await wired.backends.refresh();
-        slots = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));
+        const started = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));
+        if (halted() === 'present') {
+            await started.stop();
+            return 0;
+        }
+        slots = started;
         log(textOf(`daemon ${deps.self} up, state in ${at.root}`));
         void events.daemon('daemon-started', textOf(codeVersion() ?? 'unknown'));
         return serveHosts(wired, stop);

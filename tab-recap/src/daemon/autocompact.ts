@@ -22,6 +22,7 @@ import { hasRecap } from '@stateforge-labs/session-ledger';
 import type { DeciderPort } from '@stateforge-labs/session-ledger';
 import type { CompactTuning } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
+import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
 import { refreshVia } from './refresh-status.ts';
 import type { LaneEvents } from '#src/recap/application/lane-events.ts';
 import { awaitingOf } from '#src/recap/domain/coordination.ts';
@@ -96,13 +97,13 @@ const signalsOf = (store: Store): Pick<SessionSignals, 'lastBreakAt'> => {
     return { lastBreakAt };
 };
 
-const readinessOf = (parts: AutocompactParts): RecapReadiness => {
-    const refresh = refreshVia(parts.recaps, parts.store.records);
+const readinessOf = (parts: AutocompactParts, store: Store): RecapReadiness => {
+    const refresh = refreshVia(parts.recaps, store.records);
     return {
         ensure: async (scope) => {
             const tab = must(parseTabId(scope));
             await parts.recaps.flush(tab, 'autocompact');
-            const recap = knownOr(parts.store.records.readRecap(tab), null);
+            const recap = knownOr(store.records.readRecap(tab), null);
             if (!(recap !== null && hasRecap(recap))) await refresh(tab, lanesOf(parts.informer.current, tab));
         },
     };
@@ -114,14 +115,14 @@ const inFlightOf = (flight: TranscriptInFlight, candidate: Candidate): Promise<O
 };
 
 export function wireAutocompact(parts: AutocompactParts): SafePointWatch {
-    const { store } = parts;
+    const store = scopedStore(parts.store);
     const flight = new TranscriptInFlight(parts.transcripts);
     const read = parts.config ?? loadSettings;
     const clock = parts.clock ?? SYSTEM_CLOCK;
     return new SafePointWatch({
         policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseSessionStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(clock.now() - process.uptime() * 1000),
         ledger: store.ledger, sessions: signalsOf(store), activity: activityOf(parts), decisions: store.decisions, request: (ask) => { store.requests.requestCompact({ tab: must(parseTabId(ask.scope)), pane: must(parsePaneId(ask.key)), note: ask.note === null ? null : textOf(ask.note), origin: 'auto' }); },
-        recaps: readinessOf(parts),
+        recaps: readinessOf(parts, store),
         now: () => clock.now(), log: (line) => { parts.log(line); },
     });
 }

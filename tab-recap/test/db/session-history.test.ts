@@ -5,7 +5,7 @@ import type { SharedLane, SharedOrigin } from '#src/ports/session-history.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { dumpOf, sameRows } from '#test/unify/store-dump.ts';
 import {
-    BASE_AT, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, crowdFixture, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, splitFixture, step, add,
+    BASE_AT, SESSION, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, crowdFixture, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, splitFixture, step, add,
 } from '#test/unify/shared-world.ts';
 
 const originsOf = (lanes: readonly SharedLane[]): readonly SharedOrigin[] => lanes.flatMap((lane) => lane.origins);
@@ -183,6 +183,18 @@ test('a bad row in another tab shares nothing and is read again next time', () =
         world.store.db.prepare("UPDATE fact SET section = 'now' WHERE tab_id = ? AND section = 'bogus'").run(PAIR_ORIGIN.tab);
         world.store.db.exec('PRAGMA ignore_check_constraints = OFF');
         assert.deepEqual(shared(), [PAIR_ORIGIN.tab]);
+    } finally {
+        world.done();
+    }
+});
+
+test('a session scope is never an origin', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        step(world.store, { tab: `ss:claude:${SESSION}`, at: BASE_AT - 1_000_000, lanes: [{ pane: SESSION, source: sourceOf('-home-u-shop'), cursor: 116_000_000 }], tasks: [{ key: 't1', name: 'Scope work', ops: [add('now', 'scope fact')] }] });
+        assert.deepEqual(tabsOf(world.store.sessionHistory.sharedFor(tabId(PAIR_VIEW.tab), [paneId(PAIR_VIEW.pane)])), [PAIR_ORIGIN.tab]);
+        assert.deepEqual(tabsOf(world.store.sessionHistory.sharedFor(tabId(PAIR_ORIGIN.tab), [paneId(PAIR_ORIGIN.pane)])), [PAIR_VIEW.tab]);
     } finally {
         world.done();
     }

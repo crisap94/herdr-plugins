@@ -28,6 +28,7 @@ export async function startHooks(context: SlotContext): Promise<Running> {
         observe: context.observe,
         recaps: context.recaps,
         engine: context.engine,
+        targets: { targetOf: (tab, lane) => context.store.scopes.targetOf(tab, lane) },
         turnEnds,
         preCompacts: context.preCompacts,
         claimIdle: context.claimIdle,

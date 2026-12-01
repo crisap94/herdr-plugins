@@ -61,17 +61,13 @@ class LiveHost<F extends Fleet> implements RecapHost {
         this.session = (pane): Promise<SessionId | null | Unknown> => this.side.session(this.running?.fleet ?? this.current, pane);
     }
 
-    fleet(): Fleet {
-        return this.running?.fleet ?? this.current;
-    }
+    fleet(): Fleet { return this.running?.fleet ?? this.current; }
 
     live(): RecapHostLive | null {
         return this.running === null ? null : { fleet: this.running.fleet, informer: this.running.informer };
     }
 
-    stopping(): Promise<void> {
-        return this.loop;
-    }
+    stopping(): Promise<void> { return this.loop; }
 
     async start(): Promise<void> {
         if (this.running !== null) {
@@ -97,6 +93,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
         }
         this.halted = 'present';
         await shutDownWithin(running.fleet, running.informer, this.log);
+        await this.loop;
     }
 
     async release(): Promise<void> {
@@ -107,6 +104,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
         this.running = null;
         this.halted = 'absent';
         await running.close();
+        await this.loop;
     }
 
     async stop(): Promise<void> {
@@ -186,6 +184,7 @@ export class Hosts {
     private readonly hosts: readonly RecapHost[];
     private readonly timers: Timers;
     private switching: Promise<void> | null = null;
+    private closing: Presence = 'absent';
 
     constructor(router: HostRouter, hosts: readonly RecapHost[], timers: Timers = SYSTEM_TIMERS) {
         this.router = router;
@@ -194,11 +193,10 @@ export class Hosts {
         router.attach(hosts);
     }
 
-    names(): readonly RecapHostName[] {
-        return this.hosts.map((host) => host.name);
-    }
+    names(): readonly RecapHostName[] { return this.hosts.map((host) => host.name); }
 
     async start(name?: RecapHostName): Promise<void> {
+        if (this.closing === 'present') { return; }
         const starting = this.hosts.filter((host) => name === undefined || host.name === name).map((host) => host.start());
         this.router.release();
         await Promise.all(starting);
@@ -209,15 +207,21 @@ export class Hosts {
     }
 
     async halt(): Promise<void> {
+        this.closing = 'present';
+        this.hosts.forEach((host) => { host.live()?.informer.stop(); });
+        await this.switching;
         await Promise.all(this.hosts.map((host) => host.halt()));
     }
 
     async release(): Promise<void> {
+        this.kill();
+        await this.switching;
         await Promise.all(this.hosts.map((host) => host.release()));
     }
 
     kill(): void {
-        this.hosts.forEach((host) => { host.live()?.informer.stop(); });
+        this.closing = 'present';
+        this.hosts.forEach((host) => { host.live()?.informer.drop(); });
     }
 
     states(): ReadonlyMap<RecapHostName, HostState> {
@@ -225,7 +229,7 @@ export class Hosts {
     }
 
     follow(wanted: readonly RecapHostName[]): void {
-        if (this.switching !== null) {
+        if (this.switching !== null || this.closing === 'present') {
             return;
         }
         const live = this.hosts.filter((host) => host.live() !== null).map((host) => host.name);

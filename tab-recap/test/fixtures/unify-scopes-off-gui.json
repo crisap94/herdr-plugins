@@ -1,0 +1,66 @@
+{
+ "version": 2,
+ "tab": "tb00000000000000000000000000000001",
+ "name": "tb00000000000000000000000000000001",
+ "status": "idle",
+ "at": 1795600980000,
+ "recapAt": 1795600920000,
+ "writing": "resting",
+ "error": null,
+ "lanes": [],
+ "tasks": [
+  {
+   "id": "t1",
+   "name": "",
+   "sections": {
+    "goal": "",
+    "now": [
+     "Wired the island harbor umber reader"
+    ],
+    "needs": [
+     "Wired the hollow garnet timber reader"
+    ],
+    "done": [],
+    "decisions": [],
+    "next": [],
+    "links": [],
+    "rules": []
+   },
+   "markdown": "## Goal\n—\n\n## Now\n- Wired the island harbor umber reader\n\n## Needs you\n- Wired the hollow garnet timber reader\n\n## Done\n—\n\n## Decisions\n—\n\n## Next\n—\n\n## Links\n—",
+   "facts": [],
+   "regions": {
+    "goal": [],
+    "now": [],
+    "needs": [],
+    "decisions": [],
+    "next": [],
+    "rules": [],
+    "links": []
+   },
+   "timeline": [],
+   "story": null,
+   "curating": "no",
+   "needsWaitedMs": []
+  }
+ ],
+ "locale": "en",
+ "zone": "UTC",
+ "compactHint": null,
+ "backend": "fake",
+ "versions": {
+  "plugin": null,
+  "daemon": null,
+  "stale": "no"
+ },
+ "warnings": [],
+ "claudeRecaps": [],
+ "groups": [
+  {
+   "task": "t1",
+   "lanes": []
+  }
+ ],
+ "breaks": [],
+ "session": null,
+ "cuts": []
+}

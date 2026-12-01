@@ -1,4 +1,5 @@
 import type { Store } from '#src/adapters/db/database.ts';
+import { scopedStore, taskResolver } from '#src/adapters/db/scoped-reads.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { modalTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { EditCache, EditTally } from '#src/recap/application/edit-tally.ts';
@@ -14,7 +15,8 @@ import { instant } from '@stateforge-labs/session-ledger';
 
 export function expandedScreen(store: Store | null): (view: ColumnView, width: number) => readonly Text[] {
     const edits = new EditCache(new EditTally(modalTranscriptRegistry()));
-    const model = store === null ? null : new ExpandedModel({ records: store.records, ledger: store.ledger, stories: store.stories, session: store.session, autocompact: store.decisions, boundaries: store.boundaries, requests: store.requests, edits: edits.of.bind(edits), shared: store.sessionHistory, messages: messagesOf(), share: (): SessionShare => loadSettings().sessionShare });
+    const scoped = store === null ? null : scopedStore(store);
+    const model = scoped === null ? null : new ExpandedModel({ records: scoped.records, ledger: scoped.ledger, stories: scoped.stories, session: scoped.session, autocompact: scoped.decisions, boundaries: scoped.boundaries, requests: scoped.requests, edits: edits.of.bind(edits), shared: scoped.sessionHistory, messages: messagesOf(), share: (): SessionShare => loadSettings().sessionShare, resolve: taskResolver(scoped) });
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return (view, width) => {
         const style = view.style ?? coloured;
