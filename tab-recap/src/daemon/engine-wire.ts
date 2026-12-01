@@ -27,6 +27,9 @@ import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { FlooredRegistry } from '#src/adapters/transcripts/floored.ts';
+import { scopedRecaps, scopedVisible } from '#src/engine/scoped-recaps.ts';
+import { DisplayedWriter } from '#src/adapters/job/scope-display.ts';
+import { scopeKindOf, type ScopeBook, type SessionScopes } from '#src/ports/session-scopes.ts';
 
 type EngineLog = Parameters<typeof pluginEngine>[0]['environment']['log'];
 type EngineRepos = Parameters<typeof pluginEngine>[0]['environment']['repos'];
@@ -59,17 +62,32 @@ export interface WiredEngine {
     readonly viewers: Viewers;
 }
 
-function ranRun(events: EventStream, board: () => Board, event: RecapWritten): void {
-    recapWritten(events, lanesOf(board(), event.scope), event.cause);
+function ranRun(events: EventStream, board: () => Board, book: ScopeBook, event: RecapWritten): void {
+    const lanes = scopeKindOf(event.scope) === 'view' ? lanesOf(board(), event.scope) : book.viewsOf(event.scope).flatMap((held) => lanesOf(board(), held.view).filter((lane) => lane.pane === held.pane));
+    recapWritten(events, lanes, event.cause);
+}
+
+function scopesOf(book: ScopeBook, log: EngineLog): SessionScopes {
+    const { sessionScopes, sessionShare } = loadSettings();
+    const on = sessionScopes === 'on' && sessionShare === 'on';
+    if (sessionScopes === 'on') {
+        log(on ? 'session scopes: on' : 'session scopes: off, because TAB_RECAP_SESSION_SHARE=off');
+    }
+    if (on) {
+        book.enable();
+    }
+    return on ? 'on' : 'off';
 }
 
 export function wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger, log }: EngineParts): WiredEngine {
     const viewers = viewersOf();
+    const scopes = scopesOf(store.scopes, log);
+    const summarizer = (): Writer => (scopes === 'on' ? new DisplayedWriter(backends.summarizer(), store.scopes) : backends.summarizer());
     const engine = pluginEngine({
         source: { transcripts: new FlooredRegistry(transcripts, store.floors, loadSettings, clock) },
         store: { records: checkedRecords(store.records), ledger: checkedLedger(store.ledger) },
         environment: { clock, log, repos, mint: mintFactId },
-        models: { summarizer: (): Writer => backends.summarizer(), enumerator: (): Enumerator | null => backends.enumerator() },
+        models: { summarizer, enumerator: (): Enumerator | null => backends.enumerator() },
         settings: {
             language: parseRecapLanguage,
             keepInput: parseKeepInput,
@@ -78,7 +96,7 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
             writerView: (): WriterView => loadSettings().writerView,
             debounce: (): Debounce => loadSettings().recapDebounce,
             pacing: (): Pacing => loadSettings().pacing,
-            visible: visibleOf(board, viewers),
+            visible: scopedVisible(visibleOf(board, viewers), store.scopes),
         },
         restore: {
             bytes: (): undefined => undefined,
@@ -88,10 +106,10 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
         afterRun: curation.afterRun,
         on: (event): void => {
             if (event.kind === 'recap-written') {
-                ranRun(events, board, { scope: must(parseTabId(event.scope)), turns: event.turns, boundary: event.boundary, ...(event.cause === undefined ? {} : { cause: must(parseText(event.cause)) }) });
+                ranRun(events, board, store.scopes, { scope: must(parseTabId(event.scope)), turns: event.turns, boundary: event.boundary, ...(event.cause === undefined ? {} : { cause: must(parseText(event.cause)) }) });
             }
             ledger(event);
         },
     });
-    return { engine, recaps: tabRecaps(engine), viewers };
+    return { engine, recaps: scopes === 'on' ? scopedRecaps(engine, store.scopes) : tabRecaps(engine), viewers };
 }

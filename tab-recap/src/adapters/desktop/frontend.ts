@@ -7,6 +7,7 @@ import { guiDirectory, loadSettings, messagesOf } from '#src/daemon/config.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Store } from '../db/database.ts';
+import { scopedStore } from '../db/scoped-reads.ts';
 import type { Frontend, FlushTab } from '#src/ports/frontend.ts';
 import { AllHidden } from './all-hidden.ts';
 import { DesktopReads } from './expanded.ts';
@@ -105,7 +106,8 @@ export interface DesktopServing {
 
 const everyTab: PublishGate = () => 'present';
 
-export function serveDesktopWith(parts: DesktopServeParts): DesktopServing {
+export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
+    const parts: DesktopServeParts = { ...given, store: scopedStore(given.store) };
     const now = (): Instant => parts.time.clock.now();
     const shared: Shared = { bus: new DesktopBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
     const publishing = publisherFor(parts, shared);

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { daemonTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
 import type { Store } from '#src/adapters/db/database.ts';
+import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import type { HarnessDirectory } from '#src/ports/harnesses.ts';
@@ -154,12 +155,13 @@ export function wire(wiring: Wiring): Shared {
     const shared: Pick<Box, 'autocompact'> = { autocompact: null };
     const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log });
     const worktrees = wireWorktrees(store, log);
+    const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
     const exchange = handoffExchangeOf({ store, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
     const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });
-    const laneTokens = new LaneTokenPublisher({ tokens: fleet, enabled, board, facts: (lane): LaneTokenFacts => factsOf(lane, { contexts, records: store.records, ledger: store.ledger }), capability: (): TokenValue => capabilityOf((setting) => config.switchOn(setting)), now, log, events });
+    const laneTokens = new LaneTokenPublisher({ tokens: fleet, enabled, board, facts: (lane): LaneTokenFacts => factsOf(lane, { contexts, records: scoped.records, ledger: scoped.ledger }), capability: (): TokenValue => capabilityOf((setting) => config.switchOn(setting)), now, log, events });
     const turns = laneTurns({ hub, compactions: store.compactions, board, now, statused: statusTaps.emit });
     const informerFor = hostInformerOf({
         shared: { recaps, transcripts, webs, contexts, events, sharing: (): Sharing => (enabled() === 'present' ? 'on' : 'off') },
@@ -169,13 +171,13 @@ export function wire(wiring: Wiring): Shared {
     const informer = router.board;
     const recent = new LaneRecent(transcripts, session);
     const claims = new LaneClaims();
-    const autocompact = (shared.autocompact = wireAutocompact({ store, transcripts, contexts, recent, recaps, informer, decider: () => backends.decider(), log, events, claims }));
+    const autocompact = (shared.autocompact = wireAutocompact({ store: scoped, transcripts, contexts, recent, recaps, informer, decider: () => backends.decider(), log, events, claims }));
     const compaction = wireCompaction({
-        fleet, records: store.records, boundaries: store.boundaries, ledger: store.ledger, compactions: store.compactions, settling: hub, webs, recaps, informer, log,
+        fleet, records: scoped.records, boundaries: store.boundaries, ledger: scoped.ledger, compactions: store.compactions, settling: hub, webs, recaps, informer, log,
         briefs: () => backends.brief(), recent, coverageDecider: () => backends.coverageDecider(), decisions: store.decisions, checkedBriefs: store.autocompactBriefs, answers, asks: store.asks, events, claims, preCompacts,
         typing: new PaneTypingLease({ tokens: fleet, panes: fleet, now, pause: sleep, log }),
     });
-    const handoffs = wireHandoffs({ store, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
+    const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
     return {
         router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),

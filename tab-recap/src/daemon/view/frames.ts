@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { parseCursor, parseHeight, parseLine, screen as fitScreen } from '@stateforge-labs/recap-view';
 import { expandedScreen } from '#src/column/expanded-modal.ts';
 import type { Store } from '#src/adapters/db/database.ts';
+import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
 import type { Settings } from '#src/daemon/config.ts';
 import type { Version } from '#src/daemon/slots.ts';
 import type { GlowCache } from '#src/daemon/view/glow-cache.ts';
@@ -55,7 +56,8 @@ export interface FrameSource {
 }
 
 export function frameSource(parts: FrameParts): FrameSource {
-    const modal = expandedScreen(parts.store);
+    const scoped = scopedStore(parts.store);
+    const modal = expandedScreen(scoped);
     return {
         lines(screen: Screen): Frame {
             const config = parts.config();
@@ -63,7 +65,7 @@ export function frameSource(parts: FrameParts): FrameSource {
             const style = screen.style;
             const stored = parts.store.views.readTab(screen.tab);
             const extensions = [storedNotes({ statuses: parts.store.worktrees, notes: parts.store.paneNotes, alerts: parts.store.paneAlerts, gitNote: worktreeSwitch })];
-            const own = knownOr(parts.store.records.readRecap(screen.tab), null);
+            const own = knownOr(scoped.records.readRecap(screen.tab), null);
             const recap = own === null || config.sessionShare === 'off' ? own : withShared(own, parts.store.sessionHistory.sharedFor(screen.tab, panesOf(own, stored)), messages, config.sessionShare);
             const view: ColumnView = {
                 tab: stored,

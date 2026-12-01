@@ -25,6 +25,7 @@ import type { Duration } from '@stateforge-labs/session-ledger';
 import type { Text } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
 import type { SessionShare } from '#src/ports/session-history.ts';
+import type { SessionScopes } from '#src/ports/session-scopes.ts';
 
 export type SettingReader = (key: EnvironmentName) => Text | undefined;
 export type Glow = 'auto' | 'on' | 'off';
@@ -86,6 +87,7 @@ export type SettingName =
     | 'TAB_RECAP_TELEMETRY_TAGS'
     | 'TAB_RECAP_CLAUDE_POLICY_ACK'
     | 'TAB_RECAP_SESSION_SHARE'
+    | 'TAB_RECAP_SESSION_SCOPES'
     | 'TAB_RECAP_AUTOCOMPACT'
     | 'TAB_RECAP_AUTOCOMPACT_AT'
     | 'TAB_RECAP_AUTOCOMPACT_BY'
@@ -158,6 +160,7 @@ export interface Settings {
     readonly telemetryTags: TelemetryTags;
     readonly claudePolicyAck: ClaudePolicyAck;
     readonly sessionShare: SessionShare;
+    readonly sessionScopes: SessionScopes;
 }
 
 export type SettingGet = (name: SettingName) => Text | undefined;

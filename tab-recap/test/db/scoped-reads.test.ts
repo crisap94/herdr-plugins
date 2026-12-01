@@ -1,0 +1,116 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { duration, instant, textOf } from '@stateforge-labs/session-ledger';
+import { scopedStore, taskResolver } from '#src/adapters/db/scoped-reads.ts';
+import type { Store } from '#src/adapters/db/database.ts';
+import { refreshWithin } from '#src/daemon/refresh-status.ts';
+import { knownOr } from '#src/ports/guarded-reads.ts';
+import { ExpandedModel } from '#src/recap/application/expanded-view.ts';
+import { resolveSource } from '#src/recap/application/handoff-source.ts';
+import { requestRewrites } from '#src/recap/application/setup-changes.ts';
+import type { ScopeId } from '#src/recap/domain/ids.ts';
+import { agentKind, paneId, tabId } from '#test/support/ids.ts';
+import { SCOPE_X, SCOPE_Y, SESSION_X, SESSION_Y, TERMINAL_LANE, askOf, scopeWorld, scopesOn, type ScopeWorld } from '#test/unify/scope-world.ts';
+
+const VIEW = tabId(TERMINAL_LANE.tab);
+const PANE = paneId(TERMINAL_LANE.pane);
+
+async function oneTurn(world: ScopeWorld, prefix: string): Promise<void> {
+    const lane = world.lane(TERMINAL_LANE);
+    world.say(SESSION_X, askOf(prefix, 2));
+    await world.turn(TERMINAL_LANE, [lane]);
+}
+
+function modelOver(store: Store, asked: ScopeId[]): ExpandedModel {
+    const scoped = scopedStore(store);
+    return new ExpandedModel({
+        records: scoped.records, ledger: scoped.ledger, stories: scoped.stories, session: scoped.session, boundaries: scoped.boundaries,
+        requests: { requestCurate: (tab): void => { asked.push(tab); } }, edits: () => [], resolve: taskResolver(scoped),
+    });
+}
+
+test('a failed scope run is the view\'s refresh error', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-refresh' }));
+    try {
+        await oneTurn(world, 'good');
+        world.failNext();
+        world.failNext();
+        await oneTurn(world, 'bad');
+        assert.equal(knownOr(world.store.records.readRecap(VIEW), null), null, 'the view holds no row of its own');
+        assert.equal(await refreshWithin(Promise.resolve(), scopedStore(world.store).records, VIEW, duration(1_000)), 'failed');
+    } finally {
+        world.done();
+    }
+});
+
+test('a scope task\'s story reaches the expanded view', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-story' }));
+    try {
+        await oneTurn(world, 'story');
+        world.store.stories.keep({ task: { scope: tabId(SCOPE_X), key: textOf('t1') }, at: instant(world.clock.at + 1), language: textOf('en') }, { story: textOf('The reader got wired.'), merges: [] });
+        const read = modelOver(world.store, []).read(VIEW, null, instant(world.clock.at + 2));
+        assert.equal(read.tasks[0]?.story?.text, 'The reader got wired.');
+        assert.ok((read.tasks.at(0)?.facts.length ?? 0) > 0);
+    } finally {
+        world.done();
+    }
+});
+
+test('a view with only scope rows is offered a rewrite', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-rewrite' }));
+    try {
+        await oneTurn(world, 'rewrite');
+        world.store.views.writeTab({ tab: VIEW, column: null, lanes: [{ pane: PANE, agent: agentKind('claude'), status: textOf('idle'), title: null, cwd: null }], at: instant(world.clock.at) });
+        assert.deepEqual(requestRewrites(null, world.store), [], 'the raw rows hold nothing to rewrite');
+        assert.deepEqual(requestRewrites(null, scopedStore(world.store)), [VIEW]);
+    } finally {
+        world.done();
+    }
+});
+
+test('the desktop printer resolves the pane in the composed recap', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-printer' }));
+    try {
+        await oneTurn(world, 'printer');
+        const recap = knownOr(scopedStore(world.store).records.readRecap(VIEW), null);
+        const cursor = recap?.sessions.find((candidate) => candidate.key === TERMINAL_LANE.pane) ?? null;
+        assert.ok(cursor !== null, 'the cursor lookup finds the pane');
+        assert.ok(cursor.transcript.endsWith(`${SESSION_X}.jsonl`));
+        assert.ok(cursor.cursor > 0);
+    } finally {
+        world.done();
+    }
+});
+
+test('handoff reads the scope\'s open facts for a session lane', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-handoff' }));
+    try {
+        await oneTurn(world, 'handoff');
+        const scoped = scopedStore(world.store);
+        const found = resolveSource('live', { tab: VIEW, pane: PANE }, { lanes: [{ tab: VIEW, pane: PANE }], records: scoped.records, ledger: scoped.ledger, now: instant(world.clock.at) });
+        const open = knownOr(world.store.ledger.openOf({ scope: tabId(SCOPE_X), key: textOf('t1') }), []).map((fact) => fact.id).toSorted();
+        assert.equal(open.length, 2);
+        assert.ok(found.kind === 'found');
+        assert.deepEqual(found.facts.map((fact) => fact.id).toSorted(), open, 'the scope\'s open facts');
+    } finally {
+        world.done();
+    }
+});
+
+test('a curate request for a scope task names the scope', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-curate' }));
+    try {
+        const first = world.lane(TERMINAL_LANE);
+        const second = world.lane({ ...TERMINAL_LANE, pane: 'w1:p2' }, SESSION_Y);
+        world.say(SESSION_X, askOf('curate x', 1));
+        world.say(SESSION_Y, askOf('curate y', 1));
+        await world.turn(TERMINAL_LANE, [first, second]);
+        const asked: ScopeId[] = [];
+        const read = modelOver(world.store, asked).read(VIEW, null, instant(world.clock.at + 1));
+        assert.equal(read.tasks.length, 2);
+        assert.deepEqual(asked.toSorted(), [SCOPE_X, SCOPE_Y].toSorted());
+    } finally {
+        world.done();
+    }
+});
+

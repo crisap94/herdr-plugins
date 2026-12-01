@@ -11,6 +11,7 @@ import type { HostedId, RecapHostName, TabOwners } from '#src/ports/recap-host.t
 import type { LiveLanes, LiveLanesRead, TabViewRecord, TabViewStore } from '#src/ports/tab-views.ts';
 import { parseTabId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
+import { publishedViews } from '#src/engine/scope-book.ts';
 
 export type OwnerFor = (tab: ScopeId) => RecapHostName;
 
@@ -164,7 +165,8 @@ export interface SharedParts {
 }
 
 export function sharedStore(parts: SharedParts): Store {
-    const publish = (tab: ScopeId): void => { parts.gate.publish(tab); };
+    const publish = (tab: ScopeId): void => { publishedViews(parts.owned.scopes, tab).forEach((view) => { parts.gate.publish(view); }); };
+    parts.owned.scopes.onAttach((view) => { parts.gate.publish(view); });
     return {
         ...parts.owned,
         records: new PublishingRecords(parts.owned.records, publish),

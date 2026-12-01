@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { FULL_WRITER_VIEW, brand, causeOf, exitCodeOf, instant, textOf, unknown } from '@stateforge-labs/session-ledger';
-import type { Engine, Instant, LegacyKeepInput as KeepInput, LegacyWriter as Writer, Pacing, RecapRequest, Shown, Text, Written } from '@stateforge-labs/session-ledger';
+import { FULL_WRITER_VIEW, brand, causeOf, cursorOf, exitCodeOf, grewOf, instant, sourcePathOf, textOf, unknown } from '@stateforge-labs/session-ledger';
+import type { ChunkResult, Engine, Instant, LegacySessionReader as SessionReader, Located, Position, PromptResult, LegacyKeepInput as KeepInput, LegacyWriter as Writer, Pacing, RecapRequest, Shown, Text, Written } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import { mintFactId } from '#src/adapters/db/ledger-rows.ts';
 import { promptText } from '#src/adapters/job/prompts/recap-prompt.ts';
@@ -9,6 +9,8 @@ import { ClaudeTranscripts } from '#src/adapters/transcripts/claude/transcripts.
 import { FlooredRegistry } from '#src/adapters/transcripts/floored.ts';
 import { pluginEngine } from '#src/engine/engine-adapter.ts';
 import { tabRecaps, type TabRecaps } from '#src/engine/tab-recaps.ts';
+import { scopedRecaps } from '#src/engine/scoped-recaps.ts';
+import { DisplayedWriter } from '#src/adapters/job/scope-display.ts';
 import { checkedLedger, checkedRecords } from '#src/ports/guarded-reads.ts';
 import type { SessionShare } from '#src/ports/session-history.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
@@ -17,7 +19,7 @@ import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { scratchDir } from '#test/db/support.ts';
 import { transcriptOf, type Turn } from '#test/e2e/support/replay-world.ts';
 import { registryWith } from '#test/fakes/transcript-registry.ts';
-import { tabId } from '#test/support/ids.ts';
+import { agentKind, tabId } from '#test/support/ids.ts';
 import { seenLane } from '#test/support/seen.ts';
 import { NO_REPOS } from '#test/support.ts';
 import { DESKTOP_LANE, TERMINAL_LANE, storeAt, type Lane } from './prompt-world.ts';
@@ -48,9 +50,12 @@ export interface ScopeWorld {
     readonly engine: Engine;
     readonly recaps: TabRecaps;
     readonly calls: ScopeCall[];
+    readonly asked: string[];
+    readonly logs: string[];
     readonly clock: { at: number };
     lane(view: Lane, session?: string | null, status?: string, agent?: string): FollowedSession;
     say(session: string, turns: readonly Turn[]): void;
+    codexSays(text: string): void;
     turn(view: Lane, lanes: readonly FollowedSession[]): Promise<void>;
     failNext(): void;
     done(): void;
@@ -64,7 +69,7 @@ const sectionAt = (n: number): string => ['needs', 'now', 'next', 'decisions'][n
 
 const WORDS = 'amber basil cedar delta ember fable garnet harbor indigo juniper kestrel lantern meadow nectar orchid pepper quartz raven saffron timber umber velvet willow xenon yarrow zephyr anchor beacon canyon dune estuary fjord glacier hollow island jetty knoll lagoon mesa notch'.split(' ');
 
-const hashOf = (text: string): number => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 104_729, 7);
+const hashOf = (text: string): number => Array.from({ length: text.length }, (_, at) => text.charCodeAt(at)).reduce((sum, code) => (sum * 31 + code) % 104_729, 7);
 
 const wordsOf = (said: string): string => {
     const at = hashOf(said);
@@ -72,8 +77,23 @@ const wordsOf = (said: string): string => {
 };
 
 export function answerOf(prompt: string): string {
-    const ops = userTexts(prompt).map((said, n) => ({ op: 'add', section: sectionAt(n), text: `Wired the ${wordsOf(said)} reader`, anchor: said, ...(sectionAt(n) === 'decisions' ? { why: 'it keeps one ledger' } : {}) }));
+    const ops = userTexts(prompt).map((said, n) => Object.assign({ op: 'add', section: sectionAt(n), text: `Wired the ${wordsOf(said)} reader`, anchor: said }, sectionAt(n) === 'decisions' ? { why: 'it keeps one ledger' } : {}));
     return JSON.stringify({ ops });
+}
+
+function codexOf(pending: string[]): SessionReader {
+    let at = 0;
+    return {
+        agent: agentKind('codex'),
+        inFlight: { kind: 'unsupported', why: 'unregistered-reader' },
+        locate: (): Promise<Located> => Promise.resolve({ kind: 'located', source: sourcePathOf('/home/u/.codex/sessions/rollout-scope.jsonl') }),
+        latestPrompt: (): Promise<PromptResult> => Promise.resolve({ kind: 'prompt', text: null }),
+        read: (_source: string, was: Position): Promise<ChunkResult> => {
+            const entries = pending.splice(0).map((text) => ({ role: 'user' as const, text: textOf(text) }));
+            at += entries.length;
+            return Promise.resolve({ kind: 'chunk', entries, title: null, lastPrompt: null, harnessRecap: null, notes: [], position: { cursor: cursorOf(Math.max(was.cursor, at)), tail: null }, grew: grewOf(entries.length > 0) });
+        },
+    };
 }
 
 function recordingWriter(calls: ScopeCall[], failing: { next: boolean }): Writer {
@@ -99,18 +119,22 @@ export function scopeWorld(parts: ScopeParts = {}): ScopeWorld {
     const clock = { at: SCOPE_START };
     const calls: ScopeCall[] = [];
     const failing = { next: false };
+    const codexPending: string[] = [];
     const projects = join(dir, 'projects');
     const sourceOf = (session: string): string => join(projects, '-scope', `${session}.jsonl`);
     const time = { now: (): Instant => instant(clock.at) };
     const settings = { sessionShare: 'on' as SessionShare };
     const inner = recordingWriter(calls, failing);
-    const writer = parts.writer === undefined ? inner : parts.writer(inner, store);
+    const wrapped = parts.writer === undefined ? inner : parts.writer(inner, store);
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const writer: Writer = { backend: wrapped.backend, contract: wrapped.contract, write: (request) => { asked.push(String(request.input.scope.id)); return wrapped.write(request); } };
     const visible = parts.visible?.(store);
     const engine = pluginEngine({
-        source: { transcripts: new FlooredRegistry(registryWith({ claude: new ClaudeTranscripts(fsPathOf(projects)) }), store.floors, () => settings, time) },
+        source: { transcripts: new FlooredRegistry(registryWith({ claude: new ClaudeTranscripts(fsPathOf(projects)), codex: codexOf(codexPending) }), store.floors, () => settings, time) },
         store: { records: checkedRecords(store.records), ledger: checkedLedger(store.ledger) },
         models: { summarizer: (): Writer => writer, enumerator: () => null },
-        environment: { clock: time, repos: NO_REPOS, mint: mintFactId, log: (): void => undefined },
+        environment: { clock: time, repos: NO_REPOS, mint: mintFactId, log: (line): void => { logs.push(line); } },
         settings: {
             language: (): Text => brand<string, 'Text'>('en'), writerView: () => FULL_WRITER_VIEW, keepInput: (): KeepInput => brand<boolean, 'KeepInput'>(true),
             ...(parts.pacing === undefined ? {} : { pacing: (): Pacing => parts.pacing ?? { kind: 'turn' } }),
@@ -124,7 +148,7 @@ export function scopeWorld(parts: ScopeParts = {}): ScopeWorld {
         appendFileSync(file, transcriptOf(turns));
     };
     return {
-        dir, path, store, engine, recaps, calls, clock,
+        dir, path, store, engine, recaps, calls, asked, logs, clock,
         lane: (view, session = SESSION_X, status = 'idle', agent = 'claude') => {
             if (session !== null) {
                 mkdirSync(dirname(sourceOf(session)), { recursive: true });
@@ -133,6 +157,7 @@ export function scopeWorld(parts: ScopeParts = {}): ScopeWorld {
             return laneFrom(seenLane({ paneId: view.pane, tabId: view.tab, workspaceId: view.workspace, agent, session: session ?? '', status }));
         },
         say,
+        codexSays: (text) => { codexPending.push(text); },
         turn: async (view, lanes) => {
             clock.at += 60_000;
             recaps.turnEnded(tabId(view.tab), lanes, 'turn-ended');
@@ -156,4 +181,20 @@ export async function turnScript(world: ScopeWorld): Promise<void> {
         world.say(SESSION_X, askOf(`turn ${n}`, 2));
         await world.turn(n % 2 === 1 ? TERMINAL_LANE : DESKTOP_LANE, [n % 2 === 1 ? terminal : desktop]);
     }
+}
+
+export const SCOPE_X = `ss:claude:${SESSION_X}`;
+export const SCOPE_Y = `ss:claude:${SESSION_Y}`;
+
+export function scopesOn(extra: ScopeParts = {}): ScopeParts {
+    return {
+        ...extra,
+        recaps: (engine, store) => { store.scopes.enable(); return scopedRecaps(engine, store.scopes); },
+        writer: (inner, store) => new DisplayedWriter(inner, store.scopes),
+    };
+}
+
+export function scopeRuns(world: ScopeWorld, scope: string): number {
+    const row = world.store.db.prepare("SELECT count(*) AS n FROM run JOIN chapter ON chapter.id = run.chapter_id WHERE chapter.tab_id = ? AND run.backend = 'fake'").get(scope);
+    return row === null ? 0 : Number(row['n']);
 }

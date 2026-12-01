@@ -17,7 +17,7 @@ import { parseCurating, parseInstant, parseProse, parseTaskName } from '@statefo
 import { viewBreakOf, webOf } from '#src/view-model/column.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
-import type { Recap } from '@stateforge-labs/session-ledger';
+import type { Recap, TaskId } from '@stateforge-labs/session-ledger';
 import type { Messages } from '#src/i18n/index.ts';
 import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts';
 import { panesOf, sharedPicks, withPicks, type SharedPick } from './shared-view.ts';
@@ -43,6 +43,7 @@ export interface ExpandedDeps {
     readonly shared?: SessionHistory;
     readonly messages?: Messages;
     readonly share?: () => SessionShare;
+    readonly resolve?: (task: TaskId) => TaskId;
 }
 
 export type ExpandedData = Pick<ExpandedView, 'tasks' | 'session' | 'webs' | 'breaks'>;
@@ -62,6 +63,7 @@ interface Composed {
 interface FoundTask {
     readonly task: ExpandedTask;
     readonly asks: CurateAsk;
+    readonly scope: ScopeId;
 }
 
 type SessionReads = Pick<SessionReadings, 'firstSeen' | 'runs' | 'compactions' | 'autocompact'>;
@@ -86,23 +88,28 @@ export class ExpandedModel {
         this.deps = deps;
     }
 
+    private realOf(tab: ScopeId, id: Text): TaskId {
+        return this.deps.resolve?.({ scope: tab, key: id }) ?? { scope: tab, key: id };
+    }
+
     private taskOf(tab: ScopeId, task: TaskRef, now: Instant): FoundTask {
-        const facts = knownOr(this.deps.ledger.allOf({ scope: tab, key: task.id }), []);
-        const story = this.deps.stories.read(tab, task.id);
+        const real = this.realOf(tab, task.id);
+        const facts = knownOr(this.deps.ledger.allOf(real), []);
+        const story = this.deps.stories.read(real.scope, real.key);
         const change = newestChange(facts);
         const stale = change !== null && (story === null || story.at < change);
-        const key = textOf(`${tab}\u0000${task.id}`);
+        const key = textOf(`${real.scope}\u0000${real.key}`);
         const before = this.asked.get(key);
         const asks: CurateAsk = stale && before?.change !== change ? 'asks' : 'holds';
         if (change !== null && asks === 'asks') {
             this.asked.set(key, { change, at: now });
         }
         const waiting = this.asked.get(key);
-        return { task: { name: parseTaskName(task.name), facts, story: toldOf(story), curating: parseCurating(stale && waiting !== undefined && now - waiting.at < CURATING_MS) }, asks };
+        return { task: { name: parseTaskName(task.name), facts, story: toldOf(story), curating: parseCurating(stale && waiting !== undefined && now - waiting.at < CURATING_MS) }, asks, scope: real.scope };
     }
 
-    private sharedTaskOf(pick: SharedPick, task: TaskRef): FoundTask {
-        return { task: { name: parseTaskName(task.name), facts: pick.task.facts, story: toldOf(pick.task.story), curating: parseCurating(false) }, asks: 'holds' };
+    private sharedTaskOf(tab: ScopeId, pick: SharedPick, task: TaskRef): FoundTask {
+        return { task: { name: parseTaskName(task.name), facts: pick.task.facts, story: toldOf(pick.task.story), curating: parseCurating(false) }, asks: 'holds', scope: tab };
     }
 
     private composed(tab: ScopeId, view: TabViewRecord | null, own: Recap | null): Composed {
@@ -132,19 +139,18 @@ export class ExpandedModel {
         const { recap, picks } = this.composed(tab, view, knownOr(this.deps.records.readRecap(tab), null));
         const found = (recap?.tasks ?? []).map((task) => {
             const pick = picks.get(task.id);
-            return pick === undefined ? this.taskOf(tab, task, now) : this.sharedTaskOf(pick, task);
+            return pick === undefined ? this.taskOf(tab, task, now) : this.sharedTaskOf(tab, pick, task);
         });
-        if (found.some((one) => one.asks === 'asks')) {
-            this.deps.requests.requestCurate(tab);
-        }
+        new Set(found.filter((one) => one.asks === 'asks').map((one) => one.scope)).forEach((scope) => { this.deps.requests.requestCurate(scope); });
+        const real = recap?.tasks[0] === undefined ? tab : this.realOf(tab, recap.tasks[0].id).scope;
         const lanes = view?.lanes ?? [];
         const session = sessionFactsFrom({
-            ...this.sessionReads(tab), now,
+            ...this.sessionReads(real), now,
             lanes: lanes.map((lane) => ({ agent: textOf(lane.agent), label: clipped(lane.title), context: lane.context ?? null })),
             webs: lanes.map((lane) => (lane.web === undefined || lane.web === null ? null : { base: lane.web.base, branch: lane.web.branch })),
             edits: this.deps.edits(recap?.sessions ?? [], now).map((edit) => ({ path: edit.path, count: edit.count })),
-            chapters: this.deps.boundaries.chapterCount(tab),
+            chapters: this.deps.boundaries.chapterCount(real),
         });
-        return { tasks: found.map((one) => one.task), session, webs: lanes.map((lane) => (lane.web === undefined || lane.web === null ? lane.web : webOf(lane.web))), breaks: this.deps.boundaries.breaksOf(tab).map(viewBreakOf) };
+        return { tasks: found.map((one) => one.task), session, webs: lanes.map((lane) => (lane.web === undefined || lane.web === null ? lane.web : webOf(lane.web))), breaks: this.deps.boundaries.breaksOf(real).map(viewBreakOf) };
     }
 }

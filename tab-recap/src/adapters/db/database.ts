@@ -56,6 +56,8 @@ import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import { SessionHistoryRepository } from './session-history.ts';
 import { TranscriptFloors } from './transcript-floors.ts';
 import type { SessionShare } from '#src/ports/session-history.ts';
+import type { ScopeBook } from '#src/ports/session-scopes.ts';
+import { MemoryScopeBook } from '#src/engine/scope-book.ts';
 
 export interface Store {
     readonly kind: 'ready';
@@ -84,6 +86,7 @@ export interface Store {
     readonly tabHosts: TabOwners;
     readonly sessionHistory: SessionHistory;
     readonly floors: TranscriptFloors;
+    readonly scopes: ScopeBook;
     checkpoint(): void;
     close(): void;
 }
@@ -109,7 +112,7 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         closedLanes: new ClosedLanesRepository(db, options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS),
         closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
         worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
-        sessionHistory: new SessionHistoryRepository(db, tabHosts, options.now ?? ((): Instant => SYSTEM_CLOCK.now())), floors,
+        sessionHistory: new SessionHistoryRepository(db, tabHosts, options.now ?? ((): Instant => SYSTEM_CLOCK.now())), floors, scopes: new MemoryScopeBook(),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

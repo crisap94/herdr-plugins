@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { and, asc, desc, eq, exists, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gte, inArray, isNotNull, ne, notLike, sql } from 'drizzle-orm';
 import { sessionIdOfTranscriptPath } from '@stateforge-labs/harness-adapters';
 import { countOf, instant, textOf, type Count, type Fact, type Instant, type Section, type Text } from '@stateforge-labs/session-ledger';
 import { isUnknownRead } from '#src/ports/guarded-reads.ts';
@@ -114,7 +114,7 @@ export class SessionHistoryRepository implements SessionHistory {
 
     private readersOf(view: ScopeId, followed: Followed): readonly Reader[] {
         const rows = this.orm.select({ id: transcripts.id, tab: transcripts.tabId, source: transcripts.source, cursor: transcripts.cursor }).from(transcripts)
-            .where(and(eq(transcripts.agent, followed.agent), ne(transcripts.tabId, view), ne(transcripts.source, ''), sql`instr(${transcripts.source}, ${followed.session}) > 0`))
+            .where(and(eq(transcripts.agent, followed.agent), ne(transcripts.tabId, view), notLike(transcripts.tabId, 'ss:%'), ne(transcripts.source, ''), sql`instr(${transcripts.source}, ${followed.session}) > 0`))
             .orderBy(asc(transcripts.tabId), asc(transcripts.id)).all()
             .filter((row) => sessionIdOfTranscriptPath(followed.agent, row.source) === followed.session);
         const byTab = new Map<ScopeId, Reader>();

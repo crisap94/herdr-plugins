@@ -15,13 +15,14 @@ import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { NO, YES, type Flag, type GuiLocale } from '#src/recap/domain/gui-tab-parts.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
-import { parseText } from '@stateforge-labs/session-ledger';
+import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import type { WorktreeStatus } from '#src/recap/domain/worktree.ts';
 import { codeVersion } from '../os/plugin-version.ts';
 import { modalTranscriptRegistry } from '../transcripts/registry.ts';
 import { EXPANDED_EVERY_MS, OPEN_MARKER_FRESH_MS, OPEN_MARKER_PREFIX, SETTLE_MS, TRAILING_SLACK_MS } from './constants.ts';
 import type { Store } from '../db/database.ts';
+import { scopedStore, taskResolver } from '../db/scoped-reads.ts';
 import type { OpenLeases } from './lease.ts';
 
 export type DesktopMode = 'daemon' | 'read-only';
@@ -40,6 +41,7 @@ interface Held {
     readonly data: ExpandedData;
     readonly at: Instant;
     readonly watched: Flag;
+    readonly scopes: Text;
 }
 
 interface Settled {
@@ -64,8 +66,9 @@ export class DesktopReads {
     constructor(deps: DesktopReadsDeps) {
         this.deps = deps;
         const edits = new EditCache(new EditTally(modalTranscriptRegistry()));
+        const store = scopedStore(deps.store);
         const base: Omit<ExpandedDeps, 'requests'> = {
-            records: deps.store.records, ledger: deps.store.ledger, stories: deps.store.stories, session: deps.store.session, autocompact: deps.store.decisions, boundaries: deps.store.boundaries,
+            records: store.records, ledger: store.ledger, stories: store.stories, session: store.session, autocompact: store.decisions, boundaries: store.boundaries, resolve: taskResolver(store),
             edits: deps.mode === 'daemon' ? edits.of.bind(edits) : nobody,
             shared: deps.store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare,
         };
@@ -118,13 +121,14 @@ export class DesktopReads {
     private expandedFor(tab: ScopeId, view: TabViewRecord | null, now: Instant): ExpandedData {
         const watched = this.watched(tab, now);
         const held = this.held.get(tab);
-        if (held !== undefined && held.watched === watched && now - held.at < EXPANDED_EVERY_MS) {
+        const scopes = textOf(this.deps.store.scopes.scopesOf(tab).map((one) => one.scope).join(' '));
+        if (held !== undefined && held.watched === watched && held.scopes === scopes && now - held.at < EXPANDED_EVERY_MS) {
             this.later(tab, must(parseCount(held.at + EXPANDED_EVERY_MS - now + TRAILING_SLACK_MS)));
             return held.data;
         }
         const read = (watched === YES ? this.watching : this.quiet).read(tab, view, now);
         const data: ExpandedData = watched === YES ? read : { ...read, tasks: read.tasks.map((task) => Object.assign({}, task, { curating: false })) };
-        this.held.set(tab, { data, at: now, watched });
+        this.held.set(tab, { data, at: now, watched, scopes });
         return data;
     }
 

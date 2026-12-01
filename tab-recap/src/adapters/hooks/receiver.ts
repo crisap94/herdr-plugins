@@ -16,6 +16,7 @@ import { turnSignalOf } from '#src/wire/hooks/turn-signal.ts';
 import type { PreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
 import type { TurnEnds } from '#src/adapters/hooks/turn-ends.ts';
 import type { Rebind, RebindMode } from '#src/adapters/hooks/rebind.ts';
+import type { ScopeBook, ScopeTarget } from '#src/ports/session-scopes.ts';
 
 export interface Followed {
     readonly tab: ScopeId;
@@ -31,6 +32,7 @@ export interface ReceiverDeps {
     observe(observation: Observation): void;
     recaps: Pick<TabRecaps, 'turnEnded'>;
     engine: Pick<Engine, 'sessionStarted' | 'compacted'>;
+    targets?: Pick<ScopeBook, 'targetOf'>;
     turnEnds: TurnEnds;
     preCompacts: PreCompacts;
     claimIdle(lane: FollowedSession): IdleClaim;
@@ -95,6 +97,8 @@ const preCompactAnswer = (deps: ReceiverDeps, call: PreCompactCall): PreCompactA
     return deps.claimIdle(followed.lane) === 'claimed' ? { kind: 'hold', reason: PRE_COMPACT_HOLD_REASON } : PRE_COMPACT_NOTHING;
 };
 
+const targetOf = (deps: ReceiverDeps, followed: Followed): ScopeTarget => deps.targets?.targetOf(followed.tab, followed.lane) ?? { scope: followed.tab, key: followed.pane };
+
 export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactReceiver {
     const route = (call: HookCall): HookAnswer => {
         if (call.session === null || call.kind === 'other') {
@@ -109,8 +113,9 @@ export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactRec
             rebound(deps, call, session.value);
             return NOTHING;
         }
-        const scope = scopeOf(followed.tab);
-        const key = keyOf(followed.pane);
+        const target = targetOf(deps, followed);
+        const scope = scopeOf(target.scope);
+        const key = keyOf(target.key);
         if (scope === null || key === null) {
             return NOTHING;
         }
