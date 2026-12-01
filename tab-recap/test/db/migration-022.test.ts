@@ -19,7 +19,7 @@ test('migrating keeps every row and adds an empty merged_store', () => {
         assert.equal(before.version, 21);
         assert.equal(Object.keys(before.tables).length, 31);
         assert.ok(Object.values(before.tables).filter((rows) => rows.length > 0).length >= 15, 'the v21 fixture fills most tables');
-        storeAt(file).close();
+        storeAt(file, MIGRATIONS.slice(0, 22)).close();
         const after = dumpOf(file);
         assert.equal(after.version, 22);
         assert.deepEqual(sameRows(before, after, Object.keys(before.tables)), []);

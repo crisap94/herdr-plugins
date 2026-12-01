@@ -8,7 +8,7 @@ import * as projectionModule from '#src/adapters/db/drizzle/index.ts';
 import type { Shape } from './drizzle-shape.ts';
 import { driftBetween, shapeOfDatabase, shapeOfProjection } from './drizzle-shape.ts';
 
-const EXPECTED_TABLES = 32;
+const EXPECTED_TABLES = 37;
 const EXPECTED_VIEWS = 16;
 
 function freshDatabase(): Database {
@@ -32,7 +32,7 @@ const firstTable = (shape: Shape): string => {
 };
 
 describe('the migrated database shape', () => {
-    test('has the 32 tables and 16 views the migrations create', () => {
+    test('has the 37 tables and 16 views the migrations create', () => {
         const shape = shapeOfDatabase(freshDatabase());
         assert.equal(Object.keys(shape.tables).length, EXPECTED_TABLES);
         assert.equal(Object.keys(shape.views).length, EXPECTED_VIEWS);
