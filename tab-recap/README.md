@@ -24,6 +24,8 @@ what is happening now and what needs you, kept as a ledger of facts so a long se
 - **A bar on a narrow tab.** A tab narrower than `TAB_RECAP_MIN_TAB_COLS` columns gets a one-row bar along the bottom.
 - **A ledger of facts.** The recap lists the facts of each task, with their time and, for a decision, its reason.
 - **Your agent writes it.** `claude`, `codex` or `opencode` writes the recap, or your own command does.
+- **One daemon for both herdr programs.** The same daemon serves the herdr TUI and herdr-app from one store. A session shown in both is
+  summarised once, and each tab shows the other's open tasks under its own, read-only.
 - **Clickable references.** Merge requests, pull requests, issues, commits, branches and files open on Ctrl-click.
 
 ## Contents
@@ -60,8 +62,8 @@ The install runs `bun install --frozen-lockfile --production` (the `[[build]]` s
 Bun is the only runtime. The recap engine lives in the `session-ledger` package of the same repository
 (`packages/session-ledger`), and the install links it from there: nothing extra is downloaded.
 
-To turn the plugin off, run `herdr plugin action invoke tab-recap.stop`. It closes every column and stays off until
-you start it again. To remove the plugin, run `herdr plugin uninstall tab-recap`.
+To turn the herdr TUI side off, run `herdr plugin action invoke tab-recap.stop`. It closes every column and stays off until
+you start it again; herdr-app keeps its recaps, and the daemon exits only when `tab-recap-desktop stop` has been run too. To remove the plugin, run `herdr plugin uninstall tab-recap`.
 
 ## First use
 
@@ -81,10 +83,13 @@ version     <plugin version>
 bun         <path to bun> <bun version>
 keys        <key> → tab-recap.<action>, …
 daemon      pid <pid> v<daemon version>
+terminal    connected | blind | off
+desktop     connected | blind | off | blocked
 backend     <agent>/<model>
 extensions  stored-notes
 state       <state folder>
 config      <config.env path>
+rollback    <newest rollback point> — tab-recap rollback | none
 ```
 
 The state folder is `~/.local/state/herdr/plugins/tab-recap/` by default. The daemon log is `daemon.log` in it.
@@ -96,7 +101,7 @@ Every command is a herdr plugin action, run with `herdr plugin action invoke tab
 
 | action | what it does |
 | --- | --- |
-| `start`, `stop`, `toggle` | turn the daemon on or off; off closes every column and stays off |
+| `start`, `stop`, `toggle` | turn the herdr TUI side on or off; off closes every column and stays off, and herdr-app keeps its recaps |
 | `show` | the current tab's expanded view, as a modal |
 | `refresh` | recap the current tab now |
 | `column` | hide this tab's column, or show it again |
