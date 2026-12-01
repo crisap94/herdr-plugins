@@ -141,7 +141,7 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
         cancels.forEach((cancel) => { cancel(); });
         hosts.kill();
         wired.worktrees.registry.stop();
-        void failureLog(log, textOf('killed'), boundedBy(hosts.release(), duration(EVENT_STOP_MS)).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then((): void => undefined)).finally(() => { store.close(); });
+        void failureLog(log, textOf('killed'), boundedBy(hosts.release(), duration(EVENT_STOP_MS)).then((): void => undefined)).finally(() => { store.close(); });
     };
     cancels.push(deps.signals.onStop(stop), deps.signals.onKill(kill));
     if (halted() === 'present') {
