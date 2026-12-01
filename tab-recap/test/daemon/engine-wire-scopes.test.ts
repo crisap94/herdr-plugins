@@ -8,7 +8,7 @@ import { EventStream } from '#src/recap/application/lane-events.ts';
 import { emptyBoard, type Board } from '#src/recap/domain/board.ts';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
-import type { SessionKey } from '#src/recap/domain/ids.ts';
+import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
 import { scratchDir } from '#test/db/support.ts';
 import { overlay } from '#test/support/env-overlay.ts';
 import { tabId } from '#test/support/ids.ts';
@@ -40,16 +40,17 @@ const wiring = (events: EventStream, board: () => Board) => (plugs: WirePlugs): 
     repos: NO_REPOS, curation, events, board, ledger: (): void => undefined, log: (line: Text): void => { plugs.log(line); },
 });
 
-async function wired(name: string, run: (world: ScopeWorld, events: HeardEvents, lanes: Map<SessionKey, FollowedSession>) => Promise<void>): Promise<void> {
+async function wired(name: string, run: (world: ScopeWorld, events: HeardEvents, lanes: Map<SessionKey, FollowedSession>, focus: { tab: ScopeId | null }) => Promise<void>): Promise<void> {
     const home = scratchDir(`${name}-home`);
     mkdirSync(join(home, 'config'), { recursive: true });
     const restore = overlay({ HOME: home, HERDR_PLUGIN_CONFIG_DIR: join(home, 'config'), TAB_RECAP_SESSION_SCOPES: 'on' });
     const events = eventsOf();
     const lanes = new Map<SessionKey, FollowedSession>();
-    const world = scopeWorld({ name, wire: wiring(events, () => ({ ...emptyBoard(), lanes })) });
+    const focus: { tab: ScopeId | null } = { tab: null };
+    const world = scopeWorld({ name, wire: wiring(events, () => ({ ...emptyBoard(), lanes, focused: focus.tab })) });
     try {
         assert.ok(world.logs.includes('session scopes: on'), world.logs.join(' | '));
-        await run(world, events, lanes);
+        await run(world, events, lanes, focus);
     } finally {
         world.done();
         restore();
@@ -94,5 +95,24 @@ test('a write in a session scope is announced on the lane of every view that sho
         await world.turn(DESKTOP_LANE, [desktop]);
         assert.equal(scopeRuns(world, SCOPE_X), 1);
         assert.deepEqual(events.heard.filter((line) => line.startsWith('recap-written')).toSorted(), [`recap-written ${DESKTOP_LANE.pane}`, `recap-written ${TERMINAL_LANE.pane}`].toSorted());
+    });
+});
+
+test('the wired engine paces a session scope by its views: shown in a focused terminal view, its run is not deferred though the desktop view that ended the turn is hidden', async () => {
+    await wired('wire-scopes-visible', async (world, _events, lanes, focus) => {
+        const terminal = world.lane(TERMINAL_LANE);
+        const desktop = world.lane(DESKTOP_LANE);
+        [terminal, desktop].forEach((lane) => { lanes.set(lane.pane, lane); });
+        focus.tab = tabId(TERMINAL_LANE.tab);
+        world.recaps.sync(tabId(TERMINAL_LANE.tab), [terminal]);
+        world.recaps.sync(tabId(DESKTOP_LANE.tab), [desktop]);
+        world.say(SESSION_X, askOf('paced', 1));
+        world.recaps.turnEnded(tabId(DESKTOP_LANE.tab), [desktop], 'turn-ended');
+        assert.deepEqual(world.logs.filter((line) => line.includes('deferred (not visible)')), [], 'the run is not deferred');
+        focus.tab = null;
+        world.say(SESSION_X, askOf('hidden', 1));
+        await world.engine.flushAll();
+        world.recaps.turnEnded(tabId(DESKTOP_LANE.tab), [desktop], 'turn-ended');
+        assert.equal(world.logs.filter((line) => line.includes('deferred (not visible)')).length, 1, 'with no view shown the run waits');
     });
 });

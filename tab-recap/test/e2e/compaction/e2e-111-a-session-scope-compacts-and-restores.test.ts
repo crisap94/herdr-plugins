@@ -36,6 +36,7 @@ describe('compact a lane whose recap lives in its session scope', () => {
         assert.deepEqual(await made.awaitTyped(3), ['text /compact ', `text ${BRIEF}`, 'keys enter']);
         const brief = made.world.model.calls().find((prompt) => prompt.startsWith('<compaction_input')) ?? '';
         assert.match(brief, /<current_recap>\{"goal":"Add a cart to the shop".*"needs":\["Confirm the totals schema"\]/u, 'the brief job reads the scope\'s open set');
+        assert.match(brief, /<session_history>[^]*<item section="needs"[^>]*>Confirm the totals schema<\/item>[^]*<\/session_history>/u, 'the brief job reads the scope\'s history for the pane');
         assert.equal(made.compactions()[0]?.['brief'], 'written');
     });
 });
