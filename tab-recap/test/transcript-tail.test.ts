@@ -1,4 +1,5 @@
 import { choice, customHarness } from '#test/fakes/harness-runtime.ts';
+import { useEchoCommand } from '#test/support/fake-commands.ts';
 import { test } from 'node:test';
 import { registryWith } from '#test/fakes/transcript-registry.ts';
 import assert from 'node:assert/strict';
@@ -42,9 +43,14 @@ test('the lanes\' newest turns are read from the start of what each reader keeps
 });
 
 test('the enumeration is a job on a harness: its instructions follow the document', async () => {
-    const echo = customHarness('bun -e "process.stdin.pipe(process.stdout)"', process.cwd(), 20_000);
-    const enumerator = new HarnessEnumerator(echo, choice('', 'low'));
-    assert.equal(enumerator.job, 'custom · low');
-    const written = await enumerator.write(must(parseText('<enumerate_input version="1"/>')));
-    assert.ok(written.kind === 'enumerated' && written.text.startsWith('<enumerate_input') && written.text.includes('Copy, never paraphrase.'));
+    const restore = useEchoCommand();
+    try {
+        const echo = customHarness('echo', process.cwd(), 20_000);
+        const enumerator = new HarnessEnumerator(echo, choice('', 'low'));
+        assert.equal(enumerator.job, 'custom · low');
+        const written = await enumerator.write(must(parseText('<enumerate_input version="1"/>')));
+        assert.ok(written.kind === 'enumerated' && written.text.startsWith('<enumerate_input') && written.text.includes('Copy, never paraphrase.'));
+    } finally {
+        restore();
+    }
 });

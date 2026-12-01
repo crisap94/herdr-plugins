@@ -4,6 +4,7 @@ import { requestOf } from '#test/support.ts';
 import assert from 'node:assert/strict';
 import { ask, choice, customHarness, fakeOutput, fakeRuntime, libraryHarness } from '#test/fakes/harness-runtime.ts';
 import { splitArgv } from '#src/adapters/harness/custom.ts';
+import { useEchoCommand, useFailingCommand } from '#test/support/fake-commands.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText } from '@stateforge-labs/session-ledger';
 import { readFileSync } from 'node:fs';
@@ -58,22 +59,37 @@ const call = ask(instructions(request), messageText(request));
 const settings = choice('', 'default');
 
 test('custom: the data and the instructions go in on stdin, the data first, and the answer comes out on stdout', async () => {
-    const harness = custom('bun -e "process.stdin.pipe(process.stdout)"', process.cwd(), 20_000);
-    assert.equal(harness.label(settings), 'custom/bun');
-    const ran = await harness.run(call, settings);
-    assert.ok(ran.kind === 'ran' && ran.text.includes('>hi</turn>') && ran.text.includes('JSON object') && ran.text.indexOf('<recap_input') < ran.text.indexOf('JSON object'), 'the data comes first, the instructions after');
-    const empty = await custom('', process.cwd(), 1000).run(call, settings);
-    assert.ok(isUnknown(empty));
-    const broken = await custom('bun -e "process.exit(3)"', process.cwd(), 20_000).run(call, settings);
-    assert.ok(isUnknown(broken) && broken.why.why === 'failed');
+    const restoreEcho = useEchoCommand();
+    try {
+        const harness = custom('echo', process.cwd(), 20_000);
+        assert.equal(harness.label(settings), 'custom/echo');
+        const ran = await harness.run(call, settings);
+        assert.ok(ran.kind === 'ran' && ran.text.includes('>hi</turn>') && ran.text.includes('JSON object') && ran.text.indexOf('<recap_input') < ran.text.indexOf('JSON object'), 'the data comes first, the instructions after');
+        const empty = await custom('', process.cwd(), 1000).run(call, settings);
+        assert.ok(isUnknown(empty));
+    } finally {
+        restoreEcho();
+    }
+    const restoreFailing = useFailingCommand();
+    try {
+        const broken = await custom('broken', process.cwd(), 20_000).run(call, settings);
+        assert.ok(isUnknown(broken) && broken.why.why === 'failed');
+    } finally {
+        restoreFailing();
+    }
 });
 
 test('a harness labels what it runs; the recap writer and the brief both go through run()', async () => {
     assert.equal(libraryHarness(fakeRuntime({ scripts: {} }), 'claude', 1).label(choice('', 'low')), 'claude/haiku');
     assert.equal(libraryHarness(fakeRuntime({ scripts: {} }), 'codex', 1).label(choice('gpt-6-luna', 'high')), 'codex/gpt-6-luna');
-    const writer = new RecapWriter(custom('bun -e "process.stdin.pipe(process.stdout)"', process.cwd(), 20_000), settings);
-    const written = await writer.write(request);
-    assert.ok(written.kind === 'written' && written.text.startsWith('<recap_input'));
-    const brief = await new HarnessBrief(custom('bun -e "process.stdin.pipe(process.stdout)"', process.cwd(), 20_000), settings).write(textOf('<compaction_input version="1"/>'));
-    assert.ok(brief.kind === 'briefed' && brief.text.startsWith('<compaction_input') && brief.text.includes('first person'));
+    const restore = useEchoCommand();
+    try {
+        const writer = new RecapWriter(custom('echo', process.cwd(), 20_000), settings);
+        const written = await writer.write(request);
+        assert.ok(written.kind === 'written' && written.text.startsWith('<recap_input'));
+        const brief = await new HarnessBrief(custom('echo', process.cwd(), 20_000), settings).write(textOf('<compaction_input version="1"/>'));
+        assert.ok(brief.kind === 'briefed' && brief.text.startsWith('<compaction_input') && brief.text.includes('first person'));
+    } finally {
+        restore();
+    }
 });

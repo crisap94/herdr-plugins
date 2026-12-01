@@ -1,4 +1,5 @@
 import { choice, customHarness } from '#test/fakes/harness-runtime.ts';
+import { useEchoCommand } from '#test/support/fake-commands.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RUBRIC } from '#src/adapters/job/prompts/rubric.ts';
@@ -94,9 +95,14 @@ test('a story answer that is a JSON array is refused and nothing is stored', asy
 const settings = choice('', 'medium');
 
 test('the curator is a job on a harness: its instructions follow the document', async () => {
-    const echo = customHarness('bun -e "process.stdin.pipe(process.stdout)"', process.cwd(), 20_000);
-    const written = await new HarnessCurator(echo, settings).write(must(parseText('<curator_input version="1"/>')));
-    assert.ok(written.kind === 'curated' && written.text.startsWith('<curator_input') && written.text.includes('"op":"close"') && written.text.includes('at most 120 words'));
+    const restore = useEchoCommand();
+    try {
+        const echo = customHarness('echo', process.cwd(), 20_000);
+        const written = await new HarnessCurator(echo, settings).write(must(parseText('<curator_input version="1"/>')));
+        assert.ok(written.kind === 'curated' && written.text.startsWith('<curator_input') && written.text.includes('"op":"close"') && written.text.includes('at most 120 words'));
+    } finally {
+        restore();
+    }
 });
 
 const MERGE_F1 = { op: 'close', id: 'f1', why: 'merged', into: 'f2' };

@@ -56,3 +56,13 @@ export function useFakeCommands(): () => void {
         }
     };
 }
+
+export function useCommandOutput(answer: (document: string) => string): () => void {
+    return swapCustomRunner((_program, _args, options) => Promise.resolve(outcome(0, answer(String(options.input)), '')));
+}
+
+export const useEchoCommand = (): (() => void) => useCommandOutput((document) => document);
+
+export function useFailingCommand(): () => void {
+    return swapCustomRunner(() => Promise.resolve(outcome(3, '', 'the command failed\n')));
+}

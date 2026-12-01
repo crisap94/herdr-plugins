@@ -1,14 +1,12 @@
 import { choice, customHarness } from '#test/fakes/harness-runtime.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { RecapWriter } from '#src/adapters/job/writer.ts';
 import { extract, OLD_CONTRACT } from '@stateforge-labs/session-ledger';
 import type { Extracted, Ground } from '@stateforge-labs/session-ledger';
 import { gateName } from '@stateforge-labs/session-ledger';
 import { LEDGER_GATES } from '@stateforge-labs/session-ledger';
-import { scratchDir } from '#test/db/support.ts';
+import { useCommandOutput } from '#test/support/fake-commands.ts';
 import { requestOf } from './support.ts';
 import { brand } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
@@ -20,32 +18,30 @@ const ground: Ground = {
     grounds: [{ key: textOf('t1'), scope: textOf('w1:t1'), shown: new Map(), open: [], closedLately: [], source: textOf('go'), language: textOf('en'), agents: [] }],
 };
 
-async function through(script: string): Promise<Extracted> {
-    const dir = scratchDir('custom');
+async function through(answer: (document: string) => string): Promise<Extracted> {
+    const restore = useCommandOutput(answer);
     try {
-        const file = join(dir, 'writer.mjs');
-        writeFileSync(file, `import { readFileSync } from 'node:fs';\nconst document = readFileSync(0, 'utf8');\n${script}`);
-        const writer = new RecapWriter(customHarness(`${process.execPath} ${file}`, dir, 20_000), choice('', 'default'));
+        const writer = new RecapWriter(customHarness('writer', process.cwd(), 20_000), choice('', 'default'));
         return await extract(writer, requestOf({ entries: [{ role: 'user', text: textOf('go') }] }), ground);
     } finally {
-        rmSync(dir, { recursive: true, force: true });
+        restore();
     }
 }
 
 test('a command that reads the version 2 document and prints operations is applied', async () => {
-    const done = await through(`console.log(JSON.stringify({ ops: [{ op: 'add', section: 'goal', anchor: 'go', text: document.includes('<recap_input version="2">') && document.includes('<ledger/>') ? 'got the v2 document' : 'wrong document' }] }));`);
+    const done = await through((document) => JSON.stringify({ ops: [{ op: 'add', section: 'goal', anchor: 'go', text: document.includes('<recap_input version="2">') && document.includes('<ledger/>') ? 'got the v2 document' : 'wrong document' }] }));
     assert.ok(done.kind === 'ops');
     assert.deepEqual(done.tasks[0]?.ops.map((op) => (op.op === 'add' ? op.text : '')), ['got the v2 document']);
 });
 
 test('a command may leave the anchor out: its add is kept without one (G11 does not judge a custom command)', async () => {
-    const done = await through(`console.log(JSON.stringify({ ops: [{ op: 'add', section: 'done', text: 'no anchor here' }] }));`);
+    const done = await through(() => JSON.stringify({ ops: [{ op: 'add', section: 'done', text: 'no anchor here' }] }));
     assert.ok(done.kind === 'ops');
     assert.deepEqual(done.tasks[0]?.ops.map((op) => (op.op === 'add' ? [op.text, op.anchor ?? null] : [])), [['no anchor here', null]]);
     assert.equal(done.stats.refused[gateName('G11')] ?? 0, 0);
 });
 
 test('a command that still prints the 1.x recap fails the run with the contract line, once, and stores nothing', async () => {
-    const done = await through(`console.log(JSON.stringify({ goal: 'old', now: [], needs: [], done: [], decisions: [], next: [], links: [] }));`);
+    const done = await through(() => JSON.stringify({ goal: 'old', now: [], needs: [], done: [], decisions: [], next: [], links: [] }));
     assert.deepEqual([done.kind, done.kind === 'failed' ? done.error : ''], ['failed', OLD_CONTRACT]);
 });
