@@ -1,4 +1,4 @@
-import { after, before, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,13 +38,16 @@ const deskAgent = (state: string): Record<string, unknown> => ({
 interface Gate {
     held: boolean;
     waiting: number;
+    calls: number;
     open: () => void;
 }
+
+const statusOf = (state: string): Record<string, unknown> => ({ records: {}, reported: true, status: { app: 'claude-code', state } });
 
 describe('a desktop host stopped while it carries out a board change', () => {
     const saved = new Map<string, string | undefined>();
     const beats: number[] = [];
-    const gate: Gate = { held: false, waiting: 0, open: () => undefined };
+    const gate: Gate = { held: false, waiting: 0, calls: 0, open: () => undefined };
     let core: FakeHcCore;
     let store: Store;
     let hosts: Hosts;
@@ -53,6 +56,7 @@ describe('a desktop host stopped while it carries out a board change', () => {
 
     const hooks: InformerHooks = {
         onIntents: async () => {
+            gate.calls += 1;
             if (!gate.held) {
                 return;
             }
@@ -65,7 +69,9 @@ describe('a desktop host stopped while it carries out a board change', () => {
         sessionIdentity: () => null,
     };
 
-    before(async () => {
+    beforeEach(async () => {
+        Object.assign(gate, { held: false, waiting: 0, calls: 0, open: () => undefined });
+        beats.length = 0;
         root = scratchDir('e2e-115');
         for (const directory of ['run', 'home', 'state', 'g']) {
             mkdirSync(join(root, directory), { recursive: true });
@@ -94,7 +100,7 @@ describe('a desktop host stopped while it carries out a board change', () => {
         await until(() => router.hostOfPane(paneId(DESK_PANE)) !== null, 'the desktop board holds its pane');
     });
 
-    after(async () => {
+    afterEach(async () => {
         gate.open();
         await hosts.stop();
         store.close();
@@ -112,8 +118,8 @@ describe('a desktop host stopped while it carries out a board change', () => {
     test('release returns only after the board change in hand has ended, so no beat follows it', { timeout: 30_000 }, async () => {
         await until(() => router.informerOf('desktop')?.current.lanes.get(paneId(DESK_PANE))?.status === 'idle', 'the lane is idle');
         gate.held = true;
-        core.event('status', DESK_PANE, { records: {}, reported: true, status: { app: 'claude-code', state: 'working' } });
-        core.event('status', DESK_PANE, { records: {}, reported: true, status: { app: 'claude-code', state: 'idle' } });
+        core.event('status', DESK_PANE, statusOf('working'));
+        core.event('status', DESK_PANE, statusOf('idle'));
         await until(() => gate.waiting > 0, 'the host carries out a board change');
         await hosts.halt();
         setTimeout(() => { gate.held = false; gate.open(); }, HELD_MS);
@@ -122,5 +128,23 @@ describe('a desktop host stopped while it carries out a board change', () => {
         await nap(HELD_MS * 2);
         assert.deepEqual(beats.filter((at) => at > released), [], 'no beat after release returned');
         assert.equal(router.current.lanes.size, 0);
+    });
+
+    test('a halted host carries out none of the board changes still queued behind the one in hand', { timeout: 30_000 }, async () => {
+        await until(() => router.informerOf('desktop')?.current.lanes.get(paneId(DESK_PANE))?.status === 'idle', 'the lane is idle');
+        gate.held = true;
+        core.event('status', DESK_PANE, statusOf('working'));
+        core.event('status', DESK_PANE, statusOf('idle'));
+        await until(() => gate.waiting > 0, 'the host carries out a board change');
+        const inHand = gate.calls;
+        core.event('status', DESK_PANE, statusOf('working'));
+        core.event('status', DESK_PANE, statusOf('idle'));
+        core.event('status', DESK_PANE, statusOf('working'));
+        await nap(HELD_MS);
+        await hosts.halt();
+        setTimeout(() => { gate.held = false; gate.open(); }, HELD_MS);
+        await hosts.release();
+        await nap(HELD_MS);
+        assert.equal(gate.calls, inHand, 'no queued board change reached the dispatcher after the halt');
     });
 });

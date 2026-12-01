@@ -75,6 +75,7 @@ export class Informer {
     private ticks: Count = must(parseCount(0));
     private lastLife: Instant;
     private readonly retry: Retry;
+    private ended: Presence = 'absent';
 
     constructor(source: FleetFeed, clock: Clock, policy: Policy, hooks: InformerHooks, retry: Retry = DEFAULT_RETRY) {
         this.retry = retry;
@@ -91,6 +92,8 @@ export class Informer {
     get current(): Board {
         return this.board;
     }
+
+    get stopped(): Presence { return this.ended; }
 
     get listening(): Presence {
         return this.stream === null ? 'absent' : 'present';
@@ -147,7 +150,7 @@ export class Informer {
     }
 
     private retrySoon(): void {
-        if (this.pendingRetry !== null) {
+        if (this.pendingRetry !== null || this.ended === 'present') {
             return;
         }
         const delay = Math.min(this.retry.retryMaxMs, this.retry.retryBaseMs * 2 ** this.failures);
@@ -230,12 +233,10 @@ export class Informer {
         }
     }
 
-    push(observation: Observation): void {
-        this.queue.push(observation);
-    }
+    push(observation: Observation): void { this.queue.push(observation); }
 
     resync(): void {
-        if (this.pendingResync !== null) {
+        if (this.pendingResync !== null || this.ended === 'present') {
             return;
         }
         this.pendingResync = this.resyncTimers.after(duration(this.retry.resyncDebounceMs ?? RESYNC_DEBOUNCE_MS), () => {
@@ -246,6 +247,7 @@ export class Informer {
 
     async run(): Promise<void> {
         for await (const step of this.queue) {
+            if (this.ended === 'present') { return; }
             if (step.kind === 'tokens') {
                 this.hooks.onPaneTokens?.(step.pane, step.tokens);
                 continue;
@@ -263,6 +265,9 @@ export class Informer {
     }
 
     stop(): void {
+        this.ended = 'present';
+        this.pendingResync?.();
+        this.pendingResync = null;
         if (this.pendingRetry !== null) {
             this.pendingRetry();
             this.pendingRetry = null;
