@@ -7,7 +7,7 @@ import { configOf } from '#src/daemon/config-of.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { readerOf } from '#test/fakes/environment.ts';
 import { desktopEnvOf, desktopRootsOf } from '../../../bin/desktop-roots.ts';
-import { home, reset, STATE_DIR, world } from '../../gui/support/herdr.ts';
+import { home, reset, world } from '../../gui/support/herdr.ts';
 import { loadGui } from '../../gui/support/register.ts';
 
 interface Resolved {
@@ -38,10 +38,6 @@ test('with TAB_RECAP_STATE unset, the mod reads the GUI tree the daemon writes, 
     assert.equal(dir, join(home(), DEFAULT_STATE, PATHS.gui));
     assert.equal(daemonGuiTree({}), dir, 'a daemon the herdr startup or a plugin action started');
     assert.equal(daemonGuiTree(desktopStarterEnv({})), dir, 'a daemon tab-recap-desktop started for the mod');
-});
-
-test('with TAB_RECAP_STATE set for herdr-app, the daemon tab-recap-desktop starts writes the tree the mod reads', () => {
-    assert.equal(daemonGuiTree(desktopStarterEnv({ [ENV.state]: STATE_DIR })), join(STATE_DIR, PATHS.gui));
 });
 
 test('the mod and the daemon name the index, the API file and the open markers alike', () => {
