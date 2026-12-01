@@ -13,5 +13,4 @@ cp -r desktop/mods/tab-recap ~/.config/herdr-app/mods/tab-recap
 herdr-app check ~/.config/herdr-app/mods/tab-recap
 ```
 
-`mods/tab-recap/RECIPE.md` has the key binding and the optional layout blocks. The plugin's daemon must run with
-`TAB_RECAP_FRONTEND=gui` (see `tab-recap/docs/REFERENCE.md`, "Desktop app") for the mod to have data.
+`mods/tab-recap/RECIPE.md` has the key binding and the optional layout blocks. The mod starts the shared tab-recap daemon through `tab-recap-desktop ensure` (see `tab-recap/docs/REFERENCE.md`, "Desktop app") and has data from it.
