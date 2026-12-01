@@ -115,7 +115,7 @@ describe('a lane closes', () => {
     test('a lane that was gone while the daemon was down is recorded and announced when it starts again, from the lanes it persisted', { timeout: 30_000 }, async () => {
         await world.world.stop();
         const resumed = world.world.log().length;
-        const stopped = Date.now();
+        const stopped = world.world.now();
         alive = ['w1:p6'];
         world.announce(alive);
         rmSync(join(world.world.stateDir, 'disabled'), { force: true });
