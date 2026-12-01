@@ -103,6 +103,26 @@ test('both views end a turn at the same instant', async () => {
     }
 });
 
+test('a tab whose read starts after another tab located the session still reads as itself', async () => {
+    const world = floorWorld({ name: 'e2e102-scope' });
+    try {
+        await bothFollow(world);
+        world.append(turnsOf('late', 1));
+        const located = world.gateNextLocate();
+        const first = world.turn(DESKTOP_LANE);
+        assert.ok(await within(() => located.arrived() === 1, 2_000), 'the herdr-app tab is held after it located the session');
+        await world.turn(TERMINAL_LANE);
+        assert.equal(callsFor(world, TERMINAL_LANE), 1, 'the TUI tab located the session last and extracted the turn');
+        located.open();
+        await first;
+        assert.equal(world.calls.length, 1, 'the held tab read as itself, found the floor at the TUI tab\'s cursor and made no call');
+        assert.equal(callsFor(world, DESKTOP_LANE), 0);
+        assert.equal(cursorOfTab(world.store, DESKTOP_LANE.tab, world.source), world.size());
+    } finally {
+        world.done();
+    }
+});
+
 test('a failed run does not lose the bytes', async () => {
     const world = floorWorld({ name: 'e2e102-failed' });
     try {

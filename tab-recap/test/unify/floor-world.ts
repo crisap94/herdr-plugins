@@ -68,6 +68,7 @@ export interface FloorWorld {
     request(lane: Lane): Promise<void>;
     failNext(): void;
     gateReads(): Gate;
+    gateNextLocate(): Gate;
     gateWriter(): Gate;
     codexTurn(text: string): void;
     done(): void;
@@ -91,13 +92,19 @@ function gateOf(): Gate & { readonly wait: () => Promise<void> } {
 interface Gates {
     reads: ReturnType<typeof gateOf> | null;
     writer: ReturnType<typeof gateOf> | null;
+    locate: ReturnType<typeof gateOf> | null;
 }
 
 function spyOf(real: SessionReader, reads: Read[], spans: Span[], gates: Gates): SessionReader {
     return {
         agent: real.agent,
         inFlight: real.inFlight,
-        locate: (session) => real.locate(session),
+        locate: async (session) => {
+            const held = gates.locate;
+            gates.locate = null;
+            if (held !== null) await held.wait();
+            return real.locate(session);
+        },
         latestPrompt: (source, budget) => real.latestPrompt(source, budget),
         read: async (source, was, budget) => {
             reads.push({ source, cursor: was.cursor, tail: was.tail });
@@ -140,7 +147,7 @@ export function floorWorld(options: FloorOptions = {}): FloorWorld {
     const reads: Read[] = [];
     const spans: Span[] = [];
     const calls: Call[] = [];
-    const gates: Gates = { reads: null, writer: null };
+    const gates: Gates = { reads: null, writer: null, locate: null };
     const codexPending: string[] = [];
     const failing = { next: false };
     const begun: string[] = [];
@@ -184,6 +191,7 @@ export function floorWorld(options: FloorOptions = {}): FloorWorld {
         failNext: () => { failing.next = true; },
         gateReads: () => { const gate = gateOf(); gates.reads = gate; return gate; },
         gateWriter: () => { const gate = gateOf(); gates.writer = gate; return gate; },
+        gateNextLocate: () => { const gate = gateOf(); gates.locate = gate; return gate; },
         codexTurn: (text) => { codexPending.push(text); },
         done: () => { store.close(); rmSync(dir, { recursive: true, force: true }); },
     };
