@@ -1,20 +1,23 @@
 import type { Advance, Applied, CurationRun, FailedRun, Fact, HistoryFact, Instant, LastRun, LegacyStories as Stories, Recap, RecordedRun, Story, StoryChange, TaskId, Text, Unknown } from '@stateforge-labs/session-ledger';
-import { isUnknownRead, type GuardedLedger, type GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
+import { isUnknownRead, knownOr, type GuardedLedger, type GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import { scopeKindOf, type ScopeBook } from '#src/ports/session-scopes.ts';
 import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
 import { composeView, type ComposedView, type ScopedRecap } from '#src/recap/application/scope-view.ts';
 import { paneIn } from '#src/engine/scope-book.ts';
 import type { Store } from './database.ts';
+import { RunAttemptRows, type RunAttempts } from './run-attempts.ts';
 
 type Composing = 'composes' | 'raw';
 
 export class ScopedRecords implements GuardedRecapRecords {
     private readonly inner: GuardedRecapRecords;
     private readonly book: ScopeBook;
+    private readonly attempts: RunAttempts;
 
-    constructor(inner: GuardedRecapRecords, book: ScopeBook) {
+    constructor(inner: GuardedRecapRecords, book: ScopeBook, attempts: RunAttempts) {
         this.inner = inner;
         this.book = book;
+        this.attempts = attempts;
     }
 
     composing(view: ScopeId): Composing {
@@ -32,9 +35,13 @@ export class ScopedRecords implements GuardedRecapRecords {
             if (isUnknownRead(recap)) {
                 return recap;
             }
-            scoped.push({ scope: one.scope, rank: one.rank, panes: new Map([[one.key, one.pane]]), recap });
+            scoped.push({ scope: one.scope, rank: one.rank, panes: new Map([[one.key, one.pane]]), recap, ran: this.ranOf(one.scope) });
         }
-        return composeView(view, own, scoped);
+        return composeView(view, { recap: own, ran: this.ranOf(view) }, scoped);
+    }
+
+    private ranOf(scope: ScopeId): Instant | null {
+        return knownOr(this.attempts.lastAttemptOf(scope), null);
     }
 
     taskOf(task: TaskId): TaskId {
@@ -94,8 +101,8 @@ export class ScopedRecords implements GuardedRecapRecords {
     }
 }
 
-export function scopedRecords(records: GuardedRecapRecords, book: ScopeBook): ScopedRecords {
-    return records instanceof ScopedRecords ? records : new ScopedRecords(records, book);
+export function scopedRecords(records: GuardedRecapRecords, book: ScopeBook, attempts: RunAttempts): ScopedRecords {
+    return records instanceof ScopedRecords ? records : new ScopedRecords(records, book, attempts);
 }
 
 export function scopedLedger(ledger: GuardedLedger, records: ScopedRecords, book: ScopeBook): GuardedLedger {
@@ -125,11 +132,11 @@ export function scopedStore(store: Store): Store {
     if (store.records instanceof ScopedRecords) {
         return store;
     }
-    const records = scopedRecords(store.records, store.scopes);
+    const records = scopedRecords(store.records, store.scopes, new RunAttemptRows(store.db));
     return { ...store, records, ledger: scopedLedger(store.ledger, records, store.scopes), stories: scopedStories(store.stories, records) };
 }
 
-export const taskResolver = (store: Pick<Store, 'records' | 'scopes'>): ((task: TaskId) => TaskId) => {
-    const records = scopedRecords(store.records, store.scopes);
+export const taskResolver = (store: Pick<Store, 'records' | 'scopes' | 'db'>): ((task: TaskId) => TaskId) => {
+    const records = scopedRecords(store.records, store.scopes, new RunAttemptRows(store.db));
     return (task: TaskId): TaskId => records.taskOf(task);
 };

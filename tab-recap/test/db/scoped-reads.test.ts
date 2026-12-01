@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { duration, instant, must, parseSessionKey, textOf } from '@stateforge-labs/session-ledger';
 import { ScopedRecords, scopedStore, taskResolver } from '#src/adapters/db/scoped-reads.ts';
+import { RunAttemptRows } from '#src/adapters/db/run-attempts.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import { refreshWithin } from '#src/daemon/refresh-status.ts';
 import { knownOr } from '#src/ports/guarded-reads.ts';
@@ -157,7 +158,7 @@ test('stories read and kept by a composed task id reach the scope\'s task', asyn
         world.say(SESSION_X, askOf('story x', 1));
         world.say(SESSION_Y, askOf('story y', 1));
         await world.turn(TERMINAL_LANE, [first, second]);
-        const composed = new ScopedRecords(world.store.records, world.store.scopes).composed(VIEW);
+        const composed = new ScopedRecords(world.store.records, world.store.scopes, new RunAttemptRows(world.store.db)).composed(VIEW);
         assert.ok(!('kind' in composed));
         const idOf = (scope: string): string => [...composed.ids].find(([, real]) => real.scope === scope)?.[0] ?? '';
         assert.match(idOf(SCOPE_Y), /^\d+\.t1$/);
@@ -166,6 +167,59 @@ test('stories read and kept by a composed task id reach the scope\'s task', asyn
         assert.equal(stories.read(VIEW, textOf(idOf(SCOPE_Y)))?.text, 'Y got a story.');
         stories.keep({ task: { scope: VIEW, key: textOf(idOf(SCOPE_X)) }, at: instant(world.clock.at + 2), language: textOf('en') }, { story: textOf('X got a story.'), merges: [] });
         assert.equal(world.store.stories.read(tabId(SCOPE_X), textOf('t1'))?.text, 'X got a story.');
+    } finally {
+        world.done();
+    }
+});
+
+test('the scope that ran last gives the view its error: a stale legacy failure does not outlive a later good scope run', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-stale-error' }));
+    try {
+        const x = world.lane(TERMINAL_LANE);
+        const bare = world.lane({ ...TERMINAL_LANE, pane: 'w1:p3' }, null, 'idle', 'codex');
+        world.codexSays('legacy item 001');
+        world.failNext();
+        await world.turn(TERMINAL_LANE, [x, bare]);
+        assert.notEqual(knownOr(world.store.records.readRecap(VIEW), null)?.error ?? null, null, 'the view\'s own run failed');
+        world.say(SESSION_X, askOf('later', 1));
+        await world.turn(TERMINAL_LANE, [x]);
+        assert.equal(await refreshWithin(Promise.resolve(), scopedStore(world.store).records, VIEW, duration(1_000)), 'refreshed');
+    } finally {
+        world.done();
+    }
+});
+
+test('a scope that failed after the view\'s own good run is the view\'s error', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-late-failure' }));
+    try {
+        const x = world.lane(TERMINAL_LANE);
+        const bare = world.lane({ ...TERMINAL_LANE, pane: 'w1:p3' }, null, 'idle', 'codex');
+        world.say(SESSION_X, askOf('early', 1));
+        await world.turn(TERMINAL_LANE, [x, bare]);
+        world.codexSays('own item 001');
+        await world.turn(TERMINAL_LANE, [x, bare]);
+        world.say(SESSION_X, askOf('late', 1));
+        world.failNext();
+        await world.turn(TERMINAL_LANE, [x, bare]);
+        assert.equal(await refreshWithin(Promise.resolve(), scopedStore(world.store).records, VIEW, duration(1_000)), 'failed');
+    } finally {
+        world.done();
+    }
+});
+
+test('the last run of a view is its newest scope run', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-last-run' }));
+    try {
+        const x = world.lane(TERMINAL_LANE);
+        const y = world.lane({ ...TERMINAL_LANE, pane: 'w1:p2' }, SESSION_Y);
+        world.say(SESSION_X, askOf('first', 1));
+        await world.turn(TERMINAL_LANE, [x, y]);
+        world.say(SESSION_Y, askOf('second', 1));
+        await world.turn(TERMINAL_LANE, [x, y]);
+        const ranOf = (scope: string): number => knownOr(world.store.records.lastRunOf(tabId(scope)), null)?.at ?? 0;
+        const [ranX, ranY] = [ranOf(SCOPE_X), ranOf(SCOPE_Y)];
+        assert.ok(ranX > 0 && ranY > ranX);
+        assert.equal(knownOr(scopedStore(world.store).records.lastRunOf(VIEW), null)?.at, ranY);
     } finally {
         world.done();
     }

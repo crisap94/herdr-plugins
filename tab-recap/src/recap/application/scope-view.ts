@@ -6,6 +6,12 @@ export interface ScopedRecap {
     readonly rank: Count;
     readonly panes: ReadonlyMap<SessionKey, SessionKey>;
     readonly recap: Recap | null;
+    readonly ran: Instant | null;
+}
+
+export interface OwnRecap {
+    readonly recap: Recap | null;
+    readonly ran: Instant | null;
 }
 
 export interface ComposedView {
@@ -18,6 +24,7 @@ interface Part {
     readonly rank: Count;
     readonly panes: ReadonlyMap<SessionKey, SessionKey>;
     readonly recap: Recap;
+    readonly ran: Instant | null;
 }
 
 const OWN_RANK = countOf(0);
@@ -31,7 +38,7 @@ interface ComposedTasks {
 
 const NOT_YET = instant(Number.MAX_SAFE_INTEGER);
 
-const ranAt = (part: Part): Instant => part.recap.at ?? NOT_YET;
+const ranAt = (part: Part): Instant => part.ran ?? part.recap.at ?? NOT_YET;
 
 function byNewest(a: Part, b: Part): Ordering {
     if (ranAt(a) === ranAt(b)) {
@@ -71,7 +78,7 @@ function sessionsOf(parts: readonly Part[]): readonly SessionCursor[] {
 
 function mergedOf(view: ScopeId, parts: readonly Part[]): ComposedView {
     const { tasks, ids } = tasksOf(parts);
-    const latest = newestFirst(parts);
+    const last = newestFirst(parts)[0]?.recap;
     const ats = parts.flatMap((part) => (part.recap.at === null ? [] : [part.recap.at]));
     const first = parts[0]?.recap;
     const recap: Recap = {
@@ -80,21 +87,21 @@ function mergedOf(view: ScopeId, parts: readonly Part[]): ComposedView {
         tasks,
         at: ats.length === 0 ? null : instant(Math.max(...ats)),
         running: recapRunningOf(parts.some((part) => part.recap.running)),
-        backend: latest.find((part) => part.recap.backend !== null)?.recap.backend ?? null,
-        error: latest.find((part) => part.recap.error !== null)?.recap.error ?? null,
+        backend: last?.backend ?? null,
+        error: last?.error ?? null,
         costUsd: usdOf(parts.reduce((sum, part) => sum + part.recap.costUsd, 0)),
         language: first?.language ?? textOf('en'),
     };
     return { recap, ids };
 }
 
-export function composeView(view: ScopeId, own: Recap | null, scoped: readonly ScopedRecap[]): ComposedView {
+export function composeView(view: ScopeId, own: OwnRecap, scoped: readonly ScopedRecap[]): ComposedView {
     if (scoped.length === 0) {
-        return identityOf(view, own);
+        return identityOf(view, own.recap);
     }
-    const parts: Part[] = scoped.flatMap((one) => (one.recap === null ? [] : [{ scope: one.scope, rank: one.rank, panes: one.panes, recap: one.recap }]));
-    if (own !== null) {
-        parts.push({ scope: view, rank: OWN_RANK, panes: new Map(), recap: own });
+    const parts: Part[] = scoped.flatMap((one) => (one.recap === null ? [] : [{ scope: one.scope, rank: one.rank, panes: one.panes, recap: one.recap, ran: one.ran }]));
+    if (own.recap !== null) {
+        parts.push({ scope: view, rank: OWN_RANK, panes: new Map(), recap: own.recap, ran: own.ran });
     }
-    return parts.length === 0 ? identityOf(view, own) : mergedOf(view, parts);
+    return parts.length === 0 ? identityOf(view, own.recap) : mergedOf(view, parts);
 }
