@@ -1,8 +1,9 @@
-import { textOf } from '@stateforge-labs/session-ledger';
+import { countOf, textOf } from '@stateforge-labs/session-ledger';
+import { swapCustomRunner } from '#src/adapters/harness/custom.ts';
 import { instant } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fakeOutput, fakeRuntime } from '#test/fakes/harness-runtime.ts';
@@ -41,12 +42,6 @@ const SITES: readonly Site[] = [
 
 const SETTING_KEYS = ['HERDR_PLUGIN_CONFIG_DIR', 'PATH', 'TAB_RECAP_BACKEND', 'TAB_RECAP_CUSTOM_CMD', 'TAB_RECAP_TELEMETRY_TAGS', 'TAB_RECAP_CLAUDE_POLICY_ACK', 'TAB_RECAP_AUTOCOMPACT_BY', 'TAB_RECAP_AUTOCOMPACT_COVERAGE_BY', 'OTEL_RESOURCE_ATTRIBUTES'];
 
-const FAKE_BINARY = `#!/bin/sh
-cat > /dev/null
-printf '%s' "$OTEL_RESOURCE_ATTRIBUTES" > "$(dirname "$0")/$(basename "$0").env"
-printf '%s' '{"result":"ok","total_cost_usd":0}'
-`;
-
 const CUSTOM_COMMAND = 'tab-recap-fake-custom';
 
 type Backend = 'claude' | 'codex' | 'opencode' | 'custom';
@@ -58,8 +53,6 @@ async function withSettings<T>(backend: Backend, tagging: 'on' | 'off', inherite
     SETTING_KEYS.forEach((key) => { delete process.env[key]; });
     try {
         mkdirSync(bin);
-        writeFileSync(join(bin, CUSTOM_COMMAND), FAKE_BINARY);
-        chmodSync(join(bin, CUSTOM_COMMAND), 0o755);
         Object.assign(process.env, {
             HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'),
             PATH: `${bin}${delimiter}${saved[1] ?? ''}`,
@@ -90,8 +83,18 @@ async function libraryEnvSeenBy(backend: Exclude<Backend, 'custom'>, tagging: 'o
 
 async function customEnvSeenBy(site: Site, inherited: string): Promise<string> {
     return withSettings('custom', 'on', inherited, async (root) => {
-        await site.call(loadSettings(), ['custom'], must(parseDirectory(join(root, 'work'))), fakeRuntime({ scripts: {} }));
-        return readFileSync(join(root, 'bin', `${CUSTOM_COMMAND}.env`), 'utf8');
+        const seen: string[] = [];
+        const restore = swapCustomRunner((_program, _args, options) => {
+            seen.push(options.env['OTEL_RESOURCE_ATTRIBUTES'] ?? '');
+            return Promise.resolve({ code: countOf(0), stdout: textOf('{"result":"ok","total_cost_usd":0}'), stderr: textOf(''), ending: 'finished' });
+        });
+        try {
+            await site.call(loadSettings(), ['custom'], must(parseDirectory(join(root, 'work'))), fakeRuntime({ scripts: {} }));
+        } finally {
+            restore();
+        }
+        assert.equal(seen.length, 1, 'the custom command ran once');
+        return seen[0] ?? '';
     });
 }
 
