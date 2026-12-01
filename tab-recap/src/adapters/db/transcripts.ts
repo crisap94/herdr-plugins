@@ -9,6 +9,8 @@ import { transcript } from './drizzle/index.ts';
 import { ormOf, type Orm } from './orm.ts';
 import { BadRow } from './rows.ts';
 import { ids } from './uuid7.ts';
+import type { SessionShare } from '#src/ports/session-history.ts';
+import type { TranscriptFloors } from './transcript-floors.ts';
 
 const PLACEHOLDER_AGENT = 'unknown';
 const NO_SOURCE = '';
@@ -39,9 +41,13 @@ function idOf(row: IdRow | undefined): Uint8Array {
 
 export class TranscriptStore {
     private readonly orm: Orm;
+    private readonly floors: TranscriptFloors | null;
+    private readonly share: (() => SessionShare) | null;
 
-    constructor(db: Database) {
+    constructor(db: Database, floors: TranscriptFloors | null = null, share: (() => SessionShare) | null = null) {
         this.orm = ormOf(db);
+        this.floors = floors;
+        this.share = share;
     }
 
     attach(tab: ScopeId, lanes: readonly SessionCursor[], at: Instant): readonly TranscriptMove[] {
@@ -56,6 +62,7 @@ export class TranscriptStore {
                     .where(and(eq(transcript.tabId, tab), eq(transcript.pane, pane), ne(transcript.source, NO_SOURCE)))
                     .orderBy(desc(transcript.firstSeen), desc(transcript.id)).limit(1).get() ?? null
                 : null;
+            const from = this.fromOf(tab, lane, was === null ? null : must(parseCount(was.cursor)), cursor);
             const saved = this.orm.insert(transcript)
                 .values({ id: ids.next(), tabId: tab, pane, agent: lane.agent, source: lane.transcript, attached: 1, position, cursor, tail: lane.tail, title: lane.title, lastPrompt: lane.lastPrompt, claudeNote: lane.harnessRecap, firstSeen: at })
                 .onConflictDoUpdate({
@@ -72,8 +79,19 @@ export class TranscriptStore {
                     },
                 })
                 .returning({ id: transcript.id }).get();
-            return { id: idOf(saved), pane, from: was === null ? cursor : must(parseCount(was.cursor)), to: cursor, replaces: prior === null ? null : plainId(prior.id) };
+            this.floors?.reservations.release(lane.agent, lane.transcript, cursor);
+            return { id: idOf(saved), pane, from, to: cursor, replaces: prior === null ? null : plainId(prior.id) };
         });
+    }
+
+    private fromOf(tab: ScopeId, lane: SessionCursor, was: Count | null, to: Count): Count {
+        const other = this.floors === null || this.share === null || lane.transcript === NO_SOURCE || this.share() === 'off'
+            ? null
+            : this.floors.maxOtherCursor(tab, lane.agent, lane.transcript);
+        if (other === null) {
+            return was ?? to;
+        }
+        return must(parseCount(Math.min(to, Math.max(was ?? 0, other))));
     }
 
     ofPane(tab: ScopeId, pane: SessionKey, at: Instant): Uint8Array {

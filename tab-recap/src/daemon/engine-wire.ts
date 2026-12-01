@@ -26,6 +26,7 @@ import { byteBudgetOf, countOf, restoreTextOf } from '@stateforge-labs/session-l
 import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
+import { FlooredRegistry } from '#src/adapters/transcripts/floored.ts';
 
 type EngineLog = Parameters<typeof pluginEngine>[0]['environment']['log'];
 type EngineRepos = Parameters<typeof pluginEngine>[0]['environment']['repos'];
@@ -65,7 +66,7 @@ function ranRun(events: EventStream, board: () => Board, event: RecapWritten): v
 export function wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger, log }: EngineParts): WiredEngine {
     const viewers = viewersOf();
     const engine = pluginEngine({
-        source: { transcripts },
+        source: { transcripts: new FlooredRegistry(transcripts, store.floors, loadSettings, clock) },
         store: { records: checkedRecords(store.records), ledger: checkedLedger(store.ledger) },
         environment: { clock, log, repos, mint: mintFactId },
         models: { summarizer: (): Writer => backends.summarizer(), enumerator: (): Enumerator | null => backends.enumerator() },
