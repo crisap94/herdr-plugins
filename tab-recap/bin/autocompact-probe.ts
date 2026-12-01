@@ -19,9 +19,9 @@ const asFsPath = (value: string): FsPath => must(parseFsPath(value));
 
 const CONCURRENCY = 4;
 
-const value = (name: string): string | null => {
-    const at = process.argv.indexOf(`--${name}`);
-    return at < 0 ? null : (process.argv[at + 1] ?? null);
+const value = (argv: readonly string[], name: string): string | null => {
+    const at = argv.indexOf(`--${name}`);
+    return at < 0 ? null : (argv[at + 1] ?? null);
 };
 
 interface Job { readonly key: string; readonly kind: 'point' | 'brief'; readonly state: Text; readonly questions: ReadonlyMap<Text, Question> }
@@ -55,8 +55,8 @@ async function ask(decider: DeciderPort, job: Job, log: (line: string) => void):
 
 const USAGE = 'usage: autocompact-probe.ts --dir <exp002 dir> --arm jev|haiku-low|haiku-medium|luna-low --rep 1|2';
 
-async function main(): Promise<void> {
-    const [dir, arm, rep] = [value('dir'), value('arm'), value('rep')];
+export async function main(argv: readonly string[]): Promise<void> {
+    const [dir, arm, rep] = [value(argv, 'dir'), value(argv, 'arm'), value(argv, 'rep')];
     if (dir === null || arm === null || !isArm(arm) || (rep !== '1' && rep !== '2')) {
         console.error(USAGE);
         process.exitCode = 2;
@@ -80,4 +80,8 @@ async function main(): Promise<void> {
     log(`${arm} rep ${rep}: done ${todo.length}`);
 }
 
-main().catch((error: unknown) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+export const runScript = (argv: readonly string[]): Promise<void> => main(argv).catch((error: unknown) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+
+if (import.meta.main) {
+    void runScript(process.argv);
+}

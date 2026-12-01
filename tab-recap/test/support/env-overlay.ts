@@ -1,6 +1,7 @@
 export type Env = Readonly<Record<string, string>>;
 
 const SCRUBBED = ['HERDR_', 'TAB_RECAP_', 'HC_'];
+const TEST_ZONE = 'UTC';
 
 interface Layer { readonly env: Env }
 
@@ -19,7 +20,7 @@ function layered(env: Env): Env {
 
 export function overlay(env: Env): () => void {
     if (open.length === 0) {
-        base = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+        base = { TZ: TEST_ZONE, ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)) };
     }
     const layer: Layer = { env };
     open.push(layer);

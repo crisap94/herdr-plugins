@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CustomHarnessPort, swapCustomRunner } from '#src/adapters/harness/custom.ts';
+import type { ProcessOutcome, ProcessRunner } from '#src/adapters/os/process/control.ts';
 import { posixProcess } from '#src/adapters/os/process/control-posix.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds } from '#src/recap/domain/ids.ts';
 import { HerdrTransportError, Method } from '@stateforge-labs/herdr-sdk';
 import { createFakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
@@ -54,6 +56,42 @@ test('run: always resolves — a grandchild holding the pipes open cannot hold t
     assert.equal(ran.stdout.trim(), 'done');
     assert.equal(ran.code, 0);
     assert.ok(Date.now() - began < 5000, `resolved in ${Date.now() - began} ms, not after the sleep`);
+});
+
+const ASK = { input: textOf('the transcript'), instructions: textOf('write a recap') };
+interface Seen {
+    readonly program: string;
+    readonly args: readonly string[];
+    readonly input: string;
+}
+const scripted = (seen: Seen[]): ProcessRunner => (program, args, options) => {
+    seen.push({ program, args: args.map(String), input: String(options.input) });
+    const failing = args.map(String).includes('fail');
+    const outcome: ProcessOutcome = { code: countOf(failing ? 3 : 0), stdout: textOf(failing ? '' : 'recap text\n'), stderr: textOf(failing ? 'no model' : ''), ending: 'finished' };
+    return Promise.resolve(outcome);
+};
+
+async function customContract(label: string, install: () => { restore: () => void; seen: () => Seen[] }): Promise<void> {
+    const dir = mkdtempSync(join(tmpdir(), 'recap-custom-'));
+    const { restore, seen } = install();
+    try {
+        const ok = await new CustomHarnessPort(textOf(`sh -c 'cat >/dev/null; echo recap text' ok`), fsPathOf(dir), uncheckedMilliseconds(5000)).run(ASK);
+        assert.deepEqual(ok.kind === 'ran' ? ok.text.trim() : ok, 'recap text', label);
+        const bad = await new CustomHarnessPort(textOf(`sh -c 'cat >/dev/null; echo no model >&2; exit 3' fail`), fsPathOf(dir), uncheckedMilliseconds(5000)).run(ASK);
+        assert.equal(bad.kind, 'unknown', label);
+        assert.ok(seen().every((call) => call.input === 'the transcript\n\nwrite a recap'), label);
+    } finally {
+        restore();
+        rmSync(dir, { recursive: true });
+    }
+}
+
+test('custom backend: the sh stub and the scripted runner give the same answers', async () => {
+    await customContract('real sh', () => ({ restore: (): void => undefined, seen: (): Seen[] => [] }));
+    const seen: Seen[] = [];
+    await customContract('scripted', () => ({ restore: swapCustomRunner(scripted(seen)), seen: (): Seen[] => seen }));
+    assert.equal(seen.length, 2);
+    assert.deepEqual(seen.map((call) => call.program), ['sh', 'sh']);
 });
 
 test('subscribe: no ack within the timeout rejects, and says so', async () => {

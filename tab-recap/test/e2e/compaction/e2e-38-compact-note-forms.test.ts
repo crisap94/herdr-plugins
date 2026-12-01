@@ -84,18 +84,15 @@ describe('compact with the note setting on skip', () => {
     });
 });
 
-describe('compact with the note setting on ask, and with a setting it does not know', () => {
+describe('compact with the note setting on ask', () => {
     let made: CompactionWorld;
-    let unknown: CompactionWorld;
 
     before(async () => {
         made = await world({ TAB_RECAP_COMPACT_NOTE: 'ask' });
-        unknown = await world({ TAB_RECAP_COMPACT_NOTE: 'maybe' });
     });
 
     after(async () => {
         await made.close();
-        await unknown.close();
     });
 
     test('with no --note the popup is asked for, for this tab and pane, and nothing is queued', { timeout: 30_000 }, async () => {
@@ -119,6 +116,18 @@ describe('compact with the note setting on ask, and with a setting it does not k
     test('an empty note given on the command line is queued with no note and opens no popup', { timeout: 30_000 }, async () => {
         assert.deepEqual(await asked(made, '--note', '   '), ['compact', 'w1:t1', 'w1:p2', null]);
         assert.equal(popups(made).length, 1);
+    });
+});
+
+describe('compact with a note setting it does not know', () => {
+    let unknown: CompactionWorld;
+
+    before(async () => {
+        unknown = await world({ TAB_RECAP_COMPACT_NOTE: 'maybe' });
+    });
+
+    after(async () => {
+        await unknown.close();
     });
 
     test('a setting it does not know is ask: the popup opens', { timeout: 30_000 }, async () => {

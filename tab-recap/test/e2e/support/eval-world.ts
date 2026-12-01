@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { accessSync, constants, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { brand, gateName, instant, textOf, usdOf, type Directory, type GateStats } from '@stateforge-labs/session-ledger';
@@ -17,12 +16,14 @@ import { environmentOf } from '#src/daemon/config.ts';
 import { configOf } from '#src/daemon/config-of.ts';
 import type { Ran } from './daemon-world.ts';
 import { swapStreams } from '#test/support/streams.ts';
+import { swapCustomRunner } from '#src/adapters/harness/custom.ts';
+import { judgeRunner } from './judge-runner.ts';
+import { runDesktopInThread, runScriptInThread } from '#test/support/cli-thread.ts';
 import { FakeProcessTable } from '#test/support/fake-process-table.ts';
+import { ownSwappedEnvironment } from '#test/support/own-state.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const FAKE_MODEL = join(import.meta.dirname, 'fake-judge.sh');
-const COMMAND_ENTRY = join(PLUGIN, 'bin', 'tab-recap.mjs');
-const HOME_READERS = new Set(['status']);
+const FAKE_MODEL = 'fake-judge.sh';
 const TOOLS = ['sh', 'cat', 'grep'];
 const FORBIDDEN = ['herdr', 'hc', 'claude', 'codex', 'opencode'];
 const WITHIN = 25_000;
@@ -63,7 +64,7 @@ export interface EvalWorld {
     readonly state: string;
     readonly home: string;
     readonly answers: string;
-    run(args: readonly string[], more?: { readonly input?: string; readonly env?: Readonly<Record<string, string>>; readonly script?: string; readonly cwd?: string }): Promise<Ran>;
+    run(args: readonly string[], more?: { readonly input?: string; readonly env?: Readonly<Record<string, string>>; readonly script?: string; readonly desktop?: boolean; readonly cwd?: string }): Promise<Ran>;
     seed(count: number, over?: SeedOver): void;
     answer(name: string, text: string): void;
     asked(): string[];
@@ -113,18 +114,14 @@ function findOnPathIn(directory: string, name: string): boolean {
     }
 }
 
-async function spawned(entry: string, args: readonly string[], env: Record<string, string>, cwd: string, input: string): Promise<Ran> {
-    const child = spawn(process.execPath, [entry, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(input);
-    const timer = setTimeout(() => { child.kill('SIGKILL'); }, WITHIN);
-    const code = await new Promise<number | null>((resolve) => { child.on('close', resolve); });
-    clearTimeout(timer);
-    return { code, stdout, stderr };
+async function threaded(entry: string, args: readonly string[], env: Record<string, string>): Promise<Ran> {
+    const done = await runScriptInThread(entry, args, env);
+    return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+}
+
+async function desktopThreaded(args: readonly string[], env: Record<string, string>): Promise<Ran> {
+    const done = await runDesktopInThread(args, env);
+    return { code: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
 function swapEnvironment(env: Record<string, string>): () => void {
@@ -153,7 +150,14 @@ async function inProcess(args: readonly string[], env: Record<string, string>, c
     const origin = process.cwd();
     const frozen = Object.freeze({ ...env });
     const restoreEnvironment = swapEnvironment(env);
+    try {
+        ownSwappedEnvironment(process.env);
+    } catch (error) {
+        restoreEnvironment();
+        throw error;
+    }
     const restoreStreams = swapStreams(input, sink);
+    const restoreRunner = swapCustomRunner(judgeRunner());
     process.chdir(cwd);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const io = { out: (line: string): void => { sink.out += `${line}\n`; }, err: (line: string): void => { sink.err += `${line}\n`; } };
@@ -169,6 +173,7 @@ async function inProcess(args: readonly string[], env: Record<string, string>, c
     } finally {
         clearTimeout(timer);
         process.chdir(origin);
+        restoreRunner();
         restoreStreams();
         restoreEnvironment();
     }
@@ -199,8 +204,9 @@ export function evalWorld(options: { readonly judge?: 'fake' | 'none' } = {}): E
     const run: EvalWorld['run'] = (args, more = {}) => {
         const env = { ...base, ...more.env };
         const cwd = more.cwd ?? PLUGIN;
-        const script = more.script ?? (HOME_READERS.has(args[0] ?? '') ? COMMAND_ENTRY : undefined);
-        const ranAfter = (): Promise<Ran> => (script === undefined ? inProcess(args, env, cwd, more.input ?? '') : spawned(script, args, env, cwd, more.input ?? ''));
+        const script = more.script;
+        const threadedRun = (): Promise<Ran> => (more.desktop === true || script === undefined ? desktopThreaded(args, env) : threaded(script, args, env));
+        const ranAfter = (): Promise<Ran> => (more.desktop !== true && script === undefined ? inProcess(args, env, cwd, more.input ?? '') : threadedRun());
         const result = turn.then(ranAfter, ranAfter);
         turn = result.then(() => undefined, () => undefined);
         return result;

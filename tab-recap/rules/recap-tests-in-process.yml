@@ -1,0 +1,98 @@
+id: recap-tests-in-process
+language: typescript
+severity: error
+message: >-
+  Tests run in the test process. They start no process: no child_process, no Bun.spawn, no signal to a real pid, and
+  no launch.mjs or bin/tab-recap entry. Drive the code in process through runCommand, the daemon harness, a fake
+  terminal, FakeProcessTable or a Worker thread.
+note: >-
+  Bad: `import { spawn } from 'node:child_process'`, `await import('child_process')`, `require('child_process')`,
+  `Bun.spawn(...)`, `Bun.spawnSync(...)`, the `Bun.$` shell and `$` imported from 'bun', `Reflect.get(globalThis, 'Bun')`, `process.kill(pid, 'SIGTERM')`,
+  `join(ROOT, 'bin', 'tab-recap.mjs')`, `join('daemon', 'launch.mjs')`. An entry name compared or asserted as data is not a start. Sockets, servers, chmod, process.env and
+  `process.kill(pid, 0)` stay allowed. The files under `ignores` are the owner's process allowlist, plus this guard's
+  own preload; test/support/no-processes.ts reads the same list at run time.
+files:
+  - "**/test/**"
+  - "**/probes/recap-tests-in-process/**"
+ignores:
+  - "**/test/support/no-processes.ts"
+  - "**/test/run-process.test.ts"
+  - "**/test/contracts/process-table.contract.test.ts"
+  - "**/test/xmllint.ts"
+  - "**/test/compaction-input.test.ts"
+  - "**/test/curate-reconcile.test.ts"
+  - "**/test/curation.test.ts"
+  - "**/test/enumerate.test.ts"
+  - "**/test/judge-input.test.ts"
+  - "**/test/reconcile.test.ts"
+  - "**/test/writer-context.test.ts"
+  - "**/test/e2e/daemon/e2e-99-scope-spawn.test.ts"
+  - "**/test/hooks/hook-shim-runs.test.ts"
+constraints:
+  SIGNAL:
+    not:
+      regex: '^0$'
+  GLOBAL:
+    regex: '^globalThis$'
+  NAME:
+    regex: '^[''"`]Bun[''"`]$'
+rule:
+  any:
+    - pattern: Bun.spawn
+    - pattern: Bun.spawnSync
+    - all:
+        - kind: member_expression
+        - regex: '^Bun\.\$$'
+    - pattern: Reflect.get($GLOBAL, $NAME)
+    - pattern: process.kill($PID)
+    - pattern: process.kill($PID, $SIGNAL)
+    - all:
+        - kind: string_fragment
+        - regex: '^(node:)?child_process$'
+        - inside:
+            kind: string
+            any:
+              - inside:
+                  kind: import_statement
+              - inside:
+                  kind: export_statement
+              - inside:
+                  kind: arguments
+                  inside:
+                    kind: call_expression
+                    has:
+                      field: function
+                      regex: '^(require|import)$'
+    - all:
+        - kind: import_specifier
+        - regex: '^(spawn|spawnSync|\$)( as \w+)?$'
+        - inside:
+            kind: import_statement
+            stopBy: end
+            has:
+              kind: string_fragment
+              regex: '^bun$'
+              stopBy: end
+    - all:
+        - kind: string_fragment
+        - regex: '^(\.\.?/)*(bin/)?(launch(-desktop)?\.mjs|tab-recap(-desktop)?\.(ts|mjs))$'
+        - not:
+            inside:
+              kind: call_expression
+              stopBy: end
+              has:
+                field: function
+                regex: '^assert\b'
+        - not:
+            inside:
+              kind: string
+              inside:
+                kind: binary_expression
+        - any:
+            - inside:
+                kind: string
+                inside:
+                  kind: variable_declarator
+            - inside:
+                kind: arguments
+                stopBy: end

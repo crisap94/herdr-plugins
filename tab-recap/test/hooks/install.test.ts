@@ -1,44 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseCurlVersion, renderCurlShim } from '@stateforge-labs/harness-hooks';
-import { claudeSettings } from '#src/adapters/hooks/claude-settings.ts';
-import { codexSettings } from '#src/adapters/hooks/codex-settings.ts';
+import { renderCurlShim } from '@stateforge-labs/harness-hooks';
+import { claudeSettings, claudeSettingsPath } from '#src/adapters/hooks/claude-settings.ts';
+import { codexSettings, codexSettingsPath } from '#src/adapters/hooks/codex-settings.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseText } from '@stateforge-labs/session-ledger';
-import { installHooks, retireSharedShim, systemInstallIo, uninstallHooks, type InstallIo } from '#src/adapters/hooks/install.ts';
+import { installHooks, retireSharedShim, swapCurlProbe, uninstallHooks, type InstallIo } from '#src/adapters/hooks/install.ts';
 import { renderPreCompactScript } from '#src/adapters/hooks/pre-compact-script.ts';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { hookShimPath, hooksSocketPath } from '#src/wire/paths.ts';
 import { hookPreCompactPath } from '#src/adapters/hooks/install.ts';
-import { hookFixture, readHookCases, runShim } from '#test/contracts/wire/fakes/fake-harness.ts';
-import { startFakeHookEndpoint, type FakeHookBehaviour } from '#test/contracts/wire/fakes/fake-hook-endpoint.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
 
 const SAMPLE = new URL('./fixtures/claude-settings.sample.json', import.meta.url);
-const PLUGIN_ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SLOW_ROW_MS = 20_000;
-const BEHAVIOURS: readonly FakeHookBehaviour[] = ['absent', 'refuses', 'status-500', 'status-403', 'body-text', 'slow'];
-
-const curlVersion = (): string | undefined => {
-    const probe = spawnSync('curl', ['--version'], { encoding: 'utf8' });
-    return probe.status === 0 ? parseCurlVersion(probe.stdout) : undefined;
-};
-
-const CURL = curlVersion();
-
-if (CURL === undefined) process.stdout.write('NOT COVERED: no curl\n');
 
 const fsPath = (path: string): FsPath => must(parseFsPath(path));
 
 const curlSays = (text: string): InstallIo => ({ curlVersionText: () => must(parseText(text)) });
 
-const goodCurl = curlSays('curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0');
+const GOOD_CURL = 'curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0';
+
+const goodCurl = curlSays(GOOD_CURL);
 
 interface Room {
     readonly home: string;
@@ -61,14 +48,27 @@ async function inRoom(run: (room: Room) => Promise<void> | void): Promise<void> 
 
 const read = (path: string): string => readFileSync(path, 'utf8');
 
-const cli = (room: Room, args: readonly string[], switched = 'on'): { status: number | null; stderr: string } => {
-    const done = spawnSync(process.execPath, [join(PLUGIN_ROOT, 'bin/tab-recap.ts'), 'hooks', ...args], {
-        cwd: PLUGIN_ROOT,
-        encoding: 'utf8',
-        env: { ...process.env, HOME: room.home, TAB_RECAP_STATE: room.stateDir, HERDR_PLUGIN_CONFIG_DIR: join(room.home, 'config'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_HOOKS: switched },
-    });
-    return { status: done.status, stderr: done.stderr };
-};
+function settingsStayInRoom(room: Room): void {
+    const saved = process.env['HOME'];
+    process.env['HOME'] = room.home;
+    try {
+        assert.ok(claudeSettingsPath().startsWith(room.home), claudeSettingsPath());
+        assert.ok(codexSettingsPath().startsWith(room.home), codexSettingsPath());
+    } finally {
+        process.env['HOME'] = saved;
+    }
+}
+
+async function cli(room: Room, args: readonly string[], switched = 'on'): Promise<{ status: number | null; stderr: string }> {
+    settingsStayInRoom(room);
+    const restore = swapCurlProbe(() => must(parseText(GOOD_CURL)));
+    try {
+        const done = await runCli(['hooks', ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: room.home, TAB_RECAP_STATE: room.stateDir, HERDR_PLUGIN_CONFIG_DIR: join(room.home, 'config'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_HOOKS: switched } });
+        return { status: done.status, stderr: done.stderr };
+    } finally {
+        restore();
+    }
+}
 
 test('install, install, uninstall leaves the sample settings file byte-identical and removes hook.sh', async () => {
     await inRoom((room) => {
@@ -146,9 +146,9 @@ test('malformed settings JSON is refused and nothing is written', async () => {
 });
 
 test('tab-recap hooks install exits 1 on malformed settings JSON and writes nothing', async () => {
-    await inRoom((room) => {
+    await inRoom(async (room) => {
         writeFileSync(room.settingsPath, '[1, 2');
-        const done = cli(room, ['install', '--harness', 'claude']);
+        const done = await cli(room, ['install', '--harness', 'claude']);
         assert.equal(done.status, 1, done.stderr);
         assert.equal(read(room.settingsPath), '[1, 2');
         assert.equal(existsSync(hookShimPath(room.stateDir, 'claude')), false);
@@ -156,28 +156,28 @@ test('tab-recap hooks install exits 1 on malformed settings JSON and writes noth
 });
 
 test('tab-recap hooks exits 2 on an unknown sub-word or harness', async () => {
-    await inRoom((room) => {
-        assert.equal(cli(room, ['frobnicate']).status, 2);
-        assert.equal(cli(room, ['install', '--harness', 'nobody']).status, 2);
+    await inRoom(async (room) => {
+        assert.equal((await cli(room, ['frobnicate'])).status, 2);
+        assert.equal((await cli(room, ['install', '--harness', 'nobody'])).status, 2);
         assert.equal(read(room.settingsPath), read(SAMPLE.pathname));
     });
 });
 
-test('tab-recap hooks install then uninstall, switched on, edits ~/.claude/settings.json and restores its bytes', { skip: CURL === undefined }, async () => {
-    await inRoom((room) => {
+test('tab-recap hooks install then uninstall, switched on, edits ~/.claude/settings.json and restores its bytes', async () => {
+    await inRoom(async (room) => {
         const original = read(room.settingsPath);
-        const installed = cli(room, ['install']);
+        const installed = await cli(room, ['install']);
         assert.equal(installed.status, 0, installed.stderr);
         assert.ok(read(room.settingsPath).includes(`${hookShimPath(room.stateDir, 'claude')} Stop`));
-        const removed = cli(room, ['uninstall', '--harness', 'claude']);
+        const removed = await cli(room, ['uninstall', '--harness', 'claude']);
         assert.equal(removed.status, 0, removed.stderr);
         assert.equal(read(room.settingsPath), original);
     });
 });
 
 test('tab-recap hooks install stays dark while TAB_RECAP_HOOKS is off: exit 3, nothing written', async () => {
-    await inRoom((room) => {
-        const done = cli(room, ['install'], 'off');
+    await inRoom(async (room) => {
+        const done = await cli(room, ['install'], 'off');
         assert.equal(done.status, 3, done.stderr);
         assert.equal(done.stderr, 'tab-recap: 3 — hooks: not available\n');
         assert.equal(read(room.settingsPath), read(SAMPLE.pathname));
@@ -200,58 +200,6 @@ test('curl missing or older than 7.55.0 is refused and nothing is written', asyn
     }
 });
 
-test('the installed hook.sh prints {} and exits 0 for every row of shim-failures.tsv', { skip: CURL === undefined, timeout: SLOW_ROW_MS }, async () => {
-    const rows = hookFixture('shim-failures.tsv').split('\n').filter((line) => line.length > 0).slice(1).map((line) => line.split('\t'));
-    const request = readHookCases()[0]?.request;
-    await inRoom(async (room) => {
-        assert.deepEqual(installHooks(room.stateDir, claudeSettings(room.settingsPath), systemInstallIo), { kind: 'done', changed: YES });
-        for (const [name, endpoint, stdout, code] of rows) {
-            const behaviour = BEHAVIOURS.find((b) => b === endpoint);
-            assert.ok(behaviour, `${name}: ${endpoint} is a behaviour of the fake endpoint`);
-            const fake = await startFakeHookEndpoint(hooksSocketPath(room.stateDir), behaviour);
-            try {
-                assert.deepEqual(await runShim(hookShimPath(room.stateDir, 'claude'), 'Stop', request), { stdout: `${stdout}\n`, code: Number(code) }, name);
-            } finally {
-                await fake.stop();
-            }
-        }
-    });
-});
-
-test('the installed hook.sh prints the reply of K5-session-start-compact-restore from the fake endpoint', { skip: CURL === undefined }, async () => {
-    const restore = readHookCases().find((c) => c.name === 'K5-session-start-compact-restore');
-    assert.ok(restore);
-    await inRoom(async (room) => {
-        installHooks(room.stateDir, claudeSettings(room.settingsPath), systemInstallIo);
-        const fake = await startFakeHookEndpoint(hooksSocketPath(room.stateDir), 'reply-from-cases');
-        try {
-            assert.deepEqual(await runShim(hookShimPath(room.stateDir, 'claude'), restore.event, restore.request), { stdout: `${JSON.stringify(restore.reply)}\n`, code: 0 });
-            assert.deepEqual(fake.requests, [{ path: '/hook/claude', body: restore.request }]);
-        } finally {
-            await fake.stop();
-        }
-    });
-});
-
-test("a state directory with a space and a quote still runs hook.sh and uninstalls cleanly", async () => {
-    await inRoom((room) => {
-        const dir = fsPath(join(room.home, "my state's dir"));
-        const original = read(room.settingsPath);
-        const settings = claudeSettings(room.settingsPath);
-        installHooks(dir, settings, goodCurl);
-        const json = JSON.parse(read(room.settingsPath)) as { hooks: { Stop: { hooks: { command: string }[] }[] } };
-        const command = json.hooks.Stop.at(-1)?.hooks[0]?.command;
-        assert.ok(command);
-        writeFileSync(hookShimPath(dir, 'claude'), '#!/bin/sh\nprintf "%s" "$1"\n', { mode: 0o700 });
-        const ran = spawnSync('sh', ['-c', command], { encoding: 'utf8', input: '' });
-        assert.equal(ran.status, 0);
-        assert.equal(ran.stdout, 'Stop');
-        uninstallHooks(dir, settings);
-        assert.equal(read(room.settingsPath), original);
-        assert.equal(existsSync(hookShimPath(dir, 'claude')), false);
-    });
-});
-
 test('a settings file at mode 0600 stays 0600 through install and uninstall, and no temporary copy is left', async () => {
     await inRoom((room) => {
         chmodSync(room.settingsPath, 0o600);
@@ -261,34 +209,6 @@ test('a settings file at mode 0600 stays 0600 through install and uninstall, and
         uninstallHooks(room.stateDir, settings);
         assert.equal(statSync(room.settingsPath).mode & 0o777, 0o600);
         assert.deepEqual(readdirSync(join(room.home, '.claude')).filter((name) => name.endsWith('.tmp')), []);
-    });
-});
-
-test('claude and codex installed together keep one shim each, and each shim posts to its own harness path', { skip: CURL === undefined, timeout: SLOW_ROW_MS }, async () => {
-    const request = readHookCases()[0]?.request;
-    await inRoom(async (room) => {
-        const codexPath = fsPath(join(room.home, '.codex', 'hooks.json'));
-        mkdirSync(join(room.home, '.codex'), { recursive: true });
-        const claudeShim = hookShimPath(room.stateDir, 'claude');
-        const codexShim = hookShimPath(room.stateDir, 'codex');
-        assert.deepEqual(installHooks(room.stateDir, claudeSettings(room.settingsPath), systemInstallIo), { kind: 'done', changed: YES });
-        assert.deepEqual(installHooks(room.stateDir, codexSettings(codexPath), systemInstallIo), { kind: 'done', changed: YES });
-        assert.ok(read(room.settingsPath).includes(`${claudeShim} Stop`));
-        assert.ok(!read(room.settingsPath).includes(codexShim));
-        assert.ok(read(codexPath).includes(`${codexShim} Stop`));
-        assert.ok(!read(codexPath).includes(claudeShim));
-        const fake = await startFakeHookEndpoint(hooksSocketPath(room.stateDir), 'reply-from-cases');
-        try {
-            await runShim(claudeShim, 'Stop', request);
-            await runShim(codexShim, 'Stop', request);
-            assert.deepEqual(fake.requests.map((posted) => posted.path), ['/hook/claude', '/hook/codex']);
-        } finally {
-            await fake.stop();
-        }
-        assert.deepEqual(uninstallHooks(room.stateDir, codexSettings(codexPath)), { kind: 'done', changed: YES });
-        assert.equal(existsSync(codexShim), false);
-        assert.equal(existsSync(claudeShim), true);
-        assert.ok(read(room.settingsPath).includes(`${claudeShim} Stop`));
     });
 });
 

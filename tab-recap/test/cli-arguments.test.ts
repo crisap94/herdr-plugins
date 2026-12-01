@@ -7,20 +7,17 @@ import { duration, instant } from '@stateforge-labs/session-ledger';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUN_CACHE_OFF } from './support/bun-env.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 
-const entry = join(import.meta.dirname, '..', 'bin', 'tab-recap.ts');
-
-function run(...args: string[]): { status: number | null; stdout: string; stderr: string; config: string; state: string; done: () => void } {
+function run(...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string; config: string; state: string; done: () => void }> {
     return runWith(false, args);
 }
 
-function runWith(store: boolean, args: readonly string[]): { status: number | null; stdout: string; stderr: string; config: string; state: string; done: () => void } {
+async function runWith(store: boolean, args: readonly string[]): Promise<{ status: number | null; stdout: string; stderr: string; config: string; state: string; done: () => void }> {
     const root = mkdtempSync(join(tmpdir(), 'tab-recap-cli-'));
     const config = join(root, 'config');
     const state = join(root, 'state');
@@ -30,17 +27,14 @@ function runWith(store: boolean, args: readonly string[]): { status: number | nu
             owner.close();
         }
     }
-    const ran = spawnSync(process.execPath, [entry, ...args], {
-        encoding: 'utf8',
-        env: { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: config, TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', ...BUN_CACHE_OFF },
-    });
+    const ran = await runCli(args, { env: { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: config, TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en' } });
     return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr, config, state, done: () => { rmSync(root, { recursive: true, force: true }); } };
 }
 
 const COMMANDS = ['show', 'configure', 'start', 'startup', 'ensure', 'stop', 'toggle', 'status', 'column', 'columns', 'refresh', 'compact', 'handoff', 'backend', 'autocompact'];
 
-test('`backend codex gpt-5-mini` still sets the backend and its model', () => {
-    const ran = run('backend', 'codex', 'gpt-5-mini');
+test('`backend codex gpt-5-mini` still sets the backend and its model', async () => {
+    const ran = await run('backend', 'codex', 'gpt-5-mini');
     try {
         assert.equal(ran.status, 0, ran.stderr);
         const written = readFileSync(join(ran.config, 'config.env'), 'utf8');
@@ -51,8 +45,8 @@ test('`backend codex gpt-5-mini` still sets the backend and its model', () => {
     }
 });
 
-test('an unknown command prints the usage on stderr and exits 2', () => {
-    const ran = run('frobnicate');
+test('an unknown command prints the usage on stderr and exits 2', async () => {
+    const ran = await run('frobnicate');
     try {
         assert.equal(ran.status, 2);
         assert.match(ran.stderr, /USAGE: tab-recap/);
@@ -62,8 +56,8 @@ test('an unknown command prints the usage on stderr and exits 2', () => {
     }
 });
 
-function assertHelp(flag: string, extra: readonly string[]): void {
-    const ran = run(flag, ...extra);
+async function assertHelp(flag: string, extra: readonly string[]): Promise<void> {
+    const ran = await run(flag, ...extra);
     try {
         assert.equal(ran.status, 0, ran.stderr);
         for (const command of COMMANDS) {
@@ -77,14 +71,14 @@ function assertHelp(flag: string, extra: readonly string[]): void {
     }
 }
 
-test('--help and -h print the usage with every command on stdout, exit 0 and change nothing, whatever else is given', () => {
+test('--help and -h print the usage with every command on stdout, exit 0 and change nothing, whatever else is given', async () => {
     for (const [flag, extra] of [['--help', []], ['-h', []], ['--help', ['stop']], ['-h', ['start']]] as const) {
-        assertHelp(flag, extra);
+        await assertHelp(flag, extra);
     }
 });
 
-test('a mistyped option names the option, prints the usage on stderr, exits 2 and does not start the daemon', () => {
-    const ran = run('start', '--forse');
+test('a mistyped option names the option, prints the usage on stderr, exits 2 and does not start the daemon', async () => {
+    const ran = await run('start', '--forse');
     try {
         assert.equal(ran.status, 2);
         assert.match(ran.stderr, /--forse/);
@@ -96,9 +90,9 @@ test('a mistyped option names the option, prints the usage on stderr, exits 2 an
     }
 });
 
-test('`eval --replay`: a missing transcript is a could-not-look error, an unknown option or one that does not go with it a usage error; the plain commands still refuse options', () => {
+test('`eval --replay`: a missing transcript is a could-not-look error, an unknown option or one that does not go with it a usage error; the plain commands still refuse options', async () => {
     for (const [args, status, says] of [[['eval', '--bogus'], 2, /Unknown option/], [['eval', '--replay', '/nonexistent/s.jsonl'], 3, /cannot read/], [['eval', '--replay', 'x', '--sample', '3'], 2, /--replay excludes --sample/], [['eval', '--kind', 'codex'], 2, /go with --replay/], [['status', '--replay', 'x'], 2, /USAGE: tab-recap/]] as const) {
-        const ran = run(...args);
+        const ran = await run(...args);
         try {
             assert.equal(ran.status, status, args.join(' '));
             assert.match(ran.stderr, says);
@@ -110,13 +104,13 @@ test('`eval --replay`: a missing transcript is a could-not-look error, an unknow
     }
 });
 
-test('`eval --replay --kind` refuses kinds outside the replay readers with status 2 and no stdout', () => {
+test('`eval --replay --kind` refuses kinds outside the replay readers with status 2 and no stdout', async () => {
     const root = mkdtempSync(join(tmpdir(), 'tab-recap-replay-kind-'));
     const file = join(root, 'transcript.jsonl');
     writeFileSync(file, '');
     try {
         for (const kind of ['opencode', 'foo', 'constructor']) {
-            const ran = run('eval', '--replay', file, '--kind', kind);
+            const ran = await run('eval', '--replay', file, '--kind', kind);
             try {
                 assert.equal(ran.status, 2, kind);
                 assert.match(ran.stderr, /--kind takes claude or codex/, kind);
@@ -142,15 +136,15 @@ test('`autocompact`: three decisions print three rows newest first with share, v
             store.decisions.record({ scope: tabId('w1:t1'), key: paneId('w1:p1'), agent: agentKind('claude'), at: instant(now - age * 60_000), mode: 'shadow', share: countOf(share), tokens: must(parseCount(1)), window: must(parseCount(2)), gate: 'ask', verdict, askedVerdict: verdict, answers: new Map(), coverage: null, coverageOutcome: null, coverageMs: null, coverageCostUsd: null, sessionStatus: null, decider: textOf('jev · jev-1.13.0'), costUsd: must(parseUsd(cost)), tookMs: duration(5), why: null });
         }
         store.close();
-        const env = { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'), TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', ...BUN_CACHE_OFF };
-        const ran = spawnSync(process.execPath, [entry, 'autocompact', '--all'], { encoding: 'utf8', env });
+        const env = { PATH: process.env['PATH'] ?? '', HOME: root, HERDR_PLUGIN_CONFIG_DIR: join(root, 'config'), TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en' };
+        const ran = await runCli(['autocompact', '--all'], { env });
         assert.equal(ran.status, 0, ran.stderr);
         const rows = ran.stdout.split('\n').filter((line) => line.includes('w1:t1'));
         assert.deepEqual(rows.map((line) => line.split(/\s{2,}/)[4]), ['44 %', '55 %', '71 %']);
         assert.match(ran.stdout, /time\s+tab\s+pane\s+status\s+share\s+verdict\s+gate\s+decider\s+cost/);
         assert.match(ran.stdout, /jev · jev-1\.13\.0\s+\$0\.00003/);
         assert.match(ran.stdout, /last 24 h: 3 decisions, \$0\.00007$/m);
-        const bad = spawnSync(process.execPath, [entry, 'autocompact', '--nope'], { encoding: 'utf8', env });
+        const bad = await runCli(['autocompact', '--nope'], { env });
         assert.deepEqual([bad.status, bad.stdout], [2, '']);
         assert.match(bad.stderr, /USAGE: tab-recap autocompact \[--all\]/);
     } finally {
@@ -158,8 +152,8 @@ test('`autocompact`: three decisions print three rows newest first with share, v
     }
 });
 
-test('`autocompact` with nothing decided says so and still prints the total', () => {
-    const ran = runWith(true, ['autocompact']);
+test('`autocompact` with nothing decided says so and still prints the total', async () => {
+    const ran = await runWith(true, ['autocompact']);
     try {
         assert.equal(ran.status, 0, ran.stderr);
         assert.match(ran.stdout, /no autocompact decisions yet\nlast 24 h: 0 decisions, \$0/);

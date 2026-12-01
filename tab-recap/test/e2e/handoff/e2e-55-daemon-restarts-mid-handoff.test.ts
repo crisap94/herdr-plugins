@@ -52,7 +52,7 @@ INSERT INTO request (id, at, kind, target, pane, to_pane, origin, refresh_first,
 async function restart(world: HandoffWorld, seed: () => void = () => undefined): Promise<void> {
     const dead = world.recap.world.pidfile().pid;
     assert.ok(dead !== null);
-    process.kill(dead, 'SIGKILL');
+    world.recap.world.signal(dead, 'SIGKILL');
     await world.recap.world.awaitGone(dead);
     seed();
     const subscribed = (): number => world.recap.world.herdr.requests().filter((request) => request.method === 'events.subscribe').length;

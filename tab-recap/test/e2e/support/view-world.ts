@@ -27,6 +27,9 @@ import { runRelay } from '#src/pane/relay.ts';
 import { LEAVE } from '#src/wire/view/paint.ts';
 import { runCompact } from '#src/compact/run-compact.ts';
 import { runSetup } from '#src/setup/run-setup.ts';
+import { launchEnv } from '#src/daemon/view/intents.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
+import { useFakeCommands } from '#test/support/fake-commands.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
 const PLUGIN_ROOT = pathToFileURL(`${PLUGIN}/`);
@@ -39,7 +42,7 @@ const WITHIN = 15_000;
 const EVERY = 20;
 const PATCHED = ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'HERDR_PLUGIN_CONFIG_DIR', 'HERDR_PLUGIN_STATE_DIR', 'TAB_RECAP_STATE', 'HERDR_SOCKET_PATH', 'HERDR_SOCKET', 'TAB_RECAP_LOCALE', 'TAB_RECAP_AUTOCOMPACT', 'LC_ALL', 'LC_MESSAGES', 'LANG'] as const;
 
-type Entry = 'pane' | 'setup' | 'compact';
+export type Entry = 'pane' | 'setup' | 'compact';
 
 interface Session {
     readonly pid: number;
@@ -78,6 +81,7 @@ export interface PaneOptions {
     readonly rows: number;
     readonly tab?: string;
     readonly role?: 'column' | 'bar' | 'modal';
+    readonly tty?: boolean;
     readonly env?: Readonly<Record<string, string>>;
 }
 
@@ -222,18 +226,18 @@ function guarded(act: () => void): void {
     }
 }
 
-function terminalOf(chunks: { text: string }, size: { cols: number; rows: number }, env: Readonly<Record<string, string>>): { readonly io: Pick<PaneIo, 'out' | 'err' | 'input' | 'process' | 'exit'>; readonly session: Session } {
+function terminalOf(chunks: { text: string }, size: { cols: number; rows: number }, env: Readonly<Record<string, string>>, tty = true): { readonly io: Pick<PaneIo, 'out' | 'err' | 'input' | 'process' | 'exit'>; readonly session: Session } {
     let code: number | null = null;
     const done: { resolve: (code: number) => void } = { resolve: () => undefined };
     const exited = new Promise<number>((resolve) => { done.resolve = resolve; });
-    const input = Object.assign(new EventEmitter(), { isTTY: true as const, setRawMode: (): unknown => input, setEncoding: (): unknown => input });
+    const input = Object.assign(new EventEmitter(), { isTTY: tty, setRawMode: (): unknown => input, setEncoding: (): unknown => input });
     const processEvents = new EventEmitter();
     const out = Object.assign(new EventEmitter(), {
         columns: size.cols,
         rows: size.rows,
         write: (text: string | Uint8Array): boolean => { if (code === null) { chunks.text += text.toString(); } return true; },
-        hasColors: (): boolean => WriteStream.prototype.hasColors.call({ isTTY: true, getColorDepth: (depthEnv?: object): number => WriteStream.prototype.getColorDepth.call({ isTTY: true }, depthEnv) }, 16, { ...env }),
-        getWindowSize: (): [number, number] => [out.columns, out.rows],
+        hasColors: (): boolean => tty && WriteStream.prototype.hasColors.call({ isTTY: true, getColorDepth: (depthEnv?: object): number => WriteStream.prototype.getColorDepth.call({ isTTY: true }, depthEnv) }, 16, { ...env }),
+        getWindowSize: (): [number, number] => { if (!tty) { throw new Error('not a terminal'); } return [out.columns, out.rows]; },
     });
     const leave = (status: number): never => {
         if (code === null) {
@@ -283,6 +287,20 @@ function startEntry(entry: Entry, env: Readonly<Record<string, string>>, io: Ret
     }
 }
 
+export interface InProcessTerminal {
+    readonly cols: number;
+    readonly rows: number;
+    readonly keyed?: 'redraws' | 'may-not-redraw';
+    readonly tty?: boolean;
+}
+
+export function inProcessPane(entry: Entry, env: Readonly<Record<string, string>>, home: string, terminal: InProcessTerminal): Pane {
+    const chunks = { text: '' };
+    const opened = terminalOf(chunks, { cols: terminal.cols, rows: terminal.rows }, env, terminal.tty ?? true);
+    guarded(() => { startEntry(entry, env, opened.io, home); });
+    return paneOver(opened.session, chunks, terminal.keyed ?? 'may-not-redraw');
+}
+
 export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
     const fixture = scratch('trv-');
     const root = fixture.root;
@@ -323,6 +341,7 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
     for (const [key, value] of Object.entries(environment)) {
         process.env[key] = value;
     }
+    const releaseCommands = useFakeCommands();
     const store = memoryStore();
     const lines: string[] = [];
     const seen: Observation[] = [];
@@ -335,12 +354,13 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
         clock: { now: (): Instant => instant(now) },
         log: (line) => { lines.push(String(line)); },
         viewers: viewersOf(),
+        glow: () => Promise.resolve(null),
+        launch: (launch) => { void runCli([launch.kind], { env: { ...environment, TERM: 'xterm-256color', ...BUN_CACHE_OFF, ...launchEnv(launch) }, cwd: PLUGIN }); },
     });
     const socketPath = join(stateDir, 'view', 'view.sock');
     await until(() => (existsSync(socketPath) ? true : undefined), WITHIN, () => 'the view socket was not bound');
     const panes: Pane[] = [];
     const spawnPane = (entry: Entry, opened: PaneOptions, extra: Readonly<Record<string, string>>, keyed: 'redraws' | 'may-not-redraw'): Promise<Pane> => {
-        const chunks = { text: '' };
         const childEnvironment: Record<string, string> = {
             ...environment,
             TERM: 'xterm-256color',
@@ -349,9 +369,7 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
             ...extra,
             ...opened.env,
         };
-        const terminal = terminalOf(chunks, { cols: opened.cols, rows: opened.rows }, childEnvironment);
-        guarded(() => { startEntry(entry, childEnvironment, terminal.io, home); });
-        const pane = paneOver(terminal.session, chunks, keyed);
+        const pane = inProcessPane(entry, childEnvironment, home, { cols: opened.cols, rows: opened.rows, keyed, tty: opened.tty ?? true });
         panes.push(pane);
         return Promise.resolve(pane);
     };
@@ -387,6 +405,7 @@ export async function viewWorld(options: WorldOptions): Promise<ViewWorld> {
                     process.env[key] = value;
                 }
             }
+            releaseCommands();
             fixture.clean();
         },
     };

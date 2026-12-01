@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { evalWorld, judgingWorld, type EvalWorld } from '../support/eval-world.ts';
 
-const DESKTOP_ENTRY = join(import.meta.dirname, '..', '..', '..', 'bin', 'tab-recap-desktop.mjs');
 const AUTO = 'auto (claude → codex → opencode)';
 const CONFIG = 'config/config.env';
 
@@ -25,7 +24,7 @@ const statusLine = async (world: EvalWorld, name: string, env: Readonly<Record<s
 };
 
 const shown = async (world: EvalWorld, env: Readonly<Record<string, string>> = {}): Promise<Readonly<Record<string, string>>> => {
-    const ran = await world.run(['settings'], { script: DESKTOP_ENTRY, env: { ...env, TAB_RECAP_STATE: join(world.state, 'desktop') } });
+    const ran = await world.run(['settings'], { desktop: true, env: { ...env, TAB_RECAP_STATE: join(world.state, 'desktop') } });
     assert.equal(ran.code, 0, ran.stderr);
     const parsed = JSON.parse(ran.stdout) as { readonly settings: readonly { readonly id: string; readonly value: string }[] };
     return Object.fromEntries(parsed.settings.map((setting) => [setting.id, setting.value]));

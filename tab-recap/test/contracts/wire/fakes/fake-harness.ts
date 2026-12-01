@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { HookAnswer, HookCall, HookHarness } from '#src/wire/hooks/contract.ts';
@@ -62,16 +61,5 @@ export function postHook(socketPath: string, harness: HookHarness, body: unknown
         );
         req.on('error', reject);
         req.end(JSON.stringify(body));
-    });
-}
-
-export function runShim(shimPath: string, event: string, body: unknown): Promise<{ stdout: string; code: number }> {
-    return new Promise((resolve, reject) => {
-        const child = spawn('sh', [shimPath, event], { stdio: ['pipe', 'pipe', 'ignore'] });
-        const chunks: Buffer[] = [];
-        child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-        child.on('error', reject);
-        child.on('close', (code) => resolve({ stdout: Buffer.concat(chunks).toString('utf8'), code: code ?? -1 }));
-        child.stdin.end(JSON.stringify(body));
     });
 }

@@ -119,7 +119,7 @@ describe('the daemon is down while the last agent of a tab closes', () => {
         await world.opened([withAgent], [withColumn]);
         const running = world.world.pidfile().pid;
         assert.notEqual(running, null);
-        process.kill(running ?? -1, 'SIGTERM');
+        world.world.signal(running ?? -1, 'SIGTERM');
         await world.world.awaitGone(running ?? -1);
         world.show(columnOnly);
         world.world.daemon();

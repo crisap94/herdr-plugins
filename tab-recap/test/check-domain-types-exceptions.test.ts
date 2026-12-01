@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,24 +110,17 @@ test('a callback exception covers the container finding of its parameter and of 
 });
 
 test('the released migrations are the files of the latest release tag, not the registry and not newer files', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'released-'));
-    try {
-        const git = (...args: readonly string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], { cwd: dir, encoding: 'utf8' });
-        git('init', '-q', '-b', 'main');
-        mkdirSync(join(dir, 'src/adapters/db/schema'), { recursive: true });
-        writeFileSync(join(dir, 'src/adapters/db/schema/001-initial.ts'), 'export const a = 1;\n');
-        writeFileSync(join(dir, 'src/adapters/db/schema/index.ts'), 'export const b = 1;\n');
-        git('add', '.');
-        git('commit', '-q', '-m', 'one');
-        assert.deepEqual(releasedMigrations(dir, MIGRATIONS), { kind: 'ok', value: [] });
-        git('tag', 'tab-recap-v1.0.0');
-        writeFileSync(join(dir, 'src/adapters/db/schema/002-later.ts'), 'export const c = 1;\n');
-        git('add', '.');
-        git('commit', '-q', '-m', 'two');
-        assert.deepEqual(releasedMigrations(dir, MIGRATIONS), { kind: 'ok', value: ['src/adapters/db/schema/001-initial.ts'] });
-    } finally {
-        rmSync(dir, { recursive: true, force: true });
-    }
+    const tags: string[] = [];
+    const asked: string[][] = [];
+    const run = (_cwd: string, args: readonly string[]): string => {
+        asked.push([...args]);
+        return args[0] === 'tag' ? tags.map((tag) => `${tag}\n`).join('') : 'src/adapters/db/schema/001-initial.ts\nsrc/adapters/db/schema/index.ts\n';
+    };
+    assert.deepEqual(releasedMigrations('/repo', MIGRATIONS, run), { kind: 'ok', value: [] });
+    tags.push('tab-recap-v1.0.0');
+    assert.deepEqual(releasedMigrations('/repo', MIGRATIONS, run), { kind: 'ok', value: ['src/adapters/db/schema/001-initial.ts'] });
+    assert.deepEqual(asked.at(-1), ['ls-tree', '-r', '--name-only', 'tab-recap-v1.0.0', '--', 'src/adapters/db/schema']);
+    assert.deepEqual(releasedMigrations('/repo', MIGRATIONS, () => { throw new Error('no git'); }).kind, 'err');
 });
 
 const contract: Entry = {

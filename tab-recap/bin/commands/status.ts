@@ -4,6 +4,7 @@ import { pointsIn } from '#src/adapters/db/merge/rollback-point.ts';
 import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
 import { MERGE_BLOCKED, readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { SYSTEM_PROCESS_TABLE, type ProcessTable } from '#src/adapters/os/process-table.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { HostState } from '#src/adapters/os/hosts-file.ts';
@@ -12,7 +13,7 @@ import { parseDirectory, type Directory, type Text } from '@stateforge-labs/sess
 import { boundKeysIn } from '#src/adapters/herdr/host-check.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { AUTO_ORDER } from '#src/daemon/backends.ts';
-import { configDirectory, loadSettings, recapLanguageSource, stateDirectory } from '#src/daemon/config.ts';
+import { loadSettings, recapLanguageSource, type Config } from '#src/daemon/config.ts';
 import { STORED_NOTES_ID } from '#src/extensions/stored-notes.ts';
 import { bunHost } from '#src/host/bun-host.mjs';
 import { supportOf } from '#src/host/policy.mjs';
@@ -42,13 +43,13 @@ function blockedLine(root: Directory, t: Messages['cli']): Text | null {
     return t.hosts.mergeBlocked(must(parseText(table)), must(parseText(why)), must(parseText(path)));
 }
 
-export function hostLines(at: string, t: Messages['cli']): readonly Text[] {
+export function hostLines(at: string, t: Messages['cli'], table: ProcessTable = SYSTEM_PROCESS_TABLE): readonly Text[] {
     const root = must(parseDirectory(at));
-    const holder = new DaemonLock(fsPathOf(root)).liveHolder()?.pid ?? null;
+    const holder = new DaemonLock(fsPathOf(root), { table }).liveHolder()?.pid ?? null;
     const blocked = blockedLine(root, t);
     const desktop = blocked === null
         ? t.hosts.status('desktop', hostState(root, 'desktop', holder), null)
-        : t.hosts.status('desktop', 'blocked', new Pidfile(fsPathOf(join(root, 'desktop'))).alive());
+        : t.hosts.status('desktop', 'blocked', new Pidfile(fsPathOf(join(root, 'desktop')), { table }).alive());
     return [t.hosts.status('terminal', hostState(root, 'terminal', holder), null), desktop, ...(blocked === null ? [] : [blocked])];
 }
 
@@ -57,13 +58,14 @@ export function rollbackLine(at: string, t: Messages['cli']): Text {
     return newest === undefined ? t.hosts.noRollback : t.hosts.rollback(must(parseText(newest.path)), must(parseText(new Date(newest.takenAt).toISOString())));
 }
 
-export function lockedDaemon(at: string, t: Messages['cli']): Text {
-    const holder = new DaemonLock(fsPathOf(at)).liveHolder();
+export function lockedDaemon(at: string, t: Messages['cli'], table: ProcessTable = SYSTEM_PROCESS_TABLE): Text {
+    const holder = new DaemonLock(fsPathOf(at), { table }).liveHolder();
     return t.statusDaemon(holder?.pid ?? null, 'absent', holder?.version ?? null);
 }
 
-export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text): number {
+export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text, folders: Pick<Config, 'stateDirectory' | 'configDirectory'>): number {
     const config = loadSettings();
+    const state = folders.stateDirectory();
     const running = pidfile.alive();
     const host = bunHost();
     const support = supportOf(host);
@@ -73,13 +75,13 @@ export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig:
         ...(support.ok ? [] : [t.hostRefusal(support, must(parseText(host.execPath)))]),
         t.statusKeys(boundKeysIn(herdrConfig), herdrConfig),
         t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
-        ...hostLines(stateDirectory(), t),
+        ...hostLines(state, t),
         t.statusBackend(must(parseText(`${config.backend}${config.backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(config.models[config.backend])}`))),
         `${t.statusLanguage} ${config.recapLanguage} (${t.statusSources[recapLanguageSource()]})`,
         t.statusExtensions(must(parseText(STORED_NOTES_ID))),
-        `${t.statusState} ${stateDirectory()}`,
-        `${t.statusConfig} ${join(configDirectory(), 'config.env')}`,
-        rollbackLine(stateDirectory(), t),
+        `${t.statusState} ${state}`,
+        `${t.statusConfig} ${join(folders.configDirectory(), 'config.env')}`,
+        rollbackLine(state, t),
     ].join('\n'));
     return OK;
 }

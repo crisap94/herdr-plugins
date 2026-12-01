@@ -114,20 +114,22 @@ export const loadEntries = (dir: string): Result<readonly Entry[], string> => {
     return ok(files.flatMap((result) => (result.kind === 'ok' ? result.value : [])));
 };
 
-const git = (cwd: string, args: readonly string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' });
+export type GitRun = (cwd: string, args: readonly string[]) => string;
 
-export const releasedMigrations = (root: string, migrations: Migrations | null): Result<readonly string[], string> => {
+const git: GitRun = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+
+export const releasedMigrations = (root: string, migrations: Migrations | null, run: GitRun = git): Result<readonly string[], string> => {
     if (migrations === null) {
         return ok([]);
     }
     try {
-        const tag = git(root, ['tag', '--list', migrations.tags, '--sort=-v:refname'])
+        const tag = run(root, ['tag', '--list', migrations.tags, '--sort=-v:refname'])
             .split('\n')
             .find((line) => line.length > 0);
         if (tag === undefined) {
             return ok([]);
         }
-        const files = git(root, ['ls-tree', '-r', '--name-only', tag, '--', migrations.dir]).split('\n');
+        const files = run(root, ['ls-tree', '-r', '--name-only', tag, '--', migrations.dir]).split('\n');
         return ok(files.filter((file) => file.length > 0 && !file.endsWith('/index.ts')));
     } catch (error) {
         return err(String(error));

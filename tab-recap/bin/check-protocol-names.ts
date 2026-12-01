@@ -39,7 +39,7 @@ export function findNames(root: string, names: ReadonlySet<string>): readonly Fi
             .map((found) => ({ file, line: found.line, literal: found.literal })));
 }
 
-function main(root: string): number {
+export function main(root: string): number {
     const findings = findNames(root, protocolNames(REGISTRY.exchanges));
     if (findings.length === 0) {
         console.log('protocol names: clean');

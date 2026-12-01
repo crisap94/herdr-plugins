@@ -1,7 +1,6 @@
 import { storeRead } from '#test/db/support.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
@@ -10,6 +9,7 @@ import { connect, IN_MEMORY } from '@stateforge-labs/session-ledger-sqlite/unsta
 import { storeOver } from '#src/adapters/db/database.ts';
 import { migrate, versionOf } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
 import { openDatabase } from '#src/adapters/db/open.ts';
+import { startThread } from '#test/support/threads.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { rebuildTable } from '@stateforge-labs/session-ledger-sqlite/unstable/rebuild.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
@@ -134,15 +134,12 @@ test('two connections: one migrates, the other finds nothing to do', () => {
     }
 });
 
-test('two processes open a brand new database at the same moment: the schema is made once, both come up', async () => {
+test('three threads open a brand new database at the same moment: the schema is made once, both come up', async () => {
     const dir = scratchDir('race');
     try {
         const path = join(dir, 'race.db');
-        const code = `import { openDatabase } from '#src/adapters/db/open.ts'; const r = openDatabase(${JSON.stringify(path)}); process.exit(r.kind === 'ready' ? 0 : 3);`;
-        const run = (): Promise<number | null> => new Promise((resolve) => {
-            spawn(process.execPath, ['-e', code], { cwd: join(import.meta.dirname, '..', '..'), stdio: 'ignore' }).on('exit', resolve);
-        });
-        assert.deepEqual(await Promise.all([run(), run(), run()]), [0, 0, 0]);
+        const run = (): Promise<void> => startThread(new URL('./migrate.thread.ts', import.meta.url), path);
+        await Promise.all([run(), run(), run()]);
         const db = openFixture(path);
         assert.equal(versionOf(db), MIGRATIONS.length);
         assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);

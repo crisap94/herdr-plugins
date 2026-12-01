@@ -1,26 +1,22 @@
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runCli } from '#test/support/cli-in-process.ts';
 import { COMMAND_SLOTS, COMMAND_TABLE, listedWords, slotDefault, slottedCommand } from '../bin/command-table.ts';
 
-const ROOT = join(import.meta.dirname, '..');
 const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact';
 
 const defaults = (on: readonly string[]) => async (slot: string): Promise<boolean> => on.includes(slot);
 const keys = (values: Readonly<Record<string, string>>) => (key: string): Text | undefined => (values[key] === undefined ? undefined : textOf(values[key]));
 
-function cli(args: readonly string[], settings: Readonly<Record<string, string>>): { status: number | null; out: string; err: string } {
+async function cli(args: readonly string[], settings: Readonly<Record<string, string>>): Promise<{ status: number; out: string; err: string }> {
     const home = mkdtempSync(join(tmpdir(), 'tab-recap-command-table-'));
     try {
-        const done = spawnSync(process.execPath, [join(ROOT, 'bin', 'tab-recap.mjs'), ...args], {
-            encoding: 'utf8',
-            env: { ...process.env, HERDR_PLUGIN_CONFIG_DIR: home, TAB_RECAP_STATE: home, TAB_RECAP_LOCALE: 'en', TAB_RECAP_HOOKS: '', TAB_RECAP_VIEW_SERVER: '', ...settings },
-        });
+        const done = await runCli(args, { env: { PATH: process.env['PATH'] ?? '', HOME: home, HERDR_PLUGIN_CONFIG_DIR: home, TAB_RECAP_STATE: home, TAB_RECAP_LOCALE: 'en', TAB_RECAP_HOOKS: '', TAB_RECAP_VIEW_SERVER: '', ...settings } });
         return { status: done.status, out: done.stdout, err: done.stderr };
     } finally {
         rmSync(home, { recursive: true, force: true });
@@ -73,31 +69,31 @@ test('a slot file decides its default by its defaultOn export; a missing or brok
     }
 });
 
-test('with every slot key off the usage text lists the built-in words only, as before', () => {
-    const done = cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' });
+test('with every slot key off the usage text lists the built-in words only, as before', async () => {
+    const done = await cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' });
     assert.equal(done.status, 0, done.err);
     assert.equal(done.out, `USAGE: tab-recap ${BUILT_IN} [-h|--help]\n`);
 });
 
-test('the usage text lists hooks while TAB_RECAP_HOOKS is on or unset and pane while TAB_RECAP_VIEW_SERVER is on', () => {
-    assert.equal(cli(['--help'], {}).out, `USAGE: tab-recap ${BUILT_IN}|hooks|pane [-h|--help]\n`);
-    assert.equal(cli(['--help'], { TAB_RECAP_HOOKS: 'on' }).out, `USAGE: tab-recap ${BUILT_IN}|hooks|pane [-h|--help]\n`);
-    assert.equal(cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'on' }).out, `USAGE: tab-recap ${BUILT_IN}|pane [-h|--help]\n`);
-    assert.equal(cli(['--help'], { TAB_RECAP_HOOKS: 'off' }).out, `USAGE: tab-recap ${BUILT_IN}|pane [-h|--help]\n`);
-    assert.equal(cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' }).out, `USAGE: tab-recap ${BUILT_IN} [-h|--help]\n`);
+test('the usage text lists hooks while TAB_RECAP_HOOKS is on or unset and pane while TAB_RECAP_VIEW_SERVER is on', async () => {
+    assert.equal((await cli(['--help'], {})).out, `USAGE: tab-recap ${BUILT_IN}|hooks|pane [-h|--help]\n`);
+    assert.equal((await cli(['--help'], { TAB_RECAP_HOOKS: 'on' })).out, `USAGE: tab-recap ${BUILT_IN}|hooks|pane [-h|--help]\n`);
+    assert.equal((await cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'on' })).out, `USAGE: tab-recap ${BUILT_IN}|pane [-h|--help]\n`);
+    assert.equal((await cli(['--help'], { TAB_RECAP_HOOKS: 'off' })).out, `USAGE: tab-recap ${BUILT_IN}|pane [-h|--help]\n`);
+    assert.equal((await cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' })).out, `USAGE: tab-recap ${BUILT_IN} [-h|--help]\n`);
 });
 
-test('the hooks and pane words exist while their keys are off: each says not available and exits 3', () => {
+test('the hooks and pane words exist while their keys are off: each says not available and exits 3', async () => {
     for (const word of ['hooks', 'pane']) {
-        const done = cli([word, 'install', '--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' });
+        const done = await cli([word, 'install', '--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' });
         assert.equal(done.status, 3, `${word}: ${done.err}`);
         assert.equal(done.err, `tab-recap: 3 — ${word}: not available\n`);
         assert.equal(done.out, '');
     }
 });
 
-test('an unknown word still exits 2 with the usage text', () => {
-    const done = cli(['no-such-word'], {});
+test('an unknown word still exits 2 with the usage text', async () => {
+    const done = await cli(['no-such-word'], {});
     assert.equal(done.status, 2);
     assert.match(done.err, /USAGE: tab-recap /);
 });

@@ -9,10 +9,18 @@ import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
 import { duration, type Milliseconds } from '@stateforge-labs/session-ledger';
 import { parseUsd } from '@stateforge-labs/session-ledger';
-import { run, scrubbedEnv } from '../os/process/control.ts';
+import { run, scrubbedEnv, type ProcessRunner } from '../os/process/control.ts';
 
 const CUSTOM_ID = uncheckedBackendText('custom');
 const FREE = must(parseUsd(0));
+
+let runner: ProcessRunner = run;
+
+export function swapCustomRunner(next: ProcessRunner): () => void {
+    const before = runner;
+    runner = next;
+    return () => { runner = before; };
+}
 
 export function splitArgv(line: Text): Text[] {
     const argv: Text[] = [];
@@ -61,7 +69,7 @@ export class CustomHarnessPort implements BackendHarness {
         }
         mkdirSync(this.workDir, { recursive: true });
         const input = textOf(`${call.input}\n\n${call.instructions}`);
-        const ran = await run(fsPathOf(program), args, { input, timeoutMs: this.timeoutMs, cwd: this.workDir, env: scrubbedEnv() });
+        const ran = await runner(fsPathOf(program), args, { input, timeoutMs: this.timeoutMs, cwd: this.workDir, env: scrubbedEnv() });
         if (ran.ending === 'timed-out') {
             return unknown({ why: 'timeout', after: duration(this.timeoutMs) });
         }

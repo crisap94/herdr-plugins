@@ -1,62 +1,47 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderRefusal, supportOf } from '#src/host/policy.mjs';
+import { bunHost } from '#src/host/bun-host.mjs';
+import type { Host } from '../../../src/host/bun-host.mjs';
+import type { LauncherKind } from '../../../src/host/launch.mjs';
+import { launched as launchedIn, stayingPane } from '#test/support/launch-host.ts';
+import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { BUN_CACHE_OFF } from '#test/support/bun-env.ts';
-import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
 import { evalWorld, type EvalWorld } from '../support/eval-world.ts';
 
 const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-const LAUNCH = new URL('../../../src/host/launch.mjs', import.meta.url).href;
-const BUN_HOST = new URL('../../../src/host/bun-host.mjs', import.meta.url).href;
-const ENTRY = new URL('../../fixtures/launch-entry.mjs', import.meta.url).href;
-const OLD = { bunVersion: '1.0.0', execPath: '/old/bin/bun', platform: 'macos', path: '' };
-const LINUX = { ...OLD, platform: 'linux' };
+const OLD: Host = { bunVersion: '1.0.0', execPath: '/old/bin/bun', platform: 'macos', path: '' };
+const LINUX: Host = { ...OLD, platform: 'linux' };
 
 interface Launched {
-    readonly code: number | null;
+    readonly code: number;
     readonly out: string;
     readonly err: string;
 }
 
-const hostOf = (host: object): string => JSON.stringify(host);
+const hostOf = (host: Host): Host => host;
 
-const processOn = (platform: string): string => `bunHost(${hostOf({ versions: { bun: '1.0.0' }, version: 'v26.3.0', execPath: '/b/bun', platform, env: { PATH: '/a:/b' } })})`;
+const processOn = (platform: string): Host => bunHost({ versions: { bun: '1.0.0' }, version: 'v26.3.0', execPath: '/b/bun', platform, env: { PATH: '/a:/b' } });
 
-const withVersion = (bunVersion: string, platform = 'linux'): string => hostOf({ ...OLD, bunVersion, platform });
+const withVersion = (bunVersion: string, platform: Host['platform'] = 'linux'): Host => ({ ...OLD, bunVersion, platform });
 
-const nap = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+const launched = async (kind: LauncherKind, host: Host, argv: readonly string[] = [], locale = 'en'): Promise<Launched> => {
+    const done = await launchedIn(kind, host, argv, locale);
+    return { code: done.status, out: done.out, err: done.err };
+};
 
 describe('a command, the daemon and a pane on a Bun that is too old', () => {
     const fixture = scratch('tab-recap-launch-e2e-');
-
-    const envOf = (locale: string): Record<string, string> => ({
-        PATH: process.env['PATH'] ?? '', HOME: fixture.root, XDG_CONFIG_HOME: join(fixture.root, 'c'), XDG_STATE_HOME: join(fixture.root, 's'),
-        HERDR_PLUGIN_CONFIG_DIR: join(fixture.root, 'config'), TAB_RECAP_STATE: join(fixture.root, 'state'), TAB_RECAP_LOCALE: locale, ...BUN_CACHE_OFF,
-    });
-
-    const launched = async (kind: string, hostSource: string, argv: readonly string[] = [], locale = 'en'): Promise<Launched> => {
-        const script = `import { launch } from ${JSON.stringify(LAUNCH)}; import { bunHost } from ${JSON.stringify(BUN_HOST)}; await launch(${JSON.stringify(kind)}, ${JSON.stringify(ENTRY)}, { host: ${hostSource}, argv: ${JSON.stringify(argv)} });`;
-        const child = spawn(process.execPath, ['-e', script], { env: envOf(locale), stdio: ['ignore', 'pipe', 'pipe'] });
-        let out = '';
-        let err = '';
-        child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
-        child.stderr.on('data', (chunk: Buffer) => { err += chunk.toString(); });
-        const timer = setTimeout(() => { child.kill('SIGKILL'); }, 20_000);
-        const code = await new Promise<number | null>((resolve) => { child.on('close', resolve); });
-        clearTimeout(timer);
-        return { code, out, err };
-    };
 
     after(() => {
         fixture.clean();
     });
 
     test('a supported Bun loads the entry for a command, the daemon and a pane, without a word of its own', { timeout: 30_000 }, async () => {
-        for (const kind of ['command', 'daemon', 'pane']) {
+        for (const kind of ['command', 'daemon', 'pane'] as const) {
             for (const version of ['1.4.4', '1.5.0', '2.0.0']) {
                 const done = await launched(kind, withVersion(version));
                 assert.deepEqual([done.code, done.out, done.err], [0, 'entry ran\n', ''], `${kind} on ${version}`);
@@ -82,8 +67,8 @@ describe('a command, the daemon and a pane on a Bun that is too old', () => {
     });
 
     test('a Node that runs the launcher is read by the Host adapter as no Bun and refused', { timeout: 30_000 }, async () => {
-        const node = hostOf({ versions: {}, version: 'v24.21.0', execPath: '/n/node', platform: 'linux', env: { PATH: '/x' } });
-        const done = await launched('command', `bunHost(${node})`, ['refresh']);
+        const node = bunHost({ versions: {}, version: 'v24.21.0', execPath: '/n/node', platform: 'linux', env: { PATH: '/x' } });
+        const done = await launched('command', node, ['refresh']);
         assert.equal(done.code, 1);
         assert.match(done.err, /^tab-recap needs Bun >= 1\.4\.4, but this is node v24\.21\.0 \(\/n\/node\)\./);
         assert.equal(done.out, '');
@@ -144,26 +129,18 @@ describe('a command, the daemon and a pane on a Bun that is too old', () => {
     });
 
     test('a pane shows the refusal drawn for a terminal, stays until SIGTERM, then leaves quietly with exit 0', { timeout: 30_000 }, async () => {
-        const script = `import { launch } from ${JSON.stringify(LAUNCH)}; await launch('pane', ${JSON.stringify(ENTRY)}, { host: ${hostOf(OLD)} });`;
-        const child = spawn(process.execPath, ['-e', script], { env: envOf('en'), stdio: ['ignore', 'pipe', 'pipe'] });
+        const pane = stayingPane(OLD);
         try {
-            let out = '';
-            let err = '';
-            child.stdout.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
-            child.stderr.setEncoding('utf8').on('data', (chunk: string) => { err += chunk; });
-            const exited = new Promise<number | null>((resolve) => { child.on('exit', resolve); });
-            for (let waited = 0; !out.includes('herdr server stop') && waited < 15_000; waited += 25) {
-                await nap(25);
-            }
-            assert.match(out, /needs Bun >= 1\.4\.4, but this is 1\.0\.0/);
-            assert.match(out, /\r\n/);
-            assert.doesNotMatch(out, /entry ran/);
-            assert.equal(child.exitCode, null, 'it stays');
-            assert.equal(err, '');
-            child.kill('SIGTERM');
-            assert.equal(await exited, 0);
+            await pane.until('herdr server stop');
+            assert.match(pane.out(), /needs Bun >= 1\.4\.4, but this is 1\.0\.0/);
+            assert.match(pane.out(), /\r\n/);
+            assert.doesNotMatch(pane.out(), /entry ran/);
+            assert.deepEqual(pane.exits(), [], 'it stays');
+            assert.equal(pane.err(), '');
+            pane.terminate();
+            assert.deepEqual(pane.exits(), [0]);
         } finally {
-            child.kill('SIGKILL');
+            pane.close();
         }
     });
 });
@@ -196,7 +173,7 @@ describe('the commands the manifest launches, run as the manifest says', () => {
         const expected: Readonly<Record<string, number>> = { status: 0, refresh: 3, column: 3, compact: 3, show: 3 };
         const ran: string[] = [];
         for (const command of commands.filter((one) => one[1] === 'bin/tab-recap.mjs' && expected[one[2] ?? ''] !== undefined)) {
-            const result = await world.run(command.slice(2), { script: join(PLUGIN, command[1] ?? '') });
+            const result = await world.run(command.slice(2));
             assert.equal(result.code, expected[command[2] ?? ''], `${command.join(' ')}: ${result.stderr}`);
             ran.push(command[2] ?? '');
         }
@@ -204,32 +181,23 @@ describe('the commands the manifest launches, run as the manifest says', () => {
     });
 });
 
-const commandWords = (pid: number): string[] => (existsSync(`/proc/${pid}/cmdline`)
-    ? readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter((word) => word !== '')
-    : execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim().split(/\s+/));
-
 describe('the daemon a command spawns', () => {
-    let world: DaemonWorld;
+    const fixture = scratch('tab-recap-start-e2e-');
 
-    before(async () => {
-        world = await daemonWorld({ run: 'process' });
-    });
-
-    after(async () => {
-        await world.close();
+    after(() => {
+        fixture.clean();
     });
 
     test('start launches it as the Bun that ran the command and its launcher alone, with no flag and no warning switch', { timeout: 30_000 }, async () => {
-        const started = await world.command('start');
-        assert.equal(started.code, 0, started.stderr);
-        await world.awaitLog(/daemon \d+ up, state in /);
-        const pid = Number(world.pidfile().pid);
-        const words = commandWords(pid);
-        assert.equal(words.length, 2);
-        assert.equal(words[0], process.execPath);
-        assert.equal(words[1], join(PLUGIN, 'src', 'daemon', 'launch.mjs'));
-        if (existsSync(`/proc/${pid}/environ`)) {
-            assert.doesNotMatch(readFileSync(`/proc/${pid}/environ`, 'utf8'), /disable-warning/);
-        }
+        const state = join(fixture.root, 'state');
+        mkdirSync(state, { recursive: true });
+        const spawned: { command: string; args: readonly string[]; env: unknown }[] = [];
+        const deps = fakeCliDeps();
+        const env = { PATH: process.env['PATH'] ?? '', HOME: fixture.root, HERDR_PLUGIN_CONFIG_DIR: join(fixture.root, 'config'), TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', TAB_RECAP_SCOPE: 'off', ...BUN_CACHE_OFF };
+        const started = await runCli(['start'], { env }, { ...deps, ensure: { spawn: (command, args, options): { pid: number; unref: () => void } => { spawned.push({ command, args, env: options.env }); return { pid: 4321, unref: (): void => undefined }; } } });
+        assert.equal(started.status, 0, started.stderr);
+        assert.equal(spawned.length, 1);
+        assert.deepEqual([spawned[0]?.command, spawned[0]?.args], [process.execPath, [join(PLUGIN, 'src', 'daemon', 'launch.mjs')]]);
+        assert.doesNotMatch(JSON.stringify(spawned[0]?.env), /disable-warning/);
     });
 });

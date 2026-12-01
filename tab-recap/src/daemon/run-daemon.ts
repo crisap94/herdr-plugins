@@ -68,7 +68,7 @@ function staged({ deps, log }: Daemon, at: Booting, opened: Opened): Wired {
     const names = hostNamesOf(deps.env, deps.config, log);
     const stage = stageHosts(opened.store, { names, storeHost: at.storeHost, timers: deps.timers });
     const shared = wire({ deps, root: at.root, router: stage.router, store: stage.shared, storeHost: at.storeHost, log });
-    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened), ...terminalOf(opened) });
+    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened), time: deps.desktopTimers === undefined ? { clock: deps.clock } : { clock: deps.clock, timers: deps.desktopTimers }, ...terminalOf(opened) });
     opened.frontend.bindRouter(stage.router);
     flushing.run = (tab, why): Promise<void> => shared.recaps.flush(tab, why);
     const live = new LiveFile(at, opened.sockets);

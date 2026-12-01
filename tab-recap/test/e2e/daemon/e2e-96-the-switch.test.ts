@@ -1,6 +1,6 @@
+import { runScriptInThread } from '#test/support/cli-thread.ts';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -10,10 +10,10 @@ import { DESKTOP_ONE, DESKTOP_TWO, storeAt } from '#test/unify/prompt-world.ts';
 import { missingRows, sameRows, type Dump } from '#test/unify/store-dump.ts';
 import { ensureDaemon, type EnsureOptions } from '../../../bin/ensure-daemon.ts';
 import {
-    OLD_OPEN, PLUGIN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, alive, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
+    OLD_OPEN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
 } from '../support/switch-world.ts';
 
-const LAUNCHER = join(PLUGIN, 'src', 'daemon', 'launch.mjs');
+const LAUNCHER = join(import.meta.dirname, 'never-spawned');
 const OLD = MIGRATIONS.slice(0, 20);
 
 const unionOf = (...lists: readonly (readonly string[] | undefined)[]): readonly string[] => [...new Set(lists.flatMap((list) => list ?? []))].toSorted();
@@ -44,11 +44,6 @@ const addedTabs = (was: Dump, now: Dump, table: string): readonly string[] => {
     return (now.tables[table] ?? []).filter((row) => !had.has(row)).map(tabIdOf);
 };
 
-const environOf = (pid: number): readonly string[] => readText(`/proc/${pid}/environ`).split('\0');
-
-const daemonsWith = (state: string): readonly number[] => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number)
-    .filter((pid) => readText(`/proc/${pid}/cmdline`).includes(join('src', 'daemon', 'launch.mjs')) && environOf(pid).includes(`TAB_RECAP_STATE=${state}`));
-
 const upLines = (log: string): number => [...log.matchAll(/daemon \d+ up, state in /g)].length;
 
 describe('the switch to one daemon', () => {
@@ -78,7 +73,7 @@ describe('the switch to one daemon', () => {
         }
         await until(() => upLines(at.log()) === 1 && lockPid(at.root) !== null, 'the new daemon came up', () => at.log());
         daemon = lockPid(at.root) ?? 0;
-        assert.ok(alive(daemon));
+        assert.ok(at.alive(daemon));
         await until(() => readText(join(at.desktop, 'gui', 'index.json')).includes(DESKTOP_ONE), 'the GUI lists the merged desktop tab', () => at.log());
         await at.columns.awaitRequest('plugin.pane.open');
         const opens = at.columns.requests('plugin.pane.open').map((each) => JSON.stringify(each.params));
@@ -90,8 +85,8 @@ describe('the switch to one daemon', () => {
         for (const table of Object.keys(r0.tables).filter((name) => !REWRITTEN.has(name))) {
             assert.deepEqual(missingRows({ version: 0, tables: { [table]: unionOf(r0.tables[table], d0.tables[table]) } }, now, table), [], table);
         }
-        assert.deepEqual(daemonsWith(at.root), [daemon]);
-        assert.deepEqual(daemonsWith(at.desktop), []);
+        assert.deepEqual(at.daemonsIn(at.root), [daemon]);
+        assert.deepEqual(at.daemonsIn(at.desktop), []);
         assert.equal(shaOf(at.desktopFile), desktopSha);
         assert.equal(modeOf(at.desktopFile), 0o444);
         assert.equal(existsSync(join(at.desktop, 'daemon.lock')), false);
@@ -122,7 +117,7 @@ describe('the switch to one daemon', () => {
         assert.ok(existsSync(join(at.desktop, 'disabled')));
         await until(() => liveState(at.root, 'desktop') === 'off', 'the desktop host is off', () => readText(join(at.root, 'hosts.live.json')));
         assert.equal(lockPid(at.root), daemon);
-        assert.ok(alive(daemon));
+        assert.ok(at.alive(daemon));
         assert.equal(liveState(at.root, 'terminal'), 'connected');
         assert.equal(at.columns.requests('pane.close').length, closes);
         assert.equal(existsSync(join(at.desktop, 'gui', 'api.json')), false);
@@ -164,7 +159,7 @@ describe('the switch to one daemon', () => {
         assert.ok(existsSync(join(at.root, 'disabled')));
         assert.ok(existsSync(join(at.desktop, 'daemon.beat')));
         writeFileSync(join(at.desktop, 'disabled'), `${Date.now()}\n`);
-        await until(() => !alive(daemon), 'the daemon exits', () => at.log());
+        await until(() => !at.alive(daemon), 'the daemon exits', () => at.log());
         assert.match(at.log(), new RegExp(`daemon ${daemon} stopped|stopping`));
         assert.equal(existsSync(join(at.root, 'daemon.lock')), false);
         assert.equal(existsSync(join(at.root, 'daemon.pid')), false);
@@ -208,16 +203,16 @@ describe('a takeover that outlasts 45 s continues on the next ensure', () => {
         };
         const first = await ensureDaemon({
             ...options,
-            deps: { now: () => clock, sleep: async (ms) => { clock += ms; await nap(1); }, kill: (pid, signal) => { kills.push(`${pid} ${signal}`); process.kill(pid, signal); }, log: () => undefined },
+            deps: { ...at.columns.world.ensureDeps(), now: () => clock, sleep: async (ms) => { clock += ms; await nap(1); }, kill: (pid, signal) => { kills.push(`${pid} ${signal}`); at.signal(pid, signal); }, log: () => undefined },
         });
         assert.equal(first, 'stopping');
         assert.deepEqual(kills, [`${fake.pid} SIGTERM`]);
         assert.equal(readText(join(at.desktop, 'daemon.stopping')).split('\n')[0]?.trim(), String(fake.pid));
         assert.deepEqual(at.copyDump(at.rootFile), untouched);
         assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
-        fake.child.kill('SIGKILL');
+        fake.kill('SIGKILL');
         await fake.exited;
-        const second = await ensureDaemon({ ...options, deps: { log: () => undefined } });
+        const second = await ensureDaemon({ ...options, deps: { ...at.columns.world.ensureDeps(), log: () => undefined } });
         assert.equal(second, 'started');
         assert.equal(existsSync(join(at.desktop, 'daemon.stopping')), false);
         await until(() => rows(at.rootFile, 'SELECT at FROM merged_store').length === 1, 'the next ensure merged', () => at.log());
@@ -254,7 +249,7 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         await until(() => /merge aborted: fact /.test(at.log()), 'the merge aborted', () => at.log());
         await at.columns.awaitRequest('plugin.pane.open');
         rootDaemon = lockPid(at.root) ?? 0;
-        assert.ok(alive(rootDaemon));
+        assert.ok(at.alive(rootDaemon));
         assert.match(readText(join(at.root, 'merge-blocked')), /^fact\n/);
         assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
         const now = at.copyDump(at.rootFile);
@@ -275,13 +270,13 @@ describe('a merge conflict leaves both stores as they were and both hosts served
     test('the next ensure serves the desktop from its own store', { timeout: 90_000 }, async () => {
         const ran = await at.desktopCommand('ensure');
         assert.equal(ran.code, 0, ran.stderr);
-        await until(() => daemonsWith(at.desktop).length === 1, 'a desktop-dir daemon runs', () => at.log(at.desktop));
-        const own = daemonsWith(at.desktop)[0] ?? 0;
+        await until(() => at.daemonsIn(at.desktop).length === 1, 'a desktop-dir daemon runs', () => at.log(at.desktop));
+        const own = at.daemonsIn(at.desktop)[0] ?? 0;
         await until(() => pidIn(at.desktop) === own, 'the desktop pidfile names it', () => at.log(at.desktop));
         assert.notEqual(own, rootDaemon);
         await until(() => readText(join(at.desktop, 'gui', 'index.json')).includes(DESKTOP_ONE), 'the GUI lists the desktop tab', () => at.log(at.desktop));
         assert.equal(lockPid(at.root), rootDaemon);
-        assert.ok(alive(rootDaemon));
+        assert.ok(at.alive(rootDaemon));
         assert.equal(at.log().match(/merge aborted: fact .*; nothing changed/g)?.length, 1);
         assert.equal(upLines(at.log()), 1);
     });
@@ -290,7 +285,7 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         const blocked = readText(join(at.root, 'merge-blocked'));
         const own = pidIn(at.desktop) ?? 0;
         assert.equal((await at.columns.world.command('stop')).code, 0);
-        await until(() => !alive(rootDaemon), 'the root daemon stopped', () => at.log());
+        await until(() => !at.alive(rootDaemon), 'the root daemon stopped', () => at.log());
         const started = await at.columns.world.command('start');
         assert.equal(started.code, 0, started.stderr);
         await until(() => upLines(at.log()) === 2 && lockPid(at.root) !== null, 'the root daemon booted again', () => at.log());
@@ -299,7 +294,7 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         assert.equal(at.log().match(/merge aborted: fact .*; nothing changed/g)?.length, 1, at.log());
         assert.equal(readText(join(at.root, 'merge-blocked')), blocked);
         assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
-        assert.ok(alive(own));
+        assert.ok(at.alive(own));
         assert.equal(pidIn(at.desktop), own);
     });
 
@@ -308,14 +303,14 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         const own = pidIn(at.desktop) ?? 0;
         assert.equal((await at.desktopCommand('stop')).code, 0);
         assert.equal((await at.columns.world.command('stop')).code, 0);
-        await until(() => !alive(own) && !alive(rootDaemon), 'both daemons stopped', () => at.log());
+        await until(() => !at.alive(own) && !at.alive(rootDaemon), 'both daemons stopped', () => at.log());
         const points = [at.root, at.desktop].map((dir) => join(dir, 'rollback', readdirSync(join(dir, 'rollback')).filter((name) => /^tab-recap\.db\.v20\.\d{8}T\d{6}Z$/.test(name)).toSorted().at(-1) ?? ''));
         const shas = points.map(shaOf);
         const ran = await at.columns.world.command('rollback');
         assert.equal(ran.code, 0, `${ran.stdout}${ran.stderr}`);
         assert.deepEqual([shaOf(at.rootFile), shaOf(at.desktopFile)], shas);
         for (const file of [at.rootFile, at.desktopFile]) {
-            const opened = spawnSync(process.execPath, [OLD_OPEN, file], { cwd: PLUGIN, env: at.env, encoding: 'utf8' });
+            const opened = await runScriptInThread(OLD_OPEN, [file], at.env);
             assert.equal(opened.status, 0, opened.stderr);
             assert.equal(opened.stdout.trim(), 'ready ready');
         }
@@ -338,10 +333,10 @@ describe('removing merge-blocked after the fix runs the switch', () => {
         assert.equal((await at.desktopCommand('ensure')).code, 0);
         await until(() => existsSync(join(at.root, 'merge-blocked')), 'the merge is blocked', () => at.log());
         assert.equal((await at.desktopCommand('ensure')).code, 0);
-        await until(() => daemonsWith(at.desktop).length === 1, 'a desktop-dir daemon runs', () => at.log(at.desktop));
-        const own = daemonsWith(at.desktop)[0] ?? 0;
+        await until(() => at.daemonsIn(at.desktop).length === 1, 'a desktop-dir daemon runs', () => at.log(at.desktop));
+        const own = at.daemonsIn(at.desktop)[0] ?? 0;
         assert.equal((await at.desktopCommand('stop')).code, 0);
-        await until(() => !alive(own), 'the desktop-dir daemon stopped', () => at.log(at.desktop));
+        await until(() => !at.alive(own), 'the desktop-dir daemon stopped', () => at.log(at.desktop));
         const taken = rows(at.rootFile, 'SELECT id FROM fact ORDER BY id LIMIT 1')[0]?.['id'];
         assert.ok(taken instanceof Uint8Array);
         raw(at.desktopFile, (db) => { db.exec('PRAGMA foreign_keys = OFF'); db.prepare('DELETE FROM fact WHERE id = ?').run(taken); });
@@ -350,9 +345,9 @@ describe('removing merge-blocked after the fix runs the switch', () => {
         assert.equal(ran.code, 0, ran.stderr);
         await until(() => rows(at.rootFile, 'SELECT at FROM merged_store').length === 1, 'the merge ran', () => at.log());
         await until(() => modeOf(at.desktopFile) === 0o444, 'the archive is read-only', () => at.log());
-        await until(() => daemonsWith(at.root).length === 1, 'one root daemon', () => at.log());
-        assert.deepEqual(daemonsWith(at.desktop), []);
+        await until(() => at.daemonsIn(at.root).length === 1, 'one root daemon', () => at.log());
+        assert.deepEqual(at.daemonsIn(at.desktop), []);
         await nap(WITHIN / 30);
-        assert.equal(daemonsWith(at.root).length, 1);
+        assert.equal(at.daemonsIn(at.root).length, 1);
     });
 });

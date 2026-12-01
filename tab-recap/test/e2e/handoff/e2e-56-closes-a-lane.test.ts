@@ -81,14 +81,14 @@ describe('a lane closes', () => {
     });
 
     test('the closure is recorded with the lane, its agent, its folder and the task it was on', { timeout: 30_000 }, async () => {
-        closedBefore = Date.now();
+        closedBefore = world.world.now();
         closing('w1:p1');
         const row = await closureOf('w1:p1');
         assert.equal(row['tab_id'], 'w1:t1');
         assert.equal(row['agent'], 'claude');
         assert.equal(row['cwd'], '/work');
         assert.equal(typeof row['task_id'], 'string');
-        assert.ok(Number(row['closed_at']) >= closedBefore && Number(row['closed_at']) <= Date.now());
+        assert.ok(Number(row['closed_at']) >= closedBefore && Number(row['closed_at']) <= world.world.now());
     });
 
     test('the closure is announced on the workspace of the tab', { timeout: 30_000 }, async () => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PathHarnessDirectory } from '#src/adapters/harness/on-path.ts';
 import { kindOf } from '#test/fakes/agent-kind.ts';
+import { fakeOutput, fakeRuntime } from '#test/fakes/harness-runtime.ts';
 import { requestOf } from '#test/support.ts';
 import { backendsWorld, type BackendsWorld } from '../support/backends-world.ts';
 import { evalWorld, judgingWorld, type EvalWorld } from '../support/eval-world.ts';
@@ -200,16 +201,12 @@ describe('the effort the writer runs at', () => {
 
 describe('the running daemon takes a backend chosen with the command on its next run', () => {
     let world: RecapDaemonWorld;
-    let bin = '';
+    const runtime = fakeRuntime({ scripts: { codex: [fakeOutput({ text: JSON.stringify({ ops: [] }) })] } });
 
     const used = (): readonly Record<string, unknown>[] => world.rows('SELECT backend, error FROM run ORDER BY at');
-    const argv = (): string => { try { return readFileSync(join(bin, 'argv'), 'utf8'); } catch { return ''; } };
 
     before(async () => {
-        bin = mkdtempSync(join(tmpdir(), 'tab-recap-e2e-27-codex-'));
-        writeFileSync(join(bin, 'codex'), `#!/bin/sh\necho "$@" >> ${join(bin, 'argv')}\nout=''\nprev=''\nfor each in "$@"; do\n    [ "$prev" = '-o' ] && out="$each"\n    prev="$each"\ndone\ncat > /dev/null\n[ -n "$out" ] && printf '%s' '{"ops":[]}' > "$out"\nexit 0\n`);
-        chmodSync(join(bin, 'codex'), 0o755);
-        world = await recapDaemonWorld({ TAB_RECAP_RUN_PACING: 'turn', TAB_RECAP_BACKEND: '', PATH: `${bin}:${process.env['PATH'] ?? ''}` });
+        world = await recapDaemonWorld({ TAB_RECAP_RUN_PACING: 'turn', TAB_RECAP_BACKEND: '' }, runtime);
         writeFileSync(join(world.world.configDir, 'config.env'), 'TAB_RECAP_BACKEND=custom\n');
         world.model.answer('default', JSON.stringify({ ops: [] }));
         world.announce();
@@ -219,14 +216,13 @@ describe('the running daemon takes a backend chosen with the command on its next
 
     after(async () => {
         await world.close();
-        rmSync(bin, { recursive: true, force: true });
     });
 
     test('a turn before the choice runs on the custom command, and the codex harness is not called', { timeout: 30_000 }, async () => {
         world.turn();
         await world.until(() => (used().length === 1 ? true : undefined), 'the first run');
         assert.equal(used()[0]?.['backend'], 'custom/bun');
-        assert.equal(argv(), '');
+        assert.deepEqual(runtime.calls, []);
     });
 
     test('after backend codex gpt-x the same daemon runs the next turn on codex with that model', { timeout: 30_000 }, async () => {
@@ -237,7 +233,7 @@ describe('the running daemon takes a backend chosen with the command on its next
         world.turn();
         await world.until(() => (used().length === 2 ? true : undefined), 'the second run');
         assert.deepEqual(used()[1], { backend: 'codex/gpt-x', error: null });
-        assert.match(argv(), / -m gpt-x /);
+        assert.deepEqual(runtime.calls.map((call) => [call.id, call.request.model]), [['codex', 'gpt-x']]);
         assert.equal(world.world.pidfile().pid, pid, 'no restart');
     });
 });

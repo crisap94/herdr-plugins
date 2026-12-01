@@ -8,6 +8,7 @@ import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { SystemClock } from '#src/adapters/os/system-clock.ts';
 import { modalTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
+import { SYSTEM_PROCESS_TABLE, type ProcessTable } from '#src/adapters/os/process-table.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { loadSettings, messagesOf, stateDirectory } from '#src/daemon/config.ts';
 import type { HandoffPrintService } from '#src/ports/handoff-print.ts';
@@ -132,8 +133,8 @@ export function handoffArgumentsOf(values: HandoffValues, positionals: readonly 
     return values.print === true ? printOf(values, from, note, selector) : deliverOf(values, from, note, selector);
 }
 
-function deliverDeps(): DeliverDeps {
-    const pidfile = new Pidfile(fsPathOf(stateDirectory()));
+function deliverDeps(table: ProcessTable): DeliverDeps {
+    const pidfile = new Pidfile(fsPathOf(stateDirectory()), { table });
     const version = codeVersion();
     return {
         pacing: { now: () => instant(Date.now()), sleep },
@@ -178,10 +179,10 @@ function listerOf(): (tab: ScopeId) => ClosedListing {
 
 export const refreshFirstOf = (refresh: DeliverArguments['refresh']): RefreshFirst => (refresh ? 'refresh-first' : 'as-is');
 
-export function productionWiring(): HandoffWiring {
+export function productionWiring(table: ProcessTable = SYSTEM_PROCESS_TABLE): HandoffWiring {
     return {
         printer: printerOf(),
-        deliver: (request) => deliverHandoff({ ...request, refresh: refreshFirstOf(request.refresh) }, deliverDeps()),
+        deliver: (request) => deliverHandoff({ ...request, refresh: refreshFirstOf(request.refresh) }, deliverDeps(table)),
         list: listerOf(),
     };
 }

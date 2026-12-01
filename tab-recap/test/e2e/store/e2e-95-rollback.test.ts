@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,7 +51,6 @@ async function upgrade(dir: Directory): Promise<void> {
 describe('tab-recap rollback', () => {
     let world: DaemonWorld;
     let spare: string;
-    let fakes: ChildProcess[];
 
     const root = (): Directory => must(parseDirectory(world.stateDir));
     const desktop = (): Directory => must(parseDirectory(join(world.stateDir, 'desktop')));
@@ -83,29 +81,14 @@ describe('tab-recap rollback', () => {
         return r20;
     };
 
-    const fake = async (script: string): Promise<number> => {
-        const dir = join(spare, 'fake');
-        const path = join(dir, script);
-        mkdirSync(join(path, '..'), { recursive: true });
-        writeFileSync(path, 'setInterval(() => undefined, 1000);\n');
-        const child = spawn(process.execPath, [path], { stdio: 'ignore', env: world.env });
-        fakes.push(child);
-        await new Promise((resolve) => { child.once('spawn', resolve); });
-        const pid = child.pid ?? 0;
-        assert.ok(pid > 0);
-        return pid;
-    };
+    const fake = (script: string): number => world.fakeProcess(`${process.execPath} ${join(spare, 'fake', script)}`);
 
     beforeEach(async () => {
-        world = await daemonWorld({ run: 'process' });
+        world = await daemonWorld();
         spare = scratchDir('e2e-95');
-        fakes = [];
     });
 
     afterEach(async () => {
-        for (const child of fakes) {
-            child.kill('SIGKILL');
-        }
         await world.close();
         rmSync(spare, { recursive: true, force: true });
     });
@@ -182,7 +165,7 @@ describe('tab-recap rollback', () => {
     test('rollback refuses while a daemon runs',{ timeout: 60_000 }, async () => {
         await upgradedRoot();
         const before = treeOf(world.stateDir);
-        const daemon = await fake(join('daemon', 'launch.mjs'));
+        const daemon = fake('src/daemon/launch.mjs');
         writeFileSync(join(world.stateDir, 'daemon.pid'), `${daemon}\n`);
         const named = treeOf(world.stateDir);
         const byPid = await world.command('rollback');
@@ -206,7 +189,7 @@ describe('tab-recap rollback', () => {
         assert.deepEqual(treeOf(world.stateDir), desktopNamed);
         rmSync(desktop(), { recursive: true });
         assert.deepEqual(treeOf(world.stateDir), before);
-        const other = await fake('other.mjs');
+        const other = fake('other.mjs');
         writeFileSync(join(world.stateDir, 'daemon.pid'), `${other}\n`);
         const proceeds = await world.command('rollback');
         assert.equal(proceeds.code, 0, proceeds.stderr);

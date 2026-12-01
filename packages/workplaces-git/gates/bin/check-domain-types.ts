@@ -265,7 +265,7 @@ const batch = (projects: readonly string[]): number => {
     return 0;
 };
 
-const main = (args: readonly string[]): number => {
+export const main = (args: readonly string[]): number => {
     const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
     if (args.includes('--guard')) {
         return runGuard(root, args);

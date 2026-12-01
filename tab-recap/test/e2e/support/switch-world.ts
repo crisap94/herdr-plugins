@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database, type SQLQueryBindings } from 'bun:sqlite';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
@@ -11,14 +10,14 @@ import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { DESKTOP_ONE, DESKTOP_SOURCE, desktopFixture, storeAt, terminalFixture } from '#test/unify/prompt-world.ts';
 import { dumpOf, type Dump } from '#test/unify/store-dump.ts';
 import { columnsWorld, type ColumnsWorld, type TabSpec } from './columns-world.ts';
-import type { Ran } from './daemon-world.ts';
+import type { Ending, Ran } from './daemon-world.ts';
 import { scriptedModel, type ScriptedModel } from './scripted-model-world.ts';
 
 export const PLUGIN = join(import.meta.dirname, '..', '..', '..');
-export const DESKTOP_ENTRY = join(PLUGIN, 'bin', 'tab-recap-desktop.ts');
 export const OLD_OPEN = join(PLUGIN, 'test', 'fixtures', 'unify', 'old-open.ts');
-const FAKE = join(PLUGIN, 'test', 'fixtures', 'unify', 'daemon', 'launch.mjs');
-const FAKE_DESKTOP = join(PLUGIN, 'test', 'fixtures', 'unify', 'daemon', 'launch-desktop.mjs');
+const OLD_DAEMON = 'bun /old/src/daemon/launch.mjs';
+const OLD_DESKTOP_DAEMON = 'bun /old/src/daemon/launch-desktop.mjs';
+const BEAT_MS = 500;
 export const DESK_PANE = 't19';
 export const DESK_PID = 4242;
 export const SESSION = /([0-9a-f-]{36})\.jsonl$/.exec(DESKTOP_SOURCE)?.[1] ?? '';
@@ -36,9 +35,9 @@ export const TERMINAL_OPENED: TabSpec = {
 };
 
 export interface Fake {
-    readonly child: ChildProcess;
     readonly pid: number;
-    readonly exited: Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>;
+    readonly exited: Promise<Ending>;
+    kill(signal: NodeJS.Signals): void;
 }
 
 export interface SwitchOptions {
@@ -58,6 +57,9 @@ export interface SwitchWorld {
     fake(root: string, extra: Readonly<Record<string, string>>): Promise<Fake>;
     oldDaemons(stopMs: number): Promise<readonly Fake[]>;
     desktopCommand(...args: readonly string[]): Promise<Ran>;
+    alive(pid: number): boolean;
+    signal(pid: number, signal: NodeJS.Signals): void;
+    daemonsIn(state: string): readonly number[];
     copyDump(file: string): Dump;
     log(at?: string): string;
     close(): Promise<void>;
@@ -78,15 +80,6 @@ export const readText = (path: string): string => {
         return readFileSync(path, 'utf8');
     } catch {
         return '';
-    }
-};
-
-export const alive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
     }
 };
 
@@ -186,26 +179,34 @@ export async function switchWorld(options: SwitchOptions = {}): Promise<SwitchWo
     columns.showWhenOpened(TERMINAL_OPENED);
     const spare = scratch('switch-dumps-');
     const fakes: Fake[] = [];
-    const fake = async (at: string, extra: Readonly<Record<string, string>>): Promise<Fake> => {
-        const script = at === desktop ? FAKE_DESKTOP : FAKE;
-        const child = spawn(process.execPath, [script], { cwd: PLUGIN, env: { ...world.env, FAKE_ROOT: at, ...extra }, stdio: ['ignore', 'pipe', 'inherit'] });
-        const exited = new Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>((resolve) => { child.on('exit', (code, signal) => { resolve({ code, signal }); }); });
-        await new Promise<void>((resolve) => { child.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('ready')) { resolve(); } }); });
-        const made = { child, pid: child.pid ?? 0, exited };
+    const fake = (at: string, extra: Readonly<Record<string, string>>): Promise<Fake> => {
+        const stopMs = Number(extra['FAKE_STOP_MS'] ?? '0');
+        const beatPath = join(at, 'daemon.beat');
+        const beat = (): void => {
+            const now = new Date();
+            try {
+                utimesSync(beatPath, now, now);
+            } catch {
+                writeFileSync(beatPath, `${now.getTime()}\n`);
+            }
+        };
+        const adopted = world.adopt(at === desktop ? OLD_DESKTOP_DAEMON : OLD_DAEMON, stopMs >= 0 ? stopMs : null);
+        const pid = Number(adopted.pid);
+        writeFileSync(join(at, 'daemon.pid'), `${pid}\n`);
+        writeFileSync(join(at, 'daemon.version'), `${extra['FAKE_VERSION'] ?? ''}\n`);
+        const beating = (extra['FAKE_BEAT'] ?? 'on') === 'on';
+        if (beating) {
+            beat();
+        }
+        const ticker = setInterval(() => { if (beating) { beat(); } }, BEAT_MS);
+        void adopted.exited.then((ending) => { clearInterval(ticker); return ending; });
+        const made: Fake = { pid, exited: adopted.exited, kill: (signal) => { world.signal(pid, signal); } };
         fakes.push(made);
-        return made;
+        return Promise.resolve(made);
     };
-    const desktopCommand = (...args: readonly string[]): Promise<Ran> => new Promise((resolve) => {
-        const child = spawn(process.execPath, [DESKTOP_ENTRY, ...args], { cwd: PLUGIN, env: { ...world.env, TAB_RECAP_STATE: desktop }, stdio: ['ignore', 'pipe', 'pipe'] });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-        const timer = setTimeout(() => { child.kill('SIGKILL'); }, 60_000);
-        child.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
-    });
+    const desktopCommand = (...args: readonly string[]): Promise<Ran> => world.desktop(args, { TAB_RECAP_STATE: desktop });
     return {
-        columns, core, model, root, desktop, rootFile, desktopFile, env: world.env, fake, desktopCommand,
+        columns, core, model, root, desktop, rootFile, desktopFile, env: world.env, fake, desktopCommand, alive: (pid) => world.alive(pid), signal: (pid, signal) => { world.signal(pid, signal); }, daemonsIn: (state) => world.daemonsIn(state),
         oldDaemons: async (stopMs) => [await fake(root, { FAKE_STOP_MS: String(stopMs) }), await fake(desktop, { FAKE_STOP_MS: String(stopMs) })],
         copyDump: (file) => {
             const copy = join(spare.root, `dump-${readdirSync(spare.root).length}.db`);
@@ -217,18 +218,9 @@ export async function switchWorld(options: SwitchOptions = {}): Promise<SwitchWo
         },
         log: (at = root) => readText(join(at, 'daemon.log')),
         close: async () => {
-            for (const at of [root, desktop]) {
-                const pid = lockPid(at) ?? pidIn(at);
-                if (pid !== null && alive(pid) && readText(`/proc/${pid}/cmdline`).includes('launch.mjs')) {
-                    process.kill(pid, 'SIGTERM');
-                    for (let tries = 0; tries < 400 && alive(pid); tries += 1) {
-                        await nap(25);
-                    }
-                }
-            }
             for (const each of fakes) {
-                if (alive(each.pid)) {
-                    each.child.kill('SIGKILL');
+                if (world.alive(each.pid)) {
+                    world.signal(each.pid, 'SIGKILL');
                 }
             }
             await columns.close();
