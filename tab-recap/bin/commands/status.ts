@@ -63,7 +63,7 @@ export function lockedDaemon(at: string, t: Messages['cli'], table: ProcessTable
     return t.statusDaemon(holder?.pid ?? null, 'absent', holder?.version ?? null);
 }
 
-export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text, folders: Pick<Config, 'stateDirectory' | 'configDirectory'>): number {
+export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text, folders: Pick<Config, 'stateDirectory' | 'configDirectory'>, table: ProcessTable = SYSTEM_PROCESS_TABLE): number {
     const config = loadSettings();
     const state = folders.stateDirectory();
     const running = pidfile.alive();
@@ -75,7 +75,7 @@ export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig:
         ...(support.ok ? [] : [t.hostRefusal(support, must(parseText(host.execPath)))]),
         t.statusKeys(boundKeysIn(herdrConfig), herdrConfig),
         t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
-        ...hostLines(state, t),
+        ...hostLines(state, t, table),
         t.statusBackend(must(parseText(`${config.backend}${config.backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(config.models[config.backend])}`))),
         `${t.statusLanguage} ${config.recapLanguage} (${t.statusSources[recapLanguageSource()]})`,
         t.statusExtensions(must(parseText(STORED_NOTES_ID))),

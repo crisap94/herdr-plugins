@@ -10,9 +10,12 @@ const CHILD_PROCESS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'ex
 const BUN = ['spawn', 'spawnSync', '$'];
 const OWN = new Set<string | symbol>(['length', 'name', 'prototype']);
 
-function patternOf(glob: string): RegExp {
-    const parts = glob.split('**/').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll('*', '[^/]*'));
-    return new RegExp(`^${parts.join('(?:.*/)?')}$`);
+const segmentOf = (part: string): string => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll('*', '[^/]*');
+
+export function patternOf(glob: string): RegExp {
+    const [first = '', ...rest] = glob.split('**');
+    const tail = rest.map((part) => (part.startsWith('/') ? `(?:.*/)?${segmentOf(part.slice(1))}` : `.*${segmentOf(part)}`)).join('');
+    return new RegExp(`^${segmentOf(first)}${tail}$`);
 }
 
 function allowlist(): readonly RegExp[] {
@@ -51,7 +54,7 @@ function checked(original: Function, api: string): Function {
         if (depth > 0) return Reflect.apply(original, this, args);
         const file = testFile();
         const shown = relative(ROOT, file);
-        if (!ALLOWED.some((pattern) => pattern.test(file))) {
+        if (!ALLOWED.some((pattern) => pattern.test(file) || pattern.test(shown))) {
             throw new Error(`no-processes: ${shown} called ${api}(${describe(args)}): tests run in process; only the files under ignores in rules/recap-tests-in-process.yml may start one`);
         }
         process.stderr.write(`no-processes: ${shown} ${api} ${describe(args)}\n`);

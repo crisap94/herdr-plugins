@@ -80,7 +80,7 @@ function actionsOf(context: CliContext, modelArg: string | undefined, note: stri
         ensure: () => (disabled(context) ? OK : launch(context, 'quiet')),
         stop: () => stop(context),
         toggle: (arg) => (disabled(context) || pidfileOf(context).alive() === null ? start(arg) : stop(context)),
-        status: () => statusCommand(pidfileOf(context), m(context).cli, herdrConfigPathOf(context.env, textOf(context.env['HOME'] ?? homedir())), context.config),
+        status: () => statusCommand(pidfileOf(context), m(context).cli, herdrConfigPathOf(context.env, textOf(context.env['HOME'] ?? homedir())), context.config, context.deps.processes),
         column: () => toggle(context, false),
         columns: () => toggle(context, true),
         refresh: () => refresh(context),
