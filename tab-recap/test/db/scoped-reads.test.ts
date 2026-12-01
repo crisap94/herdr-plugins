@@ -7,6 +7,8 @@ import { refreshWithin } from '#src/daemon/refresh-status.ts';
 import { knownOr } from '#src/ports/guarded-reads.ts';
 import { ExpandedModel } from '#src/recap/application/expanded-view.ts';
 import { resolveSource } from '#src/recap/application/handoff-source.ts';
+import { freshnessOf } from '#src/recap/application/freshness-block.ts';
+import { registryWith } from '#test/fakes/transcript-registry.ts';
 import { requestRewrites } from '#src/recap/application/setup-changes.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
@@ -114,3 +116,17 @@ test('a curate request for a scope task names the scope', async () => {
     }
 });
 
+
+test('a handoff from a view with only scope rows is fresh, not ledger-empty', async () => {
+    const world = scopeWorld(scopesOn({ name: 'scoped-freshness' }));
+    try {
+        await oneTurn(world, 'fresh');
+        assert.equal(knownOr(world.store.records.lastRunOf(VIEW), null), null, 'the view has no run of its own');
+        const input = { tab: VIEW, agent: agentKind('claude'), source: null, cursor: null, status: 'idle', refresh: 'not-requested' } as const;
+        const outcome = await freshnessOf({ records: scopedStore(world.store).records, transcripts: registryWith({}), unreported: () => undefined }, input);
+        assert.ok(outcome.kind === 'fresh', outcome.kind);
+        assert.equal(outcome.freshness.lastRun.at, knownOr(world.store.records.lastRunOf(tabId(SCOPE_X)), null)?.at);
+    } finally {
+        world.done();
+    }
+});

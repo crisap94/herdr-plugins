@@ -62,7 +62,19 @@ export class ScopedRecords implements GuardedRecapRecords {
     }
 
     lastRunOf(view: ScopeId): LastRun | null | Unknown {
-        return this.inner.lastRunOf(view);
+        const own = this.inner.lastRunOf(view);
+        if (this.composing(view) === 'raw' || isUnknownRead(own)) {
+            return own;
+        }
+        let newest = own;
+        for (const one of this.book.scopesOf(view)) {
+            const run = this.inner.lastRunOf(one.scope);
+            if (isUnknownRead(run)) {
+                return run;
+            }
+            newest = run !== null && (newest === null || run.at > newest.at) ? run : newest;
+        }
+        return newest;
     }
 
     beginRun(scope: ScopeId, backend: Text | null, at: Instant): void {
