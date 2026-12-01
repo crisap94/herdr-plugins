@@ -7,7 +7,7 @@ import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import type { HarnessDirectory } from '#src/ports/harnesses.ts';
-import type { Timers } from '#src/ports/timers.ts';
+import { SYSTEM_CLOCK, type Timers } from '#src/ports/timers.ts';
 import type { HostRouter } from './host-router.ts';
 import type { HostSockets } from './host-sockets.ts';
 import type { HarnessRuntime } from '#src/adapters/harness/library.ts';
@@ -158,7 +158,7 @@ export function wire(wiring: Wiring): Shared {
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
     const exchange = handoffExchangeOf({ store, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
-    const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now });
+    const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now: (): Instant => SYSTEM_CLOCK.now() });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });
     const laneTokens = new LaneTokenPublisher({ tokens: fleet, enabled, board, facts: (lane): LaneTokenFacts => factsOf(lane, { contexts, records: scoped.records, ledger: scoped.ledger }), capability: (): TokenValue => capabilityOf((setting) => config.switchOn(setting)), now, log, events });
