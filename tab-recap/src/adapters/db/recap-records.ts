@@ -18,6 +18,8 @@ import { guardedRead } from './rows.ts';
 import { RunRows } from './run-write.ts';
 import { TabStore } from './tab-row.ts';
 import { TranscriptStore } from './transcripts.ts';
+import type { TranscriptFloors } from './transcript-floors.ts';
+import type { SessionShare } from '#src/ports/session-history.ts';
 
 type LastCause = RecapCause | 'imported';
 
@@ -33,13 +35,13 @@ export class RecapRecordsRepository implements GuardedRecapRecords {
     private readonly boundaries: BoundaryRows;
     private readonly orm: Orm;
 
-    constructor(db: Database) {
+    constructor(db: Database, floors: TranscriptFloors | null = null, share: (() => SessionShare) | null = null) {
         this.db = db;
         this.orm = ormOf(db);
         this.ledger = new LedgerRows(db);
         this.reader = new RecapReader(db, this.ledger);
         this.tabs = new TabStore(db);
-        this.transcripts = new TranscriptStore(db);
+        this.transcripts = new TranscriptStore(db, floors, share);
         this.runs = new RunRows(db, this.transcripts);
         this.boundaries = new BoundaryRows(db, this.transcripts);
     }

@@ -49,7 +49,7 @@ export async function openStateAt(root: Directory, notifier: NotifierPort, log: 
     if (point.kind === 'taken') {
         log(parseLine(`took a rollback copy of the v${point.point.version} store before upgrading it: ${point.point.path}`));
     }
-    const store = openStoreAt(databaseFile(root), { daemonVersion: version, log: say, closedDays: loadSettings().closedLaneDays });
+    const store = openStoreAt(databaseFile(root), { daemonVersion: version, log: say, closedDays: loadSettings().closedLaneDays, share: () => loadSettings().sessionShare });
     if (store.kind === 'newer-store') {
         store.db.close();
         return refuse(notifier, log, parseLine(`tab-recap: ${messagesOf().database.newer(store.backup === null ? null : must(parseText(store.backup)))}`));
