@@ -45,6 +45,11 @@ herdr plugin action invoke tab-recap.start
 `start` turns it on, and it stays on across herdr restarts. Working from a checkout? Use
 `herdr plugin link ./tab-recap` instead of `install`.
 
+One daemon serves the herdr TUI and, if you use it, herdr-app (the desktop app, through its mod), from one store. `start` and `stop`
+switch the herdr TUI side only; `tab-recap-desktop start` and `stop` switch the herdr-app side. Stopping one leaves the daemon
+running for the other, and it exits when both are off. A session that both programs show is summarised once, and each tab shows the
+other tab's open tasks under its own, read-only ([how it works](docs/REFERENCE.md#one-session-in-two-tabs)).
+
 ## First run
 
 Open a tab with a `claude` or `codex` agent. Within a moment a narrow column appears on the right;
@@ -401,7 +406,19 @@ daemon log is `daemon.log` in that state folder (by default
   minutes. After that it leaves you alone for 10 minutes. To turn it off for good, run
   `tab-recap.stop`.
 - **Turn it off**: `herdr plugin action invoke tab-recap.stop` closes every column and stays off
-  until you run `tab-recap.start` again.
+  until you run `tab-recap.start` again. herdr-app keeps its recaps; to turn that side off too, run `tab-recap-desktop stop`.
+- **See what runs**: `herdr plugin action invoke tab-recap.status` (or `tab-recap-desktop status`) prints the daemon, one line for
+  each of the `terminal` and `desktop` hosts (`connected`, `blind` when that herdr program is not answering, `off`, or `blocked` when
+  herdr-app's old store could not be merged and is served on its own), and the newest rollback point.
+
+## Going back
+
+If you must return to the version before the one-daemon release: stop both sides (`tab-recap stop` and `tab-recap-desktop stop`),
+run `tab-recap rollback`, reinstall the earlier plugin, then run `tab-recap start`. It puts back the stores as they were when the
+upgrade took its rollback point, and prints `restored <store> to v<version> as it was at <time>; everything written after that time
+is not in it, it is in <folder>`. Everything written after that time is not in the restored stores; it stays in that folder, and
+nothing is deleted. It refuses while a daemon runs. The details are in
+[State and rolling back](docs/REFERENCE.md#state-and-rolling-back).
 
 The full reference (all actions, the design) is in
 [`tab-recap/docs/REFERENCE.md`](docs/REFERENCE.md).

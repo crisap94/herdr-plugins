@@ -201,6 +201,24 @@ it never adds. Each update and close carries a quote of the turns that shows the
 refused, so a fact is never closed because a summary the agent wrote after a compaction leaves it out. At most one such call per
 task every five minutes.
 
+### One session in two tabs
+
+The same agent session can be shown by two tabs of the one store, for example the herdr TUI and herdr-app both following one Claude Code
+session. Each tab keeps its own ledger and its writer prompt is the same bytes as before; two things are shared.
+
+**The cursor floor.** A tab reads a session's transcript file from its stored cursor. When another tab of the store has stored a
+higher cursor on the same file, the tab starts from that one, so a turn is extracted once, by whichever tab runs first, and not once
+per tab. Only other tabs lift the floor: a tab's own other panes never do. While one tab reads a chunk, an in-memory reservation
+(kept by the daemon for at most 10 minutes, and dropped once the cursor has moved past the chunk) makes a second tab that asks at the
+same moment find nothing new, so two tabs never both take the same turn. `TAB_RECAP_SESSION_SHARE=off` turns the floor and the
+reservation off.
+
+**Shared history.** Under a tab's own tasks, the column, the expanded view and herdr-app show, read-only, the open tasks other tabs hold
+for the same agent session, each named after its origin (`from herdr TUI`, `from herdr-app`, or the tab id when no host owns the
+tab). They are read from the store when the view is drawn, never reach a writer prompt or a stored row, and are capped: at most 3
+origin tabs, 2 tasks of each and a few open facts per section (goal 1; needs, now, decisions and rules 3; next 5; done and links
+none), with `and N more in the other view` for the rest. An answer is reused for 5 seconds. `TAB_RECAP_SESSION_SHARE=off` hides them.
+
 ## Hooks
 
 With `TAB_RECAP_HOOKS=on` (the default), Claude Code and Codex call the daemon over a local socket in the state folder
@@ -558,34 +576,71 @@ Built-in harnesses are not affected.
 ## Desktop app (herdr-app)
 
 The same engine also runs for the Herdr desktop app (`herdr-app`, on `herdr-core`). There is no column there. A small mod draws the
-recap in the app, and a separate daemon (the same engine, started with the desktop frontend) writes what the mod reads. The terminal
-UI is unchanged and both share one version. The daemon starts with every column hidden, so it never opens a pane.
+recap in the app, and the one tab-recap daemon writes what the mod reads. That daemon follows the herdr TUI (through the herdr
+server) and herdr-app (through herdr-core) by default, keeps one store for both, and never opens a pane for herdr-app. A session shown
+in both is summarised once: see [One session in two tabs](#one-session-in-two-tabs).
 
 ### Start and stop
 
+The daemon has one switch per host. `tab-recap start` and `tab-recap stop` (the plugin's "on" and "off" actions) switch the herdr TUI
+side; `tab-recap-desktop start` and `stop` switch the herdr-app side.
+
 ```bash
-tab-recap-desktop ensure          # the mod runs this itself; starts the daemon unless it runs or was stopped
-tab-recap-desktop start           # clears a stop and starts the daemon
-tab-recap-desktop stop            # stops it and keeps it off until start
-tab-recap-desktop status          # daemon and state folder
+tab-recap-desktop ensure          # the mod runs this itself; starts the daemon unless it runs or herdr-app was switched off
+tab-recap-desktop start           # switches herdr-app on and starts the daemon
+tab-recap-desktop stop            # switches herdr-app off and keeps it off until start
+tab-recap-desktop status          # both hosts, the daemon, the state folder and the rollback point
 tab-recap-desktop refresh <tab>   # ask for a new recap of a tab
 tab-recap-desktop doc <tab>       # the same document the mod reads, on stdout
 tab-recap-desktop settings         # the options of `tab-recap configure` as JSON: id, kind, value, choices, lock
 tab-recap-desktop settings set <id>=<value> ...   # save them through the same writer as the configure pane
 ```
 
-The state folder is `$TAB_RECAP_STATE`, else `desktop/` under the plugin's state folder
-(`~/.local/state/herdr/plugins/tab-recap/desktop` on Linux). The daemon keeps its database, pidfile and log there, and writes the
-files for the mod to `<state>/gui/`: `index.json` (one row per tab) and one `<tab>.json` per tab (the version 2 document, under 1 MiB).
-A recap is written only for a tab with an agent in it, after the agent finishes a turn.
+Stopping one side leaves the daemon running for the other: the plugin's stop closes the columns and herdr-app keeps its recaps, and
+the mod's stop leaves the columns serving. The daemon exits only when both switches are off (e2e-96 `both switches off makes the
+daemon exit`; e2e-96 `the plugin's stop leaves the GUI serving` and `the mod's stop leaves the column serving`). `tab-recap start`
+or `tab-recap-desktop start` turns its side on again and starts the daemon if it is not running. `tab-recap status` and
+`tab-recap-desktop status` print one line per host: `terminal` and `desktop`, each `connected`, `blind` (the host's program is not
+answering, so nothing is read or written for its tabs until it is back), `off` or `blocked`.
+
+Which hosts the daemon follows is `TAB_RECAP_HOSTS` (`terminal`, `desktop` or `terminal,desktop`); unset, it follows both. A value
+that names no host is logged once and ignored, and the daemon then follows the terminal host only (e2e-92 `a TAB_RECAP_HOSTS that
+names no host is logged once and the daemon follows the terminal host only`). `TAB_RECAP_FRONTEND=gui` is deprecated: alone it
+means the desktop host only (e2e-92 `TAB_RECAP_FRONTEND=gui still means the desktop host only`), and next to a `TAB_RECAP_HOSTS`
+that names the terminal host it is logged once as deprecated and ignored (e2e-93 `the leftover setting is logged once as
+deprecated and ignored`).
+
+The daemon's root is the plugin's state folder (`~/.local/state/herdr/plugins/tab-recap` on Linux): its database `tab-recap.db`,
+`daemon.lock`, pidfile and log are there. The tree for the mod stays in `<root>/desktop/gui/` (`index.json`, one `<tab>.json` per
+tab, the version 2 document under 1 MiB, and `api.json`); `TAB_RECAP_GUI_DIR` moves only the folder that holds that `gui/` tree (e2e-92 `TAB_RECAP_GUI_DIR
+moves only the GUI tree`). `tab-recap-desktop` takes the root from `TAB_RECAP_ROOT`, else from the parent of `TAB_RECAP_STATE`, else
+the plugin's state folder; the folder `TAB_RECAP_STATE` names stays the desktop folder the mod reads. A recap is written only for a
+tab with an agent in it, after the agent finishes a turn.
+
+The first start of this version merges herdr-app's old store, `desktop/tab-recap.db`, into the root store and leaves it
+read-only; see [State and rolling back](#state-and-rolling-back). If a merge cannot be done, the daemon records why in
+`<root>/merge-blocked`, keeps serving the terminal host, and herdr-app is served from its own store by its own daemon in `desktop/`
+until the cause is gone (e2e-96 `the first ensure keeps the terminal host and blocks the merge`, `the next ensure serves the
+desktop from its own store`).
 
 ### How the daemon reads the agents
 
 The daemon keeps one connection to the herdr-core socket (newline-delimited JSON-RPC 2.0) and one events subscription, folds each event
-into a roster in memory and spawns nothing. The socket is `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`
-(`$XDG_RUNTIME_DIR` falls back to `/run/user/<uid>`; the session is `$HC_SESSION`, else `default`).
-If the core goes away the daemon says so in its log, reconnects with a growing wait (500 ms up to 15 s), and takes a fresh snapshot
-when the core is back.
+into a roster in memory and spawns nothing; the herdr TUI host keeps its own connection to the herdr server socket. The herdr-core socket
+is `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock` (`$XDG_RUNTIME_DIR` falls back to `/run/user/<uid>`; the session is
+`$HC_SESSION`, else `default`); the herdr server socket is `$HERDR_SOCKET_PATH`, else `$HERDR_SOCKET`.
+If a host's program goes away the daemon says so in its log, marks that host `blind`, reconnects with a growing wait (500 ms up to
+15 s), and takes a fresh snapshot when it is back; the terminal host reopens its columns then (e2e-92 `the terminal host goes
+blind, writes no closure, and reopens the column`).
+
+Each starter (`tab-recap ensure`, `tab-recap-desktop ensure`) writes the socket from its own environment into `<root>/hosts.json`,
+under `hosts.json.lock` and never for the other host (e2e-98 `a starter never writes the other host's socket`). A starter whose
+socket differs from the one the running daemon connected to restarts that daemon, so a changed socket is picked up. The daemon writes
+`<root>/hosts.live.json` with each host's state and its own pid; one left by an earlier daemon does not make a starter take over the
+daemon that is booting now (e2e-98 `a hosts.live.json left by an earlier daemon does not make the starter take over the one booting
+now`). The daemon runs in its own systemd user scope when `systemd-run` is there, so closing the terminal that started it does not
+end it (e2e-99 `with systemd-run available, the starter wraps the daemon in a user scope`); `TAB_RECAP_SCOPE=off` never runs
+`systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
 
 | Setting | Values | Does |
 | --- | --- | --- |
@@ -596,7 +651,7 @@ when the core is back.
 ### The local API
 
 The daemon serves a small HTTP API for the mod, on `127.0.0.1` and a port the system picks. On start it writes
-`<state>/gui/api.json` with mode 0600, `{"version":1,"port":…,"token":…,"pid":…,"startedAt":…}`, and removes it when it stops. A client reads
+`<root>/desktop/gui/api.json` with mode 0600, `{"version":1,"port":…,"token":…,"pid":…,"startedAt":…}`, and removes it when it stops. A client reads
 that file, then sends `Authorization: Bearer <token>`. Every route but `GET /v1/health` needs the token. The `Host` header must be
 `127.0.0.1:<port>` or `localhost:<port>`, so a web page cannot reach it through a rebinding trick. The server sends no CORS headers and
 reads at most 64 KiB of request. Every body is JSON; `schema/desktop-api.v1.schema.json` has one definition per response.
@@ -624,7 +679,7 @@ the daemon's start time: when it changes between two answers the daemon restarte
 
 ### The files, as the fallback
 
-The files in `<state>/gui/` are written on every change, with or without the API, so the mod works if the API is off or the daemon
+The files in `<root>/desktop/gui/` are written on every change, with or without the API, so the mod works if the API is off or the daemon
 restarts. With the API down the mod watches the folder, re-reads every 15 seconds, and keeps trying `api.json` to switch back. A tab being
 looked at is marked by an empty `open.<tab>` file there (renewed every 20 seconds, treated as closed after 60) instead of a lease.
 
@@ -772,6 +827,18 @@ protocol. Token names are `[A-Za-z0-9_-]`, 1 to 32 characters.
 
 ## Configuration reference
 
+Keys new with the one daemon:
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| `TAB_RECAP_HOSTS` | both hosts | `terminal`, `desktop` or `terminal,desktop`: the herdr programs the daemon follows. A value that names no host is logged once and ignored, and then only the terminal host is followed. |
+| `TAB_RECAP_FRONTEND` | unset | Deprecated. `gui` alone means the desktop host only; next to a `TAB_RECAP_HOSTS` that names `terminal` it is logged once as deprecated and ignored. |
+| `TAB_RECAP_SESSION_SHARE` | `on` | `off` turns off the cursor floor and the shared history of [One session in two tabs](#one-session-in-two-tabs); read on every paint and every read, so no restart. |
+| `TAB_RECAP_STATE` | the plugin's state folder (`HERDR_PLUGIN_STATE_DIR`) | The daemon's root: store, lock, log. For the mod and `tab-recap-desktop` it names the desktop folder instead, and the root is its parent. |
+| `TAB_RECAP_ROOT` | the parent of `TAB_RECAP_STATE`, else the plugin's state folder | `tab-recap-desktop` only: the daemon's root. |
+| `TAB_RECAP_GUI_DIR` | `<root>/desktop` | The folder that holds the `gui/` tree the mod reads. |
+| `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user --scope`. |
+
 Key new with the hooks: `TAB_RECAP_HOOKS` (`on` by default: the daemon's listener for Claude Code and Codex turn-end, session-start and pre-compact calls; `off` starts none). `TAB_RECAP_HOOKS_RESTORE` (`on` by default: the SessionStart compact hook returns the restore text; `off` leaves it to the typed restore). See [Hooks](#hooks). Nothing is written into the agents' settings until `tab-recap hooks install` runs. Key new with the self-roll: `TAB_RECAP_SELF_ROLL` (`on` by default: the daemon restarts itself on the new code after a plugin upgrade, once idle; `off` keeps it on the old code). See [Self-roll](#self-roll).
 
 Key new with herdr events: `TAB_RECAP_HERDR_EVENTS` (`off` by default, or `on`: lanes are shared on herdr's event stream as pane tokens, and another tool's `compact-req-<tool>` request is answered in `tab-recap-compact`; see the setting "Herdr events"). Off writes no token and answers no request; the typing leases and `awaiting` tokens of other tools are honoured either way. `TAB_RECAP_HANDOFF_REQUESTS` (`off` by default, or `on`, effective only with herdr events on) lets another tool ask for a handoff of its lane, answered in `tab-recap-handoff` (see "For other tools").
@@ -807,8 +874,9 @@ result with the existing `--merge-turns 1` report. The replay report names the m
 ## State and rolling back
 
 The plugin keeps what it knows in one SQLite file, `tab-recap.db`, in its state directory (the path `tab-recap.status` prints;
-it must be on a local disk — WAL does not work on network filesystems). Process files stay files: `daemon.pid`, `daemon.beat`,
-`daemon.version`, `daemon.log`, `disabled` and `summarizer/`.
+it must be on a local disk — WAL does not work on network filesystems). Process files stay files: `daemon.lock` (held by the running
+daemon), `daemon.pid`, `daemon.beat`, `daemon.version` (kept so older starters see a running daemon), `daemon.log`, `disabled`
+(the terminal switch) and `summarizer/`. One daemon serves both hosts from this one store.
 
 **From 1.6.0 on** the first daemon that starts moves the old JSON files (`recaps/`, `tabs/`, `requests/`, `visibility/`,
 `hidden.json`) into the database in one transaction, checks every tab reads back identically, and only then moves the files to
@@ -820,10 +888,51 @@ directory, check out 1.5.1, start it. The 1.5.1 daemon ignores `tab-recap.db`; r
 back. Upgrading to 1.6.0 again later starts from the database as it was: delete `tab-recap.db*` first to import the files again.
 
 Schema versions so far: **1** (1.6.0, the import), **2** (1.7.0, each lane's web address for links),
-**3** (1.8.0, standing rules, compaction requests and context use), **4** (2.0, compaction records), **5** (2.0, each run's input, the gates' counts and the verdicts of `tab-recap eval`), **6** (2.0, the ledger of facts and the import of 1.x items), **7** (2.0, the curator's paragraph), **8** (2.0, boundaries keep their tokens; a compaction record points at its boundary), **9** (2.1, a fact keeps its anchor).
-An upgrade of the database itself first copies it to `tab-recap.db.v<n>.bak` (the newest three are kept). If a database was
-written by a **newer** plugin than the one running, it is opened read-only and left alone: the daemon shows a notification and
-stops, the columns say so instead of a recap — upgrade the plugin, or restore the backup the message names.
+**3** (1.8.0, standing rules, compaction requests and context use), **4** (2.0, compaction records), **5** (2.0, each run's input, the gates' counts and the verdicts of `tab-recap eval`), **6** (2.0, the ledger of facts and the import of 1.x items), **7** (2.0, the curator's paragraph), **8** (2.0, boundaries keep their tokens; a compaction record points at its boundary), **9** (2.1, a fact keeps its anchor), **21** (the one-daemon release, `tab_host`: which host owns each tab) and **22** (`merged_store`: which herdr-app store was merged, with its sha256).
+An upgrade of the database itself first copies it to `tab-recap.db.v<n>.bak` (the newest three are kept); this is separate from
+the rollback points in `rollback/`. If a database was written by a **newer** plugin than the one running, it is opened read-only and left alone: the daemon shows a
+notification and stops, the columns say so instead of a recap — upgrade the plugin, or restore the backup the message names (or use `tab-recap rollback`,
+below).
+
+### The one-daemon files
+
+| File | What it is |
+| --- | --- |
+| `daemon.lock` | The daemon that holds it is the one daemon of this root; a second starter backs off. |
+| `hosts.json` | The socket each host's starter last used; a starter with another socket restarts the daemon. |
+| `hosts.live.json` | Each host's state now (`connected`, `blind`, `off`, `blocked`), written by the daemon that holds the lock and bound to its pid. `tab-recap status` prints it. |
+| `merge-blocked` | Written when the merge of herdr-app's store could not be done (the table and why); herdr-app is then served from `desktop/` by its own daemon, and while the file is there a boot does not retry the merge. |
+| `rollback/` | The rollback points: `tab-recap.db.v<version>.<timestamp>` with a `.sha256` file each; the newest three are kept. |
+| `rollback/set-aside-<timestamp>/` | What `tab-recap rollback` took out of the way (the store it replaced, with its `-wal` and `-shm`). |
+| `merge/desktop-<timestamp>.db` | The copy of herdr-app's store the merge read, so the original is never opened for writing. |
+| `desktop/tab-recap.db` | herdr-app's old store, after the merge: kept as an archive at mode 0444, never written again. If it changes later the daemon logs `desktop store changed after merge`. |
+
+**The upgrade.** The first daemon of this version takes a rollback point of the store before it migrates it to schema 22 (a herdr-app store served on its own after a blocked
+merge gets its own point the same way), then merges `desktop/tab-recap.db` into the root store in one transaction (same ids, same bytes; a primary-key
+clash, an unknown table or a newer desktop store aborts it and changes nothing), records it in `merged_store`, and marks the old file
+read-only. Every tab gets a `tab_host` row naming the host that shows it. A daemon of the earlier version that meets the schema 22
+store changes no byte of it (e2e-97 `an old daemon that meets the v22 store changes no byte of it`).
+
+**Going back.** Stop both sides (`tab-recap stop` and `tab-recap-desktop stop`) so no daemon is running, then:
+
+```bash
+tab-recap rollback
+```
+
+It refuses while any daemon runs, and when the newest rollback point does not match its sha256 (`nothing was changed`). Otherwise it
+puts the newest point back as the root store, restores the desktop store from its own point when it has one that matches, sets what it replaced
+aside in `rollback/set-aside-<timestamp>/`, makes `desktop/tab-recap.db` writable again and removes the desktop switch, and prints
+one line per store:
+
+```text
+tab-recap: restored <store> to v<version> as it was at <time>; everything written after that time is not in it, it is in <set-aside folder>
+tab-recap: now reinstall the earlier plugin, then run tab-recap start (tab-recap stays off until then)
+```
+
+The loss window is exactly what was written after the point was taken: those recaps, facts and tabs are not in the restored store, and
+they are not merged back; they stay in the set-aside folder, which `tab-recap rollback` never removes. Reinstall the earlier plugin
+before you start again. e2e-95 `rollback restores the root store and sets the current one aside` and `rollback refuses while a daemon
+runs` prove the first two steps; e2e-96 `a merge fallback followed by rollback leaves both stores usable by 3.9.0` proves the whole way back.
 
 
 ## Develop

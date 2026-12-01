@@ -21,13 +21,13 @@ command = ["bun", "bin/tab-recap.mjs", "ensure"]
 [[actions]]
 id = "start"
 title = "Tab Recap: on"
-description = "Start the daemon: every tab with an agent gets its recap column."
+description = "Turn the herdr TUI side on: every tab with an agent gets its recap column."
 command = ["bun", "bin/tab-recap.mjs", "start"]
 
 [[actions]]
 id = "stop"
 title = "Tab Recap: off"
-description = "Close every recap column and stop the daemon (stays off across restarts)."
+description = "Close every recap column and turn the herdr TUI side off (stays off across restarts). herdr-app keeps its recaps."
 command = ["bun", "bin/tab-recap.mjs", "stop"]
 
 [[actions]]
