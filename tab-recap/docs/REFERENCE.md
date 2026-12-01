@@ -889,8 +889,10 @@ back. Upgrading to 1.6.0 again later starts from the database as it was: delete 
 
 Schema versions so far: **1** (1.6.0, the import), **2** (1.7.0, each lane's web address for links),
 **3** (1.8.0, standing rules, compaction requests and context use), **4** (2.0, compaction records), **5** (2.0, each run's input, the gates' counts and the verdicts of `tab-recap eval`), **6** (2.0, the ledger of facts and the import of 1.x items), **7** (2.0, the curator's paragraph), **8** (2.0, boundaries keep their tokens; a compaction record points at its boundary), **9** (2.1, a fact keeps its anchor), **21** (the one-daemon release, `tab_host`: which host owns each tab) and **22** (`merged_store`: which herdr-app store was merged, with its sha256).
-If a database was written by a **newer** plugin than the one running, it is opened read-only and left alone: the daemon shows a
-notification and stops, the columns say so instead of a recap — upgrade the plugin.
+An upgrade of the database itself first copies it to `tab-recap.db.v<n>.bak` (the newest three are kept); this is separate from
+the rollback points in `rollback/`. If a database was written by a **newer** plugin than the one running, it is opened read-only and left alone: the daemon shows a
+notification and stops, the columns say so instead of a recap — upgrade the plugin, or restore the backup the message names (or use `tab-recap rollback`,
+below).
 
 ### The one-daemon files
 
