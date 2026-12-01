@@ -1,5 +1,6 @@
 {
   "tables": {
+    "adopted_fact": "plugin",
     "ask": "plugin",
     "autocompact_brief": "plugin",
     "autocompact_decision": "plugin",
@@ -15,6 +16,7 @@
     "item": "engine",
     "lane": "plugin",
     "merged_store": "plugin",
+    "origin_shadow": "plugin",
     "pane_alert": "plugin",
     "pane_note": "plugin",
     "pane_worktree": "plugin",
@@ -24,6 +26,9 @@
     "run_read": "engine",
     "run_task": "engine",
     "run_task_lane": "engine",
+    "scope_lane": "plugin",
+    "session_origin": "plugin",
+    "session_scope": "plugin",
     "store_meta": "plugin",
     "tab": "plugin",
     "tab_host": "plugin",
@@ -34,6 +39,8 @@
     "worktree_status": "plugin"
   },
   "indexes": {
+    "adopted_fact_by_from": "adopted_fact",
+    "adopted_fact_by_scope": "adopted_fact",
     "autocompact_brief_by_time": "autocompact_brief",
     "autocompact_decision_by_compaction": "autocompact_decision",
     "autocompact_decision_by_lane": "autocompact_decision",
@@ -50,15 +57,20 @@
     "fact_by_task": "fact",
     "fact_turn_by_transcript": "fact_turn",
     "handoff_answer_by_time": "handoff_answer",
+    "origin_shadow_by_fact": "origin_shadow",
     "pane_alert_by_pane": "pane_alert",
     "pane_worktree_by_root": "pane_worktree",
     "run_by_chapter": "run",
     "run_read_by_transcript": "run_read",
     "run_task_by_task": "run_task",
     "run_task_lane_by_transcript": "run_task_lane",
+    "scope_lane_by_scope": "scope_lane",
+    "session_origin_by_transcript": "session_origin",
+    "transcript_by_source": "transcript",
     "verdict_by_run": "verdict"
   },
   "crossing": [
+    "adopted_fact(to_fact) -> fact(id)",
     "boundary(replaces_id) -> transcript(id)",
     "boundary(transcript_id) -> transcript(id)",
     "chapter(tab_id) -> tab(id)",
@@ -66,6 +78,7 @@
     "compaction(boundary_id) -> boundary(id)",
     "fact(tab_id) -> tab(id)",
     "fact_turn(transcript_id) -> transcript(id)",
+    "origin_shadow(fact_id) -> fact(id)",
     "run_input(run_id) -> run(id)",
     "run_read(transcript_id) -> transcript(id)",
     "run_task_lane(transcript_id) -> transcript(id)",
