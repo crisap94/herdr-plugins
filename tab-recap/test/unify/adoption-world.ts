@@ -97,10 +97,12 @@ export function shownFacts(store: Store, view: string): readonly string[] {
 
 export const countIn = (store: Store, query: string): number => Number(store.db.prepare(query).get()?.['n'] ?? 0);
 
-export function storeWithClock(path: string, now: number, log: (line: string) => void = (): void => undefined): Store {
+export function storeOnClock(path: string, now: () => number, log: (line: string) => void = (): void => undefined): Store {
     const opened = openDatabase(fsPathOf(path));
     if (opened.kind !== 'ready') {
         throw new Error(`the adoption store at ${path} is ${opened.kind}`);
     }
-    return storeOver(opened.db, { now: () => instant(now), log });
+    return storeOver(opened.db, { now: () => instant(now()), log });
 }
+
+export const storeWithClock = (path: string, now: number, log: (line: string) => void = (): void => undefined): Store => storeOnClock(path, () => now, log);

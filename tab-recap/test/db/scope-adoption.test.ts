@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { brand, cursorOf, instant, sourcePathOf, textOf, type SessionCursor } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
-import { tabId } from '#test/support/ids.ts';
+import { agentKind, paneId, tabId } from '#test/support/ids.ts';
+import { add } from '#test/unify/prompt-world.ts';
 import { dumpOf, missingRows } from '#test/unify/store-dump.ts';
 import { ADOPT_START, PAIR, PAIR_SESSION, RETIRED, RETIRED_SESSION, SPLIT, SPLIT_ADOPTED, SPLIT_SESSION, countIn, laneOfReader, pairFixture, retiredFixture, scopeOfSession, sourceIn, splitFixture, storeWithClock } from '#test/unify/adoption-world.ts';
-import { scratchDir } from './support.ts';
+import { recordOps, scratchDir } from './support.ts';
 
 const SOURCES = '/home/u/.claude/projects';
 const VIEW = { tab: 'tbf0000000000000000000000000000099', pane: 't99' };
@@ -111,5 +113,44 @@ test('a failure mid-copy leaves nothing', () => {
             const where = table === 'run' ? " WHERE cause = 'imported'" : '';
             assert.equal(countIn(store, `SELECT count(*) AS n FROM ${table}${where}`), 0, `${table} holds nothing of the attempt`);
         }
+    });
+});
+
+test('the imported run is free and dated at the latest origin run', () => {
+    inStore('adopt-run', (store) => {
+        splitFixture(store, sourceIn(SOURCES, SPLIT_SESSION));
+        store.scopes.enable();
+        follow(store, VIEW, SPLIT_SESSION);
+        const runs = store.db.prepare('SELECT r.at AS at, r.cause AS cause, r.cost_micro_usd AS cost, r.backend AS backend, r.language AS language, r.error AS error FROM run r JOIN chapter c ON c.id = r.chapter_id WHERE c.tab_id = ?').all(scopeOfSession(SPLIT_SESSION));
+        assert.deepEqual(runs, [{ at: ADOPT_START + 60 * 60_000, cause: 'imported', cost: 0, backend: 'claude', language: 'en', error: null }], 'the latest origin last good run is w2C:t1\'s, at minute 60');
+    });
+});
+
+const OTHER_SESSION = '07e4a111-1111-2222-3333-444455556666';
+const MIXED = 'w61:t1';
+const EARLY = ADOPT_START - 5 * 3_600_000;
+
+const seat = (session: string, pane: string, at: number): SessionCursor => ({ key: paneId(pane), agent: agentKind('claude'), transcript: sourcePathOf(sourceIn(SOURCES, session)), cursor: cursorOf(at), tail: null, title: null, lastPrompt: null, harnessRecap: null });
+
+const facts = { cause: 'turn-ended', backend: textOf('claude'), language: textOf('en'), costUsd: brand<number, 'Usd'>(0), error: null } as const;
+
+function mixedOrigin(store: Store): void {
+    const scope = tabId(MIXED);
+    store.records.advance({ scope, at: instant(EARLY), error: null, sessions: [seat(OTHER_SESSION, 'w61:p2', 0)] });
+    recordOps(store, { ...facts, scope, at: instant(EARLY + 600_000), sessions: [seat(OTHER_SESSION, 'w61:p2', 100)],
+        tasks: [{ id: textOf('t1'), name: textOf('work'), sessions: [paneId('w61:p2')] }], ops: [{ task: textOf('t1'), ops: [add('next', 'born on the other session')] }] });
+    store.records.advance({ scope, at: instant(EARLY + 1_100_000), error: null, sessions: [seat(SPLIT_SESSION, 'w61:p1', 0)] });
+    recordOps(store, { ...facts, scope, at: instant(EARLY + 1_200_000), sessions: [seat(SPLIT_SESSION, 'w61:p1', 100), seat(OTHER_SESSION, 'w61:p2', 100)],
+        tasks: [{ id: textOf('t1'), name: textOf('work'), sessions: [paneId('w61:p1')] }, { id: textOf('t2'), name: textOf('other'), sessions: [paneId('w61:p2')] }],
+        ops: [{ task: textOf('t1'), ops: [add('next', 'open on this session'), add('next', 'closed long ago')] }, { task: textOf('t2'), ops: [add('next', 'a task of the other session')] }] });
+    store.db.prepare("UPDATE fact SET state = 'closed', closed_why = 'done', closed_at = ? WHERE text = 'closed long ago'").run(ADOPT_START + 7_200_000 - 3 * 3_600_000);
+}
+
+test('adoption takes only the session\'s tasks, facts born on it and recently closed ones', () => {
+    inStore('adopt-select', (store) => {
+        mixedOrigin(store);
+        store.scopes.enable();
+        follow(store, VIEW, SPLIT_SESSION);
+        assert.deepEqual(adoptedTexts(store, scopeOfSession(SPLIT_SESSION)), ['open on this session']);
     });
 });

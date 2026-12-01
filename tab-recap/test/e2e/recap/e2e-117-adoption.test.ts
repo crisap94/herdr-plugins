@@ -1,15 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { duration, type Pacing, type Shown } from '@stateforge-labs/session-ledger';
 import { DisplayedWriter } from '#src/adapters/job/scope-display.ts';
 import { scopedVisible } from '#src/engine/scoped-recaps.ts';
+import { DEFAULT_CLOSED_LANE_DAYS } from '#src/recap/domain/retention.ts';
+import { scratchDir } from '#test/db/support.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { laneOn, nextPrompt } from '#test/unify/adopt-golden-world.ts';
-import { PAIR, PAIR_SESSION, SPLIT, SPLIT_ADOPTED, SPLIT_SESSION, countIn, laneOfReader, pairFixture, scopeOfSession, shownFacts, splitFixture, storeWithClock, type Reader } from '#test/unify/adoption-world.ts';
+import { ADOPT_START, PAIR, PAIR_SESSION, SPLIT, SPLIT_ADOPTED, SPLIT_SESSION, countIn, factText, laneOfReader, pairFixture, readBy, scopeOfSession, shownFacts, splitFixture, storeOnClock, storeWithClock, type Reader } from '#test/unify/adoption-world.ts';
 import { SCOPE_START, askOf, scopeWorld, scopesOn, type ScopeWorld } from '#test/unify/scope-world.ts';
 
 const NEW_VIEW = { tab: 'tbf0000000000000000000000000000117', pane: 't17', workspace: 'desk' };
@@ -82,6 +84,19 @@ test('split: after adoption each fact appears once', () => {
     }
 });
 
+test('split: a legacy task with a fact opened after adoption stays shown', () => {
+    const world = scopeWorld(scopesOn({ name: 'e2e117-later' }));
+    try {
+        splitFixture(world.store, sourceOf(world, SPLIT_SESSION));
+        world.recaps.sync(tabId(SPLIT.w29.tab), [laneIn(world, SPLIT.w29, SPLIT_SESSION)]);
+        readBy(world.store, sourceOf(world, SPLIT_SESSION), SPLIT.w29, { from: 300, to: 350, minute: 70, facts: 1 });
+        const shown = shownFacts(world.store, SPLIT.w29.tab);
+        assert.ok(shown.includes(factText(SPLIT.w29, 70, 0)), shown.join('\n'));
+    } finally {
+        world.done();
+    }
+});
+
 const watching = (scope: ScopeId): Shown => (scope === PAIR.tui.tab ? 'shown' : 'hidden');
 
 test('the imported run does not defer the first real run', async () => {
@@ -124,5 +139,46 @@ test('a restart keeps the pin and the views', async () => {
         }
     } finally {
         world.done();
+    }
+});
+
+test('a closed lane stays in the view\'s list across a restart until closedLaneDays, and last_seen moves once a minute', () => {
+    const dir = scratchDir('e2e117-lanes');
+    const path = join(dir, 'tab-recap.db');
+    const view = tabId(PAIR.tui.tab);
+    const scope = scopeOfSession(PAIR_SESSION);
+    const fresh = scopeOfSession(SPLIT_SESSION);
+    const lane = (): unknown => world.db.prepare('SELECT last_seen AS seen, closed_at AS closed FROM scope_lane WHERE scope_id = ?').get(scope);
+    let now = ADOPT_START;
+    let world = storeOnClock(path, () => now);
+    try {
+        pairFixture(world, join(dir, 'projects', '-scope', `${PAIR_SESSION}.jsonl`));
+        world.scopes.enable();
+        const follows = [laneOfReader(PAIR.tui, PAIR_SESSION)];
+        world.scopes.attach(view, follows);
+        now += 30_000;
+        world.scopes.attach(view, follows);
+        assert.deepEqual(lane(), { seen: ADOPT_START, closed: null }, 'inside a minute last_seen stays');
+        now += 40_000;
+        world.scopes.attach(view, follows);
+        assert.deepEqual(lane(), { seen: ADOPT_START + 70_000, closed: null }, 'after a minute last_seen moves');
+        world.scopes.attach(view, []);
+        assert.deepEqual(lane(), { seen: ADOPT_START + 70_000, closed: now }, 'the detach sets closed_at');
+        const closedAt = now;
+        world.close();
+        now = closedAt + 86_400_000;
+        world = storeOnClock(path, () => now);
+        world.scopes.enable();
+        world.scopes.attach(view, [laneOfReader({ tab: PAIR.tui.tab, pane: 'w2Q:p2' }, SPLIT_SESSION)]);
+        assert.deepEqual(world.scopes.scopesOf(view).map((one) => one.scope), [fresh, scope], 'the closed scope follows the live one after a restart');
+        world.close();
+        now = closedAt + (DEFAULT_CLOSED_LANE_DAYS + 1) * 86_400_000;
+        world = storeOnClock(path, () => now);
+        world.scopes.enable();
+        world.scopes.attach(view, [laneOfReader({ tab: PAIR.tui.tab, pane: 'w2Q:p2' }, SPLIT_SESSION)]);
+        assert.deepEqual(world.scopes.scopesOf(view).map((one) => one.scope), [fresh], 'past closedLaneDays it leaves the list');
+    } finally {
+        world.close();
+        rmSync(dir, { recursive: true, force: true });
     }
 });
