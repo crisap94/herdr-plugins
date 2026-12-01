@@ -54,6 +54,7 @@ export const m023: Migration = {
         'CREATE INDEX origin_shadow_by_fact ON origin_shadow(fact_id)',
         ADOPTED_FACT,
         'CREATE INDEX adopted_fact_by_scope ON adopted_fact(scope_id)',
+        'CREATE INDEX adopted_fact_by_from ON adopted_fact(from_fact)',
         'CREATE INDEX transcript_by_source ON transcript(agent, source)',
     ],
 };

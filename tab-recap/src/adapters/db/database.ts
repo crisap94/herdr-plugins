@@ -58,6 +58,10 @@ import { TranscriptFloors } from './transcript-floors.ts';
 import type { SessionShare } from '#src/ports/session-history.ts';
 import type { ScopeBook } from '#src/ports/session-scopes.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
+import { SessionScopesRepository } from './session-scopes.ts';
+import { ScopeRetention } from './scope-retention.ts';
+import { StatGrowth } from '#src/adapters/transcripts/growth.ts';
+import { adoptedHistory } from '#src/recap/application/scope-view.ts';
 
 export interface Store {
     readonly kind: 'ready';
@@ -87,6 +91,7 @@ export interface Store {
     readonly sessionHistory: SessionHistory;
     readonly floors: TranscriptFloors;
     readonly scopes: ScopeBook;
+    readonly scopeRetention: ScopeRetention;
     checkpoint(): void;
     close(): void;
 }
@@ -99,8 +104,12 @@ export interface StoreSettings {
     readonly share?: () => SessionShare;
 }
 
+const quiet = (): void => undefined;
+
 export function storeOver(db: Database, options: StoreSettings = {}): Store {
     const ledger = new LedgerRepository(db);
+    const now = options.now ?? ((): Instant => SYSTEM_CLOCK.now());
+    const scopes = new MemoryScopeBook({ rows: new SessionScopesRepository(db, options.log ?? quiet), now, closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS });
     const tabHosts = new TabHostsRepository(db);
     const floors = new TranscriptFloors(db);
     return {
@@ -112,7 +121,7 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         closedLanes: new ClosedLanesRepository(db, options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS),
         closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
         worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
-        sessionHistory: new SessionHistoryRepository(db, tabHosts, options.now ?? ((): Instant => SYSTEM_CLOCK.now())), floors, scopes: new MemoryScopeBook(),
+        sessionHistory: adoptedHistory(new SessionHistoryRepository(db, tabHosts, now), scopes), floors, scopes, scopeRetention: new ScopeRetention(db, new StatGrowth()),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

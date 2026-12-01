@@ -1,5 +1,5 @@
 import { RecapJob, brand, cursorOf, grewOf, instant, sourcePathOf, textOf } from '@stateforge-labs/session-ledger';
-import type { ChunkResult, FactId, Instant, LegacySessionReader as SessionReader, LegacyWriter as Writer, Located, PromptResult, RecapRequest, Text, Written } from '@stateforge-labs/session-ledger';
+import type { ChunkResult, Instant, LegacySessionReader as SessionReader, LegacyWriter as Writer, Located, PromptResult, RecapRequest, Text, Written } from '@stateforge-labs/session-ledger';
 import { storeOver, type Store } from '#src/adapters/db/database.ts';
 import { mintFactId } from '#src/adapters/db/ledger-rows.ts';
 import { openDatabase } from '#src/adapters/db/open.ts';
@@ -71,6 +71,6 @@ export function switchedTab(store: Store): void {
     if (stale === undefined) {
         throw new Error('the stale fact was written');
     }
-    const close = { op: 'close', id: stale.id as FactId, why: 'done' } as const;
+    const close = { op: 'close', id: stale.id, why: 'done' } as const;
     recordOps(store, { ...base, at: instant(NOW - 1_800_000), sessions: [{ ...session, cursor: cursorOf(450) }], tasks, ops: [{ task: textOf('t1'), ops: [close] }] });
 }

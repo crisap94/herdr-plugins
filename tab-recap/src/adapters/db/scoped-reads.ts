@@ -1,6 +1,7 @@
 import type { Advance, Applied, CurationRun, FailedRun, Fact, HistoryFact, Instant, LastRun, LegacyStories as Stories, Recap, RecordedRun, Story, StoryChange, TaskId, Text, Unknown } from '@stateforge-labs/session-ledger';
 import { isUnknownRead, knownOr, type GuardedLedger, type GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
-import { scopeKindOf, type ScopeBook } from '#src/ports/session-scopes.ts';
+import { scopeKindOf, type ScopeBook, type SessionScopes } from '#src/ports/session-scopes.ts';
+import type { SessionShare } from '#src/ports/session-history.ts';
 import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
 import { composeView, type ComposedView, type ScopedRecap } from '#src/recap/application/scope-view.ts';
 import { paneIn } from '#src/engine/scope-book.ts';
@@ -37,7 +38,7 @@ export class ScopedRecords implements GuardedRecapRecords {
             }
             scoped.push({ scope: one.scope, rank: one.rank, panes: new Map([[one.key, one.pane]]), recap, ran: this.ranOf(one.scope) });
         }
-        return composeView(view, { recap: own, ran: this.ranOf(view) }, scoped);
+        return composeView(view, { recap: own, ran: this.ranOf(view), adopted: this.book.adoptedOf(view).tasks }, scoped);
     }
 
     private ranOf(scope: ScopeId): Instant | null {
@@ -140,3 +141,10 @@ export const taskResolver = (store: Pick<Store, 'records' | 'scopes' | 'db'>): (
     const records = scopedRecords(store.records, store.scopes, new RunAttemptRows(store.db));
     return (task: TaskId): TaskId => records.taskOf(task);
 };
+
+export interface ScopeSettings {
+    readonly sessionScopes: SessionScopes;
+    readonly sessionShare: SessionShare;
+}
+
+export const readsScopes = (settings: ScopeSettings): SessionScopes => (settings.sessionScopes === 'on' && settings.sessionShare === 'on' ? 'on' : 'off');
