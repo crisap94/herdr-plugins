@@ -132,9 +132,9 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
             return;
         }
         stopping = true;
-        void boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).finally(() => { cancels.forEach((cancel) => { cancel(); }); store.close(); alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
+        void boundedBy(events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), duration(EVENT_STOP_MS)).then(() => boundedBy(hosts.halt(), duration(SHUTDOWN_MS))).then(() => boundedBy(slots?.stop() ?? Promise.resolve(), duration(EVENT_STOP_MS))).then(() => boundedBy(recaps.flushAll(), duration(FLUSH_STOP_MS))).then(() => boundedBy(hosts.release(), duration(EVENT_STOP_MS))).finally(() => { cancels.forEach((cancel) => { cancel(); }); wired.worktrees.registry.stop(); store.close(); alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
     };
-    const kill = (): void => { stopping = true; cancels.forEach((cancel) => { cancel(); }); hosts.kill(); store.close(); void hosts.release(); };
+    const kill = (): void => { stopping = true; cancels.forEach((cancel) => { cancel(); }); hosts.kill(); wired.worktrees.registry.stop(); store.close(); void hosts.release(); };
     cancels.push(deps.signals.onStop(stop), deps.signals.onKill(kill));
     restarted(daemon, wired);
     cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, stop); slots?.poll(); }));

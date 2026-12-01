@@ -107,6 +107,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
         this.running = null;
         this.halted = 'absent';
         await running.close();
+        await this.loop;
     }
 
     async stop(): Promise<void> {

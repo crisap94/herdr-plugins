@@ -221,6 +221,18 @@ test('switched off, the registry lets everything go and reads nothing; switched 
     assert.deepEqual([watching.size, rows.size, reads.length], [1, 1, 2]);
 });
 
+test('stopped, the registry lets everything go and a later board or tick neither tells the feed nor attaches', async () => {
+    const { registry, watching, rows, reads, gone } = rig();
+    const board = boardOf(laneAt('w1:p1', '/w/repo', 'idle'));
+    registry.beat(board);
+    await settle();
+    registry.stop();
+    registry.beat(boardOf());
+    registry.tick(board);
+    await settle();
+    assert.deepEqual([watching.get('/w/repo')?.closed, rows.size, reads.length, gone], [true, 0, 1, []]);
+});
+
 test('a failed read keeps the last status and is counted; the next read can still succeed', async () => {
     const { registry, watching, rows, mode, counts } = rig();
     registry.beat(boardOf(laneAt('w1:p1', '/w/repo', 'idle')));
