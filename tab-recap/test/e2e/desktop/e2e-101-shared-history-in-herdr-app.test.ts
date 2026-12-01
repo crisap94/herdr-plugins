@@ -2,14 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { textOf } from '@stateforge-labs/session-ledger';
+import { instant, must, parseDirectory, textOf, type Instant } from '@stateforge-labs/session-ledger';
+import { DesktopReads } from '#src/adapters/desktop/expanded.ts';
 import { knownOr } from '#src/ports/guarded-reads.ts';
 import { messagesFor } from '#src/i18n/index.ts';
-import type { SessionShare } from '#src/ports/session-history.ts';
+import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts';
 import { panesOf, withShared } from '#src/recap/application/shared-view.ts';
 import { GUI_TAB_LIMIT } from '#src/recap/domain/gui-tab.ts';
 import { tabId } from '#test/support/ids.ts';
-import { BASE_AT, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, add, guiRig, manyOps, pairFixture, sharedWorld, sourceOf, step, type GuiRig, type SharedWorld } from '#test/unify/shared-world.ts';
+import { BASE_AT, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, add, guiRig, manyOps, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, step, withShareSetting, type GuiRig, type SharedWorld } from '#test/unify/shared-world.ts';
 
 interface Section { readonly [name: string]: readonly string[] | string }
 interface Task { readonly id: string; readonly name: string; readonly sections: Section; readonly markdown: string; readonly facts: readonly { readonly text: string; readonly section: string }[] }
@@ -120,6 +121,40 @@ test('off gives today\'s document', () => {
         const on = sharing(world, 'on');
         on.publisher.publish(tabId(PAIR_VIEW.tab));
         assert.notEqual(steadyIds(on.fileOf(PAIR_VIEW.tab)), readFileSync(FIXTURE, 'utf8'));
+    } finally {
+        world.done();
+    }
+});
+
+test('a bad row in the other tab still publishes the view\'s own document', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        spoilOpenFacts(world.store, PAIR_ORIGIN.tab);
+        const rig = sharing(world);
+        const document = published(world, rig);
+        assert.deepEqual(document.tasks.map((task) => task.name), ['Desktop review']);
+        assert.deepEqual(rig.logged.filter((line) => line.includes('not published')), []);
+    } finally {
+        world.done();
+    }
+});
+
+test('the herdr-app expanded read honours the off setting and does not look', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        const calls: string[] = [];
+        const spy: SessionHistory = { sharedFor: (view, panes) => { calls.push(view); return world.store.sessionHistory.sharedFor(view, panes); } };
+        const tab = tabId(PAIR_VIEW.tab);
+        const names = (): readonly string[] => {
+            const reads = new DesktopReads({ store: { ...world.store, sessionHistory: spy }, dir: must(parseDirectory(join(world.dir, 'gui'))), now: (): Instant => instant(world.clock.at), republish: (): void => undefined, mode: 'daemon' });
+            return reads.read(tab, world.store.views.readTab(tab)).expanded?.tasks.map((task) => task.name) ?? [];
+        };
+        assert.deepEqual(withShareSetting('on', names), ['Desktop review', 'Login flow · from herdr TUI']);
+        assert.equal(calls.length, 1);
+        assert.deepEqual(withShareSetting('off', names), ['Desktop review']);
+        assert.equal(calls.length, 1);
     } finally {
         world.done();
     }

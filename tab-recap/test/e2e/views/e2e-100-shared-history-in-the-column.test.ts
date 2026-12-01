@@ -13,7 +13,7 @@ import { ExpandedModel, type ExpandedDeps } from '#src/recap/application/expande
 import type { Role } from '#src/wire/view/protocol.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { dumpOf } from '#test/unify/store-dump.ts';
-import { MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_VIEW, mirroredPair, pairFixture, sharedWorld, type SharedWorld } from '#test/unify/shared-world.ts';
+import { MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_VIEW, mirroredPair, pairFixture, sharedWorld, spoilOpenFacts, withShareSetting, type SharedWorld } from '#test/unify/shared-world.ts';
 
 const noGlow = glowCache(async (): Promise<Text | null> => null);
 
@@ -107,6 +107,34 @@ test('the expanded model ignores nothing when off', () => {
         assert.deepEqual(off.tasks, bare.tasks);
         assert.deepEqual(off.tasks.map((each) => each.name), ['Desktop review']);
         assert.ok(off.tasks.every((each) => !each.name.includes('· from ')));
+    } finally {
+        world.done();
+    }
+});
+
+test('a bad row in the other tab leaves the view\'s own frame', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        spoilOpenFacts(world.store, PAIR_ORIGIN.tab);
+        const lines = linesOf(world, PAIR_VIEW.tab, loadSettings());
+        assert.deepEqual(lines, linesOf(world, PAIR_VIEW.tab, loadSettings(), { ...world.store, sessionHistory: NO_SESSION_HISTORY }));
+        assert.ok(lines.join('\n').includes('owner picks the login copy'), lines.join('\n'));
+    } finally {
+        world.done();
+    }
+});
+
+test('the column\'s expanded view honours the off setting', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        const column = { tab: world.store.views.readTab(tabId(PAIR_VIEW.tab)), recap: null, notes: new Map(), warnings: [], now: instant(world.clock.at), messages: messagesFor('en'), version: null, compactHint: null, compactions: [], style: plain };
+        const bare = expandedScreen({ ...world.store, sessionHistory: NO_SESSION_HISTORY })(column, 160);
+        assert.ok(withShareSetting('on', () => expandedScreen(world.store)(column, 160)).join('\n').includes('· from herdr TUI'));
+        const off = withShareSetting('off', () => expandedScreen(world.store)(column, 160));
+        assert.deepEqual(off, bare);
+        assert.ok(!off.join('\n').includes('· from '));
     } finally {
         world.done();
     }

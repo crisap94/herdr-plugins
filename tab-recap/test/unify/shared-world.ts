@@ -162,3 +162,23 @@ export function guiRig(world: SharedWorld, extra: Partial<GuiPublisherDeps> = {}
     const publisher = new GuiPublisher({ dir: must(parseDirectory(dir)), records: world.store.records, views: world.store.views, now, log: (line): void => { logged.push(line); }, reads: steady, ...extra });
     return { dir, publisher, logged, fileOf: (tab: string): string => readFileSync(join(dir, `${encodeURIComponent(tab)}.json`), 'utf8') };
 }
+
+export function spoilOpenFacts(store: Store, tab: string): void {
+    store.db.exec('PRAGMA ignore_check_constraints = ON');
+    store.db.prepare("UPDATE fact SET section = 'bogus' WHERE tab_id = ? AND state = 'open'").run(tab);
+    store.db.exec('PRAGMA ignore_check_constraints = OFF');
+}
+
+export function withShareSetting<T>(setting: string, read: () => T): T {
+    const was = process.env['TAB_RECAP_SESSION_SHARE'];
+    process.env['TAB_RECAP_SESSION_SHARE'] = setting;
+    try {
+        return read();
+    } finally {
+        if (was === undefined) {
+            delete process.env['TAB_RECAP_SESSION_SHARE'];
+        } else {
+            process.env['TAB_RECAP_SESSION_SHARE'] = was;
+        }
+    }
+}

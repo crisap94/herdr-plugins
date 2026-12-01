@@ -5,7 +5,7 @@ import type { SharedLane, SharedOrigin } from '#src/ports/session-history.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { dumpOf, sameRows } from '#test/unify/store-dump.ts';
 import {
-    BASE_AT, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, splitFixture, step, add,
+    BASE_AT, MIXED, MIRROR_ORIGIN, MIRROR_VIEW, PAIR_ORIGIN, PAIR_ORIGIN_FACTS, PAIR_VIEW, SPLIT_DESKTOP, claim, mirroredPair, mixedFixture, pairFixture, sharedWorld, sourceOf, spoilOpenFacts, splitFixture, step, add,
 } from '#test/unify/shared-world.ts';
 
 const originsOf = (lanes: readonly SharedLane[]): readonly SharedOrigin[] => lanes.flatMap((lane) => lane.origins);
@@ -154,6 +154,22 @@ test('a view read again within the cache window is served from the cache, and re
         assert.deepEqual(shared(), [PAIR_ORIGIN.tab]);
         world.clock.at += 1_000;
         assert.deepEqual(shared(), []);
+    } finally {
+        world.done();
+    }
+});
+
+test('a bad row in another tab shares nothing and is read again next time', () => {
+    const world = sharedWorld();
+    try {
+        pairFixture(world.store);
+        const shared = (): readonly string[] => tabsOf(world.store.sessionHistory.sharedFor(tabId(PAIR_VIEW.tab), [paneId(PAIR_VIEW.pane)]));
+        spoilOpenFacts(world.store, PAIR_ORIGIN.tab);
+        assert.deepEqual(shared(), []);
+        world.store.db.exec('PRAGMA ignore_check_constraints = ON');
+        world.store.db.prepare("UPDATE fact SET section = 'now' WHERE tab_id = ? AND section = 'bogus'").run(PAIR_ORIGIN.tab);
+        world.store.db.exec('PRAGMA ignore_check_constraints = OFF');
+        assert.deepEqual(shared(), [PAIR_ORIGIN.tab]);
     } finally {
         world.done();
     }

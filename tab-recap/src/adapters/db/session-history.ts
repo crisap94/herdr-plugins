@@ -2,12 +2,14 @@ import type { Database } from 'bun:sqlite';
 import { and, asc, desc, eq, exists, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { sessionIdOfTranscriptPath } from '@stateforge-labs/harness-adapters';
 import { countOf, instant, textOf, type Count, type Fact, type Instant, type Section, type Text } from '@stateforge-labs/session-ledger';
+import { isUnknownRead } from '#src/ports/guarded-reads.ts';
 import type { TabOwners } from '#src/ports/recap-host.ts';
 import type { SessionHistory, SharedLane, SharedOrigin, SharedStory, SharedTask } from '#src/ports/session-history.ts';
 import { parseTabId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { chapter as chapters, fact as facts, lastGoodRun, run as runs, runRead as reads, runTask as runTasks, runTaskLane as taskLanes, task as tasks, transcript as transcripts } from './drizzle/index.ts';
 import { parseLedgerFact } from './ledger-rows.ts';
 import { ormOf, type Orm } from './orm.ts';
+import { guardedRead } from './row-guard.ts';
 import { retiredFloor } from './retention.ts';
 
 export const SHARED_CACHE_MS = 5_000;
@@ -81,7 +83,10 @@ export class SessionHistoryRepository implements SessionHistory {
         if (known !== undefined && now - known.at < SHARED_CACHE_MS && now >= known.at) {
             return known.lanes;
         }
-        const lanes = panes.flatMap((pane) => this.laneOf(view, pane) ?? []);
+        const lanes = guardedRead(() => panes.flatMap((pane) => this.laneOf(view, pane) ?? []));
+        if (isUnknownRead(lanes)) {
+            return [];
+        }
         if (this.cache.size >= MAX_CACHED) {
             this.cache.clear();
         }
