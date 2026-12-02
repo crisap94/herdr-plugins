@@ -95,13 +95,9 @@ export function carryTranscripts(orm: Orm, scope: ScopeId, pane: SessionKey | nu
     return carryLanes(orm, scope, pane) ?? orm.all<Id>(sql`SELECT id FROM transcript WHERE tab_id = ${scope}`).map((row) => row.id);
 }
 
-export function carryShadows(orm: Orm, scope: ScopeId, picked: Picked): readonly Uint8Array[] {
-    const facts = picked.tasks.flatMap((task) => task.facts.map((fact) => fact.id));
-    if (facts.length === 0) {
-        return [];
-    }
+export function carryShadows(orm: Orm, scope: ScopeId): readonly Uint8Array[] {
     return orm.all<Id>(sql`SELECT f.id FROM fact f WHERE f.tab_id NOT LIKE 'ss:%'
-        AND (f.id IN (SELECT a.from_fact FROM adopted_fact a WHERE a.to_fact IN (${listOf(facts)})) OR f.id IN (SELECT s.fact_id FROM origin_shadow s WHERE s.scope_id = ${scope})) ORDER BY f.id`).map((row) => row.id);
+        AND (f.id IN (SELECT a.from_fact FROM adopted_fact a WHERE a.scope_id = ${scope}) OR f.id IN (SELECT s.fact_id FROM origin_shadow s WHERE s.scope_id = ${scope})) ORDER BY f.id`).map((row) => row.id);
 }
 
 export function pickCarry(orm: Orm, scope: ScopeId, pane: SessionKey | null, since: Instant): Picked {

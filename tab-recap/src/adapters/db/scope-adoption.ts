@@ -53,7 +53,7 @@ function planOf(orm: Orm, seed: ScopeSeed, at: Instant): Plan {
     const carried = seed.carry === null ? NOTHING_PICKED : pickCarry(orm, seed.carry.scope, seed.carry.pane, since);
     const origins = originsOf(orm, seed.agent, seed.session, seed.carry?.scope ?? null);
     const laned = unionOf(orm, origins, since);
-    const covered = seed.carry === null ? [] : carryShadows(orm, seed.carry.scope, carried);
+    const covered = seed.carry === null ? [] : carryShadows(orm, seed.carry.scope);
     const shadows = uniqueOf([...covered, ...shadowsOf(orm, origins, bornOf(orm, laned))]);
     const shadowed = new Set(shadows.map(hexOf));
     const union = laned.flatMap(({ picked }) => withoutShadows(picked.tasks, shadowed));
