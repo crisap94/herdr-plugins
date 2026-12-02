@@ -114,6 +114,21 @@ The same views are available as actions: `tab-recap.show` (the modal), `tab-reca
 (recap this tab now), `tab-recap.column` (hide or show this tab's column) and `tab-recap.columns`
 (all columns). Hiding is remembered across restarts and recaps keep being written.
 
+## One session, one recap
+
+An agent session has one recap of its own. Every tab that shows it, in the herdr TUI or in herdr-app, shows the same open items,
+written once per turn whichever tab ends it. A tab that starts showing a session already followed elsewhere shows those items at once.
+The recap names the tab where the session was first followed.
+
+- **First time.** When a session's recap opens, it starts from what every tab that showed the session still has open, each part of the
+  conversation counted once. Items a closed tab had put away stay put away.
+- **A pane moves to a new session** (`/clear`, a fork, a new agent): the tab's open items move with it. If another tab still shows the
+  old session, the items then exist in both sessions' recaps and are closed separately, as each tab's own copy is.
+- **Cost.** A session that a large tab summarised carries that tab's items in every view, so its recap call carries more text: one
+  measured session went from about 186 KB to about 298 KB per call, and a smaller one from about 20 KB to about 71 KB.
+- **Going back.** `TAB_RECAP_SESSION_SCOPES=off` (or `TAB_RECAP_SESSION_SHARE=off`), then `tab-recap stop` and start, returns to one
+  recap per tab. The rows written while it was on stay and come back when it is on again.
+
 ## What the recap is
 
 The recap is a ledger of **facts**, each one line (16 words at most) in one of eight sections: goal, now,
@@ -378,6 +393,7 @@ variables win over the file, except for the two language keys, where the file (w
 | `TAB_RECAP_HOOKS` | `on` | the hook listener: Claude Code and Codex call the daemon at each turn's end (*restart*; see [Hooks](#hooks)) |
 | `TAB_RECAP_TIMING_EVENTS` | `on` | autocompact decisions are also taken when a piece of work finishes, not only on the timer; `off` keeps the timer only (*restart*) |
 | `TAB_RECAP_SELF_ROLL` | `on` | after a plugin upgrade the daemon restarts itself on the new code once no autocompact is running; `off` keeps the old code (*restart*; see [Self-roll](docs/REFERENCE.md#self-roll)) |
+| `TAB_RECAP_SESSION_SCOPES` | `on` | one recap per agent session, the same open items in every tab that shows it, in the herdr TUI and in herdr-app; `off` (or `TAB_RECAP_SESSION_SHARE=off`) goes back to one recap per tab (*restart*; see [One session, one recap](#one-session-one-recap)) |
 | `TAB_RECAP_VIEW_SERVER` | `on` | the column, the bar and the modal draw from the daemon through the relay pane; `off` stops the daemon's view server and the Recap panes show that the daemon is not reachable; there is no in-process column any more (*restart*; see [Where the view draws from](docs/REFERENCE.md#what-the-recap-is)) |
 
 ## Troubleshooting

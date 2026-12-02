@@ -239,7 +239,7 @@ function dumpOf(store: Store): string {
     return stable(JSON.stringify(tables.map((name): Plain => ({ [name]: rowsOf(store, name) })), replacer));
 }
 
-const SETTINGS = { TAB_RECAP_RECONCILE_EVERY: 'every', TAB_RECAP_CURATOR_REPAIR: 'repair', TAB_RECAP_RECAP_LANG: 'language' } as const;
+const SETTINGS = { TAB_RECAP_RECONCILE_EVERY: 'every', TAB_RECAP_CURATOR_REPAIR: 'repair', TAB_RECAP_RECAP_LANG: 'language', TAB_RECAP_SESSION_SCOPES: 'scopes' } as const;
 
 async function applied(step: Step, world: World, driven: Seam): Promise<void> {
     switch (step.do) {
@@ -267,6 +267,7 @@ async function observe(fixture: Fixture, seam: (world: World) => Seam): Promise<
     process.env['TAB_RECAP_RECONCILE_EVERY'] = String(fixture.plan.every ?? 10);
     process.env['TAB_RECAP_CURATOR_REPAIR'] = fixture.plan.repair ?? 'off';
     process.env['TAB_RECAP_RECAP_LANG'] = 'en';
+    process.env['TAB_RECAP_SESSION_SCOPES'] = 'off';
     try {
         const driven = seam(world);
         const dumps: string[] = [dumpOf(world.store)];

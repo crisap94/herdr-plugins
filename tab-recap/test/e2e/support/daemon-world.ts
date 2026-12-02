@@ -110,7 +110,7 @@ function pacer(lag: () => number, step: (ms: number) => Promise<void>): () => vo
 }
 
 async function inProcessWorld(options: WorldOptions): Promise<DaemonWorld> {
-    const harness = await daemonHarness({ env: { TAB_RECAP_BACKEND: 'custom', TAB_RECAP_CUSTOM_CMD: FAKE_MODEL, ...options.env }, ...(options.runtime === undefined ? {} : { runtime: options.runtime }) });
+    const harness = await daemonHarness({ env: { TAB_RECAP_BACKEND: 'custom', TAB_RECAP_SESSION_SCOPES: 'off', TAB_RECAP_CUSTOM_CMD: FAKE_MODEL, ...options.env }, ...(options.runtime === undefined ? {} : { runtime: options.runtime }) });
     const { stateDir } = harness;
     const advance = (ms: number): Promise<void> => harness.advance(ms);
     const paced = options.paced === true;
