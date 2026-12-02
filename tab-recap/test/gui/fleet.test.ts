@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fleet, live } from './support/fixture.ts';
-import { DARK, LIGHT, reset, world } from './support/herdr.ts';
-import { dataOf } from './support/kit.ts';
+import { DARK, GUI_DIR, LIGHT, reset, world } from './support/herdr.ts';
+import { dataOf, scrolled } from './support/kit.ts';
 import { mount } from './support/mount.ts';
-import { settle } from './support/register.ts';
+import { loadGui, settle } from './support/register.ts';
+import { makeCx } from './support/cx.ts';
+import type { ModuleOf, Role } from './support/api.ts';
 import { byId, callsOf, click, find, hasCall, hasId, iconsOf, idsOf, inputState, press, text } from './support/tree.ts';
 
 const ICON = 'mods/tab-recap/icons/';
@@ -13,7 +15,7 @@ const ROWS = ['row-w1:t1', 'row-w1:t3', 'row-w1:t2', 'row-w1:t4'];
 const shape = (tree: object): string[] => idsOf(tree, 'row-').concat(iconsOf(tree));
 const colors = (node: object, name: string): unknown[] => callsOf(node, name).map((args) => args[0]);
 
-test.beforeEach(() => { reset(); fleet(); });
+test.beforeEach(() => { reset(); fleet(); scrolled.length = 0; });
 
 test('the router builds the fleet by default, a named role, and a named error for an unknown role', async () => {
     const byDefault = await mount(null);
@@ -220,4 +222,47 @@ test('a gear control exists and does nothing', async () => {
     const gear = byId(view.render(), 'gear-tip');
     assert.ok(hasCall(gear, 'tooltip'));
     assert.equal(dataOf(byId(view.render(), 'gear-tip')).handlers.size, 0);
+});
+
+test('with a filter on, the arrow keys walk only the tabs on screen and Enter opens the highlighted one', async () => {
+    const view = await mount({ role: 'fleet' });
+    click(byId(view.render(), 'filter-working'), view.cx);
+    click(byId(view.render(), 'filter-idle'), view.cx);
+    press(view.render(), 'down', view.cx);
+    press(view.render(), 'down', view.cx);
+    assert.deepEqual(idsOf(view.render(), 'row-'), ['row-w1:t2', 'row-w1:t4']);
+    assert.deepEqual(colors(byId(view.render(), 'row-w1:t4'), 'border_color'), [DARK['accent']]);
+    press(view.render(), 'enter', view.cx);
+    await settle();
+    assert.match(text(view.render()), /docs/);
+});
+
+test('moving the selection scrolls the list to the selected row, counting the group headers', async () => {
+    const view = await mount({ role: 'fleet' });
+    assert.ok(hasCall(byId(view.render(), 'fleet-list'), 'track_scroll'));
+    press(view.render(), 'down', view.cx);
+    press(view.render(), 'down', view.cx);
+    press(view.render(), 'down', view.cx);
+    assert.deepEqual(scrolled, [3, 5, 7]);
+});
+
+test('an index that cannot be read says so, and a folder with no index says there are no recaps yet', async () => {
+    reset();
+    const index = `${GUI_DIR}/index.json`;
+    world.files.get = (path: string): string | undefined => { if (path === index) { throw new Error('denied'); } return undefined; };
+    const unreadable = await mount({ role: 'fleet' });
+    assert.match(text(byId(unreadable.render(), 'fleet-list')), /recap folder could not be read/);
+    reset();
+    const missing = await mount({ role: 'fleet' });
+    assert.match(text(byId(missing.render(), 'fleet-list')), /No recaps yet/);
+});
+
+test('before the first load the empty list says nothing', async () => {
+    reset();
+    world.props = { role: 'fleet' };
+    const loaded = await loadGui<ModuleOf<Role>>('main.js');
+    const mod = new loaded.default();
+    const cx = makeCx();
+    mod.init(null, cx);
+    assert.doesNotMatch(text(byId(mod.render(cx), 'fleet-list')), /No recaps yet|could not be read/);
 });

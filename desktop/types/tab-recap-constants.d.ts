@@ -83,3 +83,4 @@ export declare const ELLIPSIS: "\u2026";
 export declare const NOT_FOUND: { readonly [code: string]: string };
 export declare const FENCE: "`";
 export declare const QUERY: { readonly pane: string; readonly note: string; readonly from: string; readonly to: string; };
+export declare const API_TIMEOUT: { readonly health: number; readonly call: number; readonly pollMargin: number; };

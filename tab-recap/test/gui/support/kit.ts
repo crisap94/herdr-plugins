@@ -148,3 +148,6 @@ export const TextareaState = FakeState;
 export const Input = { new: (state: FakeState): El => el('Input', { state }) };
 export const Textarea = { new: (state: FakeState): El => el('Textarea', { state }) };
 export const TextView = { markdown: (id: string, text: string): El => el('TextView', { markdownId: id, markdown: text }) };
+
+export const scrolled: number[] = [];
+export const ScrollHandle = { new: (): { scroll_to_item(index: number): void } => ({ scroll_to_item: (index: number): void => { scrolled.push(index); } }) };

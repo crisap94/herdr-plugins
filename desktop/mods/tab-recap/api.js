@@ -1,5 +1,5 @@
 import { readTextFile } from "herdr";
-import { API, HTTP, PATHS, ROUTE } from "./constants.js";
+import { API, API_TIMEOUT, HTTP, LONG_POLL, PATHS, ROUTE } from "./constants.js";
 import { resolve } from "./env.js";
 
 const isPort = (v) => Number.isInteger(v) && v > 0 && v < API.portMax;
@@ -30,6 +30,9 @@ function parseHealth(text) {
   }
 }
 
+const limit = (ms) => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(ms) } : {});
+const callLimit = (path) => (path.startsWith(ROUTE.events) ? LONG_POLL.wait * 1000 + API_TIMEOUT.pollMargin : API_TIMEOUT.call);
+
 const matches = (body, cred) => Boolean(body && cred) && body.pid === cred.pid && body.startedAt === cred.startedAt;
 
 export const tabRoute = (tab) => `${ROUTE.tabs}${encodeURIComponent(tab)}`;
@@ -55,7 +58,7 @@ export class Api {
 
   async health(cred) {
     try {
-      const res = await fetch(`${API.origin}:${cred.port}${ROUTE.health}`);
+      const res = await fetch(`${API.origin}:${cred.port}${ROUTE.health}`, limit(API_TIMEOUT.health));
       return res.ok ? parseHealth(await res.text()) : null;
     } catch {
       return null;
@@ -85,7 +88,7 @@ export class Api {
 
   async once(cred, method, path, body) {
     try {
-      const res = await fetch(`${API.origin}:${cred.port}${path}`, request(cred, method, body));
+      const res = await fetch(`${API.origin}:${cred.port}${path}`, { ...request(cred, method, body), ...limit(callLimit(path)) });
       if (res.status === HTTP.unauthorized) return { res: null, again: true };
       return { res: { status: res.status, ok: res.ok, text: await res.text() }, again: false };
     } catch {

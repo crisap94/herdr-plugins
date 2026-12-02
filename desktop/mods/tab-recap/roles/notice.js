@@ -9,11 +9,14 @@ import { btn } from "../ui/button.js";
 const line = (t, id, text, restart) => h_flex().id(id).gap(SIZE.gap).items_center().px(SIZE.ctlPad).py(SIZE.banner).rounded(SIZE.radius).border(SIZE.border)
   .border_color(tint(t.working, TINT.hint)).bg(tint(t.working, TINT.banner)).text_size(SIZE.text).child(div().flex_1().child(text)).when(Boolean(restart), (e) => e.child(restart));
 
+const restartButton = (t, restarting, onRestart) => btn(t, restarting ? TEXT.restarting : TEXT.restart, { id: "restart", onClick: (_e, cx) => onRestart(cx) });
+
+export const daemonNotice = (c, store, restarting, onRestart) => (store.daemon === "down" ? [line(c.t, "n-down", TEXT.down, restartButton(c.t, restarting, onRestart))] : []);
+
 export function notice(c, entry, store, restarting, onRestart) {
   const { t } = c;
-  const restart = () => btn(t, restarting ? TEXT.restarting : TEXT.restart, { id: "restart", onClick: (_e, cx) => onRestart(cx) });
-  const out = [];
-  if (store.daemon === "down") out.push(line(t, "n-down", TEXT.down, restart()));
+  const restart = () => restartButton(t, restarting, onRestart);
+  const out = daemonNotice(c, store, restarting, onRestart);
   if (c.model?.stale) out.push(line(t, "n-stale", TEXT.stale, restart()));
   if (entry.doc?.version === 1) out.push(line(t, "n-v1", TEXT.daemonOlder));
   if (entry.state === "newer") out.push(line(t, "n-newer", TEXT.older));
