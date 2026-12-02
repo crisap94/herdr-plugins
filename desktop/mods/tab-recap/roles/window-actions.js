@@ -31,6 +31,7 @@ export class WindowActions {
     this.seenAt = lastSeen(tab, Date.now());
     this.bin = -1;
     this.openDecs.clear();
+    this.needsAll = false;
     this.store.track(tab, cx);
     left.then(() => touchMarker(tab));
     cx.notify();

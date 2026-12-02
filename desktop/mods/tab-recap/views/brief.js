@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { ACTIONS_ENABLED, ICON, SPIN_MS, STATUS, TINT } from "../constants.js";
+import { ACTIONS_ENABLED, ICON, NEED_CAP, SPIN_MS, STATUS, TINT } from "../constants.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
 import { ago, minutes } from "../time.js";
@@ -39,9 +39,16 @@ function cutsLine(c) {
   return c.model.cuts.map((x, i) => div().id(`cut-${i}`).text_size(SIZE.hint).text_color(c.t.dim).child(TEXT.cut(x.part, x.kept, x.total)));
 }
 
+function needsMore(c, hidden) {
+  return btn(c.t, TEXT.moreNeeds(hidden), { id: "needs-more", onClick: (_e, cx) => c.onNeedsMore(cx) });
+}
+
 export function brief(c) {
   const { t, model } = c;
-  const left = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).children(model.needCards.map((n, i) => needCard(c, n, i)))
+  const all = model.needCards;
+  const hidden = c.needsAll ? 0 : Math.max(0, all.length - NEED_CAP);
+  const shown = hidden ? all.slice(-NEED_CAP) : all;
+  const left = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).children(shown.map((n, i) => needCard(c, n, i))).when(hidden > 0, (e) => e.child(needsMore(c, hidden)))
     .child(card(t, TEXT.now, bullets(t, model.now, TEXT.nothingRunning)));
   const right = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).child(decisionsCard(c))
     .child(card(t, TEXT.next, bullets(t, model.next, TEXT.nothingPlanned).concat(model.links.length ? [linksRow(c)] : [])));
