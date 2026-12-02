@@ -6,9 +6,12 @@ import { mount } from './support/mount.ts';
 import { loadGui, settle } from './support/register.ts';
 import { text } from './support/tree.ts';
 
+const systemOf = (): string => (world.env.get('LANG')?.startsWith('es') ? 'es' : 'en');
+const effectiveOf = (setting: string): string => (setting === 'auto' ? systemOf() : setting);
+
 const answer = (setting: string): void => {
     world.execReply = (_command, argv): { code: number; stdout: string; stderr: string } | null => (argv[0] === 'settings'
-        ? { code: 0, stdout: JSON.stringify({ locale: { setting, effective: setting === 'auto' ? (world.env.get('LANG')?.startsWith('es') ? 'es' : 'en') : setting }, settings: [] }), stderr: '' }
+        ? { code: 0, stdout: JSON.stringify({ locale: { setting, effective: effectiveOf(setting) }, settings: [] }), stderr: '' }
         : null);
 };
 
