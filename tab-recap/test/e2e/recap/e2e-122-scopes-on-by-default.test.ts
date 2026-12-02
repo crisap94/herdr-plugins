@@ -104,6 +104,26 @@ describe('a daemon with the setting off', () => {
     });
 });
 
+describe('a daemon with the setting unset and session share off', () => {
+    let world: RecapDaemonWorld;
+
+    before(async () => {
+        world = await booted({ TAB_RECAP_SESSION_SCOPES: '', TAB_RECAP_SESSION_SHARE: 'off' });
+    });
+
+    after(async () => {
+        await world.close();
+    });
+
+    test('says why scopes are off and writes the tab as today, with no scope row', { timeout: 30_000 }, async () => {
+        await firstRun(world);
+        assert.match(world.world.log(), /session scopes: off, because TAB_RECAP_SESSION_SHARE=off/);
+        assert.equal(factsOf(world, TAB), 2);
+        assert.equal(world.rows("SELECT id FROM fact WHERE tab_id LIKE 'ss:%'").length, 0);
+        assert.equal(world.rows('SELECT scope FROM session_scope').length, 0);
+    });
+});
+
 describe('an upgraded version 22 store', () => {
     let world: RecapDaemonWorld;
 

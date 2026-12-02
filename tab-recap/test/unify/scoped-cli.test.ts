@@ -29,7 +29,7 @@ function viewOf(store: Store, reader: Reader): void {
     store.views.writeTab({ tab: tabId(reader.tab), column: null, lanes: [{ pane: paneId(reader.pane), agent: agentKind('claude'), status: textOf('idle'), title: textOf(reader.tab), cwd: textOf('/w/repo') }], at: instant(NOW - 60_000) });
 }
 
-function sceneOf(name: string, scopes: 'on' | 'off'): Scene {
+function sceneOf(name: string, scopes: 'on' | 'off', share: SessionShare = 'on'): Scene {
     const dir = scratchDir(name);
     mkdirSync(join(dir, 'config'));
     const store = storeWithClock(join(dir, 'tab-recap.db'), NOW);
@@ -40,7 +40,7 @@ function sceneOf(name: string, scopes: 'on' | 'off'): Scene {
     store.scopes.attach(tabId(PAIR.tui.tab), [laneOfReader(PAIR.tui, PAIR_SESSION)]);
     store.scopes.attach(tabId(PAIR.desk.tab), [laneOfReader(PAIR.desk, PAIR_SESSION)]);
     store.close();
-    return { dir, env: { PATH: process.env['PATH'] ?? '', HOME: dir, HERDR_PLUGIN_CONFIG_DIR: join(dir, 'config'), TAB_RECAP_STATE: dir, TAB_RECAP_GUI_DIR: join(dir, 'gui'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_SESSION_SCOPES: scopes } };
+    return { dir, env: { PATH: process.env['PATH'] ?? '', HOME: dir, HERDR_PLUGIN_CONFIG_DIR: join(dir, 'config'), TAB_RECAP_STATE: dir, TAB_RECAP_GUI_DIR: join(dir, 'gui'), TAB_RECAP_LOCALE: 'en', TAB_RECAP_SESSION_SCOPES: scopes, TAB_RECAP_SESSION_SHARE: share } };
 }
 
 const now = (): Instant => instant(NOW);
@@ -81,22 +81,24 @@ test('desktop-document and handoff read the composed view', async () => {
     }
 });
 
-test('with the setting off the reader stores read raw, as main', async () => {
-    const scene = sceneOf('scoped-cli-off', 'off');
-    try {
-        const raw = storeWithClock(join(scene.dir, 'tab-recap.db'), NOW);
-        const plain = documentOf(raw, scene.dir, PAIR.desk.tab);
-        raw.close();
-        const reader = cliStoreOf(scene);
-        assert.equal(reader.scopes.active(), 'inert');
-        const printed = documentOf(reader, scene.dir, PAIR.desk.tab);
-        reader.close();
-        assert.equal(printed, plain, 'the reader store reads the raw rows');
-        const ran = await runCli(['handoff', '--from', PAIR.desk.pane, '--print'], { env: scene.env });
-        assert.equal(ran.status, 1, 'the view holds no recap of its own, as on main');
-        assert.match(ran.stderr, /no recap yet/);
-        assert.doesNotMatch(ran.stdout, new RegExp(factText(PAIR.tui, 10, 1)));
-    } finally {
-        rmSync(scene.dir, { recursive: true, force: true });
-    }
-});
+for (const [name, scopes, share] of [['the setting off', 'off', 'on'], ['session share off', 'on', 'off']] as const) {
+    test(`with ${name} the reader stores read raw, as main`, async () => {
+        const scene = sceneOf(`scoped-cli-${scopes}-${share}`, scopes, share);
+        try {
+            const raw = storeWithClock(join(scene.dir, 'tab-recap.db'), NOW);
+            const plain = documentOf(raw, scene.dir, PAIR.desk.tab);
+            raw.close();
+            const reader = cliStoreOf(scene);
+            assert.equal(reader.scopes.active(), 'inert');
+            const printed = documentOf(reader, scene.dir, PAIR.desk.tab);
+            reader.close();
+            assert.equal(printed, plain, 'the reader store reads the raw rows');
+            const ran = await runCli(['handoff', '--from', PAIR.desk.pane, '--print'], { env: scene.env });
+            assert.equal(ran.status, 1, 'the view holds no recap of its own, as on main');
+            assert.match(ran.stderr, /no recap yet/);
+            assert.doesNotMatch(ran.stdout, new RegExp(factText(PAIR.tui, 10, 1)));
+        } finally {
+            rmSync(scene.dir, { recursive: true, force: true });
+        }
+    });
+}
