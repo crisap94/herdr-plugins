@@ -14,6 +14,7 @@ export interface ScopeLane {
     readonly key: SessionKey;
     readonly agent: Text;
     readonly from: OriginLane;
+    readonly attached: Count;
 }
 
 export interface Imported {
@@ -57,7 +58,7 @@ export function insertRunTaskLane(orm: Orm, run: Uint8Array, task: Uint8Array, t
 
 export function insertTranscript(orm: Orm, lane: ScopeLane, at: Instant): void {
     orm.run(sql`INSERT INTO transcript (id, tab_id, pane, agent, source, attached, position, cursor, tail, title, last_prompt, first_seen)
-        VALUES (${lane.id}, ${lane.scope}, ${lane.key}, ${lane.agent}, ${lane.from.source}, 1, 0, ${lane.from.cursor}, ${lane.from.tail}, ${lane.from.title}, ${lane.from.prompt}, ${at})`);
+        VALUES (${lane.id}, ${lane.scope}, ${lane.key}, ${lane.agent}, ${lane.from.source}, ${lane.attached}, 0, ${lane.from.cursor}, ${lane.from.tail}, ${lane.from.title}, ${lane.from.prompt}, ${at})`);
 }
 
 export function insertFact(orm: Orm, fact: Copied): void {

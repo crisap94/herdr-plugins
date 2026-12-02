@@ -7,7 +7,7 @@ import type { ScopeId } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { insertAdoptedFact, insertChapter, insertFact, insertOriginShadow, insertRun, insertRunTask, insertRunTaskLane, insertSessionOrigin, insertSessionScope, insertTab, insertTask, insertTranscript, type Copied, type Imported, type ScopeLane } from './adoption-insert.ts';
 import { ormOf, type Orm } from './orm.ts';
-import { carryTranscripts, NOTHING_PICKED, pickCarry, pickRun, pickTasks, type FactRow, type Picked, type PickedRun, type PickedTask } from './scope-carry.ts';
+import { carryShadows, carryTranscripts, NOTHING_PICKED, pickCarry, pickRun, pickTasks, type FactRow, type Picked, type PickedRun, type PickedTask } from './scope-carry.ts';
 import { originsOf, shadowsOf, spanOf, type Born, type Origin, type OriginLane } from './session-index.ts';
 import { ids } from './uuid7.ts';
 
@@ -43,6 +43,8 @@ function bornIn(orm: Orm, { origin, picked }: Laned): readonly Born[] {
 
 const bornOf = (orm: Orm, laned: readonly Laned[]): readonly Born[] => laned.flatMap((one) => bornIn(orm, one));
 
+const uniqueOf = (rows: readonly Uint8Array[]): readonly Uint8Array[] => [...new Map(rows.map((row): readonly [Text, Uint8Array] => [hexOf(row), row])).values()];
+
 const withoutShadows = (tasks: readonly PickedTask[], shadowed: ReadonlySet<Text>): readonly PickedTask[] =>
     tasks.map((task) => ({ ...task, facts: task.facts.filter((fact) => !shadowed.has(hexOf(fact.id))) }));
 
@@ -51,7 +53,8 @@ function planOf(orm: Orm, seed: ScopeSeed, at: Instant): Plan {
     const carried = seed.carry === null ? NOTHING_PICKED : pickCarry(orm, seed.carry.scope, seed.carry.pane, since);
     const origins = originsOf(orm, seed.agent, seed.session, seed.carry?.scope ?? null);
     const laned = unionOf(orm, origins, since);
-    const shadows = shadowsOf(orm, origins, bornOf(orm, laned));
+    const covered = seed.carry === null ? [] : carryShadows(orm, seed.carry.scope, carried);
+    const shadows = uniqueOf([...covered, ...shadowsOf(orm, origins, bornOf(orm, laned))]);
     const shadowed = new Set(shadows.map(hexOf));
     const union = laned.flatMap(({ picked }) => withoutShadows(picked.tasks, shadowed));
     return {
@@ -88,12 +91,15 @@ function writeTasks(orm: Orm, imported: Imported, tasks: readonly PickedTask[], 
     return copies.toSorted((a, b) => Buffer.compare(a.from.id, b.from.id)).map((copy) => Object.assign(copy, { id: ids.next() }));
 }
 
-function writeLane(orm: Orm, seed: ScopeSeed, plan: Plan, at: Instant): ScopeLane | null {
-    const from = furthestOf(plan.origins);
+const carriedLane = (scope: ScopeId): OriginLane => ({ id: new Uint8Array(), tab: scope, source: textOf(''), cursor: countOf(0), tail: null, title: null, prompt: null, first: null });
+
+function writeLane(orm: Orm, seed: ScopeSeed, plan: Plan, imported: Imported | null, at: Instant): ScopeLane | null {
+    const furthest = furthestOf(plan.origins);
+    const from = furthest ?? (imported === null ? null : carriedLane(seed.scope));
     if (from === null) {
         return null;
     }
-    const lane: ScopeLane = { id: ids.next(), scope: seed.scope, key: sessionKeyOfId(seed.session), agent: textOf(seed.agent), from };
+    const lane: ScopeLane = { id: ids.next(), scope: seed.scope, key: sessionKeyOfId(seed.session), agent: textOf(seed.agent), from, attached: countOf(furthest === null ? 0 : 1) };
     insertTranscript(orm, lane, at);
     return lane;
 }
@@ -158,7 +164,7 @@ export class ScopeAdoption {
         const imported = importedOf(seed, plan);
         insertTab(this.orm, seed.scope, at);
         insertSessionScope(this.orm, seed, imported?.id ?? null, at);
-        const lane = writeLane(this.orm, seed, plan, at);
+        const lane = writeLane(this.orm, seed, plan, imported, at);
         writeCopies(this.orm, imported, plan, lane, at);
         writeIndex(this.orm, seed.scope, plan);
     }
