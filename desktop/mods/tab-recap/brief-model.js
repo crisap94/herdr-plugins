@@ -6,28 +6,28 @@ import { laneStatus } from "./model.js";
 
 const idsOf = (task, region) => (task.regions?.[region] ?? []);
 const factsIn = (task, region) => idsOf(task, region).map((id) => (task.facts ?? []).find((f) => f.id === id)).filter(Boolean);
+const bare = (task) => (task.facts ?? []).length === 0;
 const prefix = (doc, task) => (doc.tasks.length > 1 ? TEXT.sidePrefix(task.name) : "");
 
 function listOf(doc, region, plain) {
   return doc.tasks.flatMap((task) => {
-    const facts = factsIn(task, region);
-    return facts.length ? facts.map((f) => `${prefix(doc, task)}${f.text}`) : (task.sections?.[plain] ?? []).map((t) => `${prefix(doc, task)}${t}`);
+    if (!bare(task)) return factsIn(task, region).map((f) => `${prefix(doc, task)}${f.text}`);
+    return (task.sections?.[plain] ?? []).map((t) => `${prefix(doc, task)}${t}`);
   });
 }
 
 function needCards(doc) {
   return doc.tasks.flatMap((task) => {
     const facts = factsIn(task, DOC.needs).filter((f) => f.state === FACT_STATE.open).toSorted((a, b) => a.firstAt - b.firstAt);
-    if (facts.length) return facts.map((f) => ({ id: f.id ?? null, text: `${prefix(doc, task)}${f.text}`, why: f.why, since: f.firstAt }));
+    if (!bare(task)) return facts.map((f) => ({ id: f.id ?? null, text: `${prefix(doc, task)}${f.text}`, why: f.why, since: f.firstAt }));
     return (task.sections?.needs ?? []).map((text) => ({ id: null, text: `${prefix(doc, task)}${text}`, why: null, since: null }));
   });
 }
 
 function decisionsOf(doc) {
   return doc.tasks.flatMap((task) => {
-    const facts = factsIn(task, DOC.decisions);
-    if (facts.length) return facts.map((f) => ({ id: f.id, title: `${prefix(doc, task)}${f.text}`, why: f.why, at: f.firstAt, closedWhy: f.closedWhy }));
-    return (task.sections?.decisions ?? []).map((text, i) => ({ id: `${task.id}-${i}`, title: text, why: null, at: null, closedWhy: null }));
+    if (!bare(task)) return factsIn(task, DOC.decisions).map((f) => ({ id: f.id, title: `${prefix(doc, task)}${f.text}`, why: f.why, at: f.firstAt, closedWhy: f.closedWhy }));
+    return (task.sections?.decisions ?? []).map((text, i) => ({ id: `${task.id}-${i}`, title: `${prefix(doc, task)}${text}`, why: null, at: null, closedWhy: null }));
   });
 }
 
@@ -38,8 +38,7 @@ function linkLabel(f) {
 
 function linksOf(doc) {
   return doc.tasks.flatMap((task) => {
-    const facts = factsIn(task, DOC.links);
-    if (facts.length) return facts.map((f) => ({ label: linkLabel(f), url: f.spans?.[0]?.url ?? null }));
+    if (!bare(task)) return factsIn(task, DOC.links).map((f) => ({ label: linkLabel(f), url: f.spans?.[0]?.url ?? null }));
     return (task.sections?.links ?? []).map((text) => ({ label: text, url: null }));
   });
 }

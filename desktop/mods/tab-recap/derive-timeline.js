@@ -1,10 +1,10 @@
-import { BIN_COUNT, BREAK_KIND, DOC, FACT_SECTION, HOURS, MS, SECTIONS } from "./constants.js";
+import { BIN_COUNT, BREAK_KIND, DOC, FACT_SECTION, HOURS, MS, REWRITTEN, SECTIONS } from "./constants.js";
 import { day, weekday } from "./time.js";
 
 export function eventsOf(doc) {
   return (doc?.tasks ?? []).flatMap((task) => (task.facts ?? []).flatMap((f) => {
     const sec = FACT_SECTION[f.section];
-    return sec ? [{ t: f.firstAt, sec, text: f.text }] : [];
+    return sec && f.closedWhy !== REWRITTEN ? [{ t: f.firstAt, sec, text: f.text }] : [];
   })).toSorted((a, b) => a.t - b.t);
 }
 

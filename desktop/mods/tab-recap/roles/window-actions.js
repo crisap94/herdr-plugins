@@ -32,6 +32,7 @@ export class WindowActions {
     this.bin = -1;
     this.hoverBin = null;
     this.openDecs.clear();
+    this.needsAll = false;
     this.store.track(tab, cx);
     left.then(() => touchMarker(tab));
     cx.notify();
