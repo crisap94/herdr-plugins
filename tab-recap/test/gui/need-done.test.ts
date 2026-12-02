@@ -303,6 +303,17 @@ test('leaving the brief or asking Mark done clears the typing flag of a reply fi
     assert.equal(roleOf(view).typing, false);
 });
 
+test('asking Mark done on another need keeps the reply field focused and typing on', async () => {
+    const extra = { id: 'n2', section: 'needs' as const, text: 'Which region should it deploy to', minutesAgo: 5 };
+    install([build({ ...SHOP_SPEC, facts: [...FACTS, extra] }), build(BLOG), build(OPS), build(DOCS)]);
+    const { view } = await ready();
+    await waitFor(() => sees(view, 'mark-1'), 'the second card');
+    inputState(view.render(), 'reply').fire('focus', view.cx);
+    click(byId(view.render(), 'mark-1'), view.cx);
+    assert.equal(sees(view, 'mark-confirm-1'), true);
+    assert.equal(roleOf(view).typing, true);
+});
+
 test('the refusal under a reply goes as soon as the person edits the text', async () => {
     const { view } = await ready();
     click(byId(view.render(), 'send'), view.cx);
