@@ -139,3 +139,12 @@ test('the cuts line names a timeline the daemon had to shorten', async () => {
     const view = await mount({ role: 'brief', tab: TAB });
     assert.match(text(byId(view.render(), 'cut-0')), /timeline: showing 200 of 6000/);
 });
+
+test('a hover card does not come back after the plot was left while the pointer was on a bar', async () => {
+    const view = await open();
+    dataOf(byId(view.render(), 'bin-31')).handlers.get('on_hover')?.(true, view.cx);
+    assert.equal(hasId(view.render(), 'hover-card'), true);
+    press(view.render(), '1', view.cx);
+    press(view.render(), '3', view.cx);
+    assert.equal(hasId(view.render(), 'hover-card'), false);
+});

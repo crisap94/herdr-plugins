@@ -55,7 +55,10 @@ export class Store {
     if (!this.running) return;
     if (poll) cx.timer.every(poll, (c) => this.tick(c));
     this.feed.start(cx);
-    if (!ensure) return;
+    if (ensure) this.ensure(cx);
+  }
+
+  async ensure(cx) {
     const ensured = await ensureDaemon();
     if (!this.running) return;
     if (this.mode !== MODE.api) this.daemon = ensured ? "running" : "down";

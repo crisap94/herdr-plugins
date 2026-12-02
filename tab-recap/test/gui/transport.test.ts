@@ -96,3 +96,43 @@ test('a POST refused with 401 twice stops after the one retry', async () => {
     assert.equal(sent(api, 'POST', ANSWER), 2);
     assert.deepEqual(api.answered, []);
 });
+
+async function withTimeouts(body: (asked: number[]) => Promise<void>, abortAll: boolean): Promise<void> {
+    const asked: number[] = [];
+    const original = AbortSignal.timeout;
+    const realFetch = globalThis.fetch;
+    AbortSignal.timeout = (ms: number): AbortSignal => {
+        asked.push(ms);
+        const one = new AbortController();
+        if (abortAll) { setImmediate(() => { one.abort(); }); }
+        return one.signal;
+    };
+    if (abortAll) {
+        globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }): Promise<Response> => new Promise((_ok, fail) => { init?.signal?.addEventListener('abort', () => { fail(new Error('aborted')); }); })) as typeof fetch;
+    }
+    try {
+        await body(asked);
+    } finally {
+        AbortSignal.timeout = original;
+        globalThis.fetch = realFetch;
+    }
+}
+
+test('a daemon that never answers the health check runs out of time and counts as unreachable', async () => {
+    await serve();
+    await withTimeouts(async (asked) => {
+        assert.equal(await client.api.get(TAB), null);
+        assert.deepEqual(asked, [2000, 2000]);
+    }, true);
+});
+
+test('a call gets ten seconds and the long poll gets its wait plus five seconds', async () => {
+    await serve();
+    await withTimeouts(async (asked) => {
+        assert.equal((await client.api.get(TAB))?.ok, true);
+        void client.api.get('/v1/events?since=0&wait=25');
+        await new Promise<void>((done) => { setTimeout(done, 100); });
+        assert.ok(asked.includes(10_000));
+        assert.ok(asked.includes(30_000));
+    }, false);
+});
