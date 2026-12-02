@@ -16,7 +16,11 @@ Fleet and Brief are one persistent window (`key: "tab-recap"`); the role only sa
 
 ## Keys
 
-`Up` `Down` move, `Enter` open (also right after typing in the filter), `/` search, `1`-`4` views, `c` compact, `r` refresh, `Esc` back, then close. Keys are ignored while a field has the keyboard, and with Ctrl, Alt or the platform key held.
+`Up` `Down` move, `Enter` open (also right after typing in the filter), `/` search, `1`-`4` views, `c` compact, `r` refresh, `-` smaller, `=` bigger and `0` back to the default size, `Esc` back, then close. Keys are ignored while a field has the keyboard, and with Ctrl, Alt or the platform key held.
+
+## Resizing
+
+The grip in the bottom-right corner of the window resizes it: press, drag, release. While you drag, a transparent full-window catcher (a `resize` role window with no key) draws the outline and the size; on release the window reopens with the same key at the new size, with the scene, the selected tab, the view, the filters and both searches kept. Esc, any later press, a release the recap window saw, or 15 seconds end the catcher, and a release without movement opens nothing. A double-click on the grip, or `0`, goes back to 780x620; `-` and `=` step through 560x420, 780x620, 85% and the whole app window. The minimum is 520x380; the maximum is the app window. The size is remembered in the shared key `tab-recap.size` (`{width, height}`), and every opening site (the chip, a strip click, `alt-r`, the brief command) opens at it; a corrupt value falls back to the default. `herdr-app do mod.open` and a window restored after a restart use the size in `mod.json` (780x620); drag once to set it again. The window publishes its overlay id in `tab-recap.window`, which the chip reads to close it, so a click after a resize or after closing from inside does the right thing.
 
 ## Opt-in layout recipe
 

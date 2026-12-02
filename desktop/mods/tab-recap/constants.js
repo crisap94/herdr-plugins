@@ -1,5 +1,5 @@
 export const MOD = "tab-recap";
-export const ROLES = { chip: "chip", strip: "strip", fleet: "fleet", brief: "brief", compact: "compact" };
+export const ROLES = { chip: "chip", strip: "strip", fleet: "fleet", brief: "brief", compact: "compact", resize: "resize" };
 export const DEFAULT_ROLE = ROLES.fleet;
 export const SCENES = { fleet: "fleet", brief: "brief", settings: "settings" };
 export const SETTINGS_STATE = { loading: "loading", ready: "ready", failed: "failed" };
@@ -9,6 +9,9 @@ export const MODEL_PREFIX = "model.";
 export const AUTO_LOCALE = "auto";
 export const VIEWS = ["brief", "story", "timeline", "session"];
 export const WINDOW = { key: MOD, kind: "window", width: 780, height: 620 };
+export const WINDOW_MIN = { width: 520, height: 380 };
+export const PRESETS = [{ width: 560, height: 420 }, { width: 780, height: 620 }, { width: 0.85, height: 0.85 }, { width: 1, height: 1 }];
+export const RESIZE = { slop: 4, zoomMin: 0.5, zoomMax: 3, shareMin: 0.3, narrow: 640, short: 480, grip: 16, outline: 2 };
 
 export const STATUS = { blocked: "blocked", done: "done", working: "working", idle: "idle", unknown: "unknown" };
 export const STATUS_ORDER = [STATUS.blocked, STATUS.done, STATUS.working, STATUS.idle];
@@ -26,12 +29,12 @@ export const DOC_VERSIONS = [1, 2];
 export const NEWER = "newer";
 
 export const KEYS = {
-  down: "down", up: "up", open: "enter", search: "/", compact: "c", refresh: "r", back: "escape",
+  down: "down", up: "up", open: "enter", search: "/", compact: "c", refresh: "r", back: "escape", smaller: ["-", "minus"], bigger: ["=", "+", "equal", "plus"], resetSize: ["0"],
   views: ["1", "2", "3", "4"],
   blocked: ["control", "alt", "platform"],
 };
 export const ACTION = {
-  down: "down", up: "up", open: "open", search: "search", compact: "compact", refresh: "refresh", back: "back", view: "view",
+  down: "down", up: "up", open: "open", search: "search", compact: "compact", refresh: "refresh", back: "back", view: "view", smaller: "smaller", bigger: "bigger", resetSize: "resetSize",
 };
 export const FOOTER = [
   { keys: ["\u2191", "\u2193"], label: "move" },
@@ -40,6 +43,7 @@ export const FOOTER = [
   { keys: ["1-4"], label: "views" },
   { keys: [KEYS.compact], label: "compact" },
   { keys: [KEYS.refresh], label: "refresh" },
+  { keys: ["-", "=", "0"], label: "size" },
   { keys: ["Esc"], label: "back" },
 ];
 
@@ -52,11 +56,11 @@ export const PATHS = { gui: "gui", index: "index.json", api: "api.json", marker:
 export const SAFE_TAB = /^[A-Za-z0-9%@_][\w.:%@-]*$/;
 export const WEB_URL = /^https?:\/\//;
 export const URL_IN_TEXT = /\s*https?:\/\/\S+/g;
-export const SHARED = { rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang" };
+export const SHARED = { rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end" };
 export const STORAGE = { seen: "tab-recap.seen" };
 
 export const MS = { second: 1000, minute: 60000, hour: 3600000, day: 86400000 };
-export const INTERVAL = { focus: 400, poll: 15000, marker: 20000, refreshMax: 8000, stageFresh: 600000, firstLook: 86400000, tick: 30000, copied: 2000, saved: 2500, debounce: 500 };
+export const INTERVAL = { focus: 400, poll: 15000, marker: 20000, refreshMax: 8000, stageFresh: 600000, firstLook: 86400000, tick: 30000, copied: 2000, saved: 2500, debounce: 500, catcher: 15000, catchPoll: 100 };
 export const HINT_DEFAULT = 40;
 export const NOTE_MAX = 280;
 export const BIN_COUNT = 32;

@@ -13,7 +13,7 @@ const canReply = (c, n, lane) => ACTIONS_ENABLED.reply && c.need.api && Boolean(
 function replyField(c, n, lane) {
   const { t } = c;
   const live = canReply(c, n, lane);
-  const field = h_flex().id("reply").flex_1().min_w(0).h(SIZE.ctl).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.bg)
+  const field = h_flex().id("reply").flex_1().min_w(SIZE.replyMin).h(SIZE.ctl).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.bg)
     .text_size(SIZE.text).text_color(live ? t.fg : t.dim);
   if (!live) return field.truncate().opacity(LOOP.dim).tooltip(n.id ? TEXT.markNeedsApi : TEXT.replyNeedsId).child(TEXT.reply);
   return field.child(Input.new(c.need.input).flex_1().h_full().text_size(SIZE.text).text_color(t.fg));
@@ -32,14 +32,14 @@ function markButton(c, n, i) {
 }
 
 function replyRow(c, n, lane) {
-  return h_flex().gap(SIZE.gap).items_center().child(replyField(c, n, lane)).child(sendButton(c, n, lane));
+  return h_flex().flex_wrap().gap(SIZE.gap).items_center().child(replyField(c, n, lane)).child(sendButton(c, n, lane));
 }
 
 function idleRow(c, n, i, lane) {
   const { t } = c;
   const first = i === 0;
   const marked = Boolean(n.id);
-  const row = h_flex().gap(SIZE.gap).items_center().pt(SIZE.gapMd)
+  const row = h_flex().flex_wrap().gap(SIZE.gap).items_center().pt(SIZE.gapMd)
     .when(first, (e) => e.child(btn(t, TEXT.jump, { id: "jump", primary: true, icon: "jump", onClick: () => c.onJump(lane?.terminal ?? null) })))
     .when(marked, (e) => e.child(markButton(c, n, i)))
     .when(first && !marked, (e) => e.child(replyField(c, n, lane)).child(sendButton(c, n, lane)));

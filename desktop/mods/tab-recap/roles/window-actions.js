@@ -13,6 +13,7 @@ import { TEXT } from "../text.js";
 import { tabRows } from "../model.js";
 import { lastSeen, markSeen } from "../seen.js";
 import { SIZE } from "../metrics.js";
+import { stepSize } from "./resize.js";
 
 export class WindowActions {
   rows() {
@@ -45,6 +46,26 @@ export class WindowActions {
     this.qFocus = false;
     this.tqFocus = false;
     this.handle.focus();
+  }
+
+  snapshot() {
+    return { scene: this.scene, sel: this.sel, view: this.view, filter: [...this.filter], tlSec: [...this.tlSec], openDecs: [...this.openDecs], q: this.qState.value(), tq: this.tqState.value() };
+  }
+
+  restoreFields(r) {
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+    this.filter = new Set(list(r.filter));
+    this.tlSec = new Set(list(r.tlSec));
+    for (const [key, state] of [["q", this.qState], ["tq", this.tqState]]) {
+      const value = typeof r[key] === "string" ? r[key] : "";
+      state.set_value(value);
+      this[key] = value.toLowerCase();
+    }
+  }
+
+  restoreView(r) {
+    if (VIEWS.includes(r.view)) this.view = r.view;
+    this.openDecs = new Set(Array.isArray(r.openDecs) ? r.openDecs.filter((x) => typeof x === "string") : []);
   }
 
   leave() {
@@ -236,6 +257,9 @@ export class WindowActions {
     else if (hit.action === ACTION.compact && brief) this.compactKey(cx);
     else if (hit.action === ACTION.refresh) this.refresh(cx, !brief);
     else if (hit.action === ACTION.back) this.escape(cx);
+    else if (hit.action === ACTION.smaller) stepSize(this, -1);
+    else if (hit.action === ACTION.bigger) stepSize(this, 1);
+    else if (hit.action === ACTION.resetSize) stepSize(this, 0);
   }
 
   openSelected(cx) {

@@ -19,9 +19,9 @@ function row(c, r) {
   const sel = r.id === c.sel;
   return v_flex().id(`row-${r.id}`).px(SIZE.pad).py(SIZE.padSm).gap(SIZE.tiny).border_l(SIZE.accent).border_color(sel ? t.accent : t.surface).bg(sel ? t.selected : t.surface)
     .cursor_pointer().hover((s) => s.bg(sel ? t.selected : t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => c.onOpen(r.id, cx))
-    .child(h_flex().gap(SIZE.gap).items_center().child(status(t, r.status, SIZE.status)).child(div().font_semibold().child(r.name)).child(div().text_color(t.dim).child(r.space))
+    .child(h_flex().gap(SIZE.gap).items_center().child(status(t, r.status, SIZE.status)).child(div().min_w(0).truncate().font_semibold().child(r.name)).child(div().min_w(0).truncate().text_color(t.dim).child(r.space))
       .child(div().flex_1())
-      .child(wait ? div().font_semibold().text_size(SIZE.text).text_color(t.blocked).child(TEXT.waiting(wait)) : div().text_color(t.dim).text_size(SIZE.text).child(r.recapAt ? ago(c.now - r.recapAt) : TEXT.neverRecap)))
+      .child(wait ? div().flex_none().font_semibold().text_size(SIZE.text).text_color(t.blocked).child(TEXT.waiting(wait)) : div().flex_none().text_color(t.dim).text_size(SIZE.text).child(r.recapAt ? ago(c.now - r.recapAt) : TEXT.neverRecap)))
     .child(div().w_full().truncate().text_size(SIZE.text).text_color(needsYou(r) && !r.soft ? t.blocked : t.muted).child(r.headline || TEXT.noRecap))
     .when(ctx !== null || r.laneCount > 1, (e) => e.child(h_flex().gap(SIZE.padSm).items_center().text_size(SIZE.hint).text_color(t.dim)
       .when(r.laneCount > 1, (x) => x.child(h_flex().gap(SIZE.tiny).items_center().children(r.lanes.map((l) => status(t, l.status, SIZE.statusSm))).child(TEXT.lanes(r.laneCount))))
