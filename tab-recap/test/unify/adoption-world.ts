@@ -29,6 +29,7 @@ export interface Read {
     readonly minute: number;
     readonly facts: number;
     readonly start?: number;
+    readonly name?: string;
 }
 
 export const SPLIT = {
@@ -53,7 +54,7 @@ export function readBy(store: Store, source: string, reader: Reader, read: Read)
     const ops = Array.from({ length: read.facts }, (_, n) => add(n % 2 === 0 ? 'next' : 'needs', factText(reader, read.minute, n)));
     recordOps(store, {
         scope, at, cause: 'turn-ended', backend: textOf('claude'), language: textOf('en'), costUsd: brand<number, 'Usd'>(0), error: null,
-        sessions: [cursorAt(source, reader, read.to)], tasks: [{ id: textOf('t1'), name: textOf(`${reader.tab} work`), sessions: [paneId(reader.pane)] }], ops: [{ task: textOf('t1'), ops }],
+        sessions: [cursorAt(source, reader, read.to)], tasks: [{ id: textOf('t1'), name: textOf(read.name ?? `${reader.tab} work`), sessions: [paneId(reader.pane)] }], ops: [{ task: textOf('t1'), ops }],
     });
 }
 

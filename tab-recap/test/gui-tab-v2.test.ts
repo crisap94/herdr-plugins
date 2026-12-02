@@ -112,10 +112,10 @@ test('the last resort also clears warnings, recaps and lane notes, so it fits wh
     assert.deepEqual(v2Problems(JSON.parse(JSON.stringify(fitted))), []);
 });
 
-test('a cached expanded read is matched to its task by name, never by position', () => {
+test('a cached expanded read is matched to its task by id, never by position or name', () => {
     const { document, expanded } = fixture();
     const kept = present(expanded.tasks[0]);
-    const stale = { ...expanded, tasks: [{ name: parseTaskName('A'), facts: [], story: null, curating: parseCurating(false) }, { ...kept, name: parseTaskName('B') }] };
+    const stale = { ...expanded, tasks: [{ id: textOf('t1'), name: parseTaskName('B'), facts: [], story: null, curating: parseCurating(false) }, { ...kept, id: textOf('t2'), name: parseTaskName('A') }] };
     const recap = { ...blankRecap(tabId('w1:t1')), at: instant(NOW), tasks: [{ id: textOf('t2'), name: textOf('B'), sessions: [paneIdOf('w1:p1')], sections: null, markdown: textOf('') }] };
     const built = guiTabOf(recap, view, instant(NOW), { ...BLANK_READS, expanded: stale, zone: must(parseText('UTC')) });
     assert.deepEqual(present(built.tasks[0]).facts.map((one) => one.text), present(document.tasks[0]).facts.map((one) => one.text));

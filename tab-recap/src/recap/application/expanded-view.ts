@@ -46,7 +46,13 @@ export interface ExpandedDeps {
     readonly resolve?: (task: TaskId) => TaskId;
 }
 
-export type ExpandedData = Pick<ExpandedView, 'tasks' | 'session' | 'webs' | 'breaks'>;
+export interface KeyedTask extends ExpandedTask {
+    readonly id: Text;
+}
+
+export interface ExpandedData extends Pick<ExpandedView, 'session' | 'webs' | 'breaks'> {
+    readonly tasks: readonly KeyedTask[];
+}
 
 interface TaskRef {
     readonly id: Text;
@@ -61,7 +67,7 @@ interface Composed {
 }
 
 interface FoundTask {
-    readonly task: ExpandedTask;
+    readonly task: KeyedTask;
     readonly asks: CurateAsk;
     readonly scope: ScopeId;
 }
@@ -105,11 +111,11 @@ export class ExpandedModel {
             this.asked.set(key, { change, at: now });
         }
         const waiting = this.asked.get(key);
-        return { task: { name: parseTaskName(task.name), facts, story: toldOf(story), curating: parseCurating(stale && waiting !== undefined && now - waiting.at < CURATING_MS) }, asks, scope: real.scope };
+        return { task: { id: task.id, name: parseTaskName(task.name), facts, story: toldOf(story), curating: parseCurating(stale && waiting !== undefined && now - waiting.at < CURATING_MS) }, asks, scope: real.scope };
     }
 
     private sharedTaskOf(tab: ScopeId, pick: SharedPick, task: TaskRef): FoundTask {
-        return { task: { name: parseTaskName(task.name), facts: pick.task.facts, story: toldOf(pick.task.story), curating: parseCurating(false) }, asks: 'holds', scope: tab };
+        return { task: { id: task.id, name: parseTaskName(task.name), facts: pick.task.facts, story: toldOf(pick.task.story), curating: parseCurating(false) }, asks: 'holds', scope: tab };
     }
 
     private composed(tab: ScopeId, view: TabViewRecord | null, own: Recap | null): Composed {
