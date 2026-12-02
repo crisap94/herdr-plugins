@@ -5,7 +5,7 @@ import type { FakeApi, Route } from './support/fake-api.ts';
 import { DARK, reset, world } from './support/herdr.ts';
 import { loadGui, storage } from './support/register.ts';
 import { Session, SHOP, SHOP_PATH, live, sees, waitFor, words } from './support/serve.ts';
-import { all, byId, callsOf, click, hasCall, iconsOf, idsOf, press, text, walk } from './support/tree.ts';
+import { all, byId, callsOf, click, hasCall, iconsOf, idsOf, inputState, press, text, walk } from './support/tree.ts';
 import { dataOf } from './support/kit.ts';
 
 const ANSWER = `${SHOP_PATH}/needs/n1/answer`;
@@ -275,5 +275,49 @@ test('a 401 on the answer is sent again once and the need is marked done', async
     await waitFor(() => world.notices.length === 1, 'the toast');
     assert.equal(posts(api).length, 2);
     assert.equal(api.answered.length, 1);
+    assert.equal(sees(view, 'mark-error-0'), false);
+});
+
+const roleOf = (view: Awaited<ReturnType<typeof brief>>): { typing: boolean } => (view.mod as unknown as { role: { typing: boolean } }).role;
+const typeInto = (view: Awaited<ReturnType<typeof brief>>, value: string): void => { const state = inputState(view.render(), 'reply'); state.set_value(value); state.fire('change', view.cx); };
+
+test('a reply typed for one tab is gone when the person leaves and opens the brief again', async () => {
+    const { view } = await ready();
+    typeInto(view, 'hello agent A');
+    press(view.render(), 'escape', view.cx);
+    press(view.render(), 'enter', view.cx);
+    await waitFor(() => live(view, 'mark-0'), 'the brief to be back');
+    assert.equal(inputState(view.render(), 'reply').value(), '');
+});
+
+test('leaving the brief or asking Mark done clears the typing flag of a reply field that went away', async () => {
+    const { view } = await ready();
+    inputState(view.render(), 'reply').fire('focus', view.cx);
+    assert.equal(roleOf(view).typing, true);
+    click(byId(view.render(), 'mark-0'), view.cx);
+    assert.equal(roleOf(view).typing, false);
+    click(byId(view.render(), 'mark-no-0'), view.cx);
+    inputState(view.render(), 'reply').fire('focus', view.cx);
+    roleOf(view).typing = true;
+    (view.mod as unknown as { role: { leave(): void } }).role.leave();
+    assert.equal(roleOf(view).typing, false);
+});
+
+test('asking Mark done on another need keeps the reply field focused and typing on', async () => {
+    const extra = { id: 'n2', section: 'needs' as const, text: 'Which region should it deploy to', minutesAgo: 5 };
+    install([build({ ...SHOP_SPEC, facts: [...FACTS, extra] }), build(BLOG), build(OPS), build(DOCS)]);
+    const { view } = await ready();
+    await waitFor(() => sees(view, 'mark-1'), 'the second card');
+    inputState(view.render(), 'reply').fire('focus', view.cx);
+    click(byId(view.render(), 'mark-1'), view.cx);
+    assert.equal(sees(view, 'mark-confirm-1'), true);
+    assert.equal(roleOf(view).typing, true);
+});
+
+test('the refusal under a reply goes as soon as the person edits the text', async () => {
+    const { view } = await ready();
+    click(byId(view.render(), 'send'), view.cx);
+    await waitFor(() => sees(view, 'mark-error-0'), 'the refusal');
+    typeInto(view, 'x');
     assert.equal(sees(view, 'mark-error-0'), false);
 });
