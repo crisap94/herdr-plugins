@@ -190,6 +190,39 @@ test('a failed save puts the stored value back in the field', async () => {
     assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
 });
 
+type Reply = { code: number; stdout: string; stderr: string };
+
+const pending = (): { promise: Promise<Reply>; box: { resolve?: (reply: Reply) => void } } => {
+    const box: { resolve?: (reply: Reply) => void } = {};
+    const promise = new Promise<Reply>((done) => { box.resolve = done; });
+    return { promise, box };
+};
+
+test('a save that fails after a later save of the same field succeeded leaves the newer stored value', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    const slow = pending();
+    let held = false;
+    world.execReply = (command, argv): { code: number; stdout: string; stderr: string } | null => {
+        if (!held && argv[0] === 'settings' && argv[1] === 'set') {
+            held = true;
+            return slow.promise as unknown as { code: number; stdout: string; stderr: string };
+        }
+        return answered(command, argv);
+    };
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.set_value('61');
+    hint.fire('blur', view.cx);
+    await settle();
+    hint.set_value('62');
+    hint.fire('blur', view.cx);
+    await settle();
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), '62');
+    slow.box.resolve?.({ code: 1, stdout: '', stderr: 'boom' });
+    await settle();
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), '62');
+});
+
 test('a later save keeps its message for its own full time', async () => {
     const view = await opened();
     click(byId(view.render(), 'set-gitNote'), view.cx);

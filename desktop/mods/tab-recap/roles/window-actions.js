@@ -190,7 +190,7 @@ export class WindowActions {
     this.settings.inflight -= 1;
     this.settings.busy = this.settings.inflight > 0;
     if (body) this.takeBody(body);
-    else if (before !== undefined) this.fields.get(id)?.set_value(before);
+    else this.restoreField(id);
     const kept = body?.settings.find((s) => s.id === id)?.value;
     if (!body || body.rejected?.length) this.settings.message = "failed";
     else this.settings.message = kept === before && value !== before ? "invalid" : "saved";
@@ -199,6 +199,11 @@ export class WindowActions {
     this.settings.stamp += 1;
     const stamp = this.settings.stamp;
     cx.timer.after(INTERVAL.saved, (c) => { if (stamp === this.settings.stamp) { this.settings.message = null; c.notify(); } });
+  }
+
+  restoreField(id) {
+    const stored = this.settings.body?.settings.find((s) => s.id === id)?.value;
+    if (stored !== undefined) this.fields.get(id)?.set_value(stored);
   }
 
   async applyLanguage(body, cx) {
