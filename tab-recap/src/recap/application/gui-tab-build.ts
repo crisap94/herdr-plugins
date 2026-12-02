@@ -10,7 +10,7 @@ import { NO, YES, type GuiBreak, type GuiFact, type GuiGroup, type GuiVersions }
 import { parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { NO_SECTIONS, type RecapSections } from '@stateforge-labs/session-ledger';
 import type { RecapTask } from '@stateforge-labs/session-ledger';
-import { parseNonEmptyText, parseText, type NonEmptyText, type Text, textOf } from '@stateforge-labs/session-ledger';
+import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { type Instant } from '@stateforge-labs/session-ledger';
 import { groupsOf } from '#src/view-model/groups.ts';
 import type { ExpandedTask } from '#src/view-model/expanded.ts';
@@ -79,7 +79,7 @@ const breaksOf = (reads: GuiReads, messages: Messages): readonly GuiBreak[] => (
 
 const claudeRecapsOf = (recap: Recap): readonly Text[] => recap.sessions.flatMap((lane) => orElse(parseText(lane.harnessRecap), null) ?? []);
 
-const expandedOf = (reads: GuiReads, task: RecapTask): ExpandedTask | undefined => reads.expanded?.tasks.find((each) => textOf(each.name) === task.name);
+const expandedOf = (reads: GuiReads, task: RecapTask): ExpandedTask | undefined => reads.expanded?.tasks.find((each) => each.id === task.id);
 
 const websOf = (view: TabViewRecord | null, reads: GuiReads): TaskDraw['webs'] => reads.expanded?.webs ?? (view?.lanes ?? []).map((lane) => (lane.web === undefined || lane.web === null ? lane.web : webOf(lane.web)));
 
