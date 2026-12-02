@@ -71,7 +71,7 @@ export default class Popover {
     const t = tokens();
     const p = props() ?? {};
     const shut = () => closeOverlay(p.overlay);
-    return v_flex().id("compact").size_full().p(SIZE.popPad).gap(SIZE.headGap).bg(t.raised)
+    return v_flex().id("compact").size_full().overflow_y_scrollbar().p(SIZE.popPad).gap(SIZE.headGap).bg(t.raised)
       .child(div().font_semibold().child(TEXT.popTitle(p.name ?? "")))
       .child(this.hintLine(t, p))
       .child(Textarea.new(this.note).w_full().h(SIZE.popH).px(SIZE.chipPad).py(SIZE.popAt).rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.bg)
