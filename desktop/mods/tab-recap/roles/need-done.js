@@ -14,8 +14,9 @@ export class NeedDone {
 
   makeInput() {
     const state = InputState.new({ placeholder: TEXT.reply, value: this.input?.value() ?? "" });
-    state.on("focus", (_e, cx) => { this.window.typing = true; cx.notify(); });
-    state.on("blur", (_e, cx) => { this.window.typing = false; cx.notify(); });
+    state.on("focus", (_e, cx) => { this.focused = true; this.window.typing = true; cx.notify(); });
+    state.on("blur", (_e, cx) => { this.focused = false; this.window.typing = false; cx.notify(); });
+    state.on("change", (_e, cx) => { if (this.rep?.error) { this.rep.error = null; cx.notify(); } });
     state.on("submit", (_e, cx) => { if (this.rep?.target) this.reply(this.rep.target.id, this.rep.target.terminal, cx); });
     this.input = state;
   }
@@ -23,6 +24,14 @@ export class NeedDone {
   reset() {
     this.cur = null;
     this.rep = null;
+    this.input?.set_value("");
+    this.release();
+  }
+
+  release() {
+    if (!this.focused) return;
+    this.focused = false;
+    this.window.typing = false;
   }
 
   target(id, terminal) {
@@ -66,6 +75,7 @@ export class NeedDone {
   ask(id, cx) {
     if (this.cur?.phase === NEED_PHASE.pending) return;
     this.cur = { id, phase: NEED_PHASE.confirm, error: null };
+    if (this.rep?.target?.id === id) this.release();
     cx.notify();
   }
 
