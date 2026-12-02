@@ -99,7 +99,7 @@ test('a POST refused with 401 twice stops after the one retry', async () => {
 
 async function withTimeouts(body: (asked: number[]) => Promise<void>, abortAll: boolean): Promise<void> {
     const asked: number[] = [];
-    const original = AbortSignal.timeout;
+    const original = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
     const realFetch = globalThis.fetch;
     AbortSignal.timeout = (ms: number): AbortSignal => {
         asked.push(ms);
@@ -113,7 +113,7 @@ async function withTimeouts(body: (asked: number[]) => Promise<void>, abortAll: 
     try {
         await body(asked);
     } finally {
-        AbortSignal.timeout = original;
+        if (original) { Object.defineProperty(AbortSignal, 'timeout', original); }
         globalThis.fetch = realFetch;
     }
 }
