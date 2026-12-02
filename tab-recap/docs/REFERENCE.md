@@ -204,7 +204,7 @@ task every five minutes.
 ### One session in two tabs
 
 The same agent session can be shown by two tabs of the one store, for example the herdr TUI and herdr-app both following one Claude Code
-session. Each tab keeps its own ledger and its writer prompt is the same bytes as before; two things are shared.
+session. With `TAB_RECAP_SESSION_SCOPES=off`, each tab keeps its own ledger and its writer prompt is the same bytes as before; two things are shared.
 
 **The cursor floor.** A tab reads a session's transcript file from its stored cursor. When another tab of the store has stored a
 higher cursor on the same file, the tab starts from that one, so a turn is extracted once, by whichever tab runs first, and not once
@@ -218,6 +218,15 @@ for the same agent session, each named after its origin (`from herdr TUI`, `from
 tab). They are read from the store when the view is drawn, never reach a writer prompt or a stored row, and are capped: at most 3
 origin tabs, 2 tasks of each and a few open facts per section (goal 1; needs, now, decisions and rules 3; next 5; done and links
 none), with `and N more in the other view` for the rest. An answer is reused for 5 seconds. `TAB_RECAP_SESSION_SHARE=off` hides them.
+
+**Session scopes.** With `TAB_RECAP_SESSION_SCOPES=on` (the default, needing `TAB_RECAP_SESSION_SHARE=on`) the recap of an agent session is
+one scope, `ss:<agent>:<session id>`, written by one writer per turn whichever tab shows it, so the herdr TUI and herdr-app show the same
+open set and a tab that starts showing a followed session shows it at once. The first time a session's scope opens it adopts the union of
+the open facts of every tab that showed the session, each part of the conversation counted once; facts a closed tab had put away stay
+put away. When a pane moves to a new session, the tab's open items are copied into the new scope (insert-only); a tab that still shows
+the old session keeps its copies, and the two are closed separately. A large tab's items travel in every view, so one measured
+session's call grew from about 186 KB to about 298 KB. `TAB_RECAP_SESSION_SCOPES=off` after a restart gives back one recap per tab;
+the scope rows stay and return when it is on again.
 
 ## Hooks
 
@@ -834,6 +843,7 @@ Keys new with the one daemon:
 | `TAB_RECAP_HOSTS` | both hosts | `terminal`, `desktop` or `terminal,desktop`: the herdr programs the daemon follows. A value that names no host is logged once and ignored, and then only the terminal host is followed. |
 | `TAB_RECAP_FRONTEND` | unset | Deprecated. `gui` alone means the desktop host only; next to a `TAB_RECAP_HOSTS` that names `terminal` it is logged once as deprecated and ignored. |
 | `TAB_RECAP_SESSION_SHARE` | `on` | `off` turns off the cursor floor and the shared history of [One session in two tabs](#one-session-in-two-tabs); read on every paint and every read, so no restart. |
+| `TAB_RECAP_SESSION_SCOPES` | `on` | One recap per agent session, kept in a session scope shared by every view of it; see [One session in two tabs](#one-session-in-two-tabs). `off`, or `TAB_RECAP_SESSION_SHARE=off`, goes back to one recap per tab. Read once at daemon start, so stop and start the daemon; the rows written while on stay. |
 | `TAB_RECAP_STATE` | the plugin's state folder (`HERDR_PLUGIN_STATE_DIR`) | The daemon's root: store, lock, log. For the mod and `tab-recap-desktop` it names the desktop folder instead, and the root is its parent. |
 | `TAB_RECAP_ROOT` | the parent of `TAB_RECAP_STATE`, else the plugin's state folder | `tab-recap-desktop` only: the daemon's root. |
 | `TAB_RECAP_GUI_DIR` | `<root>/desktop` | The folder that holds the `gui/` tree the mod reads. |

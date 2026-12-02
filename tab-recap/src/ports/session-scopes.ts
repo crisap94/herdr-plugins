@@ -5,9 +5,9 @@ import type { Presence } from '#src/recap/domain/presence.ts';
 
 export type SessionScopes = 'on' | 'off';
 
-export const SESSION_SCOPES_DEFAULT: SessionScopes = 'off';
+export const SESSION_SCOPES_DEFAULT: SessionScopes = 'on';
 
-export const sessionScopesOf = (setting: Text | undefined): SessionScopes => (setting?.trim().toLowerCase() === 'on' ? 'on' : SESSION_SCOPES_DEFAULT);
+export const sessionScopesOf = (setting: Text | undefined): SessionScopes => (setting?.trim().toLowerCase() === 'off' ? 'off' : SESSION_SCOPES_DEFAULT);
 
 export type BookState = 'active' | 'inert';
 

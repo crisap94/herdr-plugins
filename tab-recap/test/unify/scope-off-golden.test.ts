@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { withScopesSetting } from './scopes-setting.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { instant, must, parseDirectory, type Instant } from '@stateforge-labs/session-ledger';
@@ -85,7 +86,7 @@ test('off wires today\'s engine: the book stays inert and nothing is said about 
         const clock: Clock = { now: (): Instant => instant(1_000) };
         const curation: Curating = { request: (): Promise<void> => Promise.resolve(), afterRun: (): Promise<void> => Promise.resolve() };
         const events = new EventStream({ tokens: { report: (): Promise<{ readonly kind: 'done' }> => Promise.resolve({ kind: 'done' }) }, workspaces: { reportWorkspace: (): Promise<{ readonly kind: 'done' }> => Promise.resolve({ kind: 'done' }), workspaces: (): Promise<{ readonly kind: 'workspaces'; readonly ids: readonly never[] }> => Promise.resolve({ kind: 'workspaces', ids: [] }) }, enabled: (): 'absent' => 'absent', startedAt: instant(1), log: (): void => undefined });
-        const { recaps } = wireEngine({ store, backends: { summarizer: (): Writer => summarizer, enumerator: (): null => null }, transcripts: registryWith({}), clock, repos: NO_REPOS, curation, events, board: emptyBoard, ledger: (): void => undefined, log: (line): void => { logs.push(line); } });
+        const { recaps } = withScopesSetting('off', () => wireEngine({ store, backends: { summarizer: (): Writer => summarizer, enumerator: (): null => null }, transcripts: registryWith({}), clock, repos: NO_REPOS, curation, events, board: emptyBoard, ledger: (): void => undefined, log: (line): void => { logs.push(line); } }));
         recaps.sync(tabId(TERMINAL_LANE.tab), [laneFrom(seenLane({ paneId: TERMINAL_LANE.pane, tabId: TERMINAL_LANE.tab, workspaceId: 'w1', agent: 'claude', session: 'a1005eba-1111-2222-3333-444455556666' }))]);
         assert.equal(store.scopes.active(), 'inert');
         assert.deepEqual(store.scopes.scopesOf(tabId(TERMINAL_LANE.tab)), []);

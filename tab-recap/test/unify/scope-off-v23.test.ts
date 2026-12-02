@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { withScopesSetting } from './scopes-setting.ts';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,7 +38,7 @@ function wiredOff(store: Store): void {
     const clock: Clock = { now: (): Instant => instant(1_000) };
     const curation: Curating = { request: (): Promise<void> => Promise.resolve(), afterRun: (): Promise<void> => Promise.resolve() };
     const events = new EventStream({ tokens: { report: (): Promise<{ readonly kind: 'done' }> => Promise.resolve({ kind: 'done' }) }, workspaces: { reportWorkspace: (): Promise<{ readonly kind: 'done' }> => Promise.resolve({ kind: 'done' }), workspaces: (): Promise<{ readonly kind: 'workspaces'; readonly ids: readonly never[] }> => Promise.resolve({ kind: 'workspaces', ids: [] }) }, enabled: (): 'absent' => 'absent', startedAt: instant(1), log: (): void => undefined });
-    wireEngine({ store, backends: { summarizer: (): Writer => summarizer, enumerator: (): null => null }, transcripts: registryWith({}), clock, repos: NO_REPOS, curation, events, board: emptyBoard, ledger: (): void => undefined, log: (): void => undefined });
+    withScopesSetting('off', () => wireEngine({ store, backends: { summarizer: (): Writer => summarizer, enumerator: (): null => null }, transcripts: registryWith({}), clock, repos: NO_REPOS, curation, events, board: emptyBoard, ledger: (): void => undefined, log: (): void => undefined }));
 }
 
 function documentOf(store: Store, dir: string): string {

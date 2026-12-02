@@ -6,10 +6,13 @@ import type { ClosureReader, ClosureRuns } from '#src/ports/closed-lanes.ts';
 import { RecapRecordsRepository } from './recap-records.ts';
 import { TabViewRowStore } from './tab-views.ts';
 import type { Database } from 'bun:sqlite';
+import { sql } from 'drizzle-orm';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
+import type { SessionScopes } from '#src/ports/session-scopes.ts';
 import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import { loadSettings } from '#src/daemon/config.ts';
+import { ormOf } from './orm.ts';
 import { RunAttemptRows } from './run-attempts.ts';
 import { readsScopes, scopedLedger, scopedRecords, type ScopeSettings } from './scoped-reads.ts';
 import { SessionScopesRepository } from './session-scopes.ts';
@@ -25,10 +28,12 @@ export interface PrintStore {
     close(): void;
 }
 
+const scopesIn = (db: Database): SessionScopes => (ormOf(db).all<{ readonly name: string }>(sql`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'scope_lane'`).length > 0 ? 'on' : 'off');
+
 function readsOf(db: Database, closedDays: ClosedLaneDays, settings: ScopeSettings): Pick<PrintStore, 'ledger' | 'records'> {
     const ledger = new LedgerRepository(db);
     const records = new RecapRecordsRepository(db);
-    if (readsScopes(settings) === 'off') {
+    if (readsScopes(settings) === 'off' || scopesIn(db) === 'off') {
         return { ledger, records };
     }
     const book = new MemoryScopeBook({ rows: new SessionScopesRepository(db, (): void => undefined), now: (): Instant => SYSTEM_CLOCK.now(), closedDays });
