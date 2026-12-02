@@ -96,6 +96,7 @@ export const HTTP = { get: "GET", post: "POST", put: "PUT", del: "DELETE", badRe
 export const ROUTE = { health: "/v1/health", index: "/v1/index", events: "/v1/events", tabs: "/v1/tabs/", refresh: "/refresh", open: "/open",
   needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply" };
 export const TOPIC = { index: "index", tab: "tab" };
+export const API_TIMEOUT = { health: 2000, call: 10000, pollMargin: 5000 };
 export const LONG_POLL = { wait: 25, backoffBase: 2000, backoffMax: 30000 };
 export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply" };
 export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", busy: "busy", blocked: "blocked", replyTooLong: "replyTooLong", emptyReply: "emptyReply", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed" };

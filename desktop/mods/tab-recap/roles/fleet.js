@@ -36,6 +36,14 @@ function filters(c) {
     .child(div().flex_1()).child(search(t, "q", c.qState, SIZE.search, c.qFocus));
 }
 
+const empty = (c) => (c.rows.length ? TEXT.noMatch : c.indexState === "unreadable" ? TEXT.noIndexRead : c.indexState === "loading" ? "" : TEXT.noIndex);
+
+export function listIndex(list, id) {
+  const at = list.findIndex((r) => r.id === id);
+  if (at < 0) return 0;
+  return at + new Set(list.slice(0, at + 1).map((r) => r.status)).size;
+}
+
 export function fleetView(c) {
   const { t } = c;
   const list = visible(c.rows, c.filter, c.q);
@@ -45,6 +53,8 @@ export function fleetView(c) {
     last = r.status;
     return [...head, row(c, r)];
   });
-  return v_flex().flex_1().min_h(0).child(filters(c))
-    .child(v_flex().id("fleet-list").flex_1().min_h(0).overflow_y_scrollbar().children(items.length ? items : [div().px(SIZE.pad).py(SIZE.gap).text_color(t.dim).child(c.rows.length ? TEXT.noMatch : TEXT.noIndex)]));
+  const notices = c.notices ?? [];
+  const body = v_flex().id("fleet-list").flex_1().min_h(0).overflow_y_scrollbar();
+  return v_flex().flex_1().min_h(0).when(notices.length > 0, (e) => e.child(v_flex().px(SIZE.gutter).py(SIZE.padSm).children(notices))).child(filters(c))
+    .child((c.scroll ? body.track_scroll(c.scroll) : body).children(items.length ? items : [div().px(SIZE.pad).py(SIZE.gap).text_color(t.dim).child(empty(c))]));
 }

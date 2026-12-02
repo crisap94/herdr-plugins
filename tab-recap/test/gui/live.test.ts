@@ -6,8 +6,8 @@ import { fleet, readJson, type Json } from './support/fixture.ts';
 import { makeCx } from './support/cx.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import type { ModuleOf, Role } from './support/api.ts';
-import { loadGui, settleSlow, storage } from './support/register.ts';
-import { text } from './support/tree.ts';
+import { loadGui, settle, settleSlow, storage } from './support/register.ts';
+import { hasId, text } from './support/tree.ts';
 
 interface Forgetful {
     api: { forget(): void };
@@ -231,4 +231,35 @@ test('a failed ensure does not show the down notice while the API answers', asyn
     await until(() => api.holds.length === 1);
     await settleSlow();
     assert.ok(!shown(view).includes(DOWN));
+});
+
+test('the fleet list, the first scene, also shows the daemon-down notice with Restart', async () => {
+    const api = await serve();
+    api.advertise();
+    const view = await mount({ role: 'fleet' });
+    views.push(view);
+    await until(() => api.holds.length === 1);
+    assert.ok(!shown(view).includes(DOWN));
+    await api.stop();
+    await until(() => shown(view).includes(DOWN), 'the down notice');
+    assert.ok(hasId(view.render(), 'fleet-list'));
+    assert.ok(hasId(view.render(), 'restart'));
+});
+
+test('the Brief for a clicked strip opens while the daemon is still being started', async () => {
+    world.execReply = (_command, argv): never | null => (argv[0] === 'ensure' ? (new Promise(() => undefined) as never) : null);
+    const view = await brief();
+    assert.ok(hasId(view.render(), 'back'));
+    assert.ok(hasId(view.render(), 'view-brief'));
+});
+
+test('a window closed before it finished loading does not open the Brief or touch its marker', async () => {
+    const loaded = await loadGui<ModuleOf<Role>>('main.js');
+    world.props = { role: 'brief', tab: SHOP };
+    const mod = new loaded.default();
+    const cx = makeCx();
+    mod.init(null, cx);
+    await mod.close(cx);
+    await settle();
+    assert.deepEqual(world.execLog.filter((call) => call.command === 'touch'), []);
 });
