@@ -97,12 +97,3 @@ test('every backend option the daemon offers has a label in both languages', asy
         }
     }
 });
-
-test('the daemon is asked for its language once however many mods start', async () => {
-    reply('es', 'es');
-    await mount({ role: 'chip' });
-    await mount({ role: 'fleet' });
-    await mount({ role: 'compact' });
-    await settle();
-    assert.equal(world.execLog.filter((call) => call.argv[0] === 'settings').length, 1);
-});
