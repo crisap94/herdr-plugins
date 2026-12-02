@@ -148,6 +148,7 @@ export const MESSAGES = {
     saving: "Saving",
     savedOk: "Saved",
     saveFailed: "Could not save",
+    saveInvalid: "Not a valid value",
     lockedBy: (name) => `Set by ${name} in the environment`,
     settingGroups: {
       general: "General",
@@ -213,7 +214,7 @@ export const MESSAGES = {
     modelHint: "Empty uses the agent's own default.",
     optionLabels: {
       auto: "Auto", en: "English", es: "Spanish", on: "On", off: "Off", low: "Low", medium: "Medium", high: "High", default: "Agent default",
-      recap: "As recap writer", shadow: "Shadow", gentle: "Gentle", balanced: "Balanced", eager: "Eager", append: "Append", wait: "Wait", ask: "Ask", skip: "Skip",
+      recap: "As recap writer", shadow: "Shadow", gentle: "Gentle", balanced: "Balanced", eager: "Eager", append: "Append", wait: "Wait", ask: "Ask", skip: "Skip", custom: "Custom", jev: "Jev",
     },
     autoSystem: "Auto (system)",
     textPlaceholder: "empty",
@@ -365,6 +366,7 @@ export const MESSAGES = {
     saving: "Guardando",
     savedOk: "Guardado",
     saveFailed: "No se pudo guardar",
+    saveInvalid: "Valor no válido",
     lockedBy: (name) => `Fijado por ${name} en el entorno`,
     settingGroups: {
       general: "General",
@@ -430,7 +432,7 @@ export const MESSAGES = {
     modelHint: "Vacío usa el valor por defecto del agente.",
     optionLabels: {
       auto: "Auto", en: "Inglés", es: "Español", on: "Sí", off: "No", low: "Bajo", medium: "Medio", high: "Alto", default: "Del agente",
-      recap: "Como el redactor", shadow: "Sombra", gentle: "Suave", balanced: "Equilibrado", eager: "Ágil", append: "Añadir", wait: "Esperar", ask: "Preguntar", skip: "Omitir",
+      recap: "Como el redactor", shadow: "Sombra", gentle: "Suave", balanced: "Equilibrado", eager: "Ágil", append: "Añadir", wait: "Esperar", ask: "Preguntar", skip: "Omitir", custom: "Personalizado", jev: "Jev",
     },
     autoSystem: "Auto (sistema)",
     textPlaceholder: "vacío",
