@@ -10,6 +10,10 @@ All notable changes are documented here. The format follows
 
 ### [3.13.2] — 2026-12-02
 
+#### Changed
+
+- tab-recap: an agent session has one recap shown the same in the herdr TUI and herdr-app, on by default (!589)
+
 #### Fixed
 
 - tab-recap: no user-visible change while session scopes are off; with them on, a session switch keeps the tab's open set in the next prompt and shows each item once (!587)
