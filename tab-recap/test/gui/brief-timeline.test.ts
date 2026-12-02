@@ -59,6 +59,16 @@ test('times follow the zone of the document whatever the host clock says', () =>
     assert.equal(clocks.clock(Date.UTC(2026, 0, 1, 0, 5), 'UTC'), '00:05');
 });
 
+test('a compaction break is put under the day of the document zone, the same day its label shows', async () => {
+    type Row = { type: string; label?: string };
+    const derive = await loadGui<{ breaksOf: (doc: Json) => Json[]; feed: (events: Json[], breaks: Json[], f: { sections: Set<string>; q: string }, zone?: string) => { rows: Row[] } }>('derive-timeline.js');
+    const at = Date.UTC(2026, 0, 1, 3, 0);
+    const breaks = derive.breaksOf({ breaks: [{ kind: 'compacted', at, text: 'compacted' }] });
+    const { rows } = derive.feed([], breaks, { sections: new Set(), q: '' }, 'America/Bogota');
+    assert.deepEqual(rows.map((r) => r.type), ['day', 'break']);
+    assert.equal(rows[0]?.label, 'Dec 31 (Wed)');
+});
+
 test('an unknown zone falls back to the host clock instead of throwing', () => {
     const at = Date.UTC(2026, 0, 1, 3, 0);
     assert.equal(clocks.clock(at, 'Not/AZone'), '03:00');
