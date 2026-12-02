@@ -29,9 +29,12 @@ const steadyOf = (text: string): string => {
     });
 };
 
+const SCOPE_TABLES = new Set(['adopted_fact', 'origin_shadow', 'scope_lane', 'session_origin', 'session_scope']);
+
 const rowsOf = (world: ScopeWorld): string => {
     const dump = dumpOf(world.path);
-    const tables = Object.fromEntries(Object.entries(dump.tables).map(([name, rows]) => [name, rows.map((row) => row.replace(/x'[0-9a-f]+'/g, "x'id'").replace(/fct_[0-9a-z]+/g, 'fct_id').replaceAll(world.dir, '<dir>')).toSorted()]));
+    assert.deepEqual([...SCOPE_TABLES].flatMap((name) => dump.tables[name] ?? []), [], 'off writes no session scope row');
+    const tables = Object.fromEntries(Object.entries(dump.tables).filter(([name]) => !SCOPE_TABLES.has(name)).map(([name, rows]) => [name, rows.map((row) => row.replace(/x'[0-9a-f]+'/g, "x'id'").replace(/fct_[0-9a-z]+/g, 'fct_id').replaceAll(world.dir, '<dir>')).toSorted()]));
     return `${JSON.stringify({ version: dump.version, tables }, null, 1)}\n`;
 };
 

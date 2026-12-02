@@ -148,3 +148,31 @@ test('two rollback points taken in the same second both keep their own file', ()
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('a 22 to 23 upgrade leaves a rollback point, and restoring it gives a v22 store that 3.11 opens', async () => {
+    const dir = scratchDir('rollback-point-23');
+    const spare = scratchDir('rollback-point-23-dumps');
+    try {
+        const file = v20Root(dir, MIGRATIONS.slice(0, 22));
+        const v22 = dumpFromCopy(file, spare);
+        assert.equal(v22.version, 22);
+        const store = await openStateAt(must(parseDirectory(dir)), silent, () => undefined);
+        assert.notEqual(store, null);
+        store?.close();
+        const [point] = pointsIn(must(parseDirectory(dir)));
+        if (point === undefined) {
+            assert.fail('no rollback point for 22 to 23');
+        }
+        assert.match(point.path, /\/rollback\/tab-recap\.db\.v22\.\d{8}T\d{6}Z$/);
+        assert.equal(checkPoint(point), 'matches');
+        assert.equal(dumpFromCopy(file, spare).version, 23);
+        const restored = join(spare, 'restored.db');
+        copyFileSync(point.path, restored);
+        const old = storeAt(restored, MIGRATIONS.slice(0, 22));
+        old.close();
+        assert.deepEqual(dumpFromCopy(restored, spare), v22);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(spare, { recursive: true, force: true });
+    }
+});

@@ -10,3 +10,4 @@ export * from './autocompact.ts';
 export * from './views-compaction.ts';
 export * from './tab-host.ts';
 export * from './merged-store.ts';
+export * from './session-scopes.ts';

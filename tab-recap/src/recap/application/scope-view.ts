@@ -1,5 +1,7 @@
 import { countOf, instant, recapRunningOf, textOf, usdOf, type Count, type Instant, type Recap, type RecapTask, type SessionCursor, type TaskId, type Text } from '@stateforge-labs/session-ledger';
 import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
+import type { SessionHistory, SharedLane } from '#src/ports/session-history.ts';
+import type { ScopeBook } from '#src/ports/session-scopes.ts';
 
 export interface ScopedRecap {
     readonly scope: ScopeId;
@@ -12,6 +14,7 @@ export interface ScopedRecap {
 export interface OwnRecap {
     readonly recap: Recap | null;
     readonly ran: Instant | null;
+    readonly adopted?: ReadonlySet<Text>;
 }
 
 export interface ComposedView {
@@ -101,7 +104,15 @@ export function composeView(view: ScopeId, own: OwnRecap, scoped: readonly Scope
     }
     const parts: Part[] = scoped.flatMap((one) => (one.recap === null ? [] : [{ scope: one.scope, rank: one.rank, panes: one.panes, recap: one.recap, ran: one.ran }]));
     if (own.recap !== null) {
-        parts.push({ scope: view, rank: OWN_RANK, panes: new Map(), recap: own.recap, ran: own.ran });
+        const adopted = own.adopted ?? new Set<Text>();
+        parts.push({ scope: view, rank: OWN_RANK, panes: new Map(), recap: { ...own.recap, tasks: own.recap.tasks.filter((task) => !adopted.has(task.id)) }, ran: own.ran });
     }
     return parts.length === 0 ? identityOf(view, own.recap) : mergedOf(view, parts);
 }
+
+export const withoutAdopted = (lanes: readonly SharedLane[], adopted: ReadonlySet<ScopeId>): readonly SharedLane[] =>
+    adopted.size === 0 ? lanes : lanes.flatMap((lane) => { const origins = lane.origins.filter((origin) => !adopted.has(origin.tab)); return origins.length === 0 ? [] : [{ ...lane, origins }]; });
+
+export const adoptedHistory = (inner: SessionHistory, book: Pick<ScopeBook, 'adoptedOf'>): SessionHistory => ({
+    sharedFor: (view: ScopeId, panes: readonly SessionKey[]): readonly SharedLane[] => withoutAdopted(inner.sharedFor(view, panes), book.adoptedOf(view).origins),
+});

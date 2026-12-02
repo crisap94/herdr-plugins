@@ -99,7 +99,7 @@ test('a fallback lane moves to its scope when the id arrives', async () => {
         const scope = `ss:codex:${SESSION_Y}`;
         assert.deepEqual(world.asked, [TERMINAL_LANE.tab, scope]);
         const recap = knownOr(scopedStore(world.store).records.readRecap(tabId(TERMINAL_LANE.tab)), null);
-        assert.deepEqual(recap?.tasks.map((task) => task.id), ['1.t1', '0.t1'], 'the scope first, then the view\'s own rows');
+        assert.deepEqual(recap?.tasks.map((task) => task.id), ['t1'], 'the scope carries the view\'s fallback task, whose own rows are hidden');
         const shown = shownIn(world, TERMINAL_LANE.tab).facts;
         assert.equal(shown.length, 2, shown.join(', '));
         assert.deepEqual(tabRows(world), [scope, TERMINAL_LANE.tab].toSorted(), 'the fallback rows stay in the view');
@@ -116,7 +116,7 @@ test('a session switch makes a new scope; the old one is unfollowed when no view
         await world.turn(TERMINAL_LANE, [first]);
         assert.equal(followedBy(world, SESSION_X), SCOPE_X);
         const second = world.lane(TERMINAL_LANE, SESSION_Y);
-        world.say(SESSION_Y, askOf('second', 1));
+        world.say(SESSION_Y, askOf('switch', 1));
         await world.turn(TERMINAL_LANE, [second]);
         assert.equal(followedBy(world, SESSION_Y), SCOPE_Y);
         assert.equal(followedBy(world, SESSION_X), null);
