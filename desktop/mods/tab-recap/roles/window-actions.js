@@ -3,6 +3,7 @@ import { closeOverlay, openOverlay, props, setShared, shared } from "herdr";
 import { ACTION, CONTROL, INTERVAL, MODE, MOD, REFRESH_ALL_MAX, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS } from "../constants.js";
 import { clearMarker, jumpToLane, refreshAll, refreshTab, restartDaemon, safe, touchMarker } from "../commands.js";
 import { visible } from "../derive.js";
+import { listIndex } from "./fleet.js";
 import { keyAction, keyName } from "../keys.js";
 import { systemLang } from "../env.js";
 import { currentLang, setLang } from "../lang.js";
@@ -30,13 +31,24 @@ export class WindowActions {
     this.view = VIEWS[0];
     this.seenAt = lastSeen(tab, Date.now());
     this.bin = -1;
+    this.hoverBin = null;
     this.openDecs.clear();
     this.store.track(tab, cx);
     left.then(() => touchMarker(tab));
     cx.notify();
   }
 
+  release() {
+    if (this.scene === SCENES.settings && this.activeField) this.commit(this.activeField, this.acx);
+    this.typing = false;
+    this.activeField = null;
+    this.qFocus = false;
+    this.tqFocus = false;
+    this.handle.focus();
+  }
+
   leave() {
+    this.release();
     this.closePopup();
     this.needDone.reset();
     if (this.scene !== SCENES.brief || !this.sel) return Promise.resolve();
@@ -57,11 +69,14 @@ export class WindowActions {
   }
 
   move(d, cx) {
-    const list = this.order();
+    const fleet = this.scene === SCENES.fleet;
+    const list = fleet ? visible(this.rows(), this.filter, this.q) : this.order();
     const next = list[list.findIndex((r) => r.id === this.sel) + d];
     if (!next) return;
-    if (this.scene === SCENES.brief) this.open(next.id, cx);
-    else { this.sel = next.id; cx.notify(); }
+    if (!fleet) { this.open(next.id, cx); return; }
+    this.sel = next.id;
+    this.scroll.scroll_to_item(listIndex(list, next.id));
+    cx.notify();
   }
 
   refresh(cx, all) {
@@ -204,7 +219,7 @@ export class WindowActions {
     else if (hit.action === ACTION.up) this.move(-1, cx);
     else if (hit.action === ACTION.open) this.openSelected(cx);
     else if (hit.action === ACTION.search) (brief ? this.tqState : this.qState).focus();
-    else if (hit.action === ACTION.view && this.sel) { if (!brief) this.open(this.sel, cx); this.view = VIEWS[hit.arg]; this.bin = -1; cx.notify(); }
+    else if (hit.action === ACTION.view && this.sel) { if (!brief) this.open(this.sel, cx); this.view = VIEWS[hit.arg]; this.bin = -1; this.hoverBin = null; cx.notify(); }
     else if (hit.action === ACTION.compact && brief) this.compactKey(cx);
     else if (hit.action === ACTION.refresh) this.refresh(cx, !brief);
     else if (hit.action === ACTION.back) this.escape(cx);

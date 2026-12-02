@@ -27,6 +27,7 @@ declare module "gpui-kit" {
 declare module "gpui-base" {
   export const Input: unknown;
   export const InputState: unknown;
+  export const ScrollHandle: unknown;
   export const Textarea: unknown;
   export const TextareaState: unknown;
   export const TextView: unknown;
