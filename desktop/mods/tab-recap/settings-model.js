@@ -40,6 +40,8 @@ export function layoutOf(settings) {
   })).filter((g) => g.items.length > 0);
 }
 
+export const isShort = (setting) => /^\d*$/.test(setting.value);
+
 export const isSwitchOn = (setting) => setting.value === SWITCH_VALUES[0];
 
 export const flipped = (setting) => (isSwitchOn(setting) ? SWITCH_VALUES[1] : SWITCH_VALUES[0]);

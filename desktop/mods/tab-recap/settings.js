@@ -23,9 +23,14 @@ export const readSettings = async () => parse(await desk([COMMANDS.settings]));
 
 export const saveSettings = async (pairs) => parse(await desk([COMMANDS.settings, COMMANDS.set, ...pairs.map(([id, value]) => `${id}=${value}`)]));
 
+export const languageOf = (body, system) => resolveLanguage(isLanguage(body?.locale?.effective) ? body.locale.effective : body?.locale?.setting ?? AUTO_LANG, system || DEFAULT_LANG);
+
 export async function loadLanguage() {
-  if (isLanguage(shared(SHARED.lang))) return false;
   const [body, system] = await Promise.all([readSettings(), systemLang()]);
-  setLang(resolveLanguage(body?.locale?.setting ?? AUTO_LANG, system || DEFAULT_LANG));
+  const kept = shared(SHARED.lang);
+  if (!body && isLanguage(kept)) return false;
+  const next = languageOf(body, system);
+  if (next === kept) return false;
+  setLang(next);
   return true;
 }

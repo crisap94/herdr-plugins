@@ -6,8 +6,7 @@ import { visible } from "../derive.js";
 import { keyAction, keyName } from "../keys.js";
 import { systemLang } from "../env.js";
 import { currentLang, setLang } from "../lang.js";
-import { resolveLanguage } from "../language.js";
-import { readSettings, saveSettings } from "../settings.js";
+import { languageOf, readSettings, saveSettings } from "../settings.js";
 import { controlOf, KNOWN_IDS } from "../settings-model.js";
 import { TEXT } from "../text.js";
 import { tabRows } from "../model.js";
@@ -166,20 +165,28 @@ export class WindowActions {
   }
 
   async save(id, value, cx) {
+    const before = this.settings.body?.settings.find((s) => s.id === id)?.value;
+    this.settings.inflight += 1;
     this.settings.busy = true;
     this.settings.message = null;
     cx.notify();
     const body = await saveSettings([[id, value]]);
-    this.settings.busy = false;
+    this.settings.inflight -= 1;
+    this.settings.busy = this.settings.inflight > 0;
     if (body) this.takeBody(body);
-    this.settings.message = body && !body.rejected?.length ? "saved" : "failed";
+    else if (before !== undefined) this.fields.get(id)?.set_value(before);
+    const kept = body?.settings.find((s) => s.id === id)?.value;
+    if (!body || body.rejected?.length) this.settings.message = "failed";
+    else this.settings.message = kept === before && value !== before ? "invalid" : "saved";
     if (this.settings.message === "saved" && id === "locale") await this.applyLanguage(body, cx);
     cx.notify();
-    cx.timer.after(INTERVAL.saved, (c) => { this.settings.message = null; c.notify(); });
+    this.settings.stamp += 1;
+    const stamp = this.settings.stamp;
+    cx.timer.after(INTERVAL.saved, (c) => { if (stamp === this.settings.stamp) { this.settings.message = null; c.notify(); } });
   }
 
   async applyLanguage(body, cx) {
-    const next = resolveLanguage(body.locale?.setting, await systemLang());
+    const next = languageOf(body, await systemLang());
     if (next === currentLang()) return;
     setLang(next);
     this.onLanguage(cx);
