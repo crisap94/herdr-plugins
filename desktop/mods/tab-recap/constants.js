@@ -72,6 +72,8 @@ export const WRITING = "writing";
 export const FULL = 100;
 
 export const TINT = { pill: "29", need: "0f", needBorder: "8c", banner: "1a", bannerBorder: "59", hint: "99", ring: "4d", chip: "99" };
+export const REWRITTEN = "rewritten";
+export const NEED_CAP = 8;
 export const FALLBACK_ZONE = "UTC";
 export const CLOCK_PAD = 2;
 export const CLOCK_FILL = "0";
@@ -82,7 +84,7 @@ export const SYSTEM_LANG_PREFIX = { es: "es" };
 export const DOC = { needs: "needs", decisions: "decisions", now: "now", done: "done", next: "next", links: "links", compacted: "compacted", switched: "switched" };
 export const SECTION_TOKEN = { needs: "blocked", decisions: "violet", done: "done", progress: "working" };
 export const NOTIFIED_KEEP = 50;
-export const UNIT = { minHour: 60, minDay: 1440, secHour: 3600, secDay: 86400, thousand: 1000, million: 1000000, percent: 100, secMin: 60 };
+export const UNIT = { minHour: 60, minDay: 1440, secHour: 3600, secDay: 86400, hourDay: 24, thousand: 1000, million: 1000000, percent: 100, secMin: 60 };
 export const STEP_STATE = { ok: "ok", now: "now", idle: "idle" };
 export const ICON = { working: "working", refresh: "refresh" };
 
