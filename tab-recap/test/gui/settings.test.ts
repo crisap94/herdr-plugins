@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { apply, rawSettingsFrom, settingIds, settingsOf } from '../../bin/desktop-settings-model.ts';
 import { draftFrom, type Draft } from '#src/recap/application/setup-keys.ts';
 import { fleet } from './support/fixture.ts';
-import { reset, world } from './support/herdr.ts';
+import { DARK, reset, world } from './support/herdr.ts';
+import { dataOf } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle } from './support/register.ts';
 import { byId, click, hasId, idsOf, inputState, press, text } from './support/tree.ts';
@@ -148,4 +149,17 @@ test('a setting fixed by the environment is shown with its reason and cannot be 
     const view = await opened();
     assert.match(text(view.render()), /Set by TAB_RECAP_GIT_NOTE in the environment/);
     assert.throws(() => click(byId(view.render(), 'set-gitNote'), view.cx));
+});
+
+test('leaving the settings with the cursor in a field keeps what was typed and gives the keys back', async () => {
+    const view = await opened();
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.fire('focus', view.cx);
+    hint.set_value('61');
+    click(byId(view.render(), 'back'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['compactHint=61']]);
+    assert.ok(hasId(view.render(), 'fleet-list'));
+    press(view.render(), 'down', view.cx);
+    assert.ok(dataOf(byId(view.render(), 'row-w1:t3')).calls.some((call) => call.name === 'border_color' && call.args[0] === DARK['accent']));
 });

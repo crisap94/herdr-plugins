@@ -85,3 +85,4 @@ export declare const FENCE: "`";
 export declare const QUERY: { readonly pane: string; readonly note: string; readonly from: string; readonly to: string; };
 export declare const REWRITTEN: string;
 export declare const NEED_CAP: number;
+export declare const API_TIMEOUT: { readonly health: number; readonly call: number; readonly pollMargin: number; };
