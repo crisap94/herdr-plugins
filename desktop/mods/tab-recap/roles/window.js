@@ -34,6 +34,7 @@ export default class Window extends WindowActions {
     this.filter = new Set();
     this.tlSec = new Set();
     this.openDecs = new Set();
+    this.needsAll = false;
     this.q = "";
     this.tq = "";
     this.bin = -1;
@@ -42,7 +43,7 @@ export default class Window extends WindowActions {
     this.qFocus = false;
     this.tqFocus = false;
     this.refreshUntil = 0;
-    this.settings = { state: SETTINGS_STATE.loading, body: null, busy: false, message: null };
+    this.settings = { state: SETTINGS_STATE.loading, body: null, busy: false, inflight: 0, stamp: 0, message: null };
     this.fields = new Map();
     this.activeField = null;
     this.restarting = false;
@@ -126,7 +127,7 @@ export default class Window extends WindowActions {
       narrow: this.narrow, short: this.short, scene: this.scene, settings: this.settings, fields: this.fields, activeField: this.activeField,
       onSettings: (_e, cx) => (this.scene === SCENES.settings ? this.back(cx) : this.openSettings(cx)), onSave: (id, value, cx) => this.save(id, value, cx), onSettingsRetry: (_e, cx) => this.loadSettings(cx),
       t, rows, tab: row, now, model: this.model, hint: this.hint, sel: this.sel, scroll: this.scroll, indexState: this.store.indexState, notices: daemonNotice({ t }, this.store, this.restarting, (cx) => this.restart(cx)), view: this.view, filter: this.filter, q: this.q, qState: this.qState, qFocus: this.qFocus,
-      refreshing: this.refreshUntil > now || row.writing === WRITING, openLane: shared(SHARED.popup)?.lane ?? -1, openDecs: this.openDecs, tlSec: this.tlSec,
+      refreshing: this.refreshUntil > now || row.writing === WRITING, openLane: shared(SHARED.popup)?.lane ?? -1, openDecs: this.openDecs, needsAll: this.needsAll, onNeedsMore: (cx) => { this.needsAll = true; cx.notify(); }, tlSec: this.tlSec,
       need: this.needDone.bind(this.store.mode === MODE.api),
       tq: this.tq, tqState: this.tqState, tqFocus: this.tqFocus, bin: this.bin, hoverBin: this.hoverBin, position: rows.findIndex((r) => r.id === row.id) + 1, total: rows.length,
       onOpen: (tab, cx) => this.open(tab, cx), onBack: (_e, cx) => this.back(cx), onRefresh: (_e, cx) => this.refresh(cx, false), onRefreshAll: (_e, cx) => this.refresh(cx, true),

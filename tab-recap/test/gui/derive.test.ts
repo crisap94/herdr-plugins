@@ -126,11 +126,11 @@ test('the feed is newest first, grouped under day separators in the document zon
     assert.equal(searched.count, 1);
 });
 
-test('the day label follows the host-local clock', () => {
+test('the day label follows the document zone, not the host clock', () => {
     const events: Event[] = [{ t: Date.parse('2026-11-08T01:30:00Z'), sec: 'done', text: 'x' }];
     const none = { sections: new Set<string>(), q: '', bin: null };
     assert.match(timeline.feed(events, [], none, 'UTC').rows[0]?.label ?? '', /^Nov 8/);
-    assert.match(timeline.feed(events, [], none, 'America/Los_Angeles').rows[0]?.label ?? '', /^Nov 8/);
+    assert.match(timeline.feed(events, [], none, 'America/Los_Angeles').rows[0]?.label ?? '', /^Nov 7 \(Sat\)$/);
 });
 
 test('a chosen bin keeps events inside [t0, t1) only', () => {

@@ -9,7 +9,7 @@ import { DARK, reset, world } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle } from './support/register.ts';
-import { byId, click, hasId, idsOf, inputState, press, text } from './support/tree.ts';
+import { all, byId, callsOf, click, hasId, idsOf, inputState, press, text } from './support/tree.ts';
 
 const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), custom: textOf('') };
 let draft: Draft = draftFrom({ backend: 'codex', models }, rawSettingsFrom(() => undefined));
@@ -162,4 +162,88 @@ test('leaving the settings with the cursor in a field keeps what was typed and g
     assert.ok(hasId(view.render(), 'fleet-list'));
     press(view.render(), 'down', view.cx);
     assert.ok(dataOf(byId(view.render(), 'row-w1:t3')).calls.some((call) => call.name === 'border_color' && call.args[0] === DARK['accent']));
+});
+
+const hasWidth = (view: Mounted, id: string, width: number): boolean => callsOf(byId(view.render(), id), 'w').some((args) => args[0] === width);
+
+test('a number the daemon does not take is said so, and the field goes back to what is stored', async () => {
+    const view = await opened();
+    const stored = inputState(view.render(), 'set-compactHint').value();
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.set_value('99');
+    hint.fire('blur', view.cx);
+    await settle();
+    assert.match(text(view.render()), /Not a valid value/);
+    assert.doesNotMatch(text(view.render()), /Saved/);
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), stored);
+});
+
+test('a failed save puts the stored value back in the field', async () => {
+    const view = await opened();
+    const stored = inputState(view.render(), 'set-recapLanguage').value();
+    failing = true;
+    const language = inputState(view.render(), 'set-recapLanguage');
+    language.set_value('es');
+    language.fire('blur', view.cx);
+    await settle();
+    assert.match(text(view.render()), /Could not save/);
+    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
+});
+
+type Reply = { code: number; stdout: string; stderr: string };
+
+const pending = (): { promise: Promise<Reply>; box: { resolve?: (reply: Reply) => void } } => {
+    const box: { resolve?: (reply: Reply) => void } = {};
+    const promise = new Promise<Reply>((done) => { box.resolve = done; });
+    return { promise, box };
+};
+
+test('a save that fails after a later save of the same field succeeded leaves the newer stored value', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    const slow = pending();
+    let held = false;
+    world.execReply = (command, argv): { code: number; stdout: string; stderr: string } | null => {
+        if (!held && argv[0] === 'settings' && argv[1] === 'set') {
+            held = true;
+            return slow.promise as unknown as { code: number; stdout: string; stderr: string };
+        }
+        return answered(command, argv);
+    };
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.set_value('61');
+    hint.fire('blur', view.cx);
+    await settle();
+    hint.set_value('62');
+    hint.fire('blur', view.cx);
+    await settle();
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), '62');
+    slow.box.resolve?.({ code: 1, stdout: '', stderr: 'boom' });
+    await settle();
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), '62');
+});
+
+test('a later save keeps its message for its own full time', async () => {
+    const view = await opened();
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    view.cx.advance(1500);
+    click(byId(view.render(), 'set-herdrEvents'), view.cx);
+    await settle();
+    view.cx.advance(1500);
+    assert.match(text(view.render()), /Saved/);
+    view.cx.advance(1100);
+    assert.doesNotMatch(text(view.render()), /Saved/);
+});
+
+test('a target such as claude,codex gets a wide box, a plain number a narrow one', async () => {
+    const view = await opened();
+    assert.ok(hasWidth(view, 'set-compactTarget', 220));
+    assert.ok(hasWidth(view, 'set-compactHint', 100));
+});
+
+test('the setting names keep a minimum width so they never collapse', async () => {
+    const view = await opened();
+    const tree = view.render();
+    assert.ok(all(tree, (data) => data.calls.some((call) => call.name === 'min_w' && call.args[0] === 160)).length > 0);
 });

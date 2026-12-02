@@ -24,5 +24,5 @@ export function timeline(c) {
   const made = bins(shown, c.now);
   const picked = c.bin >= 0 ? made.bins[c.bin] : null;
   return v_flex().relative().flex_1().min_h(c.short ? SIZE.timelineMin : 0).gap(SIZE.gap).child(filters(c)).child(plot(c, made))
-    .child(feedView(c, { ...filter, bin: picked }, made.older)).when(c.hoverBin !== null, (e) => e.child(hoverCard(c, made.bins[c.hoverBin])));
+    .child(feedView(c, { ...filter, bin: picked }, made.older)).when(c.hoverBin !== null && made.bins[c.hoverBin].n > 0, (e) => e.child(hoverCard(c, made.bins[c.hoverBin])));
 }

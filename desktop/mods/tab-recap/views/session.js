@@ -27,9 +27,9 @@ function laneRow(c, l, i) {
   const { t } = c;
   const pct = l.contextPercent;
   return h_flex().gap(SIZE.padSm).items_center().py(SIZE.rowPadV).border_t(i ? SIZE.border : 0).border_color(t.border).text_size(SIZE.text)
-    .child(status(t, l.status, SIZE.icon)).child(div().w(SIZE.laneRow).flex_none().truncate().text_color(t.muted).child(l.agent)).child(div().flex_1().min_w(0).truncate().font_semibold().child(l.name))
+    .child(status(t, l.status, SIZE.icon)).child(div().w(SIZE.laneRow).flex_none().truncate().text_color(t.muted).child(l.agent)).child(div().id(`lane-name-${i}`).flex_1().min_w(0).truncate().font_semibold().child(l.name))
     .child(meter(t, pct, SIZE.meterSession, c.hint))
-    .child(div().flex_none().whitespace_nowrap().child(pct === null ? TEXT.dash : TEXT.ofWindow(pct, l.window ? sizeOf(l.window) : TEXT.dash)));
+    .child(div().id(`lane-pct-${i}`).flex_none().whitespace_nowrap().child(pct === null ? TEXT.dash : TEXT.ofWindow(pct, l.window ? sizeOf(l.window) : TEXT.dash)));
 }
 
 export function session(c) {

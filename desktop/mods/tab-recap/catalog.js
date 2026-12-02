@@ -124,6 +124,7 @@ export const MESSAGES = {
     clearRange: "Clear range",
     nowLabel: "now",
     moreEvents: (n) => `+${n} more, click to filter`,
+    moreNeeds: (n) => `${n} more`,
     eventCount: (n) => `${n} event${n === 1 ? "" : "s"}`,
     cut: (part, kept, total) => `${part}: showing ${kept} of ${total}`,
     chip: { sessionFiles: "files edited (top 5)", turns: "turns", compactions: "compactions", started: "session length", context: "context", repo: "repo" },
@@ -149,6 +150,7 @@ export const MESSAGES = {
     saving: "Saving",
     savedOk: "Saved",
     saveFailed: "Could not save",
+    saveInvalid: "Not a valid value",
     lockedBy: (name) => `Set by ${name} in the environment`,
     settingGroups: {
       general: "General",
@@ -214,7 +216,7 @@ export const MESSAGES = {
     modelHint: "Empty uses the agent's own default.",
     optionLabels: {
       auto: "Auto", en: "English", es: "Spanish", on: "On", off: "Off", low: "Low", medium: "Medium", high: "High", default: "Agent default",
-      recap: "As recap writer", shadow: "Shadow", gentle: "Gentle", balanced: "Balanced", eager: "Eager", append: "Append", wait: "Wait", ask: "Ask", skip: "Skip",
+      recap: "As recap writer", shadow: "Shadow", gentle: "Gentle", balanced: "Balanced", eager: "Eager", append: "Append", wait: "Wait", ask: "Ask", skip: "Skip", custom: "Custom", jev: "Jev",
     },
     autoSystem: "Auto (system)",
     textPlaceholder: "empty",
@@ -342,6 +344,7 @@ export const MESSAGES = {
     clearRange: "Quitar rango",
     nowLabel: "ahora",
     moreEvents: (n) => `+${n} más, clic para filtrar`,
+    moreNeeds: (n) => `${n} más`,
     eventCount: (n) => `${n} ${n === 1 ? "evento" : "eventos"}`,
     cut: (part, kept, total) => `${part}: ${kept} de ${total}`,
     chip: { sessionFiles: "archivos editados (los 5 primeros)", turns: "turnos", compactions: "compactaciones", started: "duración de la sesión", context: "contexto", repo: "repo" },
@@ -367,6 +370,7 @@ export const MESSAGES = {
     saving: "Guardando",
     savedOk: "Guardado",
     saveFailed: "No se pudo guardar",
+    saveInvalid: "Valor no válido",
     lockedBy: (name) => `Fijado por ${name} en el entorno`,
     settingGroups: {
       general: "General",
@@ -432,7 +436,7 @@ export const MESSAGES = {
     modelHint: "Vacío usa el valor por defecto del agente.",
     optionLabels: {
       auto: "Auto", en: "Inglés", es: "Español", on: "Sí", off: "No", low: "Bajo", medium: "Medio", high: "Alto", default: "Del agente",
-      recap: "Como el redactor", shadow: "Sombra", gentle: "Suave", balanced: "Equilibrado", eager: "Ágil", append: "Añadir", wait: "Esperar", ask: "Preguntar", skip: "Omitir",
+      recap: "Como el redactor", shadow: "Sombra", gentle: "Suave", balanced: "Equilibrado", eager: "Ágil", append: "Añadir", wait: "Esperar", ask: "Preguntar", skip: "Omitir", custom: "Personalizado", jev: "Jev",
     },
     autoSystem: "Auto (sistema)",
     textPlaceholder: "vacío",

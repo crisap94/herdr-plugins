@@ -3,7 +3,7 @@ import { Input, h_flex, v_flex } from "gpui-base";
 import { CONTROL, SETTINGS_STATE } from "../constants.js";
 import { SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
-import { controlOf, flipped, hintOf, isSwitchOn, labelOf, layoutOf, optionLabel } from "../settings-model.js";
+import { controlOf, isShort, flipped, hintOf, isSwitchOn, labelOf, layoutOf, optionLabel } from "../settings-model.js";
 import { btn } from "../ui/button.js";
 import { card } from "../ui/card.js";
 
@@ -39,17 +39,17 @@ function control(c, s) {
   const kind = controlOf(s);
   if (kind === CONTROL.toggle) return toggle(c, s);
   if (kind === CONTROL.select) return select(c, s);
-  return entry(c, s, kind === CONTROL.number ? SIZE.numberW : SIZE.fieldW);
+  return entry(c, s, kind === CONTROL.number && isShort(s) ? SIZE.numberW : SIZE.fieldW);
 }
 
 function row(c, s, last) {
   const { t } = c;
   const hint = hintOf(TEXT, s.id);
   return h_flex().id(`setting-${s.id}`).gap(SIZE.gapMd).items_center().py(SIZE.padSm).border_color(t.border).when(!last, (e) => e.border_b(SIZE.border))
-    .child(v_flex().flex_1().min_w(0).gap(SIZE.tiny2)
+    .child(v_flex().flex_1().min_w(SIZE.labelMin).gap(SIZE.tiny2)
       .child(h_flex().gap(SIZE.headGap).items_center().child(div().font_semibold().child(labelOf(TEXT, s.id))))
       .when(Boolean(hint) || s.locked, (e) => e.child(div().text_size(SIZE.hint).text_color(t.dim).child(s.locked ? TEXT.lockedBy(s.env) : hint))))
-    .child(div().flex_none().max_w(SIZE.fieldW * 2).child(control(c, s)));
+    .child(div().flex_shrink(1).min_w(0).max_w(SIZE.fieldW * 2).child(control(c, s)));
 }
 
 function notice(c) {
@@ -65,6 +65,7 @@ export function settingsStatus(c) {
   const { t, settings } = c;
   if (settings.busy) return div().id("settings-status").text_color(t.dim).child(TEXT.saving);
   if (settings.message === "saved") return div().id("settings-status").text_color(t.done).child(TEXT.savedOk);
+  if (settings.message === "invalid") return div().id("settings-status").text_color(t.blocked).child(TEXT.saveInvalid);
   if (settings.message === "failed") return div().id("settings-status").text_color(t.blocked).child(TEXT.saveFailed);
   return div().id("settings-status");
 }
