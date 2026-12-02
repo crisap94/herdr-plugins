@@ -103,6 +103,24 @@ test('a long list of open needs shows the newest few and a more line that opens 
     assert.equal(hasId(view.render(), 'needs-more'), false);
 });
 
+const sideTask = (side: string, from: number): Task => {
+    const ids = Array.from({ length: 8 }, (_v, i) => `${side}-${i}`);
+    const facts = ids.map((id, i) => ({ id, section: 'needs', state: 'open', text: `${side} ask ${i}`, firstAt: from + i, why: null }));
+    return task({ id: side, name: side, facts, regions: { needs: ids } });
+};
+
+test('with several tasks the capped list keeps the newest needs of all of them', async () => {
+    patchDoc(SHOP, (doc) => {
+        doc['tasks'] = [sideTask('fresh', 5_000), sideTask('stale', 1_000)];
+    });
+    const view = await mount({ role: 'brief', tab: SHOP });
+    const shown = text(view.render());
+    assert.match(shown, /fresh ask 7/);
+    assert.match(shown, /fresh ask 0/);
+    assert.doesNotMatch(shown, /stale ask 7/);
+    assert.match(text(byId(view.render(), 'needs-more')), /8 more/);
+});
+
 test('a few needs show no more line', async () => {
     manyNeeds(3);
     const view = await mount({ role: 'brief', tab: SHOP });

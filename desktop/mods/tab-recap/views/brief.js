@@ -43,11 +43,16 @@ function needsMore(c, hidden) {
   return btn(c.t, TEXT.moreNeeds(hidden), { id: "needs-more", onClick: (_e, cx) => c.onNeedsMore(cx) });
 }
 
+function newestOf(all) {
+  const keep = new Set(all.map((n, i) => ({ i, at: n.since ?? -Infinity })).toSorted((a, b) => b.at - a.at || b.i - a.i).slice(0, NEED_CAP).map((x) => x.i));
+  return all.filter((_n, i) => keep.has(i));
+}
+
 export function brief(c) {
   const { t, model } = c;
   const all = model.needCards;
   const hidden = c.needsAll ? 0 : Math.max(0, all.length - NEED_CAP);
-  const shown = hidden ? all.slice(-NEED_CAP) : all;
+  const shown = hidden ? newestOf(all) : all;
   const left = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).children(shown.map((n, i) => needCard(c, n, i))).when(hidden > 0, (e) => e.child(needsMore(c, hidden)))
     .child(card(t, TEXT.now, bullets(t, model.now, TEXT.nothingRunning)));
   const right = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).child(decisionsCard(c))
