@@ -77,7 +77,7 @@ test('ages and sizes pick the unit after rounding', () => {
 const manyNeeds = (count: number): void => patchDoc(SHOP, (doc) => {
     const first = (doc['tasks'] as Task[])[0]!;
     const facts = Array.from({ length: count }, (_v, i) => ({ id: `need-${i}`, section: 'needs', state: 'open', text: `Question ${i}`, firstAt: 1_000 + i, why: null }));
-    first.facts = facts as unknown as Json[];
+    first.facts = facts;
     first.regions = { ...first.regions, needs: facts.map((f) => f.id) };
 });
 
