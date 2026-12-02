@@ -173,3 +173,8 @@ test('the note placeholder fits the field on one line, so it is never cut mid-wo
     const { TEXT } = await loadGui<{ TEXT: { popPlaceholder: string } }>('text.js');
     assert.ok(TEXT.popPlaceholder.length <= 40, `${TEXT.popPlaceholder.length} characters`);
 });
+
+test('the compact popup scrolls so its buttons and error lines stay reachable in the fixed popup', async () => {
+    const view = await mount(PROPS);
+    assert.equal(callsOf(byId(view.render(), 'compact'), 'overflow_y_scrollbar').length, 1);
+});
