@@ -5,6 +5,7 @@ import { sessionKeyOfId, sessionOfScope, type Adopted, type ClosedPair, type Res
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { ormOf, type Orm } from './orm.ts';
 import { ScopeAdoption } from './scope-adoption.ts';
+import { writeTransaction } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
 
 interface LaneRow extends ViewPane {
     readonly scope: ScopeId;
@@ -28,11 +29,13 @@ const pairOf = (row: LaneRow): ScopePair => ({ view: row.view, pane: row.pane, s
 const scopeList = (scopes: readonly ScopeId[]): SQL<ScopeId> => sql<ScopeId>`${sql.join(scopes.map((scope) => sql`${scope}`), sql`, `)}`;
 
 export class SessionScopesRepository implements ScopeRows {
+    private readonly db: Database;
     private readonly orm: Orm;
     private readonly adoption: ScopeAdoption;
     private readonly log: (line: Text) => void;
 
     constructor(db: Database, log: (line: Text) => void) {
+        this.db = db;
         this.orm = ormOf(db);
         this.adoption = new ScopeAdoption(db, log);
         this.log = log;
@@ -77,7 +80,7 @@ export class SessionScopesRepository implements ScopeRows {
 
     private guarded(work: () => void): void {
         try {
-            work();
+            writeTransaction(this.db, work);
         } catch (error) {
             this.log(textOf(`session scopes: ${error instanceof Error ? error.message : String(error)}`));
         }

@@ -8,7 +8,7 @@ import { forgetClosedTabs as sweepWithSystemClock } from '#src/daemon/retention.
 import { forgetClosedTabs } from '#src/recap/application/retention.ts';
 import { scratchDir } from '#test/db/support.ts';
 import { tabId } from '#test/support/ids.ts';
-import { countIn, laneOfReader, readBy, scopeOfSession, storeWithClock } from '#test/unify/adoption-world.ts';
+import { countIn, laneOfReader, readBy, scopeOfSession, storeOnClock, storeWithClock } from '#test/unify/adoption-world.ts';
 
 const DAY = 86_400_000;
 const KEEP = 30;
@@ -151,6 +151,62 @@ test('the daemon\'s sweep protects a scope a view shows', () => {
         sweepWithSystemClock(store, (line) => { lines.push(textOf(line)); });
         assert.equal(tabRows(store, SCOPE), 1, lines.join('\n'));
         assert.equal(tabRows(store, ORIGIN.tab), 1, lines.join('\n'));
+    } finally {
+        store.close();
+        rmSync(kept.dir, { recursive: true, force: true });
+    }
+});
+
+function opened(store: Store): string[] {
+    const seen: string[] = [];
+    const exec = store.db.exec.bind(store.db);
+    Object.assign(store.db, { exec: (query: string): void => { seen.push(query); exec(query); } });
+    return seen;
+}
+
+const lastSeen = (store: Store, tab: string): number => countIn(store, `SELECT last_seen AS n FROM tab WHERE id = '${tab}'`);
+
+test('the protection read writes nothing; the last_seen touch runs in one write transaction', () => {
+    const then = Date.parse('2026-09-01T10:00:00Z');
+    const later = then + (KEEP + 5) * DAY;
+    const kept = adoptedLongAgo('e2e119-touch', then);
+    appendFileSync(kept.source, 'more bytes the agent wrote');
+    utimesSync(kept.source, new Date(later - DAY), new Date(later - DAY));
+    const store = storeWithClock(kept.path, later);
+    try {
+        const before = lastSeen(store, SCOPE);
+        const seen = opened(store);
+        assert.ok(store.scopeRetention.protectedOf(instant(later), countOf(KEEP)).map(String).includes(SCOPE), 'the grown scope is protected');
+        assert.equal(lastSeen(store, SCOPE), before, 'protectedOf leaves last_seen alone');
+        assert.deepEqual(seen, [], 'protectedOf opens no transaction');
+        assert.ok(store.scopeRetention.touchGrown(instant(later), countOf(KEEP)).map(String).includes(SCOPE));
+        assert.equal(lastSeen(store, SCOPE), later, 'touchGrown moves last_seen');
+        assert.deepEqual(seen, ['BEGIN IMMEDIATE', 'COMMIT']);
+    } finally {
+        store.close();
+        rmSync(kept.dir, { recursive: true, force: true });
+    }
+});
+
+test('holding and releasing a lane each write inside BEGIN IMMEDIATE', () => {
+    const then = Date.parse('2026-09-01T10:00:00Z');
+    const kept = adoptedLongAgo('e2e119-lane', then);
+    let now = then + DAY;
+    const store = storeOnClock(kept.path, () => now);
+    const view = tabId(ORIGIN.tab);
+    try {
+        store.scopes.enable();
+        store.scopes.attach(view, [laneOfReader(ORIGIN, SESSION)]);
+        now += 120_000;
+        const seen = opened(store);
+        store.scopes.attach(view, [laneOfReader(ORIGIN, SESSION)]);
+        assert.deepEqual(seen, ['BEGIN IMMEDIATE', 'COMMIT'], 'the held touch is one write transaction');
+        assert.equal(countIn(store, `SELECT max(last_seen) AS n FROM scope_lane WHERE scope_id = '${SCOPE}'`), now);
+        seen.length = 0;
+        now += 1_000;
+        store.scopes.attach(view, []);
+        assert.deepEqual(seen, ['BEGIN IMMEDIATE', 'COMMIT'], 'the release is one write transaction');
+        assert.equal(countIn(store, `SELECT count(*) AS n FROM scope_lane WHERE scope_id = '${SCOPE}' AND closed_at = ${now}`), 1);
     } finally {
         store.close();
         rmSync(kept.dir, { recursive: true, force: true });
