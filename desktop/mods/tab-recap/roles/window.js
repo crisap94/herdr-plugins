@@ -1,6 +1,6 @@
 import { InputState, v_flex } from "gpui-base";
-import { props, shared } from "herdr";
-import { INTERVAL, MODE, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS, WRITING } from "../constants.js";
+import { props, setShared, shared } from "herdr";
+import { INTERVAL, MODE, RESIZE, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS, WINDOW, WRITING } from "../constants.js";
 import { clearMarker, touchMarker } from "../commands.js";
 import { hintOf } from "../derive.js";
 import { briefOf } from "../brief-model.js";
@@ -19,6 +19,7 @@ import { settingsView } from "../views/settings.js";
 import { fleetView } from "./fleet.js";
 import { NeedDone } from "./need-done.js";
 import { WindowActions } from "./window-actions.js";
+import { grip, released } from "./resize.js";
 
 const VIEW_PINNED = "timeline";
 const VIEW_FN = { brief, story, timeline, session };
@@ -46,9 +47,12 @@ export default class Window extends WindowActions {
     this.activeField = null;
     this.restarting = false;
     this.seenAt = 0;
+    this.size = null;
+    this.resizing = false;
     this.acx = cx;
     this.handle = cx.focus_handle();
     this.makeFields();
+    if (p?.overlay) setShared(SHARED.window, p.overlay);
     this.store.start(cx, null, INTERVAL.poll).then(() => this.arrive(p, cx));
     cx.timer.after(INTERVAL.focus, () => this.handle.focus());
     cx.timer.every(INTERVAL.marker, () => { if (this.scene === SCENES.brief && this.sel) touchMarker(this.sel); });
@@ -77,18 +81,39 @@ export default class Window extends WindowActions {
   arrive(p, cx) {
     const first = this.order()[0]?.id ?? null;
     const tab = p?.role === ROLES.brief && p.tab ? p.tab : null;
-    this.sel = tab ?? first;
-    if (tab) this.open(tab, cx);
+    const back = p?.restore ?? null;
+    this.sel = tab ?? (typeof back?.sel === "string" ? back.sel : first);
+    if (back) this.restoreFields(back);
+    if (back?.scene === SCENES.settings) this.openSettings(cx);
+    else if (tab) { this.open(tab, cx); if (back) this.restoreView(back); }
     else cx.notify();
   }
 
   async close() {
     this.store.stop();
     this.closePopup();
-    if (this.scene === SCENES.brief && this.sel) {
+    const own = props()?.overlay;
+    const handed = Boolean(own) && shared(SHARED.handoff) === own;
+    if (handed) setShared(SHARED.handoff, null);
+    if (own && shared(SHARED.window) === own) setShared(SHARED.window, null);
+    if (!handed && this.scene === SCENES.brief && this.sel) {
       markSeen(this.sel, Date.now());
       await clearMarker(this.sel);
     }
+  }
+
+  get narrow() {
+    return (this.size?.width ?? WINDOW.width) < RESIZE.narrow;
+  }
+
+  get short() {
+    return (this.size?.height ?? WINDOW.height) < RESIZE.short;
+  }
+
+  onSize(size, cx) {
+    const was = `${this.narrow}${this.short}`;
+    this.size = size;
+    if (`${this.narrow}${this.short}` !== was) cx.notify();
   }
 
   context(t, rows, row, now) {
@@ -96,7 +121,7 @@ export default class Window extends WindowActions {
     this.model = entry.state === "ok" ? briefOf(entry.doc, this.seenAt) : null;
     this.hint = hintOf(row);
     return {
-      scene: this.scene, settings: this.settings, fields: this.fields, activeField: this.activeField,
+      narrow: this.narrow, short: this.short, scene: this.scene, settings: this.settings, fields: this.fields, activeField: this.activeField,
       onSettings: (_e, cx) => (this.scene === SCENES.settings ? this.back(cx) : this.openSettings(cx)), onSave: (id, value, cx) => this.save(id, value, cx), onSettingsRetry: (_e, cx) => this.loadSettings(cx),
       t, rows, tab: row, now, model: this.model, hint: this.hint, sel: this.sel, view: this.view, filter: this.filter, q: this.q, qState: this.qState, qFocus: this.qFocus,
       refreshing: this.refreshUntil > now || row.writing === WRITING, openLane: shared(SHARED.popup)?.lane ?? -1, openDecs: this.openDecs, tlSec: this.tlSec,
@@ -118,7 +143,7 @@ export default class Window extends WindowActions {
     const entry = this.store.docOf(this.sel);
     const lines = notice(c, entry, this.store, this.restarting, (cx) => this.restart(cx));
     const view = this.model ? VIEW_FN[this.view](c) : null;
-    const pinned = this.view === VIEW_PINNED;
+    const pinned = this.view === VIEW_PINNED && !this.short;
     const frame = v_flex().id("body").flex_1().min_h(0).gap(SIZE.gapMd).px(SIZE.gutter).py(SIZE.cardPadV);
     return (pinned ? frame.overflow_y_hidden() : frame.overflow_y_scrollbar()).children(lines).when(Boolean(view), (e) => e.child(view));
   }
@@ -131,8 +156,9 @@ export default class Window extends WindowActions {
     const c = this.context(t, rows, row, now);
     const brief = this.scene === SCENES.brief;
     const prefs = this.scene === SCENES.settings;
-    return v_flex().id("tab-recap").size_full().bg(t.surface).text_color(t.fg).text_size(SIZE.body).track_focus(this.handle)
-      .on_key_down((e, cx) => this.onKey(e, cx)).on_mouse_down("left", () => { if (!this.typing) this.handle.focus(); }).child(prefs ? settingsBar(c) : brief ? briefBar(c) : fleetBar(c))
-      .child(prefs ? settingsView(c) : brief ? this.body(c) : fleetView(c)).when(!prefs, (e) => e.child(footer(t)));
+    return v_flex().id("tab-recap").relative().size_full().bg(t.surface).text_color(t.fg).text_size(SIZE.body).track_focus(this.handle)
+      .on_key_down((e, cx) => this.onKey(e, cx)).on_mouse_down("left", () => { this.resizing = false; if (!this.typing) this.handle.focus(); })
+      .on_mouse_up("left", (e) => released(this, e)).on_size_change((size, cx) => this.onSize(size, cx)).child(prefs ? settingsBar(c) : brief ? briefBar(c) : fleetBar(c))
+      .child(prefs ? settingsView(c) : brief ? this.body(c) : fleetView(c)).when(!prefs, (e) => e.child(footer(t))).child(grip(this, t));
   }
 }

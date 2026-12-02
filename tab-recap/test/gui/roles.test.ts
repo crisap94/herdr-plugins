@@ -37,6 +37,7 @@ test('a chip click opens the fleet window and a second click closes it', async (
     const body = (): object => find(view.render(), (data) => data.id === 'tab-recap-chip');
     click(body(), view.cx);
     assert.deepEqual(world.overlays.map((one) => one.spec), [{ ...WINDOW, props: { role: 'fleet' } }]);
+    world.shared.set('tab-recap.window', 'overlay-1');
     click(body(), view.cx);
     assert.deepEqual(world.closed, ['overlay-1']);
     click(body(), view.cx);
@@ -47,10 +48,14 @@ test('a window that was closed from inside does not wedge the chip', async () =>
     const view = await mount({ role: 'chip' });
     const body = (): object => find(view.render(), (data) => data.id === 'tab-recap-chip');
     click(body(), view.cx);
+    world.shared.set('tab-recap.window', 'overlay-1');
     world.failClose = true;
     click(body(), view.cx);
     world.failClose = false;
+    assert.equal(world.overlays.length, 2);
+    world.shared.set('tab-recap.window', 'overlay-2');
     click(body(), view.cx);
+    assert.deepEqual(world.closed, ['overlay-2']);
     assert.equal(world.overlays.length, 2);
 });
 
@@ -60,6 +65,7 @@ test('the fleet command from a key toggles the window', async () => {
     await settle();
     assert.equal(world.overlays.length, 1);
     assert.ok(view.cx.notifies > 0);
+    world.shared.set('tab-recap.window', 'overlay-1');
     command('fleet');
     await settle();
     assert.deepEqual(world.closed, ['overlay-1']);

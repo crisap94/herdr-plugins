@@ -52,6 +52,15 @@ function fire(node: El, name: string, args: unknown[]): void {
 
 export const click = (node: El, cx: FakeCx): void => { fire(node, 'on_click', [{ bounds: BOUNDS }, cx]); };
 export const mouseDown = (node: El, cx: FakeCx): void => { fire(node, 'on_mouse_down', [{ bounds: BOUNDS }, cx]); };
+export interface Point { x: number; y: number }
+export interface Bounds { x: number; y: number; width: number; height: number }
+export interface MouseSpec { position: Point; bounds?: Bounds; click_count?: number }
+
+export const mouseAt = (node: El, name: 'on_mouse_down' | 'on_mouse_up' | 'on_mouse_move', event: MouseSpec, cx: FakeCx): void => {
+    fire(node, name, [{ click_count: 1, ...event }, cx]);
+};
+export const sizeChange = (node: El, width: number, height: number, cx: FakeCx): void => { fire(node, 'on_size_change', [{ width, height }, cx]); };
+export const keyOn = (node: El, key: string, cx: FakeCx): void => { fire(node, 'on_key_down', [{ key, modifiers: {} }, cx]); };
 export const hasHandler = (node: El, name: string): boolean => dataOf(node).handlers.has(name);
 
 export function press(root: El, key: string, cx: FakeCx, modifiers: Record<string, boolean> = {}): void {

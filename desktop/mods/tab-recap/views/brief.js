@@ -41,10 +41,11 @@ function cutsLine(c) {
 
 export function brief(c) {
   const { t, model } = c;
-  const left = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).children(model.needCards.map((n, i) => needCard(c, n, i)))
+  const column = () => (c.narrow ? v_flex() : v_flex().flex_1().min_w(0)).gap(SIZE.gapMd);
+  const left = column().children(model.needCards.map((n, i) => needCard(c, n, i)))
     .child(card(t, TEXT.now, bullets(t, model.now, TEXT.nothingRunning)));
-  const right = v_flex().flex_1().min_w(0).gap(SIZE.gapMd).child(decisionsCard(c))
+  const right = column().child(decisionsCard(c))
     .child(card(t, TEXT.next, bullets(t, model.next, TEXT.nothingPlanned).concat(model.links.length ? [linksRow(c)] : [])));
   return v_flex().gap(SIZE.gapMd).child(titleRow(c)).child(lanesRow(c)).child(briefBanner(c))
-    .child(h_flex().gap(SIZE.gapMd).items_start().child(left).child(right)).children(cutsLine(c));
+    .child((c.narrow ? v_flex() : h_flex().items_start()).gap(SIZE.gapMd).child(left).child(right)).children(cutsLine(c));
 }

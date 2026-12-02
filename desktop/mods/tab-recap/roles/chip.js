@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { closeOverlay, focused, nextCommand, openOverlay, setShared, shared } from "herdr";
-import { INTERVAL, MOD, ROLES, SHARED, STATUS, TINT, WINDOW } from "../constants.js";
+import { INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -9,12 +9,12 @@ import { liveTabs } from "../model.js";
 import { Store } from "../store.js";
 import { tint, tokens } from "../theme.js";
 import { status } from "../ui/status.js";
+import { windowSpec } from "../window-size.js";
 import { announce } from "./notify.js";
 
 export default class Chip {
   init(_p, cx) {
     this.store = new Store();
-    this.windowId = null;
     this.store.start(cx, (c) => this.publish(c), INTERVAL.poll);
     cx.spawn(async (c) => {
       for (;;) {
@@ -32,7 +32,7 @@ export default class Chip {
 
   openBrief() {
     const tab = focused()?.tab;
-    if (tab) this.windowId = openOverlay({ mod: MOD, ...WINDOW, keep: true, props: { role: ROLES.brief, tab } });
+    if (tab) openOverlay(windowSpec({ role: ROLES.brief, tab }));
   }
 
   publish() {
@@ -43,10 +43,11 @@ export default class Chip {
   }
 
   toggle() {
-    if (this.windowId) {
-      try { closeOverlay(this.windowId); this.windowId = null; return; } catch { this.windowId = null; }
+    const open = shared(SHARED.window);
+    if (open) {
+      try { closeOverlay(open); setShared(SHARED.window, null); return; } catch { setShared(SHARED.window, null); }
     }
-    this.windowId = openOverlay({ mod: MOD, ...WINDOW, keep: true, props: { role: ROLES.fleet } });
+    openOverlay(windowSpec({ role: ROLES.fleet }));
   }
 
   render() {
