@@ -1,4 +1,4 @@
-import { exec, shared } from "herdr";
+import { exec, setShared, shared } from "herdr";
 import { AUTO_LANG, COMMANDS, DEFAULT_LANG, SHARED } from "./constants.js";
 import { resolve, systemLang } from "./env.js";
 import { isLanguage, resolveLanguage } from "./language.js";
@@ -26,6 +26,8 @@ export const saveSettings = async (pairs) => parse(await desk([COMMANDS.settings
 export const languageOf = (body, system) => resolveLanguage(isLanguage(body?.locale?.effective) ? body.locale.effective : body?.locale?.setting ?? AUTO_LANG, system || DEFAULT_LANG);
 
 export async function loadLanguage() {
+  if (shared(SHARED.langRead)) return false;
+  setShared(SHARED.langRead, true);
   const [body, system] = await Promise.all([readSettings(), systemLang()]);
   const kept = shared(SHARED.lang);
   if (!body && isLanguage(kept)) return false;
