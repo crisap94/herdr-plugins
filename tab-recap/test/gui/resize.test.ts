@@ -207,15 +207,16 @@ test('every opening site uses the stored size', async () => {
     }
 });
 
+const widthOf = async (value: unknown): Promise<unknown[]> => {
+    reset();
+    fleet();
+    world.shared.set(SIZE_KEY, value);
+    const chip = await mount({ role: 'chip' });
+    click(find(chip.render(), (data) => data.id === 'tab-recap-chip'), chip.cx);
+    return [lastSpec()['width'], lastSpec()['height']];
+};
+
 test('a corrupt stored size falls back to 780 by 620, a small one is raised to the minimum and a share is kept', async () => {
-    const widthOf = async (value: unknown): Promise<unknown[]> => {
-        reset();
-        fleet();
-        world.shared.set(SIZE_KEY, value);
-        const chip = await mount({ role: 'chip' });
-        click(find(chip.render(), (data) => data.id === 'tab-recap-chip'), chip.cx);
-        return [lastSpec()['width'], lastSpec()['height']];
-    };
     for (const bad of ['x', 300, null, { width: 'a', height: 5 }, { width: Number.NaN, height: 700 }, { width: 0.1, height: 0.1 }, { width: 900 }, { width: -5, height: 700 }]) {
         assert.deepEqual(await widthOf(bad), [780, 620], JSON.stringify(bad));
     }
@@ -246,8 +247,9 @@ test('the window publishes its id, and the chip closes the window that is open a
     assert.equal(world.overlays.length, 2);
 });
 
+const rm = (): number => world.execLog.filter((call) => call.command === 'rm').length;
+
 test('a window that hands over to its resized copy keeps the open marker', async () => {
-    const rm = (): number => world.execLog.filter((call) => call.command === 'rm').length;
     const plain = await mount({ role: 'brief', tab: SHOP, overlay: 'overlay-1' });
     await plain.close();
     assert.equal(rm(), 1);
