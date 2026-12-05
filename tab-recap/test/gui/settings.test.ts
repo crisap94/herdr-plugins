@@ -10,7 +10,7 @@ import { dataOf } from './support/kit.ts';
 import { FakeApi, until } from './support/fake-api.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { loadGui, settle } from './support/register.ts';
-import { all, byId, callsOf, click, hasId, iconsOf, idsOf, inputState, press, text } from './support/tree.ts';
+import { all, byId, callsOf, click, hasId, iconsOf, idsOf, inputState, press, pressTrigger, text } from './support/tree.ts';
 
 const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), custom: textOf('') };
 let draft: Draft = draftFrom({ backend: 'codex', models }, rawSettingsFrom(() => undefined));
@@ -474,9 +474,8 @@ test('a read that answers after a save does not put the old value back', async (
 
 const openPick = (view: Mounted, id: string): void => {
     const node = byId(view.render(), `pick-${id}`);
-    const handler = dataOf(node).handlers.get('on_open_change');
-    assert.ok(handler, `the ${id} picker opens`);
-    handler(true, view.cx);
+    pressTrigger(node, byId(node, `set-${id}`), view.cx);
+    assert.ok(hasId(view.render(), `pick-${id}-list`), `a press on the ${id} field opens its list`);
 };
 
 test('a model is a dropdown of the models its agent offers, the empty value named, and a pick saves it', async () => {
