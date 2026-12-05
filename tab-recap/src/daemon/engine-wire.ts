@@ -1,4 +1,4 @@
-import { parseRestoreText, type Engine, type LedgerEvent, type RestoreText } from '@stateforge-labs/session-ledger';
+import { parseRestoreText, type Count, type Engine, type LedgerEvent, type RestoreText } from '@stateforge-labs/session-ledger';
 import { pluginEngine } from '#src/engine/engine-adapter.ts';
 import { tabRecaps, type TabRecaps } from '#src/engine/tab-recaps.ts';
 import type { LegacyRecapWritten as RecapWritten } from '@stateforge-labs/session-ledger';
@@ -23,7 +23,7 @@ import { brand, type Brand } from '@stateforge-labs/session-ledger';
 import { checkedLedger, checkedRecords } from '#src/ports/guarded-reads.ts';
 import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import { byteBudgetOf, countOf, restoreTextOf } from '@stateforge-labs/session-ledger';
-import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
+import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { FlooredRegistry } from '#src/adapters/transcripts/floored.ts';
@@ -99,8 +99,8 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
             visible: scopedVisible(visibleOf(board, viewers), store.scopes),
         },
         restore: {
-            bytes: (): undefined => undefined,
-            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(HANDOFF_BUDGET_BYTES)), FORBIDDEN_PATTERNS))),
+            bytes: (): Count => countOf(HOOK_LIMITS.contextBytes),
+            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(HOOK_LIMITS.contextBytes)), FORBIDDEN_PATTERNS))),
         },
         curate: curation.request,
         afterRun: curation.afterRun,

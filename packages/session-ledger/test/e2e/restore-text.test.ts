@@ -119,6 +119,28 @@ test('a tight budget drops the oldest now and next entries first, then done, lin
     assert.deepEqual(gone, { kind: 'too-large' });
 });
 
+test('a restore whose needs alone overflow the budget keeps the goal and the newest needs, and counts the rest as left out', () => {
+    const needs = Array.from({ length: 60 }, (_, index) => fact(`n${index}`, 'needs', `Confirm the totals schema for the shop variant number ${index} with the owner`, AT - index * MINUTE));
+    const content = restoreContentOf(factsOf([fact('g', 'goal', 'Add a cart to the shop', AT - 90 * MINUTE), ...needs]), FORBIDDEN);
+    assert.equal(content.kind, 'content');
+    const budget = 1_500;
+    const fitted = fitRestore(content, byteBudgetOf(countOf(budget)));
+    assert.equal(fitted.kind, 'text');
+    assert.ok(new TextEncoder().encode(fitted.text).byteLength <= budget);
+    assert.ok(fitted.text.includes('Add a cart to the shop'), 'the goal stays');
+    assert.ok(fitted.text.includes('variant number 0 '), 'the newest need stays');
+    assert.ok(!fitted.text.includes('variant number 59 '), 'the oldest need goes');
+    assert.match(fitted.text, /\d+ older notes left out$/u);
+});
+
+test('a handoff never drops a need to fit: it is too large instead', () => {
+    const needs = Array.from({ length: 60 }, (_, index) => fact(`n${index}`, 'needs', `Confirm the totals schema for the shop variant number ${index} with the owner`, AT - index * MINUTE));
+    const grouped = groupedFactsOf({ at: instant(AT), open: needs, closed: [] }, FORBIDDEN);
+    assert.equal(grouped.kind, 'groups');
+    const fitted = fitGroups(grouped, byteBudgetOf(countOf(1_500)), (shown) => ({ kind: 'text', text: textOf(shown.groups.flatMap((group) => group.entries.map((entry) => entry.text)).join('\n')), omitted: shown.omitted }));
+    assert.deepEqual(fitted, { kind: 'too-large' });
+});
+
 test('fitGroups asks for the text again after each drop and stops when nothing is left to drop', () => {
     const grouped = groupedFactsOf({ at: instant(AT), open: [fact('a', 'now', 'one', AT), fact('b', 'next', 'two', AT)], closed: [] }, FORBIDDEN);
     assert.equal(grouped.kind, 'groups');
