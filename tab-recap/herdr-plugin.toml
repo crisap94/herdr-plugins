@@ -9,7 +9,6 @@ platforms = ["linux", "macos"]
 [[build]]
 command = ["bun", "install", "--frozen-lockfile", "--production"]
 
-# The commands, events and panes run a Bun binary compiled here and fall back to the source when it is absent or stale (bin/run). A failed compile exits 0: the plugin then runs from source.
 [[build]]
 command = ["bun", "bin/build.ts", "--soft"]
 

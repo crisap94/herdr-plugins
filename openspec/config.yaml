@@ -8,10 +8,8 @@ context: |
   tab-recap and packages/*. Add or change a dependency only in its own merge request.
   Write every artifact in English. This repository is public: never mention private hosts, personal
   infrastructure or internal tooling.
-  tab-recap is compiled at install into one Bun binary (dist/tab-recap), run through bin/run, which falls back to
-  running the source on Bun >= 1.4.4 when the binary is absent or stale; the source is also the development path.
-  Compiling adds no runtime package: prefer built-ins (node:*, Intl, util) over hand-written code, and never
-  add a runtime package.
+  tab-recap runs straight from source on Bun >= 1.4.4 with zero runtime dependencies: prefer built-ins
+  (node:*, Intl, util) over hand-written code, and never add a runtime package.
   Every change lands on main through a merge request carrying exactly one changelog:: label
   (added, changed, fixed, internal; breaking in addition); the release job writes CHANGELOG.md and the
   version. Never edit CHANGELOG.md or version fields in a change.

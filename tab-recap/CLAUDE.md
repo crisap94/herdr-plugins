@@ -4,6 +4,14 @@
 rejects its banned synonyms in any identifier. The layering is deliberate: a pure fold,
 sum-typed ports, one adapter per port.
 
+## How the plugin runs
+
+herdr compiles the plugin at install into one Bun binary, `dist/tab-recap`, and every command, event, action and pane starts
+`bin/run`, which runs the binary when it is fresh and runs the source on Bun >= 1.4.4 when it is absent or stale. The source is also the
+development path, and `TAB_RECAP_FROM_SOURCE=1` forces it. Compiling adds no runtime package: prefer built-ins (`node:*`, `Intl`,
+`util`) over hand-written code, and never add a runtime package. Which of the two runs, the stamp and the fallbacks are in
+[`docs/REFERENCE.md`](docs/REFERENCE.md), under "Compiled binary and source".
+
 ## Where things are, and where new work goes
 
 ```text
