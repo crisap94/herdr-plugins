@@ -122,16 +122,17 @@ test('a daemon that never answers ends in a tool error when the relay timeout ru
     }
 });
 
-test('an unknown method goes to the daemon and its -32601 comes back; a line that is not JSON answers -32700; a call without a tool name answers -32602', async () => {
+test('an unknown method goes to the daemon and its -32601 comes back; a line that is not JSON answers -32700; a call without a tool name or without params answers -32602', async () => {
     const world = await relayWorld(scripted);
     try {
         const replies = await world.talk([
             { jsonrpc: '2.0', id: 12, method: 'completion/complete' },
             'this is not json',
             { jsonrpc: '2.0', id: 13, method: 'tools/call', params: {} },
+            { jsonrpc: '2.0', id: 14, method: 'tools/call' },
         ]);
         const codes = new Map(replies.map((reply) => [reply['id'], (reply['error'] as { code: number }).code]));
-        assert.deepEqual(codes, new Map([[12, -32601], [null, -32700], [13, -32602]]));
+        assert.deepEqual(codes, new Map([[12, -32601], [null, -32700], [13, -32602], [14, -32602]]));
         assert.deepEqual(world.posted.map((entry) => (entry.body as AgentRequest).kind), ['rpc']);
     } finally {
         await world.close();

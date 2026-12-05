@@ -18,6 +18,12 @@ SHALL accept `params._meta` on every request and SHALL ignore it.
 - **THEN** the relay SHALL answer the versions, the capabilities and the server info, and the daemon SHALL get no request.
   Test: `test/agent/relay.test.ts`, "server/discover answers locally".
 
+#### Scenario: A client of the new revision sends no initialize
+
+- **WHEN** a client sends `server/discover`, then `skills/list` with id 0, `resources/list` and `tools/list`, all with `params._meta`
+- **THEN** the relay SHALL answer each one, and a request with id 0 SHALL NOT be taken for a notification.
+  Test: `test/agent/relay.test.ts`, "a request with id 0 is answered".
+
 #### Scenario: A client of an earlier revision connects
 
 - **WHEN** a client sends `initialize` with an earlier protocol version
