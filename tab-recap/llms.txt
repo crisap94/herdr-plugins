@@ -56,7 +56,7 @@ The daemon reads `TAB_RECAP_AGENT_TOOLS` once, when it starts.
 3. Run `herdr plugin action invoke tab-recap.start`.
 4. If you use herdr-app, run `tab-recap-desktop start`.
 
-Check: run `herdr plugin action invoke tab-recap.status`. Expect a `daemon` line with a new pid and `terminal    connected`.
+Check: run `herdr plugin action invoke tab-recap.status`. Expect a `daemon` line with a new pid and `terminal    connected`. With herdr-app only, run `tab-recap-desktop status` and expect `desktop  connected`: the first command needs a running herdr server.
 
 ### Step 7. Install the hooks
 

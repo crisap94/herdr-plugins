@@ -241,7 +241,8 @@ the [configuration reference](docs/REFERENCE.md#configuration-reference).
 
 ## Troubleshooting
 
-Start with `herdr plugin action invoke tab-recap.status`. The [troubleshooting section of the guide](GUIDE.md#troubleshooting)
+Start with `herdr plugin action invoke tab-recap.status`. With herdr-app only, run `tab-recap-desktop status`, because the
+first command needs a running herdr server. The [troubleshooting section of the guide](GUIDE.md#troubleshooting)
 has more.
 
 - **"No recap writer found"**: no agent is on your `PATH`. Install `claude`, `codex` or `opencode`, or set `TAB_RECAP_BACKEND`
