@@ -32,7 +32,7 @@ names, the env names and the limits. The daemon owns the tool definitions, so a 
 `tab-recap mcp install` writes `agent-mcp.mjs` into the state folder (as `hooks install` writes the curl shim) and registers
 it with `claude mcp add -s user tab-recap -- bun <state>/agent-mcp.mjs`; `uninstall` removes both. It speaks newline-delimited
 JSON-RPC on stdio (`initialize` with the client's protocol version, `ping`, `tools/list`, `tools/call`, notifications
-ignored) and `node:http` over the unix socket, with a 60 s timeout; the daemon down is a tool error text, never a hang.
+ignored) and Bun's `fetch` over the unix socket, with a 60 s timeout; the daemon down is a tool error text, never a hang.
 
 ### D4. Proposals, never writes
 
@@ -55,8 +55,10 @@ listed by `recap_proposals` (and by change 3's feed).
 
 ### D7. Short ids
 
-A fact's short id is `#` and the shortest hex prefix of its id, at least 6, unique among the caller's facts; a short id that is
-not the caller's answers exactly as an unknown one. The restore render gets an ids option; the handoff's bytes do not change.
+A fact's short id is `#` and the shortest prefix of a hash of its id that no other fact of the caller shares, at least 6 hex
+digits (`src/recap/domain/short-ids.ts`, the one helper). A prefix that two facts share names none of them, and a short id that
+is not the caller's answers exactly as an unknown one. A proposal's short id has the same form with `#p` in front. The restore
+render gets an ids option; the handoff's bytes do not change.
 
 ## Risks
 
