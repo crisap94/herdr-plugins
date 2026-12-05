@@ -9,7 +9,7 @@ import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 
 export type FeedMode = 'on' | 'off';
 
-type Change = 'closed' | 'added' | 'none';
+type Change = 'closed' | 'added' | 'updated' | 'none';
 
 type Ordering = -1 | 0 | 1;
 
@@ -31,7 +31,13 @@ const changeOf = (fact: Fact, since: Instant): Change => {
         const news = fact.closedAt !== null && fact.closedAt > since && fact.closedWhy !== null && NEWS_CLOSES.has(fact.closedWhy);
         return news ? 'closed' : 'none';
     }
-    return fact.lastAt > since && !QUIET_SECTIONS.has(fact.section) ? 'added' : 'none';
+    if (QUIET_SECTIONS.has(fact.section)) {
+        return 'none';
+    }
+    if (fact.firstAt > since) {
+        return 'added';
+    }
+    return fact.lastAt > since ? 'updated' : 'none';
 };
 
 const stampOf = (fact: Fact): Instant => (fact.state === 'closed' && fact.closedAt !== null ? fact.closedAt : fact.lastAt);
@@ -55,12 +61,12 @@ const verdictItem = (record: ProposalRecord, facts: readonly Fact[], names: Shor
     return { kind: 'verdict', proposal: record.shortId, asks: 'close', subject: named?.text ?? draft.fact, verdict: record.verdict, reason: record.reason };
 };
 
-const factItem = (fact: Fact, names: ShortIds): FeedItem | null => {
+const factItem = (fact: Fact, since: Instant, names: ShortIds): FeedItem | null => {
     const id = names.of(fact.id);
     if (fact.state === 'closed' && fact.closedWhy !== null) {
         return { kind: 'closed', fact: id, why: fact.closedWhy, text: fact.text };
     }
-    return { kind: 'added', fact: id, section: fact.section, text: fact.text };
+    return { kind: changeOf(fact, since) === 'updated' ? 'updated' : 'added', fact: id, section: fact.section, text: fact.text };
 };
 
 export class ChangeFeed {
@@ -108,7 +114,7 @@ export class ChangeFeed {
         const applied = new Set(decided.flatMap((record) => (record.appliedFact === null ? [] : [record.appliedFact])));
         const changed = facts.filter((fact) => !applied.has(fact.id) && changeOf(fact, since) !== 'none').toSorted(byStamp);
         const verdicts = decided.map((record) => verdictItem(record, facts, names));
-        const changes = changed.map((fact) => factItem(fact, names));
+        const changes = changed.map((fact) => factItem(fact, since, names));
         return [...verdicts, ...changes].filter((item): item is FeedItem => item !== null);
     }
 }
