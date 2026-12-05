@@ -1,5 +1,3 @@
-// The agent-tools screenshots: invented notes, answered by the plugin's own pure formatters (`openAnswer`, `decidedText`,
-// `proposalsText`, `feedTextOf`), drawn as a transcript. Nothing here reads a real session or calls a model.
 import { countOf, instant, textOf, type Fact, type FactId } from '@stateforge-labs/session-ledger';
 import type { ProposalRecord } from '#src/ports/agent-tools.ts';
 import { openAnswer } from '#src/recap/application/agent-answers.ts';
@@ -39,7 +37,6 @@ const dim = (text: string): string => `${ESC}[90m${text}${ESC}[39m`;
 const call = (text: string): string => `${ESC}[36m${ESC}[1m${text}${ESC}[22m${ESC}[39m`;
 const WRAP = 74;
 
-/** Words fill each line up to `WRAP` cells; a continuation line is indented by two. */
 function wrapped(line: string): readonly string[] {
     const out: string[] = [];
     let current = '';
@@ -70,12 +67,10 @@ const FEED: readonly FeedItem[] = [
     { kind: 'added', fact: textOf('#2b9e41'), section: 'decisions', text: textOf('Gift cards stay on v1 until the next release') },
 ];
 
-/** The open notes the agent reads with `recap_open`. */
 export function openLines(): readonly string[] {
     return [call('recap_open()'), '', ...flat(openAnswer({ open: OPEN, closed: CLOSED }, IDS))];
 }
 
-/** A proposal to close a note, its verdict and the list of proposals. */
 export function proposeLines(): readonly string[] {
     return [
         call(`recap_propose_close(fact: "${idOf('f3')}", why: "answered")`),
@@ -89,7 +84,6 @@ export function proposeLines(): readonly string[] {
     ];
 }
 
-/** What the daemon adds to the agent's next prompt. */
 export function feedLines(): readonly string[] {
     return [dim('> keep going with the canary'), '', dim('the daemon adds this to the prompt:'), ...flat(feedTextOf(FEED, countOf(FEED_BYTES)) ?? '')];
 }
