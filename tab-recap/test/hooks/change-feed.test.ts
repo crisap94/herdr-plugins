@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
+import { closeOf, said } from '#test/fakes/proposal-world.ts';
 import { adds, feedWorld, type FeedWorld } from './feed-world.ts';
 
 const OLD = 's-old';
@@ -82,6 +83,23 @@ describe('the change feed on a prompt submit', () => {
         assert.match(fed, /your proposal #p1a2b3 to close .* was accepted/u);
         assert.match(fed, /your proposal #p4c5d6 to add "Rename the totals file" was rejected: the goal already covers it/u);
         assert.ok(!fed.includes('closed (answered)'), 'the fact the proposal closed is told by its verdict only');
+        world.advance(MINUTE);
+        assert.equal((await world.prompt(OLD)).context, null, 'a verdict is told once');
+    });
+
+    test('delivers once the verdict that the real review decided, and the fact it closed only through that verdict', async () => {
+        const reviewed = world.reviewed([said('accepted', 'The operator answered it: use cents.')]);
+        const need = world.factsOf(OLD).find((fact) => fact.section === 'needs');
+        assert.ok(need);
+        world.advance(MINUTE);
+        const submitted = await reviewed.propose(OLD, closeOf(reviewed.shortOf(OLD, need), 'answered', 'The operator said to use cents.'));
+        assert.equal(submitted.kind, 'decided');
+        assert.equal(world.factsOf(OLD).find((fact) => fact.id === need.id)?.state, 'closed');
+        world.advance(MINUTE);
+        const fed = (await world.prompt(OLD)).context;
+        assert.ok(fed !== null);
+        assert.match(fed, /your proposal #p[0-9a-f]{6,} to close .* was accepted: The operator answered it: use cents\./u);
+        assert.ok(!fed.includes('closed (answered)'), 'the fact the review closed is told by its verdict only');
         world.advance(MINUTE);
         assert.equal((await world.prompt(OLD)).context, null, 'a verdict is told once');
     });

@@ -16,7 +16,7 @@ Paths are under `tab-recap/`. Built against the contracts of `agent-recap-tools`
 
 ## B. The feed
 
-- [x] B.1 `src/recap/domain/short-id.ts` and `src/recap/domain/feed.ts` (pure), `src/ports/change-feed.ts`,
+- [x] B.1 `src/recap/domain/feed.ts` (pure; short ids come from `src/recap/domain/short-ids.ts`), `src/ports/change-feed.ts`,
       `src/recap/application/change-feed.ts` (design D1–D5).
 - [x] B.2 `src/adapters/hooks/feed-facts.ts` (the session's facts and the restore, over the store), `src/adapters/hooks/prompt-feed.ts`
       (wiring and the setting's default), `HOOK_LIMITS.feedBytes`.

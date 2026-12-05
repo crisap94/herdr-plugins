@@ -17,7 +17,7 @@ test('migrating to 24 keeps every row and adds the proposal table, empty', () =>
         old.close();
         const before = dumpOf(file);
         assert.equal(before.version, 23);
-        storeAt(file).close();
+        storeAt(file, MIGRATIONS.slice(0, 24)).close();
         const after = dumpOf(file);
         assert.equal(after.version, 24);
         assert.deepEqual(sameRows(before, after, Object.keys(before.tables)), []);

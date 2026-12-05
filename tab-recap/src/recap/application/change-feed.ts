@@ -3,7 +3,7 @@ import type { AgentCaller, ProposalRecord, Proposals } from '#src/ports/agent-to
 import type { FeedCursors, FeedFacts, FeedRestore } from '#src/ports/change-feed.ts';
 import type { SessionId } from '#src/recap/domain/ids.ts';
 import { feedTextOf, type FeedItem } from '#src/recap/domain/feed.ts';
-import { SHORT_ID_MARK, shortIdsOf } from '#src/recap/domain/short-id.ts';
+import { shortIdsOf, type ShortIds } from '#src/recap/domain/short-ids.ts';
 import { AGENT_LIMITS } from '#src/wire/agent/contract.ts';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 
@@ -12,8 +12,6 @@ export type FeedMode = 'on' | 'off';
 type Change = 'closed' | 'added' | 'none';
 
 type Ordering = -1 | 0 | 1;
-
-type Names = ReadonlyMap<Fact['id'], Text>;
 
 export interface ChangeFeedDeps {
     readonly cursors: FeedCursors;
@@ -27,8 +25,6 @@ export interface ChangeFeedDeps {
 const KEEP_CURSORS_MS = 30 * 24 * 60 * 60 * 1000;
 const QUIET_SECTIONS: ReadonlySet<Section> = new Set<Section>(['goal', 'now']);
 const NEWS_CLOSES: ReadonlySet<string> = new Set<string>(WRITER_CLOSES);
-
-const bareOf = (id: Text): Text => textOf((id.startsWith(SHORT_ID_MARK) ? id.slice(SHORT_ID_MARK.length) : id).toLowerCase());
 
 const changeOf = (fact: Fact, since: Instant): Change => {
     if (fact.state === 'closed') {
@@ -47,7 +43,7 @@ const byStamp = (a: Fact, b: Fact): Ordering => {
     return stampOf(a) < stampOf(b) ? -1 : 1;
 };
 
-const verdictItem = (record: ProposalRecord, facts: readonly Fact[], names: Names): FeedItem | null => {
+const verdictItem = (record: ProposalRecord, facts: readonly Fact[], names: ShortIds): FeedItem | null => {
     if (record.verdict === 'pending') {
         return null;
     }
@@ -55,15 +51,12 @@ const verdictItem = (record: ProposalRecord, facts: readonly Fact[], names: Name
     if (draft.kind === 'add') {
         return { kind: 'verdict', proposal: record.shortId, asks: 'add', subject: draft.text, verdict: record.verdict, reason: record.reason };
     }
-    const named = facts.find((fact) => bareOf(names.get(fact.id) ?? textOf('')) === bareOf(draft.fact));
+    const named = facts.find((fact) => fact.id === names.find(draft.fact));
     return { kind: 'verdict', proposal: record.shortId, asks: 'close', subject: named?.text ?? draft.fact, verdict: record.verdict, reason: record.reason };
 };
 
-const factItem = (fact: Fact, names: Names): FeedItem | null => {
-    const id = names.get(fact.id);
-    if (id === undefined) {
-        return null;
-    }
+const factItem = (fact: Fact, names: ShortIds): FeedItem | null => {
+    const id = names.of(fact.id);
     if (fact.state === 'closed' && fact.closedWhy !== null) {
         return { kind: 'closed', fact: id, why: fact.closedWhy, text: fact.text };
     }

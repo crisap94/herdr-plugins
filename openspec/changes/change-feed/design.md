@@ -31,11 +31,11 @@ The receiver builds the `AgentCaller` from what it knows (lane, scope target, se
 are the state, not a change. Facts a delivered proposal applied are named by its verdict only. A verdict is delivered even when the
 tool already returned it within its 45 s wait: that costs one line, and a call the agent's user interrupted would otherwise lose it.
 
-### D3. Short ids from a pure helper
+### D3. Short ids from the one helper
 
-`shortIdsOf(ids, least)` returns for each fact `#` and the shortest prefix of its id body (after the type prefix) of at least
-`AGENT_LIMITS.shortIdHex` characters that no other fact of the session shares, by comparing sorted neighbours. Computed over all of
-the session's facts, open and closed.
+The feed names facts with `shortIdsOf(ids, least)` of `src/recap/domain/short-ids.ts`, the helper the agent tools use: `#` and the
+shortest prefix of a hash of the fact's id, of at least `AGENT_LIMITS.shortIdHex` hex digits, that no other fact of the session
+shares. Computed over all of the session's facts, open and closed.
 
 ### D4. Cap and shape
 
