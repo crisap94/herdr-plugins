@@ -48,9 +48,9 @@ isolated bun bin/run.ts ensure
 for _ in $(seq 1 40); do [ -s "$work/state/daemon.pid" ] && break; sleep 0.5; done
 [ -s "$work/state/daemon.pid" ] || { echo "install-smoke: 1 — the compiled daemon wrote no pidfile" >&2; exit 1; }
 daemon="$(cat "$work/state/daemon.pid")"
-command="$(ps -ww -o command= -p "$daemon")"
+if [ -r "/proc/$daemon/cmdline" ]; then command="$(tr '\0' ' ' < "/proc/$daemon/cmdline")"; else command="$(ps -ww -o command= -p "$daemon")"; fi
 case "$command" in */dist/tab-recap\ launch\ daemon\ *) ;; *) echo "install-smoke: 1 — the daemon is not the binary's launch daemon: $command" >&2; exit 1 ;; esac
-case "$command" in */daemon/launch.mjs) ;; *) echo "install-smoke: 1 — the daemon's command line would not be found by a version before the binary: $command" >&2; exit 1 ;; esac
+case "$command" in */daemon/launch.mjs*) ;; *) echo "install-smoke: 1 — the daemon's command line would not be found by a version before the binary: $command" >&2; exit 1 ;; esac
 isolated bun bin/run.ts status | grep -q "^daemon  *pid $daemon " || { echo "install-smoke: 1 — status does not find the compiled daemon $daemon" >&2; exit 1; }
 isolated bun bin/run.ts autocompact | grep -q 'autocompact decisions' || { echo "install-smoke: 1 — a command that opens the store did not answer from the compiled binary" >&2; exit 1; }
 kill "$daemon"
