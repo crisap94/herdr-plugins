@@ -127,7 +127,8 @@ index, as they do today. They get no routes of their own until a client needs on
   UUIDv7 for compactions and handoffs (as `HandoffId` already is). Free text goes in the body, never in the query string.
   (Today `reply` puts the operator's text in the URL, where logs can see it.) The old query forms keep working in `/v1`.
 - **Errors.** Always `{"error": "<code>", "detail"?: "<text>"}` with a fitting status. The codes are today's `ApiFailure` list
-  plus `unknown-compaction`, `unknown-handoff`, `unknown-host`, `setup-busy`, `not-a-lane`, `daemon-stopping`. `detail` is for
+  plus `unknown-compaction`, `unknown-handoff`, `unknown-host`, `setup-busy`, `not-a-lane`, `unsupported` (D15),
+  `daemon-stopping`. `detail` is for
   people. Clients branch on `error` only.
 - **Words for people.** A response that a CLI prints carries a `text` field, already in the operator's language. The thin
   client prints it and loads no catalog. It keeps a tiny catalog of its own only for "the daemon is not running" and usage
@@ -356,6 +357,24 @@ process.
 - **Command tests** call each daemon command directly and check that the pane intent, the API route and the timer reach the
   same function. A rule (ast-grep or dependency-cruiser) forbids `bin/` and the popups from importing `src/adapters/db/`,
   except the offline developer tools and `rollback`.
+
+### D15. The API names no harness
+
+tab-recap follows any coding agent: `claude`, `codex`, `opencode`, and any kind the operator adds with
+`TAB_RECAP_SCREEN_AGENTS`. The API keeps that promise:
+
+- **No route, field name or error code names a harness.** A lane is addressed by its tab and pane, and a session by its
+  session key. The agent's kind and the writer's harness appear only as **values** (`kind: "codex"`, the `harness` setting),
+  never as a path segment or a field name.
+- **Every route works for every kind.** When a kind cannot do something, the registry's **capability** answers, and the API
+  turns that into `409 {"error":"unsupported", "detail": <the capability's reason>}`. A client never checks the kind itself.
+  For example, compacting a lane whose kind is not compactable is refused this way.
+- **Harness differences stay in adapters.** How a compaction reaches the agent (one prompt for codex and opencode, a typed
+  line for claude) is decided behind the `compact` command, as today. `compact-message` answers the guidance for the lane's
+  kind, and says which kind in a field.
+- **Hook ingress is the one harness-shaped edge, and it stays off `/v1`.** Each harness sends its own hook payload
+  (`/pre-compact/claude` and the `harness-hooks` routes on `hooks.sock`). That endpoint is an adapter. It turns each payload
+  into a neutral event before the receiver sees it. A new harness gets a new hook adapter, never a new `/v1` route.
 
 ## Migration
 

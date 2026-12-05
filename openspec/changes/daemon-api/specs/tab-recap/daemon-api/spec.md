@@ -69,6 +69,24 @@ Every route SHALL live under `/v1`. Inside `/v1` a change SHALL only add a route
 - **WHEN** a client needs the handoff routes and `features` does not list `handoffs`
 - **THEN** the client SHALL treat the daemon as older and take its fallback
 
+### Requirement: The API names no harness
+
+No `/v1` route, field name or error code SHALL name a harness or an agent kind. Lanes SHALL be addressed by tab and pane, and
+a kind or harness SHALL appear only as a field value. When a lane's kind cannot do what a route asks, the daemon SHALL answer
+`409` with `{"error":"unsupported"}` and the registry capability's reason as `detail`. Harness-specific hook payloads SHALL be
+taken only by the hooks endpoint, never by a `/v1` route.
+
+#### Scenario: Compacting a lane whose kind is not compactable
+
+- **WHEN** a client sends `POST /v1/tabs/{tab}/compactions` for a lane whose registered kind is not compactable
+- **THEN** the daemon SHALL answer `409` with `{"error":"unsupported"}` and SHALL NOT type into the lane
+
+#### Scenario: A kind the operator added
+
+- **WHEN** a client sends `POST /v1/tabs/{tab}/refresh` for a tab whose only lane is a kind added with
+  `TAB_RECAP_SCREEN_AGENTS`
+- **THEN** the daemon SHALL accept it through the same route as for any other kind
+
 ### Requirement: Errors have one shape
 
 Every error response SHALL be a JSON object `{"error": <code>}` with an optional `detail` for people, and a status that fits the
