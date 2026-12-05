@@ -11,7 +11,7 @@ import { reviewInput, type Evidence, type ReviewChange, type ReviewMaterial, typ
 import { proposalShortOf } from './proposal-shorts.ts';
 
 export interface ReviewDeps extends ApplyDeps {
-    readonly rows: Pick<ProposalRows, 'byId' | 'ofSession' | 'decide' | 'drop'>;
+    readonly rows: Pick<ProposalRows, 'byId' | 'ofSession' | 'settle' | 'drop'>;
     readonly source: CallerSource;
     readonly reviewer: () => Reviewers | null;
     readonly recent: (pane: SessionKey, session: SessionId) => Promise<Evidence>;
@@ -33,7 +33,7 @@ interface Verdicted {
 }
 
 interface Recording {
-    readonly verdict: Verdicted;
+    readonly reading: ReadAnswer;
     readonly asked: Asked;
     readonly reviewer: Reviewers;
     readonly started: Instant;
@@ -86,7 +86,7 @@ export class ProposalReview {
                 deps.rows.drop(row.id);
                 return;
             }
-            this.record(row, { verdict: this.verdictOf(row, fresh, asked.reading), asked, reviewer, started });
+            this.record(row, fresh, { reading: asked.reading, asked, reviewer, started });
         } catch (error) {
             deps.log(must(parseText(`${LOG_WHERE} ${row.id}: ${error instanceof Error ? error.message : String(error)}`)));
             deps.rows.drop(row.id);
@@ -115,11 +115,14 @@ export class ProposalReview {
         return applying.kind === 'applied' ? { verdict: 'accepted', reason: reading.reason, applied: applying.fact } : { verdict: 'rejected', reason: applying.reason, applied: null };
     }
 
-    private record(row: ProposalRow, run: Recording): void {
+    private record(row: ProposalRow, facts: CallerFacts, run: Recording): void {
         const { deps } = this;
-        const at = deps.now();
-        deps.rows.decide(row.id, { ...run.verdict, backend: run.reviewer.backend, costUsd: run.asked.cost, took: duration(Math.max(0, at - run.started)), retried: run.asked.retried, at });
-        if (run.verdict.applied !== null) {
+        const settled = deps.rows.settle(row.id, () => {
+            const verdict = this.verdictOf(row, facts, run.reading);
+            const at = deps.now();
+            return { ...verdict, backend: run.reviewer.backend, costUsd: run.asked.cost, took: duration(Math.max(0, at - run.started)), retried: run.asked.retried, at };
+        });
+        if (settled.applied !== null) {
             new Set([row.scope, row.view]).forEach((tab) => { deps.republish(tab); });
         }
     }

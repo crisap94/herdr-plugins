@@ -51,6 +51,7 @@ export interface ProposalRows {
     ofSession(scope: ScopeId, session: SessionId): readonly ProposalRow[];
     pending(): readonly ProposalRow[];
     decide(id: Text, decision: Decision): void;
+    settle(id: Text, work: () => Decision): Decision;
     drop(id: Text): void;
 }
 

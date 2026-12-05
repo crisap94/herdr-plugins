@@ -168,7 +168,7 @@ test('a proposal of the agent\'s own note reaches the review and its verdict com
         assert.equal(added.isError, false);
         assert.deepEqual(world.submitted.map((draft) => draft.kind), ['close', 'add']);
         const listed = await answerOf(send, PANE_A, SESSION_A, 'recap_proposals');
-        assert.match(listed.text, /^Your proposals, newest first:\n#p1a2b3 round 1 close /u);
+        assert.match(listed.text, /^Your proposals, newest first:\n#p1a2b3 round 1 add to next: [^\n]*\n#p1a2b3 round 1 close /u);
     });
 });
 

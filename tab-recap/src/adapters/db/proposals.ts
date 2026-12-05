@@ -84,6 +84,14 @@ export class ProposalRowsRepository implements ProposalRows {
         });
     }
 
+    settle(id: Text, work: () => Decision): Decision {
+        return writeTransaction(this.db, () => {
+            const decision = work();
+            this.decide(id, decision);
+            return decision;
+        });
+    }
+
     drop(id: Text): void {
         const bytes = idOfHex(id);
         if (bytes === null) {
