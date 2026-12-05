@@ -263,7 +263,7 @@ async function serve(): Promise<FakeApi> {
     api.settingsReply = (method, sent): { status: number; body: unknown } => {
         if (method === 'PUT') {
             const set = (sent as { set: Record<string, string> }).set;
-            draft = apply(draft, {}, new Map(Object.entries(set))).draft;
+            draft = apply(draft, {}, new Map(Object.entries(set).map(([id, value]): [Text, Text] => [textOf(id), textOf(value)]))).draft;
             return { status: 200, body: { ...JSON.parse(body()) as object, saved: Object.keys(set), rejected: [] } };
         }
         return { status: 200, body: JSON.parse(body()) };
@@ -409,7 +409,7 @@ test('the row being saved shows Saving, then a Saved check that fades after the 
     assert.match(text(byId(view.render(), 'settings-status')), /Saving/);
     assert.ok(!hasId(view.render(), 'status-herdrEvents'));
     world.execReply = answered;
-    draft = apply(draft, {}, new Map([['gitNote', 'off']])).draft;
+    draft = apply(draft, {}, new Map<Text, Text>([[textOf('gitNote'), textOf('off')]])).draft;
     slow.box.resolve?.({ code: 0, stdout: body(), stderr: '' });
     await settle();
     assert.match(text(byId(view.render(), 'status-gitNote')), /Saved/);
