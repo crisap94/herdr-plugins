@@ -34,5 +34,7 @@ export function startModelRefresh(timers: Timers, lister: ModelLister, file: Mod
 
 export const modelListFileIn = (stateDir: FsPath): ModelListFile => new OpencodeModelFile(stateDir);
 
-export const modelListsNow = (stateDir: FsPath, env: NodeJS.ProcessEnv = process.env, home: FsPath = fsPathOf(env['HOME'] ?? homedir())): ModelLists =>
+export const homeOf = (env: NodeJS.ProcessEnv): FsPath => fsPathOf(env['HOME']?.trim() || homedir());
+
+export const modelListsNow = (stateDir: FsPath, env: NodeJS.ProcessEnv = process.env, home: FsPath = homeOf(env)): ModelLists =>
     modelListsAt(codexModelsFile(env, home), modelListFileIn(stateDir));

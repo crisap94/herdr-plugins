@@ -1,13 +1,13 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { desktopSettings, readSettings } from '#src/daemon/desktop-settings.ts';
 import { call, json, startRig, type Rig } from '#test/desktop-api-support.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { OpencodeModelLister } from '#src/adapters/capability/model-lists.ts';
-import { modelListFileIn, startModelRefresh } from '#src/daemon/model-lists.ts';
+import { homeOf, modelListFileIn, startModelRefresh } from '#src/daemon/model-lists.ts';
 import type { ProcessOptions, ProcessOutcome } from '#src/ports/process-control.ts';
 import type { Timers } from '#src/ports/timers.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
@@ -207,4 +207,10 @@ test('the labels speak the language in effect', { timeout: 30_000 }, async () =>
     assert.match(rowOf(body, 'recapLanguage').labels?.['ui'] ?? '', /igual que la interfaz/u);
     assert.equal(rowOf(body, 'model.codex').labels?.[''], 'predeterminado de codex');
     await save({ locale: 'auto' });
+});
+
+test('an empty or blank HOME falls back to the real home folder for the Codex model cache', () => {
+    assert.equal(homeOf({ HOME: '' }), fsPathOf(homedir()));
+    assert.equal(homeOf({ HOME: '   ' }), fsPathOf(homedir()));
+    assert.equal(homeOf({ HOME: '/home/someone' }), fsPathOf('/home/someone'));
 });
