@@ -5,7 +5,7 @@ import type { ProposalVerdict } from '#src/ports/agent-tools.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
 import { readAnswer, repairDocument, type Reading } from '#src/recap/application/proposal-review-answer.ts';
 import { reviewInput } from '#src/recap/application/proposal-review-input.ts';
-import { decisionRefusal } from '#src/recap/domain/proposal.ts';
+import { decisionRefusal, type Refusal } from '#src/recap/domain/proposal.ts';
 import type { ReviewCase, ReviewLabel } from './review-corpus.ts';
 
 export interface ReviewConfig {
@@ -47,7 +47,7 @@ async function asked(reviewer: Reviewers, document: Text): Promise<Asked> {
     return isUnknown(second) ? { reading: null, costUsd: first.costUsd, retried: 'yes' } : { reading: readAnswer(second.text), costUsd: usdOf(first.costUsd + second.costUsd), retried: 'yes' };
 }
 
-const refusedBeforeReview = (kase: ReviewCase): Text | null => {
+const refusedBeforeReview = (kase: ReviewCase): Refusal | null => {
     const { change } = kase.material;
     return change.kind === 'add' ? decisionRefusal(change.section, change.why) : null;
 };
