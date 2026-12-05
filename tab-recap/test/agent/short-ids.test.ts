@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { countOf, factIdOf, textOf } from '@stateforge-labs/session-ledger';
-import { shortIdsOf } from '#src/recap/domain/short-ids.ts';
+import { shortIdsOf, shortProposalsOf } from '#src/recap/domain/short-ids.ts';
 
 const MINIMUM = countOf(6);
 const ids = Array.from({ length: 400 }, (_, at) => factIdOf(`fct_01jx${String(at).padStart(4, '0')}`));
@@ -38,4 +38,17 @@ test('a prefix that two facts share finds none of them', () => {
     const shared = digits.find((digit) => ids.filter((id) => short.of(id).startsWith(`#${digit}`)).length > 1);
     assert.ok(shared !== undefined);
     assert.equal(short.find(textOf(shared)), null);
+});
+
+test('a proposal short id is # and p, then at least six hex digits, unique among the proposals and found again from its text', () => {
+    const proposals = Array.from({ length: 200 }, (_, at) => textOf(`prp_${String(at).padStart(4, '0')}`));
+    const short = shortProposalsOf(proposals, MINIMUM);
+    const named = proposals.map((id) => short.of(id));
+    assert.equal(new Set(named).size, proposals.length);
+    for (const [at, id] of proposals.entries()) {
+        assert.match(named[at] ?? '', /^#p[0-9a-f]{6,16}$/u);
+        assert.equal(short.find(named[at] ?? textOf('')), id);
+    }
+    assert.equal(short.find(textOf((named[0] ?? '').replace('#p', '#'))), null, 'a fact short id is not a proposal');
+    assert.equal(short.find(textOf('#pffffff')), null);
 });

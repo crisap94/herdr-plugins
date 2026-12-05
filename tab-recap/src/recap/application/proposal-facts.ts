@@ -1,22 +1,18 @@
 import type { Fact, Text } from '@stateforge-labs/session-ledger';
 import type { CallerFacts } from '#src/ports/agent-tools.ts';
-import { hexOf, resolveHex, shortHexes, shortIdText } from '#src/recap/domain/short-id.ts';
+import { idsOfCaller } from './agent-ids.ts';
 import type { ShownFact } from './proposal-review-input.ts';
 
 const everyFact = (facts: CallerFacts): readonly Fact[] => [...facts.open, ...facts.closed];
 
 export function shownOf(facts: CallerFacts): readonly ShownFact[] {
-    const all = everyFact(facts);
-    const shorts = shortHexes(all.map((fact) => hexOf(fact.id)));
-    return all.map((fact) => ({ fact, short: shortIdText(shorts.get(hexOf(fact.id)) ?? hexOf(fact.id)) }));
+    const ids = idsOfCaller(facts);
+    return everyFact(facts).map((fact) => ({ fact, short: ids.of(fact.id) }));
 }
 
 export function factByShort(facts: CallerFacts, typed: Text): Fact | null {
-    const all = everyFact(facts);
-    const hex = resolveHex(all.map((fact) => hexOf(fact.id)), typed);
-    return hex === null ? null : (all.find((fact) => hexOf(fact.id) === hex) ?? null);
+    const id = idsOfCaller(facts).find(typed);
+    return everyFact(facts).find((fact) => fact.id === id) ?? null;
 }
 
-export function shortOf(facts: CallerFacts, fact: Fact): Text {
-    return shownOf(facts).find((shown) => shown.fact.id === fact.id)?.short ?? shortIdText(hexOf(fact.id));
-}
+export const shortOf = (facts: CallerFacts, fact: Fact): Text => idsOfCaller(facts).of(fact.id);
