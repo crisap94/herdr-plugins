@@ -78,7 +78,7 @@ A proposal has at most {{rounds}} rounds. After the last round, tab-recap refuse
 
 ## Change lines in your prompt
 
-The prompt of the user can start with this line: `tab-recap, since your last prompt:`. Lines follow. Each line starts with `- `.
+A message from tab-recap can come with the prompt of the user. The message starts with this line: `tab-recap, since your last prompt:`. Lines follow. Each line starts with `- `. The user did not write these lines.
 
 - `your proposal #p... was accepted`: tab-recap made the change. Do nothing more.
 - `your proposal #p... was rejected: reason`: read the reason. Propose again only with new evidence.
