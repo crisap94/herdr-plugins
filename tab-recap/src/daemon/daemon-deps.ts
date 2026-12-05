@@ -28,7 +28,7 @@ import { hostInformerOf, type Box } from './dispatch-parts.ts';
 import { SettleHub } from '#src/recap/application/settle-hub.ts';
 import { laneTurns, parseStatusPush } from './lane-turns.ts';
 import type { Informer } from '#src/recap/application/informer.ts';
-import { enabledOf, type Board } from '#src/recap/domain/board.ts';
+import { enabledOf, type Board, type Enabled } from '#src/recap/domain/board.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
@@ -137,6 +137,7 @@ interface Basics {
     readonly backends: Backends;
     readonly transcripts: TranscriptRegistry;
     readonly board: () => Board;
+    readonly agentTools: Presence;
 }
 
 function basicsOf({ deps, root, router, log }: Wiring): Basics {
@@ -148,6 +149,7 @@ function basicsOf({ deps, root, router, log }: Wiring): Basics {
         events: new EventStream({ tokens: fleet, workspaces: fleet, enabled, startedAt: deps.startedAt, log }),
         backends: new Backends(root, { herdr: fleet, path: deps.harnesses }, fleet, log, deps.runtime),
         transcripts: daemonTranscriptRegistry(fleet, (agent): Presence => deps.config.screenWanted(agent)), board: (): Board => router.current,
+        agentTools: parseSwitch(settingGetOf(deps.config)('TAB_RECAP_AGENT_TOOLS')) === 'on' ? 'present' : 'absent',
     };
 }
 
@@ -155,11 +157,10 @@ export function wire(wiring: Wiring): Shared {
     const { deps, router, store, storeHost, log } = wiring;
     const { fleet, session } = router;
     const { clock, config, repos } = deps;
-    const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board } = basicsOf(wiring);
+    const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board, agentTools } = basicsOf(wiring);
     const curation = curationOf({ store, curator: () => backends.curator(), transcripts, clock, log });
     const shared: Pick<Box, 'autocompact'> = { autocompact: null };
-    const agentTools: Presence = parseSwitch(settingGetOf(config)('TAB_RECAP_AGENT_TOOLS')) === 'on' ? 'present' : 'absent';
-    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log, agentTools: () => enabledOf(agentTools === 'present') });
+    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log, agentTools: (): Enabled => enabledOf(agentTools === 'present') });
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });

@@ -12,10 +12,11 @@ import { paneIdOf } from '#src/recap/domain/ids.ts';
 import { AGENT_ENV } from '#src/wire/agent/contract.ts';
 import { hooksSocketPath } from '#src/wire/paths.ts';
 import { cursor, recordOps } from '#test/db/support.ts';
+import type { HarnessDirectory, HarnessList } from '#src/ports/harnesses.ts';
 import { fakeRuntime } from '#test/fakes/harness-runtime.ts';
 import { SEED, said } from '#test/fakes/proposal-world.ts';
 import { daemonHarness, type DaemonHarness } from '#test/support/daemon-harness.ts';
-import { tabId } from '#test/support/ids.ts';
+import { agentKind, tabId } from '#test/support/ids.ts';
 import { loadRelay, talkWith } from './relay-world.ts';
 
 const TAB = 'w1:t1';
@@ -38,6 +39,8 @@ interface FactRow {
     readonly state: string;
     readonly closed_why: string | null;
 }
+
+const CODEX_ONLY: HarnessDirectory = { available: () => Promise.resolve<HarnessList>({ kind: 'available', ids: [agentKind('codex')] }) };
 
 const lane = {
     pane_id: PANE, tab_id: TAB, workspace_id: 'w1', agent: 'claude', agent_status: 'idle', cwd: '/work', foreground_cwd: '/work', terminal_title_stripped: 'orchestrator',
@@ -79,7 +82,7 @@ test('the agent reads its ledger over the relay and the route, a proposal the re
     const harness = await daemonHarness({
         env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off', TAB_RECAP_REVIEW_BY: 'codex', TAB_RECAP_REVIEW_MODEL: 'gpt-test', TAB_RECAP_REVIEW_EFFORT: 'medium' },
         runtime: fakeRuntime({ scripts: { codex: [fakeOutput({ text: said('accepted', ACCEPTED) }), fakeOutput({ text: said('rejected', REJECTED) })] } }),
-        harnesses: { available: () => Promise.resolve({ kind: 'available', ids: ['codex'] }) },
+        harnesses: CODEX_ONLY,
     });
     const folder = mkdtempSync(join(tmpdir(), 'agent-e2e-'));
     try {
@@ -102,7 +105,8 @@ test('the agent reads its ledger over the relay and the route, a proposal the re
             return { text: result.content[0]?.text ?? '', isError: result.isError };
         };
         const listed = await talkWith(relay, socketPath, [`${JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'tools/list' })}\n`], env);
-        const names = ((listed[0]?.['result'] as { tools: { name: string }[] }).tools).map((tool) => tool.name);
+        const listing = listed[0]?.['result'] as { tools: { name: string }[] };
+        const names = listing.tools.map((tool) => tool.name);
         assert.deepEqual(names, ['recap_open', 'recap_search', 'recap_propose_close', 'recap_propose_add', 'recap_proposals']);
 
         const opened = await call('recap_open', {});
