@@ -184,8 +184,8 @@ test('proposals are refused without a checked session, reads are not', async () 
 
 test('a caller that is no followed lane, a nested session and a bad request each get a plain error', async () => {
     await overRoute(worldWith().tools, async (send) => {
-        assert.match((await answerOf(send, null, SESSION_A, 'recap_open')).text, /started inside a herdr pane/u);
-        assert.match((await answerOf(send, 'w9:p9', SESSION_A, 'recap_open')).text, /does not follow this pane/u);
+        assert.match((await answerOf(send, null, null, 'recap_open')).text, /sent no session id and no pane id/u);
+        assert.match((await answerOf(send, 'w9:p9', 'unknown-session', 'recap_open')).text, /follows no Claude Code lane that runs this conversation/u);
         assert.match((await answerOf(send, PANE_A, 'nested-session', 'recap_open')).text, /not the conversation that runs in its pane/u);
         assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_delete')).text, /no tool called recap_delete/u);
         assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_propose_add', { section: 'goal', text: 'x', argument: 'y' })).text, /needs section/u);

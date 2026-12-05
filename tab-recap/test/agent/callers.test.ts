@@ -32,9 +32,14 @@ test('two lanes in two panes each resolve to their own session and scope', () =>
     assert.notEqual(a.scope, b.scope);
 });
 
-test('a session id of another pane, as a nested Claude Code sends it, is a session mismatch', () => {
+test('the session id wins over the pane: the session of another lane resolves to that lane, a session no lane holds is a mismatch', () => {
     const callers = callersOver(TWO_LANES);
-    assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_B))), 'refused session-mismatch');
+    const resolved = callers.resolve(claim(PANE_A, SESSION_B));
+    assert.ok(resolved.kind === 'caller', shown(resolved));
+    assert.equal(resolved.pane, PANE_B);
+    assert.equal(resolved.session, sessionId(SESSION_B));
+    assert.equal(resolved.scope, scopeOfSession(SESSION_B));
+    assert.equal(resolved.sessionCheck, 'matched');
     assert.equal(shown(callers.resolve(claim(PANE_A, 'a-nested-session'))), 'refused session-mismatch');
 });
 
@@ -78,11 +83,55 @@ test('with no session id the caller is resolved unchecked', () => {
     assert.equal(resolved.scope, scopeOfSession(SESSION_A));
 });
 
+const DESKTOP_LANES = [laneOf('t3p', 'w1:t1', SESSION_A), laneOf('t3q', 'w2:t2', SESSION_B)];
+
+test('under herdr-app the board knows the pane by its herdr-core terminal id: the session id finds the lane, with the app pane id or with none', () => {
+    const callers = callersOver(DESKTOP_LANES);
+    for (const pane of ['w2F:p1', null]) {
+        const resolved = callers.resolve(claim(pane, SESSION_A));
+        assert.ok(resolved.kind === 'caller', shown(resolved));
+        assert.equal(resolved.pane, 't3p');
+        assert.equal(resolved.scope, scopeOfSession(SESSION_A));
+        assert.equal(resolved.sessionCheck, 'matched');
+    }
+});
+
+test('after a /clear the previous session resolves to the pane\'s current session with no pane sent', () => {
+    const callers = onPaneA('a-session-0003', [seen(SESSION_A, 1_000, 2_000), seen('a-session-0003', 3_000, 3_000)]);
+    const resolved = callers.resolve(claim(null, SESSION_A));
+    assert.ok(resolved.kind === 'caller', shown(resolved));
+    assert.equal(resolved.pane, PANE_A);
+    assert.equal(resolved.session, sessionId('a-session-0003'));
+    assert.equal(resolved.sessionCheck, 'matched');
+});
+
+test('a previous session that two lanes could claim resolves to neither', () => {
+    const history = [seen('x-session-0009', 1_000, 2_000), seen(SESSION_A, 3_000, 3_000)];
+    const both: PaneSessions = { heldBy: (_view, pane) => (pane === PANE_A ? history : [seen('x-session-0009', 1_000, 2_000), seen(SESSION_B, 3_000, 3_000)]) };
+    const callers = callersOver(TWO_LANES, both);
+    assert.equal(shown(callers.resolve(claim(null, 'x-session-0009'))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'x-session-0009'))), 'refused session-mismatch');
+});
+
+test('an unknown session is a mismatch when the pane is a Claude Code lane and not a lane when it is not', () => {
+    const callers = callersOver([...TWO_LANES, laneOf('w3:p3', 'w3:t3', 'c-session-0004', 'codex')]);
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'unknown-session'))), 'refused session-mismatch');
+    assert.equal(shown(callers.resolve(claim(null, 'unknown-session'))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim('w9:p9', 'unknown-session'))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim('w3:p3', 'unknown-session'))), 'refused not-a-lane');
+});
+
+test('a session that only a codex lane holds is not a lane for the tools', () => {
+    const callers = callersOver([...TWO_LANES, laneOf('w3:p3', 'w3:t3', 'c-session-0004', 'codex')]);
+    assert.equal(shown(callers.resolve(claim(null, 'c-session-0004'))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'c-session-0004'))), 'refused session-mismatch');
+});
+
 test('a claim that names no lane is refused', () => {
     const callers = callersOver([...TWO_LANES, laneOf('w3:p3', 'w3:t3', 'c-session-0004', 'codex'), laneOf('w4:p4', 'w4:t4', null)]);
-    assert.equal(shown(callers.resolve(claim(null, SESSION_A))), 'refused no-pane');
-    assert.equal(shown(callers.resolve(claim('  ', SESSION_A))), 'refused no-pane');
-    assert.equal(shown(callers.resolve(claim('w9:p9', SESSION_A))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim(null, null))), 'refused no-pane');
+    assert.equal(shown(callers.resolve(claim('  ', '  '))), 'refused no-pane');
+    assert.equal(shown(callers.resolve(claim('w9:p9', null))), 'refused not-a-lane');
     assert.equal(shown(callers.resolve(claim('w3:p3', 'c-session-0004'))), 'refused not-a-lane');
     assert.equal(shown(callers.resolve(claim('w3:p3', 'c-session-0004', 'codex'))), 'refused not-a-lane', 'the tools are for Claude Code only');
     assert.equal(shown(callers.resolve(claim('w4:p4', null))), 'refused not-followed');

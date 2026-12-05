@@ -15,8 +15,8 @@ export interface AgentToolDeps {
 }
 
 const CALLER_REFUSALS: Readonly<Record<CallerRefusal, string>> = {
-    'no-pane': 'These tools work only for an agent started inside a herdr pane, and tab-recap cannot tell which pane this one runs in.',
-    'not-a-lane': 'tab-recap does not follow this pane as a Claude Code agent, so it has no notes for it.',
+    'no-pane': 'tab-recap cannot tell which conversation this is: Claude Code sent no session id and no pane id.',
+    'not-a-lane': 'tab-recap follows no Claude Code lane that runs this conversation, so it has no notes for it.',
     'not-followed': 'tab-recap does not follow a conversation in this pane yet. Try again after the next turn.',
     'session-mismatch': 'This is not the conversation that runs in its pane (for example a Claude Code started inside another one), so tab-recap does not answer.',
     'no-session': 'tab-recap cannot check which conversation you are in, so it answers reads only and takes no proposal.',

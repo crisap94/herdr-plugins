@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { duration } from '@stateforge-labs/session-ledger';
-import { proposalsText, refusalText } from '#src/recap/application/agent-proposal-tools.ts';
-import { addOf, proposalWorld, recordOf, said } from '#test/fakes/proposal-world.ts';
+import { countOf, duration, instant, textOf } from '@stateforge-labs/session-ledger';
+import { decidedText, proposalsText, refusalText } from '#src/recap/application/agent-proposal-tools.ts';
+import type { ProposalRecord } from '#src/ports/agent-tools.ts';
+import { addOf, closeOf, proposalWorld, recordOf, said } from '#test/fakes/proposal-world.ts';
 
 const MINUTE = 60_000;
 
@@ -28,4 +29,24 @@ test('recap_proposals lists the newest proposal first', async () => {
     const lines = proposalsText(world.proposals.of(world.caller)).split('\n');
     assert.equal(lines[0], 'Your proposals, newest first:');
     assert.deepEqual(lines.slice(1).map((line) => /(first|second|third)/u.exec(line)?.[1]), ['third', 'second', 'first']);
+});
+
+const decided = (verdict: 'accepted' | 'rejected' | 'asked', reason: string): ProposalRecord => ({
+    id: textOf('pb40678a'),
+    shortId: textOf('#pb40678'),
+    draft: closeOf(textOf('#295d3d'), 'done'),
+    verdict,
+    reason: textOf(reason),
+    round: countOf(1),
+    appliedFact: null,
+    createdAt: instant(0),
+    decidedAt: instant(1),
+});
+
+test('a decided answer ends each sentence with one mark, whether the reviewer\'s reason ends with a period, a question mark or none', () => {
+    assert.equal(decidedText(decided('accepted', 'The pipeline passed.')), 'Proposal #pb40678 accepted: The pipeline passed. tab-recap applied it.');
+    assert.equal(decidedText(decided('accepted', 'The pipeline passed')), 'Proposal #pb40678 accepted: The pipeline passed. tab-recap applied it.');
+    const asked = decidedText(decided('asked', 'Which pipeline passed?'));
+    assert.ok(asked.startsWith('Proposal #pb40678 asked: Which pipeline passed? Answer'), asked);
+    assert.ok(!/\.\.|\?\./u.test(asked), asked);
 });
