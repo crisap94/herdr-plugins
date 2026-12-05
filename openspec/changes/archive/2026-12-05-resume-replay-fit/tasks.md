@@ -1,8 +1,8 @@
 ## 1. Moved transcript
 
-- [ ] 1.1 `CursorCarry.cursorFor` carries the furthest cursor of another path of the same agent. It does not use the in-memory map.
-- [ ] 1.2 The Claude reader's `carry` accepts a gone old file with the same base name. The new file is long enough and a line ends at the cursor.
-- [ ] 1.3 Tests in the `session-ledger` package and in `tab-recap` hold the scenarios.
+- [x] 1.1 `CursorCarry.cursorFor` carries the furthest cursor of another path of the same agent. It does not use the in-memory map.
+- [x] 1.2 The Claude reader's `carry` accepts a gone old file with the same base name. The new file is long enough and a line ends at the cursor.
+- [x] 1.3 Tests in the `session-ledger` package and in `tab-recap` hold the scenarios.
 
 ## 2. Restore and skills
 
@@ -13,5 +13,5 @@
 
 ## 3. Gates and archive
 
-- [ ] 3.1 `bash gates/run.sh lint` and `bash gates/run.sh test` pass in `packages/session-ledger/` and `tab-recap/`.
-- [ ] 3.2 Run `openspec archive resume-replay-fit` in the same merge request.
+- [x] 3.1 `bash gates/run.sh lint` and `bash gates/run.sh test` pass in `packages/session-ledger/` and `tab-recap/`.
+- [x] 3.2 Run `openspec archive resume-replay-fit` in the same merge request.
