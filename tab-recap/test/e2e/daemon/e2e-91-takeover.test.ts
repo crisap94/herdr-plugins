@@ -69,7 +69,7 @@ function world(name: string, command: string | null, onKill: OnKill): World {
         kill: (pid, signal) => { kills.push(`${pid} ${signal}`); onKill(pid, signal, table); },
         spawn: (_command, args) => { spawns.push(args.join(' ')); return { pid: NEW, unref: (): void => undefined }; },
         log: (line, to) => { (to === 'stdout' ? out : err).push(line); },
-        scope: (line) => ({ line, scoping: 'off' }),
+        scope: ({ line }) => ({ line, scoping: 'off' }),
     };
     return { root, table, clock, kills, spawns, out, err, deps };
 }

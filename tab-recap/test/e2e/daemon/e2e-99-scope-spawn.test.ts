@@ -1,11 +1,16 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
-import { NOT_SCOPED } from '#src/adapters/os/scope-spawn.ts';
+import { must } from '@stateforge-labs/session-ledger';
+import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
+import { NOT_A_SERVICE, scopedLine, type ScopeProbe } from '#src/adapters/os/scope-spawn.ts';
 import { en } from '#src/i18n/en.ts';
-import { ensureDaemon } from '../../../bin/ensure-daemon.ts';
+import { installOf } from '#src/host/install.mjs';
+import { parsePid } from '#src/recap/domain/pid.ts';
+import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import { ensureDaemon, type EnsureDeps } from '../../../bin/ensure-daemon.ts';
 import { lineOf } from '#test/support/launch-line.ts';
 
 const fixture = scratch('e2e-99-');
@@ -14,64 +19,116 @@ after(() => {
     fixture.clean();
 });
 
+const SYSTEMD_RUN_PID = 4242;
+const DAEMON_PID = 7777;
+const DAEMON_COMMAND = 'bun /plugin/src/daemon/launch.mjs';
+
+type SpawnOptions = Parameters<EnsureDeps['spawn']>[2];
+
 interface Started {
     readonly command: string;
     readonly args: readonly string[];
+    readonly options: SpawnOptions;
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly said: readonly string[];
     readonly log: string;
+    readonly root: string;
+}
+
+type Daemon = 'takes-the-lock' | 'never-starts';
+
+interface World {
+    readonly probe: ScopeProbe;
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly daemon: Daemon;
 }
 
 const readText = (path: string): string => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
 
-function toolsIn(name: string, scope: 'fake' | 'none'): { readonly bin: string; readonly argv: string } {
-    const bin = join(fixture.root, name, 'bin');
-    const argv = join(fixture.root, name, 'argv.log');
-    mkdirSync(bin, { recursive: true });
-    if (scope === 'fake') {
-        writeFileSync(join(bin, 'systemd-run'), `#!/bin/sh\necho "$*" >> '${argv}'\nexit 0\n`);
-        chmodSync(join(bin, 'systemd-run'), 0o755);
-    }
-    return { bin, argv };
-}
-
-async function started(name: string, env: Readonly<Record<string, string>>): Promise<Started> {
+async function started(name: string, world: World): Promise<Started> {
     const root = join(fixture.root, name, 'state');
     const launcher = join(fixture.root, name, 'never-spawned');
-    const spawned: { command: string; args: readonly string[] }[] = [];
+    const spawned: { command: string; args: readonly string[]; options: SpawnOptions }[] = [];
+    const said: string[] = [];
+    let clock = 1_000_000;
     const ensured = await ensureDaemon({
-        root, line: lineOf(process.execPath, [launcher]), mode: 'replace', host: 'terminal', env: { HOME: join(fixture.root, name, 'home'), ...env }, markerRoots: [], wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
-        deps: { spawn: (command, args) => { spawned.push({ command, args }); return { pid: undefined, unref: (): void => undefined }; }, log: () => undefined },
+        root, line: lineOf(process.execPath, [launcher]), mode: 'replace', host: 'terminal', env: { HOME: join(fixture.root, name, 'home'), ...world.env }, markerRoots: [], wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
+        deps: {
+            scope: (request) => scopedLine(request, world.probe),
+            alive: (pid) => pid === DAEMON_PID,
+            cmdline: () => DAEMON_COMMAND,
+            now: () => clock,
+            sleep: (ms) => { clock += ms; return Promise.resolve(); },
+            spawn: (command, args, options) => {
+                spawned.push({ command, args, options });
+                const service = command === 'systemd-run';
+                if (service && world.daemon === 'takes-the-lock') {
+                    new DaemonLock(fsPathOf(root), { alive: (): 'live' => 'live' }).acquire(must(parsePid(DAEMON_PID)), null);
+                }
+                return { pid: service ? SYSTEMD_RUN_PID : DAEMON_PID, unref: (): void => undefined };
+            },
+            log: (line) => { said.push(line); },
+        },
     });
     assert.equal(ensured, 'started');
     assert.equal(spawned.length, 1);
     const [only] = spawned;
     assert.ok(only !== undefined);
-    return { command: only.command, args: [...only.args], log: readText(join(root, 'daemon.log')) };
+    return { command: only.command, args: [...only.args], options: only.options, env: only.options.env ?? {}, said, log: readText(join(root, 'daemon.log')), root };
 }
 
-test('with systemd-run available, the starter wraps the daemon in a user scope', { timeout: 30_000 }, async () => {
-    const tools = toolsIn('scoped', 'fake');
-    const run = await started('scoped', { PATH: tools.bin, TAB_RECAP_SCOPE: '' });
-    assert.deepEqual(readFileSync(tools.argv, 'utf8').split('\n').filter((line) => line !== ''), ['--user --scope --quiet --collect true']);
+const present: ScopeProbe = () => 'present';
+const failing: ScopeProbe = () => 'absent';
+const never: ScopeProbe = () => { throw new Error('systemd-run must not be probed'); };
+
+const startedLine = (run: Started): string => run.said.find((line) => line.includes('daemon started')) ?? '';
+
+test('with systemd-run available, the starter runs the daemon as a transient user service that carries the environment', { timeout: 30_000 }, async () => {
+    const run = await started('service', { probe: present, daemon: 'takes-the-lock', env: { PATH: '/fake/bin', HC_SOCKET: '/run/hc.sock', TAB_RECAP_SCOPE: '', 'BAD-NAME': 'x', UNSET: undefined, MULTILINE: 'a\nb' } });
     assert.equal(run.command, 'systemd-run');
-    const scoped = /^--user --scope --quiet --collect --unit=tab-recap-[0-9a-f]{8}-\d+ -- (\S+) (\S+)$/.exec(run.args.join(' '));
-    assert.ok(scoped !== null, run.args.join(' '));
-    assert.equal(scoped[1], process.execPath);
-    assert.match(scoped[2] ?? '', /[\\/]never-spawned$/);
-    assert.doesNotMatch(run.log, new RegExp(NOT_SCOPED));
+    assert.ok(!run.args.includes('--scope'), run.args.join(' '));
+    const separator = run.args.indexOf('--');
+    const flags = run.args.slice(0, separator);
+    assert.deepEqual(flags.slice(0, 3), ['--user', '--quiet', '--collect']);
+    assert.match(flags[3] ?? '', /^--unit=tab-recap-[0-9a-f]{8}-\d+$/);
+    assert.ok(flags.includes(`--working-directory=${installOf().root}`), flags.join(' '));
+    assert.ok(flags.includes(`--property=StandardOutput=append:${join(run.root, 'daemon.log')}`));
+    assert.ok(flags.includes(`--property=StandardError=append:${join(run.root, 'daemon.log')}`));
+    assert.ok(flags.includes('--property=KillMode=process'));
+    const names = flags.filter((flag) => flag.startsWith('--setenv=')).map((flag) => flag.slice('--setenv='.length)).toSorted();
+    assert.deepEqual(names, ['HC_SOCKET', 'HOME', 'PATH', 'TAB_RECAP_SCOPE', 'TAB_RECAP_STATE']);
+    assert.equal(run.args[separator + 1], process.execPath);
+    assert.match(run.args[separator + 2] ?? '', /[\\/]never-spawned$/);
+    assert.equal(run.env['TAB_RECAP_STATE'], run.root);
+    assert.equal(run.env['HC_SOCKET'], '/run/hc.sock');
+    assert.equal(run.options.detached, true);
+    assert.deepEqual(run.options.stdio?.slice(0, 1), ['ignore']);
+    assert.doesNotMatch(run.log, new RegExp(NOT_A_SERVICE));
 });
 
-test('without systemd-run the starter still starts the daemon, unscoped, and says so once', { timeout: 30_000 }, async () => {
-    const tools = toolsIn('plain', 'none');
-    const run = await started('plain', { PATH: tools.bin, TAB_RECAP_SCOPE: '' });
+test("with a transient service, the pid the starter records is the daemon's, not systemd-run's", { timeout: 30_000 }, async () => {
+    const run = await started('pid', { probe: present, daemon: 'takes-the-lock', env: { TAB_RECAP_SCOPE: '' } });
+    assert.match(startedLine(run), new RegExp(`\\(pid ${DAEMON_PID}\\)`));
+    assert.doesNotMatch(startedLine(run), new RegExp(String(SYSTEMD_RUN_PID)));
+});
+
+test('with a transient service whose daemon never takes the lock, the starter ends and records no pid', { timeout: 30_000 }, async () => {
+    const run = await started('silent', { probe: present, daemon: 'never-starts', env: { TAB_RECAP_SCOPE: '' } });
+    assert.match(startedLine(run), /\(pid \?\)/);
+});
+
+test('when systemd-run fails, the starter starts the daemon directly, says so once, and records its pid', { timeout: 30_000 }, async () => {
+    const run = await started('plain', { probe: failing, daemon: 'never-starts', env: { PATH: '/fake/bin', TAB_RECAP_SCOPE: '' } });
     assert.equal(run.command, process.execPath);
     assert.deepEqual(run.args.map((arg) => arg.endsWith('never-spawned')), [true]);
-    assert.equal(run.log.split(NOT_SCOPED).length - 1, 1, run.log);
+    assert.equal(run.log.split(NOT_A_SERVICE).length - 1, 1, run.log);
+    assert.equal(run.env['TAB_RECAP_STATE'], run.root);
+    assert.match(startedLine(run), new RegExp(`\\(pid ${DAEMON_PID}\\)`));
 });
 
 test('TAB_RECAP_SCOPE=off never runs systemd-run', { timeout: 30_000 }, async () => {
-    const tools = toolsIn('off', 'fake');
-    const run = await started('off', { PATH: tools.bin, TAB_RECAP_SCOPE: 'off' });
-    assert.equal(existsSync(tools.argv), false);
+    const run = await started('off', { probe: never, daemon: 'never-starts', env: { PATH: '/fake/bin', TAB_RECAP_SCOPE: 'off' } });
     assert.equal(run.command, process.execPath);
-    assert.doesNotMatch(run.log, new RegExp(NOT_SCOPED));
+    assert.ok(!run.args.some((arg) => arg.startsWith('--user')), run.args.join(' '));
+    assert.equal(existsSync(join(run.root, 'daemon.log')) && run.log.includes(NOT_A_SERVICE), false);
 });

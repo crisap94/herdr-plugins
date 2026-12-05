@@ -225,7 +225,7 @@ export async function daemonHarness(options: HarnessOptions = {}): Promise<Daemo
     };
 
     const ensureDeps = (io: CliIo): EnsureDeps => ({
-        self: must(parsePid(FIRST_FAKE_PID)), scope: (line) => ({ line, scoping: 'off' }),
+        self: must(parsePid(FIRST_FAKE_PID)), scope: ({ line }) => ({ line, scoping: 'off' }),
         alive: (pid) => processes.alive(must(parsePid(pid))) === 'live', cmdline: (pid) => processes.command(must(parsePid(pid))) ?? '',
         sleep: (ms) => advance(ms), now: () => time.clock.now(), log: (line, to): void => { (to === 'stdout' ? io.out : io.err)(line); }, kill,
         spawn: (_command, _args, spawned): Spawned => {
