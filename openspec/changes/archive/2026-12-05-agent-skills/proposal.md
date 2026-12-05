@@ -17,7 +17,8 @@ A skill comes from the daemon, so its text always matches the installed version.
   `skills/get`, `resources/read`, `resources/list` and `resources/templates/list`.
 - The skill files live in `tab-recap/skills/<name>/SKILL.md` and are embedded in the build. The daemon fills the placeholders with the
   limits and the setting names of the installed version before it serves them. The digest covers the served bytes.
-- A caller that tab-recap refuses gets an empty list and the error -32602 for a get or a read.
+- While the agent tools are on, every caller gets the skills, also a caller that no lane holds yet. Claude Code reads `skills/list`
+  once at connect time, before herdr follows the new lane.
 - At start, when the agent tools are on and `agent-mcp.mjs` exists, the daemon renders the relay again and writes it when it differs.
   After an upgrade nobody needs to run `tab-recap mcp install` again.
 
