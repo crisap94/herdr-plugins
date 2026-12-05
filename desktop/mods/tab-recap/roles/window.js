@@ -43,7 +43,7 @@ export default class Window extends WindowActions {
     this.qFocus = false;
     this.tqFocus = false;
     this.refreshUntil = 0;
-    this.settings = { state: SETTINGS_STATE.loading, failure: null, body: null, inflight: 0, stamp: 0, marks: new Map() };
+    this.settings = { state: SETTINGS_STATE.loading, failure: null, body: null, inflight: 0, stamp: 0, issued: 0, shown: 0, marks: new Map() };
     this.fields = new Map();
     this.activeField = null;
     this.restarting = false;

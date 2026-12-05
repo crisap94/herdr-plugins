@@ -451,3 +451,23 @@ test('a rejected value shows the reason on its row and the stored value comes ba
     assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
     assert.match(text(byId(view.render(), 'settings-status')), /Not a valid value/);
 });
+
+test('a read that answers after a save does not put the old value back', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    const slow = pending();
+    const stale = body();
+    world.execReply = (command, argv): Reply | null => (argv.length === 1 && argv[0] === 'settings' ? slow.promise as unknown as Reply : answered(command, argv));
+    click(byId(view.render(), 'back'), view.cx);
+    click(byId(view.render(), 'gear'), view.cx);
+    await settle();
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['gitNote=off']]);
+    slow.box.resolve?.({ code: 0, stdout: stale, stderr: '' });
+    await settle();
+    world.execReply = answered;
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.deepEqual(sets().at(-1), ['gitNote=on'], 'the toggle still shows the saved value, so the next click turns it back on');
+});

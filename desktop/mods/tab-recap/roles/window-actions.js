@@ -149,13 +149,22 @@ export class WindowActions {
     s.state = s.body ? SETTINGS_STATE.refreshing : SETTINGS_STATE.loading;
     s.failure = null;
     cx.notify();
+    const ticket = this.ticket();
     const out = await readSettings();
-    if (out.body) this.takeBody(out.body);
+    if (ticket < s.shown) return;
+    if (out.body) this.takeBody(out.body, ticket);
     else { s.state = SETTINGS_STATE.failed; s.failure = out.failure; }
     cx.notify();
   }
 
-  takeBody(body) {
+  ticket() {
+    this.settings.issued += 1;
+    return this.settings.issued;
+  }
+
+  takeBody(body, ticket = this.settings.shown) {
+    if (ticket < this.settings.shown) return;
+    this.settings.shown = ticket;
     this.settings.body = body;
     this.settings.state = SETTINGS_STATE.ready;
     this.settings.failure = null;
@@ -232,9 +241,10 @@ export class WindowActions {
     s.inflight += 1;
     this.mark(id, FIELD_STATE.saving, value, null, cx);
     const stamp = s.stamp;
+    const ticket = this.ticket();
     const out = await saveSettings([[id, value]]);
     s.inflight -= 1;
-    if (out.body) this.takeBody(out.body);
+    if (out.body) this.takeBody(out.body, ticket);
     else this.restoreField(id);
     const [phase, reason] = this.verdict(id, value, before, out);
     if (s.marks.get(id)?.stamp === stamp) this.mark(id, phase, value, reason, cx);
