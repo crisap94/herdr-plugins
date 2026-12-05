@@ -1,4 +1,4 @@
-import { blankRecap, countOf, instant, textOf, type Fact, type Recap } from '@stateforge-labs/session-ledger';
+import { blankRecap, countOf, instant, textOf, type Fact, type Instant, type Recap } from '@stateforge-labs/session-ledger';
 import { factOf } from '@stateforge-labs/session-ledger/testkit';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
 import { StoreAgentLedger } from '#src/adapters/agent/ledger.ts';
@@ -23,7 +23,7 @@ export const PANE_B = 'w2:p2';
 const TAB_A = 'w1:t1';
 const TAB_B = 'w2:t2';
 const TASK = textOf('t1');
-const NOW = Date.parse('2026-12-04T10:00:00Z');
+export const NOW = Date.parse('2026-12-04T10:00:00Z');
 
 export const sessionId = (raw: string): SessionId => must(parseSessionId(raw));
 
@@ -42,7 +42,7 @@ export const factIn = (session: string, id: string, section: Fact['section'], te
 export const closedFact = (session: string, id: string, text: string, why: Fact['closedWhy']): Fact =>
     factIn(session, id, 'needs', text, { state: 'closed', closedWhy: why, closedAt: instant(NOW + 60_000) });
 
-const recapOfSession = (session: string): Recap => ({ ...blankRecap(scopeOfSession(session)), tasks: [{ id: TASK, name: TASK, sessions: [sessionKeyOfId(sessionId(session))], sections: null, markdown: textOf('') }] });
+export const recapOfSession = (session: string): Recap => ({ ...blankRecap(scopeOfSession(session)), tasks: [{ id: TASK, name: TASK, sessions: [sessionKeyOfId(sessionId(session))], sections: null, markdown: textOf('') }] });
 
 export interface World {
     readonly tools: AgentTools;
@@ -54,6 +54,7 @@ export interface World {
 export interface WorldParts {
     readonly facts: readonly Fact[];
     readonly lanes?: readonly FollowedSession[];
+    readonly now?: number;
     readonly proposals?: (ledger: AgentLedger, submitted: ProposalDraft[]) => Proposals;
 }
 
@@ -81,7 +82,7 @@ export function worldOf(parts: WorldParts): World {
     book.enable();
     const held: PaneSessions = { heldBy: () => [] };
     const callers = new BoardCallers({ board: (): Board => boardOf(...lanes), targets: book, held });
-    const ledger = new StoreAgentLedger({ records: { readRecap: (scope): Recap | null => recaps.get(scope) ?? null }, ledger: memory });
+    const ledger = new StoreAgentLedger({ records: { readRecap: (scope): Recap | null => recaps.get(scope) ?? null }, ledger: memory, now: (): Instant => instant(parts.now ?? NOW + 120_000) });
     const submitted: ProposalDraft[] = [];
     const proposals = (parts.proposals ?? acceptingProposals)(ledger, submitted);
     const tools = new AgentTools({ callers, ledger, proposals });

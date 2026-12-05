@@ -75,7 +75,7 @@ async function restoreOf(agentTools: boolean, inspect: Inspect): Promise<void> {
         const key = keyOf(pane);
         assert.ok(scope !== null && key !== null);
         const caller: AgentCaller = { kind: 'caller', view, pane, session: sessionId(SESSION_X), scope: view, key: pane, sessionCheck: 'matched' };
-        const ledger = new StoreAgentLedger({ records: world.store.records, ledger: world.store.ledger });
+        const ledger = new StoreAgentLedger({ records: world.store.records, ledger: world.store.ledger, now: (): Instant => instant(Date.now()) });
         inspect(String(world.engine.compacted(scope, key)), (shortId) => ledger.factOf(caller, textOf(shortId))?.text ?? null);
     } finally {
         world.done();

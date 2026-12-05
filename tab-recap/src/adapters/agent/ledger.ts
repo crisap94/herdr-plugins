@@ -1,14 +1,16 @@
-import { countOf, type Fact, type Text, type Unknown } from '@stateforge-labs/session-ledger';
+import { countOf, type Fact, type Instant, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import { idsOfCaller } from '#src/recap/application/agent-ids.ts';
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import { isUnknownRead } from '#src/ports/guarded-reads.ts';
 import type { AgentCaller, AgentLedger, CallerFacts } from '#src/ports/agent-tools.ts';
+import { callerFactsOf } from './closed-window.ts';
 import { shortIdsOf } from '#src/recap/domain/short-ids.ts';
 import { AGENT_LIMITS } from '#src/wire/agent/contract.ts';
 
 export interface LedgerParts {
     readonly records: Pick<GuardedRecapRecords, 'readRecap'>;
     readonly ledger: Pick<GuardedLedger, 'allOf'>;
+    readonly now: () => Instant;
 }
 
 export class StoreAgentLedger implements AgentLedger {
@@ -31,7 +33,7 @@ export class StoreAgentLedger implements AgentLedger {
             }
             all.push(...found);
         }
-        return { open: all.filter((fact) => fact.state === 'open'), closed: all.filter((fact) => fact.state === 'closed') };
+        return callerFactsOf(all, this.parts.now());
     }
 
     shortIdOf(caller: AgentCaller, fact: Fact['id']): Text {
