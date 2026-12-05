@@ -89,9 +89,9 @@ test('another install is started through its run script on the Bun of the parent
     assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'column', [], source), { command: '/b/bun', args: ['/n/tab-recap/bin/run.ts', 'launch', 'column'] });
     assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'command', words('ensure'), compiled), { command: 'bun', args: ['/n/tab-recap/bin/run.ts', 'ensure'] });
     const launcher = path('/n/tab-recap/bin/tab-recap.mjs');
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => true, source), { command: '/b/bun', args: ['/n/tab-recap/bin/run.ts', 'ensure'] });
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => false, compiled), { command: 'bun', args: [launcher, 'ensure'] });
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => false, source), { command: '/b/bun', args: [launcher, 'ensure'] });
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => 'present', source), { command: '/b/bun', args: ['/n/tab-recap/bin/run.ts', 'ensure'] });
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => 'absent', compiled), { command: 'bun', args: [launcher, 'ensure'] });
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => 'absent', source), { command: '/b/bun', args: [launcher, 'ensure'] });
     assert.equal(runtimeOf(source), '/b/bun');
     assert.equal(runtimeOf(compiled), 'bun');
 });

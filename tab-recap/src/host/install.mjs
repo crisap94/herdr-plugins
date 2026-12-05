@@ -39,9 +39,9 @@ export function runtimeOf(install) {
     return install.mode === 'source' ? install.execPath : 'bun';
 }
 
-export function handOverLine(launcher, word, present = existsSync, install = installOf()) {
+export function handOverLine(launcher, word, present = (path) => (existsSync(path) ? 'present' : 'absent'), install = installOf()) {
     const run = join(dirname(dirname(launcher)), RUN_SCRIPT);
-    return { command: runtimeOf(install), args: [present(run) ? run : launcher, word] };
+    return { command: runtimeOf(install), args: [present(run) === 'present' ? run : launcher, word] };
 }
 
 export function launcherOf(install) {
