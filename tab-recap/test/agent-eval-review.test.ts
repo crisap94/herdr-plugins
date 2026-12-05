@@ -97,6 +97,20 @@ test('--smoke runs two configs on the twelve fixture cases, once', async () => {
     }
 });
 
+test('two reviews at the same instant get two run folders', async () => {
+    const box = sandbox();
+    const printed: Printed = { lines: [], logs: [] };
+    try {
+        for (const each of [1, 2]) assert.equal(await reviewEvalCommand(['--out', box.out, '--corpus', CORPUS, '--smoke'], worldIn(box, runtimeOver(CASES), printed)), 0, `run ${each}: ${printed.lines.join('\n')}`);
+        const runs = readdirSync(box.out).filter((name) => name !== 'scratch').toSorted();
+        assert.equal(runs.length, 2);
+        assert.equal(runs[1], `${runs[0]}-002`);
+        for (const run of runs) assert.equal(linesOf(join(box.out, run, 'scores.jsonl')).length, 24);
+    } finally {
+        rmSync(box.base, { recursive: true, force: true });
+    }
+});
+
 test('a decision with no why is refused before review, as in the product: rejected, with no model call', async () => {
     const box = sandbox();
     const printed: Printed = { lines: [], logs: [] };

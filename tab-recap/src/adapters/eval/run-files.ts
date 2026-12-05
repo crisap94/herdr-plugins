@@ -22,17 +22,33 @@ export interface RunFolder {
 
 const folderOf = (out: FsPath, id: Text): RunFolder => ({ id, dir: must(parseFsPath(join(out, id))), scratch: must(parseFsPath(join(out, SCRATCH_FOLDER))) });
 
-export function openRun(out: FsPath, id: Text): RunFolder {
+function reopenRun(out: FsPath, id: Text): RunFolder {
     const folder = folderOf(out, id);
-    mkdirSync(folder.dir, { recursive: true });
     mkdirSync(folder.scratch, { recursive: true });
     return folder;
+}
+
+const TAKEN_LIMIT = 1000;
+
+export function openRun(out: FsPath, stamp: Text): RunFolder {
+    mkdirSync(out, { recursive: true });
+    for (let taken = 0; taken < TAKEN_LIMIT; taken += 1) {
+        const id = taken === 0 ? stamp : must(parseText(`${stamp}-${String(taken + 1).padStart(3, '0')}`));
+        try {
+            mkdirSync(join(out, id));
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && error.code === 'EEXIST') continue;
+            throw error;
+        }
+        return reopenRun(out, id);
+    }
+    throw new Error(`no free run folder for ${stamp} under ${out}`);
 }
 
 export function latestRun(out: FsPath): RunFolder | null {
     const names = existsSync(out) ? readdirSync(out).filter((name) => name !== SCRATCH_FOLDER && existsSync(join(out, name, RUN_FILES.run))).toSorted() : [];
     const last = names.at(-1);
-    return last === undefined ? null : openRun(out, must(parseText(last)));
+    return last === undefined ? null : reopenRun(out, must(parseText(last)));
 }
 
 export const pathIn = (folder: RunFolder, file: RunFileName): FsPath => must(parseFsPath(join(folder.dir, file)));
@@ -51,10 +67,14 @@ const RESUME_PREFIX = 'resumed_';
 
 export type RunParams = Row;
 
-export type Resumable =
-    | { readonly kind: 'same' }
-    | { readonly kind: 'unrecorded' }
-    | { readonly kind: 'differs'; readonly param: Text; readonly recorded: Text; readonly wanted: Text };
+export interface Differs {
+    readonly kind: 'differs';
+    readonly param: Text;
+    readonly recorded: Text;
+    readonly wanted: Text;
+}
+
+export type Resumable = { readonly kind: 'same' } | { readonly kind: 'unrecorded' } | Differs;
 
 const runLines = (folder: RunFolder): readonly Text[] => jsonLines(textOf(pathIn(folder, RUN_FILES.run)));
 

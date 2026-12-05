@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textOf, usdOf, type LegacyWriter, type RecapRequest, type Written } from '@stateforge-labs/session-ledger';
@@ -220,6 +220,42 @@ test('--resume on a run with no recorded parameters is refused with exit 2', asy
         assert.equal(await recallEvalCommand([...options, '--resume'], over(second)), 2);
         assert.match(printed.lines.at(-1) ?? '', /it recorded no parameters/u);
         assert.equal(second.asked.length, 0);
+    } finally {
+        rmSync(place.base, { recursive: true, force: true });
+    }
+});
+
+test('--resume after the transcripts changed is refused with exit 2, names the cuts and writes nothing', async () => {
+    const { place, options, over, printed } = resumingOver();
+    try {
+        assert.equal(await recallEvalCommand(options, over(firstRuntime())), 0);
+        const before = treeOf(place.out).join('|');
+        const other = '00000000-0000-4000-8000-0000000000e2';
+        renameSync(join(place.root, 'proj', `${SESSION}.jsonl`), join(place.root, 'proj', `${other}.jsonl`));
+        const second = answering({});
+        assert.equal(await recallEvalCommand([...options, '--resume'], over(second)), 2);
+        assert.match(printed.lines.at(-1) ?? '', /the transcripts give other cuts than the run holds: the run has \["[^"]*e1@\d+"\], this command has \["[^"]*e2@\d+"\]/u);
+        assert.equal(second.asked.length, 0);
+        assert.equal(treeOf(place.out).join('|'), before, 'no file is added or changed');
+    } finally {
+        rmSync(place.base, { recursive: true, force: true });
+    }
+});
+
+test('two runs at the same instant get two run folders, and --resume continues the newest', async () => {
+    const { place, options, over } = resumingOver();
+    try {
+        assert.equal(await recallEvalCommand(options, over(firstRuntime())), 0);
+        assert.equal(await recallEvalCommand(options, over(firstRuntime())), 0);
+        const runs = readdirSync(place.out).filter((name) => name !== 'scratch').toSorted();
+        assert.equal(runs.length, 2);
+        assert.equal(runs[1], `${runs[0]}-002`);
+        for (const run of runs) assert.equal(readFileSync(join(place.out, run, 'answers.jsonl'), 'utf8').trim().split('\n').length, 9);
+        const third = answering({});
+        assert.equal(await recallEvalCommand([...options, '--resume'], over(third)), 0);
+        assert.equal(third.asked.length, 0);
+        assert.match(readFileSync(join(place.out, runs[1], 'run.yaml'), 'utf8'), /\nresumed_1: /u);
+        assert.doesNotMatch(readFileSync(join(place.out, runs[0] ?? '', 'run.yaml'), 'utf8'), /resumed_1/u);
     } finally {
         rmSync(place.base, { recursive: true, force: true });
     }
