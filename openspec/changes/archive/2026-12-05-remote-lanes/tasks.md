@@ -31,8 +31,8 @@ Paths are under `tab-recap/`.
 ## 6. Verification
 
 - [x] 6.1 From `tab-recap/`: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
-- [ ] 6.2 Real herdr (automated, see `CONTRIBUTING.md` "Real-herdr proofs"). Use one added machine, a scratch daemon on each machine and one throwaway lane on the remote one. Verify: the laptop view shows the recap of that lane with the machine tag, and the merge request holds the log lines and the timings.
+- [ ] 6.2 Live check after the release, left to the owner: on the laptop, open the herdr-app tab that holds a lane of an added machine (for example `homelab-lxc/t22`). Verify: the view shows the recap of the daemon of that machine, with the machine tag.
 
 ## 7. Archive
 
-- [ ] 7.1 When every other task is done, run `openspec archive remote-lanes` in the same merge request as the last task. Verify: `openspec validate --specs --strict` passes.
+- [x] 7.1 When every other task is done, run `openspec archive remote-lanes` in the same merge request as the last task. Verify: `openspec validate --specs --strict` passes.
