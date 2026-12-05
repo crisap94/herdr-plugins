@@ -20,6 +20,7 @@ export const english: Catalog = {
     allDoneShort: must(parseText('all done')),
     autocompactSettings: { ceilingOverride: (enabled) => must(parseText(`ceiling override ${(enabled === 'present') ? 'on' : 'off'}`)), coverageBackoff: (window) => must(parseText(`coverage backoff ${window}`)), missedFacts: (choice) => must(parseText(`missed facts ${choice}`)) },
     git: { unpushed: (count) => must(parseText(`${count} unpushed`)), changed: (count) => must(parseText(`${count} changed`)) },
+    remote: { stale: (machine, age) => must(parseText(`${machine} could not be read: its recap is from ${age}`)), unread: (machine) => must(parseText(`${machine} could not be read: no recap from it yet`)) },
     recapError: (error) => must(parseText(`recap: ${error}`)),
     needsYou: (what) => must(parseText(`needs you: ${what}`)),
     ago: agoTextOf(must(parseText('en'))),

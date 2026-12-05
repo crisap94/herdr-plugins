@@ -1,4 +1,4 @@
-import type { ClosedWhy, Count, Locale, MissedFacts, Text, UncheckedReason } from '@stateforge-labs/session-ledger';
+import type { ClosedWhy, Count, Locale, MissedFacts, NonEmptyText, Text, UncheckedReason } from '@stateforge-labs/session-ledger';
 import type { OptionWords } from './option-words.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -35,6 +35,8 @@ export interface AutocompactSettingsMessages {
 }
 
 export interface GitMessages { readonly unpushed: (count: Count) => Text; readonly changed: (count: Count) => Text }
+
+export interface RemoteMessages { readonly stale: (machine: NonEmptyText, age: Text) => Text; readonly unread: (machine: NonEmptyText) => Text }
 
 export interface HintMessages { readonly column: readonly Text[]; readonly modal: readonly Text[] }
 
@@ -265,6 +267,7 @@ export interface Catalog {
     readonly allDoneShort: Text;
     readonly autocompactSettings: AutocompactSettingsMessages;
     readonly git: GitMessages;
+    readonly remote: RemoteMessages;
     readonly recapError: (error: Text) => Text;
     readonly needsYou: (what: Text) => Text;
     readonly ago: (amount: Count, unit: AgoUnit) => Text;

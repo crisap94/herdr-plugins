@@ -41,6 +41,7 @@ export type SettingName =
     | 'TAB_RECAP_FRONTEND'
     | 'TAB_RECAP_HOSTS'
     | 'TAB_RECAP_GUI_DIR'
+    | 'TAB_RECAP_REMOTE_GUI_DIR'
     | 'TAB_RECAP_LOCALE'
     | 'TAB_RECAP_RECAP_LANG'
     | 'TAB_RECAP_MODEL'

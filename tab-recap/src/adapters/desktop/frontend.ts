@@ -3,7 +3,9 @@ import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
 import type { Clock, Instant } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
-import { guiDirectory, loadSettings, messagesOf } from '#src/daemon/config.ts';
+import { guiDirectory, loadSettings, messagesOf, remoteGuiDirectory } from '#src/daemon/config.ts';
+import type { SeenLane } from '#src/recap/domain/lane.ts';
+import { RemoteRecaps } from '#src/recap/application/remote-recaps.ts';
 import { desktopSettings } from '#src/daemon/desktop-settings.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
@@ -51,6 +53,7 @@ interface Shared {
 interface Publishing {
     readonly publish: (tab: ScopeId) => void;
     readonly forget: (tab: ScopeId) => void;
+    readonly stop: () => void;
 }
 
 export interface DesktopTime {
@@ -69,17 +72,29 @@ export interface DesktopServeParts {
     readonly time: DesktopTime;
 }
 
+const unlaned = (store: Store, tab: ScopeId): Presence => ((store.views.readTab(tab)?.lanes.length ?? 0) === 0 ? 'present' : 'absent');
+
+function remoteFor(parts: DesktopServeParts, publish: (tab: ScopeId) => void): RemoteRecaps {
+    const { store, fleet, log, gate, time } = parts;
+    const shown = (tab: ScopeId): Presence => (gate(tab) === 'present' || unlaned(store, tab) === 'present' ? 'present' : 'absent');
+    const remote = new RemoteRecaps({ gui: fleet.remoteGui(), lanes: (): readonly SeenLane[] => fleet.remoteLanes(), path: remoteGuiDirectory(), now: (): Instant => time.clock.now(), timers: time.timers ?? DETACHED_TIMERS, log, changed: publish, shown });
+    fleet.onRemoteChange((tab): void => { remote.touch(tab); if (shown(tab) === 'present') { publish(tab); } });
+    remote.start();
+    return remote;
+}
+
 function publisherFor(parts: DesktopServeParts, shared: Shared): Publishing {
     const { store, log, gate, time } = parts;
     const now = (): Instant => time.clock.now();
     const dir = guiTree();
-    const later: { publisher: GuiPublisher | null } = { publisher: null };
-    const publish = (tab: ScopeId): void => { if (gate(tab) === 'present') { later.publisher?.publish(tab); } };
+    const later: { publisher: GuiPublisher | null; remote: RemoteRecaps | null } = { publisher: null, remote: null };
+    const publish = (tab: ScopeId): void => { if (gate(tab) === 'present' || later.remote?.hasLanes(tab) === 'present' && unlaned(store, tab) === 'present') { later.publisher?.publish(tab); } };
     const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS });
+    later.remote = remoteFor(parts, publish);
     const deps: GuiPublisherDeps = { dir, records: store.records, views: store.views, now, log, bus: shared.bus, reads: (tab, view): GuiReads => reads.read(tab, view),
-        shared: store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare };
+        shared: store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare, remote: later.remote };
     later.publisher = new GuiPublisher(deps);
-    return { publish, forget: (tab): void => { reads.forget(tab); } };
+    return { publish, forget: (tab): void => { reads.forget(tab); }, stop: (): void => { later.remote?.close(); } };
 }
 
 const DESKTOP_REPLY_OWNER = must(parseNonEmptyText('tab-recap-reply'));
@@ -113,7 +128,7 @@ export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
     const shared: Shared = { bus: new DesktopBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
     const publishing = publisherFor(parts, shared);
     const api = startDesktopApi({ dir: guiTree(), ...shared, requests: parts.store.requests, now, engine: engineFor(parts, publishing), settings: desktopSettings }, parts.log);
-    return { publish: publishing.publish, close: (): void => { api?.close(); } };
+    return { publish: publishing.publish, close: (): void => { publishing.stop(); api?.close(); } };
 }
 
 export function serveDesktop(store: Store, fleet: HcCoreFleet, log: (line: NonEmptyText) => void, flush: FlushTab, gate: PublishGate = everyTab): DesktopServing {

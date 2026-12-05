@@ -1,4 +1,5 @@
 import { parsePaneId } from '#src/recap/domain/ids.ts';
+import { isRemoteTerminal } from './remote-terminal.ts';
 import type { SessionKey } from '#src/recap/domain/ids.ts';
 import type { SeenLane } from '#src/recap/domain/lane.ts';
 import { parseNonEmptyText } from '@stateforge-labs/session-ledger';
@@ -15,6 +16,7 @@ export class HcCoreRoster {
     private readonly cache = new WeakMap<HcTerminal, SeenLane | null>();
     private readonly sessions: SessionOfTerminal;
     private known: readonly SeenLane[] = [];
+    private remote: readonly SeenLane[] = [];
 
     constructor(sessions: SessionOfTerminal) {
         this.sessions = sessions;
@@ -27,11 +29,13 @@ export class HcCoreRoster {
     load(terminals: readonly HcPayload[]): void {
         this.core.load(terminals);
         this.known = this.derive();
+        this.remote = this.deriveRemote();
     }
 
     loadIfCurrent(since: CoreCount, terminals: readonly HcPayload[]): void {
         if (this.core.loadIfCurrent(since, terminals) !== null) {
             this.known = this.derive();
+            this.remote = this.deriveRemote();
         }
     }
 
@@ -40,11 +44,16 @@ export class HcCoreRoster {
         const lanes = this.derive();
         const frames = step.initial ? [] : framesBetween(this.known, lanes);
         this.known = lanes;
+        this.remote = this.deriveRemote();
         return frames;
     }
 
     lanes(): readonly SeenLane[] {
         return this.known;
+    }
+
+    remoteLanes(): readonly SeenLane[] {
+        return this.remote;
     }
 
     panes(): readonly SessionKey[] {
@@ -61,8 +70,16 @@ export class HcCoreRoster {
 
     private derive(): readonly SeenLane[] {
         return [...this.core.terminals.values()].flatMap((terminal) => {
-            const lane = this.laneOf(terminal);
+            const lane = isRemoteTerminal(terminal) === 'present' ? null : this.laneOf(terminal);
             return lane === null ? [] : [lane];
+        });
+    }
+
+    private deriveRemote(): readonly SeenLane[] {
+        return [...this.core.terminals.values()].flatMap((terminal) => {
+            const app = parseNonEmptyText(terminal.app);
+            const agent = app.kind === 'ok' ? agentOfApp(app.value) : null;
+            return isRemoteTerminal(terminal) === 'present' && agent !== null ? [seenOfHcTerminal(terminal, null, agent)] : [];
         });
     }
 

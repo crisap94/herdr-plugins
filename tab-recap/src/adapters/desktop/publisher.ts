@@ -9,8 +9,9 @@ import type { SessionHistory, SessionShare } from '#src/ports/session-history.ts
 import { SHARED_PREFIX, panesOf, withShared } from '#src/recap/application/shared-view.ts';
 import type { TabViewRecord, TabViewStore } from '#src/ports/tab-views.ts';
 import { BLANK_READS, type GuiReads } from '#src/recap/application/gui-tab-reads.ts';
-import { guiIndexRow } from '#src/recap/application/gui-index-build.ts';
 import { guiTabOf } from '#src/recap/application/gui-tab-build.ts';
+import { mergeRemote, remoteIndexRow, type RemoteSide } from '#src/recap/application/gui-remote-merge.ts';
+import type { RemoteRecaps } from '#src/recap/application/remote-recaps.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { fitGuiTab } from '#src/recap/domain/gui-fit.ts';
 import { GUI_TAB_LIMIT, encodeGuiTab, guiFileName, parseGuiIndex, type GuiIndex, type GuiTab } from '#src/recap/domain/gui-tab.ts';
@@ -35,6 +36,13 @@ export interface GuiPublisherDeps {
     readonly shared?: SessionHistory;
     readonly messages?: Messages;
     readonly share?: () => SessionShare;
+    readonly remote?: Pick<RemoteRecaps, 'sidesOf'>;
+}
+
+interface Composition {
+    readonly local: GuiTab;
+    readonly sides: readonly RemoteSide[];
+    readonly merged: GuiTab;
 }
 
 interface Dropped {
@@ -70,11 +78,18 @@ export class GuiPublisher {
     }
 
     document(tab: ScopeId): GuiTab | null {
+        return this.composition(tab)?.merged ?? null;
+    }
+
+    private composition(tab: ScopeId): Composition | null {
         const recap = knownOr(this.deps.records.readRecap(tab), null);
         const view = this.deps.views.readTab(tab);
-        if (recap === null && view === null) { return null; }
+        const sides = this.deps.remote?.sidesOf(tab) ?? [];
+        if (recap === null && view === null && sides.length === 0) { return null; }
         const reads = this.deps.reads === undefined ? BLANK_READS : this.deps.reads(tab, view);
-        return guiTabOf(this.composed(tab, view, recap ?? blankRecap(tab)), view, this.deps.now(), reads);
+        const now = this.deps.now();
+        const local = guiTabOf(this.composed(tab, view, recap ?? blankRecap(tab)), view, now, reads);
+        return { local, sides, merged: mergeRemote(local, sides, now) };
     }
 
     private composed(tab: ScopeId, view: TabViewRecord | null, own: Recap): Recap {
@@ -92,9 +107,9 @@ export class GuiPublisher {
     }
 
     private write(tab: ScopeId): void {
-        const whole = this.document(tab);
-        if (whole === null) { return; }
-        const { document, dropped } = droppedToFit(whole);
+        const composition = this.composition(tab);
+        if (composition === null) { return; }
+        const { document, dropped } = droppedToFit(composition.merged);
         if (dropped > 0) {
             this.deps.log(must(parseNonEmptyText(`gui: tab ${tab} dropped ${dropped} shared tasks to fit`)));
         }
@@ -110,7 +125,7 @@ export class GuiPublisher {
         writeAtomically(fsPathOf(join(this.deps.dir, guiFileName(tab))), textOf(encoded.value));
         this.deps.bus?.publish('tab', tab);
         const others = rowsOn(this.deps.dir).filter((row) => row.tab !== tab);
-        writeAtomically(fsPathOf(join(this.deps.dir, INDEX)), textOf(JSON.stringify({ version: 1, tabs: [guiIndexRow(document), ...others] })));
+        writeAtomically(fsPathOf(join(this.deps.dir, INDEX)), textOf(JSON.stringify({ version: 1, tabs: [remoteIndexRow(document, composition.local, composition.sides), ...others] })));
         this.deps.bus?.publish('index', null);
     }
 }

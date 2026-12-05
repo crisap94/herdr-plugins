@@ -3,9 +3,9 @@ import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import type { ScopeId } from './ids.ts';
 import { parseNonEmptyText, type NonEmptyText } from '@stateforge-labs/session-ledger';
 import { fitGuiTab } from './gui-fit.ts';
-import { GUI_TAB_V1, GUI_TAB_VERSION, type GuiLaneV1, type GuiTab } from './gui-tab-types.ts';
+import { GUI_TAB_V1, GUI_TAB_VERSION, parseGuiTab, type GuiLaneV1, type GuiTab } from './gui-tab-types.ts';
 
-export { GUI_TAB_V1, GUI_TAB_VERSION };
+export { GUI_TAB_V1, GUI_TAB_VERSION, parseGuiTab };
 export type * from './gui-tab-types.ts';
 export * from './gui-index.ts';
 export const GUI_TAB_LIMIT = 1024 * 1024;

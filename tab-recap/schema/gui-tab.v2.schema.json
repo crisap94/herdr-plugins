@@ -275,7 +275,8 @@
         "compaction": { "$ref": "#/$defs/compaction" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } },
         "git": { "anyOf": [{ "$ref": "#/$defs/git" }, { "type": "null" }] },
-        "web": { "anyOf": [{ "$ref": "#/$defs/web" }, { "type": "null" }] }
+        "web": { "anyOf": [{ "$ref": "#/$defs/web" }, { "type": "null" }] },
+        "machine": { "anyOf": [{ "$ref": "#/$defs/nonEmptyText" }, { "type": "null" }] }
       }
     },
     "versions": {
