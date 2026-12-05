@@ -173,6 +173,20 @@ test('roll: when the herdr server answers, plugins.json is ignored', async () =>
     assert.equal(running.terminated(), false);
 });
 
+test('roll: when the herdr server answers with no plugin list, plugins.json is ignored and nothing rolls', async () => {
+    const odd: Herdr = { answer: () => Promise.resolve({ type: 'plugin_list', plugins: 'not a list' }) };
+    const running = daemon(odd, {
+        started: '3.3.0',
+        localVersion: '3.3.0',
+        file: fileOf([entry(NEW_ROOT, '3.4.0', true)]),
+    });
+    await running.ticks(4);
+    assert.deepEqual(running.waiters, []);
+    assert.equal(running.terminated(), false);
+    const read = await new HerdrActiveInstalls(odd.answer, ID, present, fileOf([entry(NEW_ROOT, '3.4.0', true)])).active();
+    assert.equal(read.kind, 'unknown');
+});
+
 const readFile = (entries: readonly object[]): Promise<ActiveInstallRead> => new HerdrActiveInstalls(unreachable.answer, ID, present, fileOf(entries)).active();
 
 test('active install: in plugins.json the enabled entry wins over a disabled duplicate, whatever the order', async () => {
