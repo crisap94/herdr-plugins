@@ -33,6 +33,6 @@ Paths are under `tab-recap/`. No test makes a model call or runs a real `claude`
 
 ## 5. Archive
 
-- [ ] 5.1 Run `openspec archive agent-tools-eval` in the merge request that closes the last task. Do it after every other task and the
+- [x] 5.1 Run `openspec archive agent-tools-eval` in the merge request that closes the last task. Do it after every other task and the
   gates pass. The operator's full run is not part of this change: group 4 of `tuning-defaults-measured` holds it.
 - [x] 5.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
