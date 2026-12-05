@@ -8,11 +8,14 @@ import { sessionKeyOfId, type ScopePair } from '#src/ports/session-scopes.ts';
 import { memoryStore } from '#test/db/support.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
+import type { Board } from '#src/recap/domain/board.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
 import { PANE_A, PANE_B, SESSION_A, SESSION_B, boardOf, claim, laneOf, scopeOfSession, sessionId } from './agent-world.ts';
 
 const VIEW = tabId('w1:t1');
 const NEWER = 'a-session-0003';
+
+const seen = (session: string, firstSeen: number, lastSeen: number): HeldSession => ({ session: sessionId(session), firstSeen: instant(firstSeen), lastSeen: instant(lastSeen) });
 
 const pairOf = (pane: string, session: string): ScopePair => ({ view: VIEW, pane: paneId(pane), scope: scopeOfSession(session), key: sessionKeyOfId(sessionId(session)) });
 
@@ -28,7 +31,6 @@ test('the sessions a pane held are the scope-lane rows of that pane with their f
         rows.held(pairOf(PANE_A, NEWER), instant(2_000));
         rows.held(pairOf(PANE_B, SESSION_B), instant(1_000));
         const sessions = new PaneSessionsRepository(store.db);
-        const seen = (session: string, firstSeen: number, lastSeen: number): HeldSession => ({ session: sessionId(session), firstSeen: instant(firstSeen), lastSeen: instant(lastSeen) });
         assert.deepEqual(new Set(sessions.heldBy(VIEW, paneId(PANE_A))), new Set([seen(SESSION_A, 1_000, 1_000), seen(NEWER, 2_000, 2_000)]));
         assert.deepEqual(sessions.heldBy(VIEW, paneId(PANE_B)), [seen(SESSION_B, 1_000, 1_000)]);
         assert.deepEqual(sessions.heldBy(VIEW, paneId('w9:p9')), []);
@@ -48,7 +50,7 @@ function resolvedOver(store: ReturnType<typeof memoryStore>, current: string, cl
     const book = new MemoryScopeBook();
     book.enable();
     const lanes = [laneOf(PANE_A, 'w1:t1', current)];
-    const callers = new BoardCallers({ board: () => boardOf(...lanes), targets: book, held: new PaneSessionsRepository(store.db) });
+    const callers = new BoardCallers({ board: (): Board => boardOf(...lanes), targets: book, held: new PaneSessionsRepository(store.db) });
     const resolved = callers.resolve(claim(PANE_A, claimed));
     return resolved.kind === 'refused' ? resolved.reason : resolved.kind;
 }

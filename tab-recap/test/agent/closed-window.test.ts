@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED_SHOWN_MS, instant, isUnknown, type Recap } from '@stateforge-labs/session-ledger';
+import { CLOSED_SHOWN_MS, instant, isUnknown, type Instant, type Recap } from '@stateforge-labs/session-ledger';
 import { StoreCallerSource } from '#src/adapters/agent/caller-source.ts';
 import { StoreAgentLedger } from '#src/adapters/agent/ledger.ts';
 import { refusalText } from '#src/recap/application/agent-proposal-tools.ts';
@@ -40,8 +40,8 @@ test('a note closed more than two hours ago is not found by recap_search and ans
 test('the agent tools and the proposal review read the same closed window', () => {
     const memory = new MemoryLedger().seed(...FACTS);
     const records = { readRecap: (scope: ScopeId): Recap | null => (scope === scopeOfSession(SESSION_A) ? recapOfSession(SESSION_A) : null) };
-    const ledger = new StoreAgentLedger({ records, ledger: memory, now: () => instant(LATER) });
-    const source = new StoreCallerSource({ records, ledger: memory, now: () => instant(LATER) });
+    const ledger = new StoreAgentLedger({ records, ledger: memory, now: (): Instant => instant(LATER) });
+    const source = new StoreCallerSource({ records, ledger: memory, now: (): Instant => instant(LATER) });
     const caller = worldOf({ facts: FACTS }).callerOf(PANE_A, SESSION_A);
     const tools = ledger.factsOf(caller);
     const review = source.factsOf(caller);

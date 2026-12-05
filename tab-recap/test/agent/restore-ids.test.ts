@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { brand, instant, textOf, type Curating, type LegacyWriter as Writer, type Text } from '@stateforge-labs/session-ledger';
+import { brand, instant, textOf, type Curating, type Instant, type LegacyWriter as Writer, type Text } from '@stateforge-labs/session-ledger';
 import { StoreAgentLedger } from '#src/adapters/agent/ledger.ts';
 import { promptText } from '#src/adapters/job/prompts/recap-prompt.ts';
 import { wireEngine } from '#src/daemon/engine-wire.ts';

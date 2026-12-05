@@ -117,7 +117,7 @@ export class ProposalReview {
 
     private record(row: ProposalRow, facts: CallerFacts, run: Recording): void {
         const { deps } = this;
-        const settled = deps.rows.settle(row.id, () => {
+        const settled = deps.rows.settle(row.id, (): Decision => {
             const verdict = this.verdictOf(row, facts, run.reading);
             const at = deps.now();
             return { ...verdict, backend: run.reviewer.backend, costUsd: run.asked.cost, took: duration(Math.max(0, at - run.started)), retried: run.asked.retried, at };

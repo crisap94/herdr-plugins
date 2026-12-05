@@ -63,16 +63,24 @@ function roundOf(earlier: ReviewRound): Text {
     return element('round', { round: earlier.round, verdict: earlier.verdict }, textOf(`${NEST}${leaf('argument', {}, earlier.argument)}${NEST}${leaf('reason', {}, earlier.reason)}${NEST}`));
 }
 
+function recentOf(evidence: Evidence, clock: ReviewClock): Text {
+    if (evidence.kind === 'unreachable') {
+        return element('recent', { unreachable: textOf('yes') });
+    }
+    const turns = turnsOf(evidence.entries, clock, RECENT_CHARS);
+    return element('recent', turns.attrs, turns.body);
+}
+
 export function reviewInput(material: ReviewMaterial): Text {
     const { clock } = material;
     const rows = material.facts.map((shown) => `${NEST} ${factOf(shown, clock)}`).join('');
-    const recent = material.recent.kind === 'turns' ? turnsOf(material.recent.entries, clock, RECENT_CHARS) : { attrs: { unreachable: textOf('yes') }, body: textOf('') };
+    const recent = recentOf(material.recent, clock);
     const body = [
         `${NEST}${element('task', { name: material.name === '' ? null : material.name, language: material.language, now: localTime(clock.now, clock.now, clock.zone) })}`,
         `${NEST}${element('ledger', {}, textOf(rows === '' ? '' : `${rows}${NEST}`))}`,
         `${NEST}${proposalOf(material)}`,
         ...material.earlier.map((earlier) => `${NEST}${roundOf(earlier)}`),
-        `${NEST}${element('recent', recent.attrs, recent.body)}${NEST}`,
+        `${NEST}${recent}${NEST}`,
     ].join('');
     return element('proposal_review_input', { version: countOf(1) }, textOf(body));
 }

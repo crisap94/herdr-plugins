@@ -9,7 +9,17 @@ export interface HeldSession {
 
 export type ClaimStanding = 'current' | 'superseded' | 'refused';
 
-const newestSeen = (a: HeldSession, b: HeldSession): number => b.lastSeen - a.lastSeen || b.firstSeen - a.firstSeen;
+type Ordering = -1 | 0 | 1;
+
+function newestSeen(a: HeldSession, b: HeldSession): Ordering {
+    if (a.lastSeen !== b.lastSeen) {
+        return a.lastSeen > b.lastSeen ? -1 : 1;
+    }
+    if (a.firstSeen === b.firstSeen) {
+        return 0;
+    }
+    return a.firstSeen > b.firstSeen ? -1 : 1;
+}
 
 export function claimStanding(held: readonly HeldSession[], current: SessionId, claimed: SessionId): ClaimStanding {
     if (claimed === current) {

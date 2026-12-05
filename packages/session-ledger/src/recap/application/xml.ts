@@ -131,6 +131,7 @@ export type AttributeName =
     | 'since'
     | 'state'
     | 'task'
+    | 'unreachable'
     | 'verdict'
     | 'version'
     | 'what'

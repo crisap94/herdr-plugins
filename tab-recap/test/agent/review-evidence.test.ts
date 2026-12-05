@@ -10,7 +10,7 @@ import { boardOf, laneOf, sessionId } from './agent-world.ts';
 const NEEDS = 'Which branch should the release ship from?';
 const MIN = 60_000;
 
-const said_ = (text: string): Entry => ({ role: 'user', text: textOf(text), at: instant(NOW - 5 * MIN) });
+const userSaid = (text: string): Entry => ({ role: 'user', text: textOf(text), at: instant(NOW - 5 * MIN) });
 
 const switched = (conversations: Readonly<Record<string, readonly Entry[]>>): ReturnType<typeof evidenceFrom> => {
     const board = boardOf(laneOf(PANE, TAB, 's-two'));
@@ -18,7 +18,7 @@ const switched = (conversations: Readonly<Record<string, readonly Entry[]>>): Re
 };
 
 test('the review reads the turns of the proposal\'s own session, also when the pane switched session after the submit', async () => {
-    const world = proposalWorld([said('accepted', 'The operator chose release/2.1.')], undefined, switched({ 's-one': [said_('Ship from release/2.1, not main.')], 's-two': [said_('Let us talk about lunch instead.')] }));
+    const world = proposalWorld([said('accepted', 'The operator chose release/2.1.')], undefined, switched({ 's-one': [userSaid('Ship from release/2.1, not main.')], 's-two': [userSaid('Let us talk about lunch instead.')] }));
     const record = recordOf(await world.submit(closeOf(world.shortOf(NEEDS), 'answered', 'The operator said to ship from release/2.1.')));
     assert.equal(record.verdict, 'accepted');
     const sent = world.documents[0] ?? '';
@@ -27,7 +27,7 @@ test('the review reads the turns of the proposal\'s own session, also when the p
 });
 
 test('a proposal whose session has no reachable transcript is reviewed with no recent turns, and the input says so', async () => {
-    const world = proposalWorld([said('rejected', 'Nothing shows it.')], undefined, switched({ 's-two': [said_('Let us talk about lunch instead.')] }));
+    const world = proposalWorld([said('rejected', 'Nothing shows it.')], undefined, switched({ 's-two': [userSaid('Let us talk about lunch instead.')] }));
     const record = recordOf(await world.submit(closeOf(world.shortOf(NEEDS), 'answered', 'The operator said to ship from release/2.1.')));
     assert.equal(record.verdict, 'rejected');
     const sent = world.documents[0] ?? '';

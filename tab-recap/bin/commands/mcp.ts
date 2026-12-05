@@ -6,7 +6,7 @@ import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 
 const WORD = 'mcp';
 const SWITCH = 'TAB_RECAP_AGENT_TOOLS';
-const NEEDS_SWITCH = 'install';
+const OFF_OK = 'uninstall';
 const SLOT_FILE = new URL('../../src/daemon/slots/agent.ts', import.meta.url);
 const OK = 0;
 const REFUSED = 1;
@@ -49,11 +49,11 @@ function report(word: string, result: McpResult): number {
 
 export async function run(args: readonly string[]): Promise<number> {
     const [word, ...rest] = args;
-    const action = word === undefined || !Object.hasOwn(ACTIONS, word) ? undefined : ACTIONS[word];
-    if (word === undefined || action === undefined || rest.length > 0) return usage();
-    if (word === NEEDS_SWITCH && !(await switchedOn())) {
+    if (word !== OFF_OK && !(await switchedOn())) {
         console.error(`tab-recap: 3 — ${WORD}: not available`);
         return NOT_COVERED;
     }
+    const action = word === undefined || !Object.hasOwn(ACTIONS, word) ? undefined : ACTIONS[word];
+    if (word === undefined || action === undefined || rest.length > 0) return usage();
     return report(word, action(stateFolder()));
 }

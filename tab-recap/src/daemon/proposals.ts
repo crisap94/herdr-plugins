@@ -5,6 +5,7 @@ import { StoreCallerSource } from '#src/adapters/agent/caller-source.ts';
 import type { Proposals } from '#src/ports/agent-tools.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
 import type { Timers } from '#src/ports/timers.ts';
+import type { Evidence } from '#src/recap/application/proposal-review-input.ts';
 import { ProposalReview, type ReviewDeps } from '#src/recap/application/proposal-review.ts';
 import type { LaneRecent } from '#src/recap/application/lane-recent.ts';
 import type { Board } from '#src/recap/domain/board.ts';
@@ -26,7 +27,7 @@ export interface ProposalParts {
 }
 
 export function evidenceFrom(board: () => Board, recent: Pick<LaneRecent, 'ofSession'>): ReviewDeps['recent'] {
-    return async (pane, session) => {
+    return async (pane, session): Promise<Evidence> => {
         const lane = board().lanes.get(pane);
         const entries = lane === undefined ? null : await recent.ofSession(lane, session);
         return entries === null ? { kind: 'unreachable' } : { kind: 'turns', entries };
