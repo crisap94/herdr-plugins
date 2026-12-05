@@ -14,7 +14,7 @@ import { paneId } from '#test/support/ids.ts';
 type Row = Record<string, unknown>;
 
 const PID = 4242;
-const REMOTE = 'homelab-lxc/t22';
+const REMOTE = 'build-box/t22';
 const labels: Row = { 'herdr.tab': 'tb1', 'herdr.space': 'sp1', where: 'S / 1' };
 const agent = (address: string, state: string): Row => ({ address, state: 'live', cwd: '/work', title: address, labels, foreground: { pid: PID, cwd: '/work', name: 'claude' }, status: { app: 'claude-code', state } });
 

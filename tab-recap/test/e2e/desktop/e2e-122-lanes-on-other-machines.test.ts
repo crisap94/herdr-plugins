@@ -12,7 +12,7 @@ import { scriptedModel, type ScriptedModel } from '../support/scripted-model-wor
 
 type Json = Record<string, unknown>;
 
-const MACHINE = 'homelab-lxc';
+const MACHINE = 'build-box';
 const MIX = 'tb12200000000000000000000000000001';
 const REMOTE_ONLY = 'tb12200000000000000000000000000002';
 const SESSION = '00000000-0000-4000-8000-0000000001ee';

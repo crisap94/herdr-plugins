@@ -13,12 +13,12 @@ const lanesOf = (doc: Json): Json[] => (Array.isArray(doc['lanes']) ? doc['lanes
 test.beforeEach(() => { reset(); storage.map.clear(); fleet(); });
 
 test('a lane on another machine carries a small tag with the machine name, and a local lane carries none', async () => {
-    patchDoc(SHOP, (doc) => { const [first] = lanesOf(doc); if (first !== undefined) { first['machine'] = 'homelab-lxc'; first['pane'] = 'homelab-lxc/t22'; } });
+    patchDoc(SHOP, (doc) => { const [first] = lanesOf(doc); if (first !== undefined) { first['machine'] = 'build-box'; first['pane'] = 'build-box/t22'; } });
     const view = await mount({ role: 'brief', tab: SHOP });
     const tree = view.render();
     assert.ok(hasId(tree, 'lane-machine-0'));
     assert.ok(!hasId(tree, 'lane-machine-1'));
-    assert.match(text(byId(tree, 'lane-machine-0')), /homelab-lxc/);
+    assert.match(text(byId(tree, 'lane-machine-0')), /build-box/);
     assert.deepEqual(callsOf(byId(tree, 'lane-machine-0'), 'border_color').map((args) => args[0]), [DARK['border']]);
     assert.deepEqual(callsOf(byId(tree, 'lane-machine-0'), 'bg').map((args) => args[0]), [DARK['surface']]);
 });

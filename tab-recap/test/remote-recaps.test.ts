@@ -18,7 +18,7 @@ import { remoteDoc, remoteRow } from '#test/support/remote-docs.ts';
 import { paneId, tabId } from '#test/support/ids.ts';
 import { laneRecord, viewRecord } from '#test/support/tab-view-records.ts';
 
-const MACHINE = 'homelab-lxc';
+const MACHINE = 'build-box';
 const TAB = 'tb1220000000000000000000000000000a';
 const DIR = '.local/state/herdr/plugins/tab-recap/desktop/gui';
 
@@ -58,17 +58,17 @@ const publish = (rig: Rig, at: number): void => {
 };
 
 test('a remote lane id is a machine and a terminal split at the last slash, and a local id is not one', () => {
-    const parsed = parseRemoteLane('homelab-lxc/t22');
+    const parsed = parseRemoteLane('build-box/t22');
     assert.ok(parsed.kind === 'ok');
-    assert.deepEqual([parsed.value.machine, parsed.value.terminal], ['homelab-lxc', 't22']);
+    assert.deepEqual([parsed.value.machine, parsed.value.terminal], ['build-box', 't22']);
     assert.equal(remoteLaneOf(paneId('a/b/t1'))?.machine, 'a/b');
     assert.equal(isRemoteLane(paneId('t22')), 'absent');
     assert.equal(isRemoteLane(paneId('w1:p2')), 'absent');
     assert.equal(parseRemoteLane('/t22').kind, 'err');
     assert.equal(parseRemoteLane('machine/').kind, 'err');
-    const lane = remoteLaneOf(paneId('homelab-lxc/t22'));
+    const lane = remoteLaneOf(paneId('build-box/t22'));
     assert.ok(lane !== null);
-    assert.equal(remotePaneId(lane), 'homelab-lxc/t22');
+    assert.equal(remotePaneId(lane), 'build-box/t22');
 });
 
 test('the tab parser reads what the publisher writes and refuses a document that is not version 2', () => {

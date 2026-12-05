@@ -31,7 +31,7 @@ Paths are under `tab-recap/`.
 ## 6. Verification
 
 - [x] 6.1 From `tab-recap/`: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
-- [ ] 6.2 Live check after the release, left to the owner: on the laptop, open the herdr-app tab that holds a lane of an added machine (for example `homelab-lxc/t22`). Verify: the view shows the recap of the daemon of that machine, with the machine tag.
+- [ ] 6.2 Live check after the release, left to the owner: on the laptop, open the herdr-app tab that holds a lane of an added machine (for example `build-box/t22`). Verify: the view shows the recap of the daemon of that machine, with the machine tag.
 
 ## 7. Archive
 
