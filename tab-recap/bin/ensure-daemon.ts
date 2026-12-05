@@ -8,7 +8,7 @@ import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os
 
 export { MERGE_BLOCKED };
 import { installOf, type LaunchLine } from '#src/host/install.mjs';
-import { spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
+import { servicePid, spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
@@ -273,9 +273,9 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
-        const { child, scoping } = spawnScoped({ deps: run.deps, line: run.options.line, root, env: run.options.env, plugin: PLUGIN, log: out, logPath });
-        child.unref();
-        const pid = scoping === 'service' ? (await awaitLiveHolder(run))?.pid : child.pid;
+        const daemon = { deps: run.deps, line: run.options.line, root, env: run.options.env, plugin: PLUGIN, log: out, logPath };
+        const { child, scoping } = spawnScoped(daemon);
+        const pid = scoping === 'service' ? await servicePid(daemon, () => awaitLiveHolder(run)) : child.pid;
         run.say(run.t.daemonStarted(must(parseText(String(pid ?? '?'))), must(parseText(logPath))));
         return 'started';
     } finally {

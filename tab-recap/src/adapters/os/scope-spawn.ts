@@ -31,6 +31,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PROBE_MS = 2_000;
 
 export const NOT_A_SERVICE: Text = must(parseText("not in a systemd user service: the end of the tool that started the daemon may stop the daemon"));
+export const SERVICE_DID_NOT_START: Text = must(parseText("the systemd user service did not start the daemon: the starter starts the daemon directly"));
 
 function probed(env: StarterEnv): Presence {
     try {

@@ -801,7 +801,9 @@ carries the environment`). The starter passes the name of each environment varia
 inherit the environment of the caller. The pid that the starter shows is the pid of the daemon (e2e-99 `with a transient service, the
 pid the starter records is the daemon's, not systemd-run's`). If `systemd-run` fails, the starter starts the daemon directly and
 writes one line to the log (e2e-99 `when systemd-run fails, the starter starts the daemon directly, says so once, and records its
-pid`). `TAB_RECAP_SCOPE=off` never runs `systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
+pid`). Sometimes the service starts but no daemon holds the lock at the end of the wait. Then the starter also starts the daemon
+directly and writes one line to the log. The daemon lock lets only one daemon run (e2e-99 `with a transient service whose daemon never takes the
+lock, the starter starts the daemon directly, says so once, and records its pid`). `TAB_RECAP_SCOPE=off` never runs `systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
 
 | Setting | Values | Does |
 | --- | --- | --- |

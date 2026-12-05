@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { must } from '@stateforge-labs/session-ledger';
 import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
-import { NOT_A_SERVICE, scopedLine, type ScopeProbe } from '#src/adapters/os/scope-spawn.ts';
+import { NOT_A_SERVICE, SERVICE_DID_NOT_START, scopedLine, type ScopeProbe } from '#src/adapters/os/scope-spawn.ts';
 import { en } from '#src/i18n/en.ts';
 import { installOf } from '#src/host/install.mjs';
 import { parsePid } from '#src/recap/domain/pid.ts';
@@ -33,6 +33,7 @@ interface Started {
     readonly said: readonly string[];
     readonly log: string;
     readonly root: string;
+    readonly later: readonly string[];
 }
 
 type Daemon = 'takes-the-lock' | 'never-starts';
@@ -45,7 +46,7 @@ interface World {
 
 const readText = (path: string): string => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
 
-async function started(name: string, world: World): Promise<Started> {
+async function started(name: string, world: World, spawns = 1): Promise<Started> {
     const root = join(fixture.root, name, 'state');
     const launcher = join(fixture.root, name, 'never-spawned');
     const spawned: { command: string; args: readonly string[]; options: SpawnOptions }[] = [];
@@ -71,10 +72,10 @@ async function started(name: string, world: World): Promise<Started> {
         },
     });
     assert.equal(ensured, 'started');
-    assert.equal(spawned.length, 1);
-    const [only] = spawned;
-    assert.ok(only !== undefined);
-    return { command: only.command, args: [...only.args], options: only.options, env: only.options.env ?? {}, said, log: readText(join(root, 'daemon.log')), root };
+    assert.equal(spawned.length, spawns);
+    const [first, ...rest] = spawned;
+    assert.ok(first !== undefined);
+    return { command: first.command, args: [...first.args], options: first.options, env: first.options.env ?? {}, said, log: readText(join(root, 'daemon.log')), root, later: rest.map((each) => each.command) };
 }
 
 const present: ScopeProbe = () => 'present';
@@ -112,9 +113,19 @@ test("with a transient service, the pid the starter records is the daemon's, not
     assert.doesNotMatch(startedLine(run), new RegExp(String(SYSTEMD_RUN_PID)));
 });
 
-test('with a transient service whose daemon never takes the lock, the starter ends and records no pid', { timeout: 30_000 }, async () => {
-    const run = await started('silent', { probe: present, daemon: 'never-starts', env: { TAB_RECAP_SCOPE: '' } });
-    assert.match(startedLine(run), /\(pid \?\)/);
+test('with a transient service whose daemon never takes the lock, the starter starts the daemon directly, says so once, and records its pid', { timeout: 30_000 }, async () => {
+    const run = await started('silent', { probe: present, daemon: 'never-starts', env: { TAB_RECAP_SCOPE: '' } }, 2);
+    assert.equal(run.command, 'systemd-run');
+    assert.deepEqual(run.later, [process.execPath]);
+    assert.equal(run.log.split(SERVICE_DID_NOT_START).length - 1, 1, run.log);
+    assert.doesNotMatch(run.log, new RegExp(NOT_A_SERVICE));
+    assert.match(startedLine(run), new RegExp(`\\(pid ${DAEMON_PID}\\)`));
+});
+
+test('with a transient service whose daemon takes the lock, the starter starts nothing more', { timeout: 30_000 }, async () => {
+    const run = await started('one', { probe: present, daemon: 'takes-the-lock', env: { TAB_RECAP_SCOPE: '' } });
+    assert.deepEqual(run.later, []);
+    assert.doesNotMatch(run.log, new RegExp(SERVICE_DID_NOT_START));
 });
 
 test('when systemd-run fails, the starter starts the daemon directly, says so once, and records its pid', { timeout: 30_000 }, async () => {
