@@ -1,13 +1,11 @@
+import type { HarnessKind, Text } from '@stateforge-labs/session-ledger';
+
 export const AGENT_MCP_PATH = '/agent/mcp';
 
-export const AGENT_HARNESSES = ['claude'] as const;
-
-export type AgentHarness = (typeof AGENT_HARNESSES)[number];
-
 export interface AgentCallerClaim {
-    readonly harness: AgentHarness;
-    readonly pane: string | null;
-    readonly session: string | null;
+    readonly harness: HarnessKind;
+    readonly pane: Text | null;
+    readonly session: Text | null;
 }
 
 export type AgentRequest =

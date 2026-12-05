@@ -1,8 +1,10 @@
-import type { Fact, FactId, Text, Unknown } from '@stateforge-labs/session-ledger';
+import type { Count, Duration, Fact, FactId, Instant, Text, Unknown } from '@stateforge-labs/session-ledger';
 import type { ScopeId, SessionId, SessionKey } from '#src/recap/domain/ids.ts';
 import type { AgentCallerClaim } from '#src/wire/agent/contract.ts';
 
 export type CallerRefusal = 'no-pane' | 'not-a-lane' | 'not-followed' | 'session-mismatch' | 'no-session';
+
+export type SessionCheck = 'matched' | 'absent';
 
 export interface AgentCaller {
     readonly kind: 'caller';
@@ -11,7 +13,7 @@ export interface AgentCaller {
     readonly session: SessionId;
     readonly scope: ScopeId;
     readonly key: SessionKey;
-    readonly sessionChecked: boolean;
+    readonly sessionCheck: SessionCheck;
 }
 
 export type CallerResolution = AgentCaller | { readonly kind: 'refused'; readonly reason: CallerRefusal } | Unknown;
@@ -46,12 +48,12 @@ export interface ProposalRecord {
     readonly id: Text;
     readonly shortId: Text;
     readonly draft: ProposalDraft;
-    readonly round: number;
+    readonly round: Count;
     readonly verdict: ProposalVerdict | 'pending';
     readonly reason: Text | null;
     readonly appliedFact: FactId | null;
-    readonly createdAt: number;
-    readonly decidedAt: number | null;
+    readonly createdAt: Instant;
+    readonly decidedAt: Instant | null;
 }
 
 export type Submitted =
@@ -61,9 +63,9 @@ export type Submitted =
     | Unknown;
 
 export interface Proposals {
-    submit(caller: AgentCaller, draft: ProposalDraft, waitMs: number): Promise<Submitted>;
+    submit(caller: AgentCaller, draft: ProposalDraft, wait: Duration): Promise<Submitted>;
     of(caller: AgentCaller): readonly ProposalRecord[];
-    decidedSince(caller: AgentCaller, since: number): readonly ProposalRecord[];
+    decidedSince(caller: AgentCaller, since: Instant): readonly ProposalRecord[];
 }
 
 export interface CallerFacts {
