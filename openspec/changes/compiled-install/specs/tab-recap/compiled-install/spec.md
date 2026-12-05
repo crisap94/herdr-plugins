@@ -1,0 +1,101 @@
+## Purpose
+
+How tab-recap is compiled when herdr installs it, how each command, pane and daemon start chooses between the compiled binary and
+the source, and how one plugin process starts another in either mode. The source stays the fallback and the development path.
+
+## ADDED Requirements
+
+### Requirement: The install compiles the plugin and never depends on it
+
+The plugin's `[[build]]` entries SHALL install its dependencies and then compile one binary, `dist/tab-recap`, with a stamp that
+records the plugin version, the Bun version and a fingerprint of the sources. A build that fails SHALL report why, remove the stamp,
+exit 0 when asked to be soft and exit 1 otherwise, and SHALL leave the plugin runnable from source. A build over unchanged sources
+SHALL not compile again.
+
+#### Scenario: The build succeeds
+
+- **WHEN** the soft build runs over a checkout
+- **THEN** `dist/tab-recap` SHALL exist and its stamp SHALL name the manifest's version
+
+#### Scenario: The build fails during an install
+
+- **WHEN** the compiler fails while herdr installs the plugin
+- **THEN** the build SHALL exit 0, the stamp SHALL be absent and every command SHALL run from source
+
+#### Scenario: Nothing changed
+
+- **WHEN** the build runs again over the same sources and the same Bun
+- **THEN** it SHALL not compile and SHALL leave a binary that the run script still counts as fresh
+
+### Requirement: Every start goes through the run script, which picks the binary or the source
+
+Every command, event, action and pane of the manifest SHALL start `bin/run`. The run script SHALL run `dist/tab-recap` only when the
+binary is executable, its stamp names the manifest's version, no source input is newer than the binary and
+`TAB_RECAP_FROM_SOURCE` is unset or empty; otherwise it SHALL run `bun` on the source entry point of the same word or launch kind.
+
+#### Scenario: A fresh binary
+
+- **WHEN** `bin/run status` runs beside a fresh binary
+- **THEN** the binary SHALL answer
+
+#### Scenario: A source file was edited after the build
+
+- **WHEN** a file under `src/` is newer than the binary
+- **THEN** `bin/run` SHALL run the source, so a linked checkout never runs stale code
+
+#### Scenario: The operator opts out
+
+- **WHEN** `TAB_RECAP_FROM_SOURCE=1` is set
+- **THEN** `bin/run` SHALL run the source
+
+### Requirement: A compiled process finds the plugin root without its source
+
+A process SHALL know whether it is compiled and where the plugin root is from one lookup: the checkout when it runs from source, the
+parent of the binary's folder when it is compiled. The plugin version, the launchers, the daemon spawn and the column relay SHALL
+use that lookup and no other source-relative path.
+
+#### Scenario: The version of a compiled process
+
+- **WHEN** a compiled process reads the plugin version
+- **THEN** it SHALL read `herdr-plugin.toml` in the plugin root and name the manifest's version
+
+### Requirement: A plugin process starts another through one line
+
+A plugin process SHALL start another of the same install as `[binary, launch, <kind>]` when it is compiled and as
+`[bun, <launcher>.mjs]` when it runs from source. A process that hands over to another install (the column's in-place re-exec and the
+daemon's self-roll) SHALL start that install's `bin/run`, so the other install decides between its own binary and its source.
+
+#### Scenario: The daemon is started by a compiled command
+
+- **WHEN** a compiled `start` finds no daemon
+- **THEN** it SHALL spawn its own binary with `launch daemon`
+
+#### Scenario: The daemon is started by a command from source
+
+- **WHEN** `start` runs from source
+- **THEN** it SHALL spawn the Bun that ran it on `src/daemon/launch.mjs`, as before
+
+#### Scenario: A hand-over to a new install
+
+- **WHEN** the daemon rolls to an install that has `bin/run`
+- **THEN** the waiter SHALL start `sh <root>/bin/run ensure`, and for an install without `bin/run` it SHALL start `bun <root>/bin/tab-recap.mjs ensure`
+
+### Requirement: A compiled process does not check the Bun version
+
+A compiled process SHALL skip the Bun version policy, because the binary carries the Bun it was built with. A process from source SHALL
+check it as before.
+
+#### Scenario: Source on an old Bun
+
+- **WHEN** a command runs from source on Bun 1.0.0
+- **THEN** it SHALL refuse with the steps to install Bun 1.4.4 or newer
+
+### Requirement: The daemon is recognised in both forms
+
+The process table SHALL count a process as the daemon when its command line runs `daemon/launch.mjs` (or `launch-desktop.mjs`), or runs
+a `tab-recap` binary with `launch daemon`.
+
+#### Scenario: A compiled daemon
+
+- **WHEN** a process runs `/x/dist/tab-recap launch daemon`
+- **THEN** its kind SHALL be `daemon`
