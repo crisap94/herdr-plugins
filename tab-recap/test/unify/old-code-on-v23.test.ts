@@ -31,7 +31,7 @@ test('old code opening a v23 store with adopted rows leaves it unchanged', () =>
     const spare = scratchDir('old-code-on-v23-dumps');
     try {
         const file = join(dir, 'tab-recap.db');
-        const store = storeAt(file);
+        const store = storeAt(file, MIGRATIONS.slice(0, 23));
         terminalFixture(store);
         desktopFixture(store);
         store.scopes.enable();

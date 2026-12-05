@@ -72,6 +72,7 @@ export interface DaemonHarness {
 export interface HarnessOptions {
     readonly env?: Env;
     readonly runtime?: DaemonDeps['runtime'];
+    readonly harnesses?: HarnessDirectory;
 }
 
 export const DAEMON_COMMAND = 'bun /plugin/src/daemon/launch.mjs';
@@ -189,7 +190,7 @@ export async function daemonHarness(options: HarnessOptions = {}): Promise<Daemo
             },
             exit: (code): void => { own.halt(); exited(code); },
             log: (line: Text): void => { if (processes.alive(pid) === 'live') { appendFileSync(logPath, `${line}\n`); } },
-            runtime: options.runtime ?? fakeRuntime({ scripts: {} }), harnesses: NO_HARNESSES, repos: NO_REPOS,
+            runtime: options.runtime ?? fakeRuntime({ scripts: {} }), harnesses: options.harnesses ?? NO_HARNESSES, repos: NO_REPOS,
             sockets: (at) => socketsOf(readHostSockets(at), merged),
         };
         void runDaemon(deps).then((code): ExitCode => { if (!dead.value && stops.size === 0) { exited(code); } return code; }, (error: unknown): ExitCode => { if (!dead.value) { processes.exit(pid); failures.forEach((reject) => { reject(error); }); } return 1; });

@@ -8,6 +8,8 @@ import { countOf } from '@stateforge-labs/session-ledger';
 
 const TAIL_BYTES = countOf(256 * 1024);
 
+const NOTHING: RecentTail = { entries: [], marks: [] };
+
 export type CurrentSession = (pane: SessionKey) => Promise<SessionId | null | Unknown>;
 
 interface RecentTail {
@@ -29,16 +31,22 @@ export class LaneRecent {
         return typeof current === 'string' ? { ...lane, session: must(parseSessionId(current)) } : lane;
     }
 
-    private async tail(lane: FollowedSession): Promise<RecentTail> {
-        const agent = lane.agent;
-        const reader = this.transcripts.readerFor(agent);
-        const current = await this.now(lane);
-        const located = reader === undefined ? null : await reader.locate(seatOf(current));
+    private async tailAt(lane: FollowedSession): Promise<RecentTail | null> {
+        const reader = this.transcripts.readerFor(lane.agent);
+        const located = reader === undefined ? null : await reader.locate(seatOf(lane));
         if (reader === undefined || located === null || isUnknown(located)) {
-            return { entries: [], marks: [] };
+            return null;
         }
         const chunk = await reader.read(located.source, UNREAD, TAIL_BYTES);
-        return isUnknown(chunk) ? { entries: [], marks: [] } : { entries: chunk.entries, marks: chunk.marks ?? [] };
+        return isUnknown(chunk) ? null : { entries: chunk.entries, marks: chunk.marks ?? [] };
+    }
+
+    private async tail(lane: FollowedSession): Promise<RecentTail> {
+        return (await this.tailAt(await this.now(lane))) ?? NOTHING;
+    }
+
+    async ofSession(lane: FollowedSession, session: SessionId): Promise<readonly Entry[] | null> {
+        return (await this.tailAt({ ...lane, session }))?.entries ?? null;
     }
 
     async of(lane: FollowedSession): Promise<readonly Entry[]> {

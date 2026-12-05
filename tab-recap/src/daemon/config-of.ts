@@ -9,7 +9,7 @@ import { ANY_KIND, DEFAULT_POLICY, screenKindsOf } from '#src/recap/domain/polic
 import type { Policy } from '#src/recap/domain/policy.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { JobReader } from '#src/recap/domain/job.ts';
-import { compactSettingOf, coverageSettingOf, curateSettingOf, deciderSettingOf, judgeSettingOf, keepDaysCountOf } from '#src/recap/domain/job.ts';
+import { compactSettingOf, coverageSettingOf, curateSettingOf, deciderSettingOf, judgeSettingOf, keepDaysCountOf, reviewSettingOf } from '#src/recap/domain/job.ts';
 import { parseBriefRetention, parseCoverageBy, jevFrom } from '@stateforge-labs/session-ledger';
 import { policyFrom as autocompactPolicyFrom } from '@stateforge-labs/session-ledger/compaction-timing';
 import { tuningFrom } from '@stateforge-labs/session-ledger/compaction-timing';
@@ -184,7 +184,7 @@ const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
         judge: judgeSettingOf(jobs),
         keepInputDays: keepDaysCountOf(get('TAB_RECAP_KEEP_INPUT_DAYS')),
         keepBrief: parseBriefRetention(get('TAB_RECAP_KEEP_BRIEF_DAYS')),
-        curator: curateSettingOf(jobs), curatorRepair: repairModeOr(parseRepairMode(get('TAB_RECAP_CURATOR_REPAIR'))),
+        curator: curateSettingOf(jobs), review: reviewSettingOf(jobs, curateSettingOf(jobs)), curatorRepair: repairModeOr(parseRepairMode(get('TAB_RECAP_CURATOR_REPAIR'))),
         autocompact: autocompactPolicyFrom((key) => typed(environmentName(uncheckedText(key)))),
         tuning: tuningFrom((key) => typed(environmentName(uncheckedText(key)))),
         decider: deciderSettingOf(jobs),

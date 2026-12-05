@@ -11,6 +11,7 @@ the desktop app, the other tools and the state. The [README](../README.md) has t
 - [Chapters and retention](#chapters-and-retention)
 - [How the recap is kept](#how-the-recap-is-kept)
 - [Hooks](#hooks)
+- [Agent recap tools](#agent-recap-tools)
 - [Self-roll](#self-roll)
 - [Compaction](#compaction)
 - [Handoff](#handoff)
@@ -251,6 +252,75 @@ so the writer runs once per turn and is not woken by polling. Each harness gets 
 Exit codes of the command: 0 when it wrote or found the entries, 1 when it refused (with the reason), 2 for a usage
 error, 3 when the hooks switch is off.
 
+## Agent recap tools
+
+With `TAB_RECAP_AGENT_TOOLS=on` (`off` by default), a Claude Code agent that runs in a lane can read its own session's
+ledger and propose changes to it through five MCP tools. The agent only proposes: it never writes the ledger.
+
+- **Install.** Set the key to `on`, restart the daemon, then run `tab-recap mcp install`. It writes `agent-mcp.mjs` (mode 0600)
+  into the state folder and registers it with `claude mcp add -s user tab-recap -- bun <state folder>/agent-mcp.mjs`. An
+  install that finds both in place changes nothing. If `claude mcp get tab-recap` shows another command or path than the one
+  install would write, install removes the registration and adds it again. `tab-recap mcp uninstall` runs
+  `claude mcp remove -s user tab-recap` and deletes the file. Uninstall works when the key is `off`; only install needs it `on`. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
+- **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
+  stdio; it uses only Bun's own APIs and no package. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
+  socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
+  carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
+  controls only the tool arguments. The daemon checks both against its own board. A session id that is not the lane's current
+  session is accepted only when it is the session the pane held just before the current one and the board has not reported it
+  again since the current session first appeared (after `/clear`, for example). An older id, or an id of a pane whose board
+  goes back and forth between two sessions (a nested agent), is refused `session-mismatch`.
+- **Reading.** `recap_open` and `recap_search` read the open facts and the facts closed in the last two hours of the caller's
+  own session; an answer is at most 9 000 bytes. A fact closed earlier answers like an unknown id. The proposal review reads the
+  same window. No tool takes a session, tab or task: the daemon finds the caller from the pane and the session the
+  relay sends. A fact has a short id: `#` and at least six hex characters of a hash of the fact's id, longer when two facts of
+  the session would share them. A prefix that two facts share names none of them, and a short id of another session answers
+  like an unknown one. The text a compaction restores carries the short ids when the key is `on`, with one closing line that
+  names the tools; with the key `off` it has neither.
+- **Proposing.** `recap_propose_close` proposes closing a fact (`done`, `answered`, `wrong` or `superseded`) and
+  `recap_propose_add` proposes a new one (a section, a text and, for a decision, a why). Every proposal carries an argument of
+  at most 1 200 characters. The goal and the rules of a task are never changed by a proposal. A proposal has a short id of the
+  form `#p` and at least six hex characters, built like a fact's, and `reply_to` names the proposal of the round before.
+- **The proposal review.** One model job (the review settings in [Models](#models) default to the curator's) judges each
+  proposal against the task's open and recently closed facts, the proposal with its earlier rounds, and the last turns
+  (12 000 characters) of the conversation the proposal came from, also when the pane has switched session since. When that
+  transcript cannot be read, the review gets no turns and its input says so (`unreachable="yes"`). It answers a verdict and a reason of at most 24 words: `accepted`, `rejected` or `asked`. The plugin
+  applies an accepted proposal through the ledger's gates: a close as an operator's answer would close it, an add as a fact of
+  the tab's latest run, then it redraws the column. The gates run on the facts as they are after the verdict, so a fact that the
+  recap writer added during the review refuses a duplicate add. The ledger write and the decision are one transaction. A refusal
+  by a gate is a `rejected` verdict with the gate's reason. The
+  review runs one proposal at a time for each scope. A model that cannot be reached, or an answer that fails its check twice, leaves
+  the proposal without a verdict and tells the agent to propose again.
+- **Limits.** At most five proposals are pending per session, at most 20 proposals are reviewed per session in any rolling hour
+  (the next one is refused `too-many-reviews`), and at most three rounds per chain: after a `rejected` or `asked` verdict the
+  agent may reply with `reply_to`. The round of a reply is one more than the highest round of its chain, so a fourth proposal of
+  a chain is refused `rounds`, also when it replies to an older round. With `TAB_RECAP_REVIEW_BY=off` the agent gets a final
+  answer that the proposal review is off on this machine. A proposal needs the session
+  id: without one the caller can read but not propose. A call waits up to 45 seconds for the verdict and then answers
+  `pending`; `recap_proposals` lists the proposals of the session, newest first, with their verdicts, so a later verdict is found there. A
+  restart of the daemon drops the proposals that were still pending.
+- **Deny rules.** The agent's own Bash and Read tools can still read the state folder, including the store. To keep it to
+  the tools, deny them in `~/.claude/settings.json` (replace the path with your state folder):
+
+  ```json
+  {
+    "permissions": {
+      "deny": [
+        "Read(~/.local/state/herdr/plugins/tab-recap/**)",
+        "Bash(* ~/.local/state/herdr/plugins/tab-recap/*)"
+      ]
+    }
+  }
+  ```
+
+  The MCP server is a child process of Claude Code, not a tool call, so these rules do not stop it. A Bash rule matches
+  command text only; it does not catch every way to reach a file.
+- **Off.** `TAB_RECAP_AGENT_TOOLS=off` serves no tools, and `tab-recap mcp install` exits 3 (not available); `tab-recap mcp uninstall` still works. The key is read once
+  at daemon start: restart the daemon after changing it.
+
+Exit codes of the command: 0 when it wrote, removed or found nothing to change, 1 when it refused (the `claude` command
+failed, or the file could not be written), 2 for a usage error, 3 when the key is off.
+
 ## Self-roll
 
 With `TAB_RECAP_SELF_ROLL=on` (the default), the daemon notices a plugin upgrade and restarts itself on the new code. It
@@ -473,6 +543,7 @@ command) with a model and an effort. The settings modal lists them under **Model
 | compaction brief | `TAB_RECAP_COMPACT_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off` = template only) | `TAB_RECAP_COMPACT_MODEL` (empty = the harness's configured model) | `TAB_RECAP_COMPACT_EFFORT` (`high`) |
 | recap judge | `TAB_RECAP_JUDGE_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off`) | `TAB_RECAP_JUDGE_MODEL` (empty = the recap writer's model for that harness) | `TAB_RECAP_JUDGE_EFFORT` (`medium`) |
 | curator (the story, and the reconciliation of the ledger) | `TAB_RECAP_CURATE_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off` = no paragraph, no merges, no reconciliation) | `TAB_RECAP_CURATE_MODEL` (empty = the harness's configured model) | `TAB_RECAP_CURATE_EFFORT` (`medium`) |
+| proposal review (judges what a lane's agent proposes; only with `TAB_RECAP_AGENT_TOOLS=on`) | `TAB_RECAP_REVIEW_BY` (empty = the curator's; `off` = the agent gets a final answer that the review is off on this machine) | `TAB_RECAP_REVIEW_MODEL` (empty = the curator's) | `TAB_RECAP_REVIEW_EFFORT` (empty = the curator's) |
 
 The enumeration of a run (see [How a turn is read](#how-the-recap-is-kept)) is not a job of its own: it runs on the recap writer's harness and model at `low` effort.
 
@@ -871,6 +942,8 @@ Keys new with the one daemon:
 | `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user --scope`. |
 
 Key new with the hooks: `TAB_RECAP_HOOKS` (`on` by default: the daemon's listener for Claude Code and Codex turn-end, session-start and pre-compact calls; `off` starts none). `TAB_RECAP_HOOKS_RESTORE` (`on` by default: the SessionStart compact hook returns the restore text; `off` leaves it to the typed restore). See [Hooks](#hooks). Nothing is written into the agents' settings until `tab-recap hooks install` runs. Key new with the self-roll: `TAB_RECAP_SELF_ROLL` (`on` by default: the daemon restarts itself on the new code after a plugin upgrade, once idle; `off` keeps it on the old code). See [Self-roll](#self-roll).
+
+Key new with the agent tools: `TAB_RECAP_AGENT_TOOLS` (`off` by default, or `on`: the daemon serves the MCP tools a Claude Code agent uses to read its session's ledger and propose changes to it; read once at daemon start). See [Agent recap tools](#agent-recap-tools). Nothing is registered with Claude Code until `tab-recap mcp install` runs.
 
 Key new with herdr events: `TAB_RECAP_HERDR_EVENTS` (`off` by default, or `on`: lanes are shared on herdr's event stream as pane tokens, and another tool's `compact-req-<tool>` request is answered in `tab-recap-compact`; see the setting "Herdr events"). Off writes no token and answers no request; the typing leases and `awaiting` tokens of other tools are honoured either way. `TAB_RECAP_HANDOFF_REQUESTS` (`off` by default, or `on`, effective only with herdr events on) lets another tool ask for a handoff of its lane, answered in `tab-recap-handoff` (see "For other tools").
 

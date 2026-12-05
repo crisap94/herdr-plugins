@@ -24,6 +24,7 @@ ignores:
   - "**/test/curation.test.ts"
   - "**/test/enumerate.test.ts"
   - "**/test/judge-input.test.ts"
+  - "**/test/proposal-review-input.test.ts"
   - "**/test/reconcile.test.ts"
   - "**/test/writer-context.test.ts"
   - "**/test/e2e/daemon/e2e-99-scope-spawn.test.ts"

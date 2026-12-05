@@ -1,0 +1,72 @@
+[
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "harness",
+    "reason": "harness of AgentCallerClaim is a plain field of the agent wire contract, sent by the agent relay at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "pane",
+    "reason": "pane of AgentCallerClaim is a plain field of the agent wire contract, read from the agent relay's environment at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "session",
+    "reason": "session of AgentCallerClaim is a plain field of the agent wire contract, read from the agent relay's environment at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "tool",
+    "reason": "agent relay wire contract: the tool name of a call is whatever the model typed, checked against AGENT_TOOL_NAMES by the dispatcher"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "args",
+    "reason": "agent relay wire contract: the arguments of a call are the model's JSON, parsed field by field by the proposal tools"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "text",
+    "reason": "agent relay wire contract: the text of a result is sent back to the model as the tool's answer"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "isError",
+    "reason": "agent relay wire contract: isError is the MCP tool result flag of the same name"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentToolDefinition",
+    "field": "name",
+    "reason": "agent relay wire contract: the MCP tool definition's name"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentToolDefinition",
+    "field": "description",
+    "reason": "agent relay wire contract: the MCP tool definition's description"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentToolDefinition",
+    "field": "inputSchema",
+    "reason": "agent relay wire contract: the MCP tool definition's JSON schema"
+  }
+]

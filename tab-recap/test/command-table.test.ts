@@ -24,9 +24,10 @@ async function cli(args: readonly string[], settings: Readonly<Record<string, st
 }
 
 test('the command table and the slot map name the same words, none of them a built-in word', () => {
-    assert.deepEqual(Object.keys(COMMAND_TABLE).toSorted(), ['hooks', 'pane']);
+    assert.deepEqual(Object.keys(COMMAND_TABLE).toSorted(), ['hooks', 'mcp', 'pane']);
     assert.deepEqual(Object.keys(COMMAND_SLOTS).toSorted(), Object.keys(COMMAND_TABLE).toSorted());
     assert.deepEqual(COMMAND_SLOTS['hooks'], { slot: 'hooks', key: 'TAB_RECAP_HOOKS' });
+    assert.deepEqual(COMMAND_SLOTS['mcp'], { slot: 'agent', key: 'TAB_RECAP_AGENT_TOOLS' });
     assert.deepEqual(COMMAND_SLOTS['pane'], { slot: 'view', key: 'TAB_RECAP_VIEW_SERVER' });
     for (const word of Object.keys(COMMAND_TABLE)) assert.ok(!BUILT_IN.split('|').includes(word), word);
 });
@@ -45,6 +46,8 @@ test('a word is listed while its key is on, hidden while it is off, and follows 
     assert.deepEqual(await listedWords(keys({}), defaults(['hooks', 'view'])), ['hooks', 'pane']);
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_HOOKS: 'on' }), defaults([])), ['hooks']);
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_VIEW_SERVER: 'on' }), defaults([])), ['pane']);
+    assert.deepEqual(await listedWords(keys({ TAB_RECAP_AGENT_TOOLS: 'on' }), defaults([])), ['mcp']);
+    assert.deepEqual(await listedWords(keys({}), defaults(['agent'])), ['mcp']);
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_HOOKS: 'off' }), defaults(['hooks'])), []);
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_HOOKS: 'yes' }), defaults([])), []);
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_HOOKS: 'yes' }), defaults(['hooks'])), ['hooks']);
@@ -87,13 +90,18 @@ test('the usage text lists hooks while TAB_RECAP_HOOKS is on or unset and pane w
     assert.equal((await cli(['--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' })).out, `USAGE: tab-recap ${BUILT_IN} [-h|--help]\n`);
 });
 
-test('the hooks and pane words exist while their keys are off: each says not available and exits 3', async () => {
-    for (const word of ['hooks', 'pane']) {
-        const done = await cli([word, 'install', '--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off' });
+test('the hooks, mcp and pane words exist while their keys are off: each says not available and exits 3', async () => {
+    for (const word of ['hooks', 'mcp', 'pane']) {
+        const done = await cli([word, 'install', '--help'], { TAB_RECAP_HOOKS: 'off', TAB_RECAP_VIEW_SERVER: 'off', TAB_RECAP_AGENT_TOOLS: 'off' });
         assert.equal(done.status, 3, `${word}: ${done.err}`);
         assert.equal(done.err, `tab-recap: 3 — ${word}: not available\n`);
         assert.equal(done.out, '');
     }
+});
+
+test('the usage text lists mcp only while TAB_RECAP_AGENT_TOOLS is on', async () => {
+    assert.equal((await cli(['--help'], { TAB_RECAP_AGENT_TOOLS: 'on' })).out, `USAGE: tab-recap ${BUILT_IN}|hooks|mcp|pane [-h|--help]\n`);
+    assert.equal((await cli(['--help'], { TAB_RECAP_AGENT_TOOLS: 'off' })).out, `USAGE: tab-recap ${BUILT_IN}|hooks|pane [-h|--help]\n`);
 });
 
 test('an unknown word still exits 2 with the usage text', async () => {

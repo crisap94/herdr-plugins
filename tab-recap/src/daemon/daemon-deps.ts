@@ -28,7 +28,7 @@ import { hostInformerOf, type Box } from './dispatch-parts.ts';
 import { SettleHub } from '#src/recap/application/settle-hub.ts';
 import { laneTurns, parseStatusPush } from './lane-turns.ts';
 import type { Informer } from '#src/recap/application/informer.ts';
-import type { Board } from '#src/recap/domain/board.ts';
+import { enabledOf, type Board, type Enabled } from '#src/recap/domain/board.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
@@ -36,12 +36,12 @@ import type { TabRecaps } from '#src/engine/tab-recaps.ts';
 import { wireEngine } from './engine-wire.ts';
 import type { Viewers } from './view/viewers.ts';
 import { onBeatOf } from './follow-board.ts';
-import { taps, type Line, type StatusEvent, type Taps } from './slots.ts';
+import { parseSwitch, taps, type Line, type StatusEvent, type Taps } from './slots.ts';
 import { Backends } from './backends.ts';
 import { candidatesOf, wireAutocompact } from './autocompact.ts';
 import { wireCompaction } from './compaction.ts';
 import { createPreCompacts, type PreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
-import type { Config, SettingReader } from './config.ts';
+import { settingGetOf, type Config, type SettingReader } from './config.ts';
 import { capabilityOf, type LaneTokenFacts } from '#src/recap/domain/lane-tokens.ts';
 import { curationOf } from './curate.ts';
 import { InputRetention } from '#src/recap/application/input-retention.ts';
@@ -54,6 +54,8 @@ import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import type { HandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import type { TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { routePaneTokens, wireWorktrees, type Worktrees } from './worktrees.ts';
+import { wireProposals } from './proposals.ts';
+import type { Proposals } from '#src/ports/agent-tools.ts';
 
 export type ExitCode = 0 | 1;
 export type Unsubscribe = () => void;
@@ -110,6 +112,7 @@ export interface Shared {
     readonly statuses: (listener: (event: StatusEvent) => void) => () => void;
     readonly ledger: (listener: (event: LedgerEvent) => void) => () => void;
     readonly informerFor: (fleet: Fleet, view: Store) => Informer;
+    readonly proposals: Proposals | null;
 }
 
 export interface Wiring {
@@ -134,6 +137,7 @@ interface Basics {
     readonly backends: Backends;
     readonly transcripts: TranscriptRegistry;
     readonly board: () => Board;
+    readonly agentTools: Presence;
 }
 
 function basicsOf({ deps, root, router, log }: Wiring): Basics {
@@ -145,6 +149,7 @@ function basicsOf({ deps, root, router, log }: Wiring): Basics {
         events: new EventStream({ tokens: fleet, workspaces: fleet, enabled, startedAt: deps.startedAt, log }),
         backends: new Backends(root, { herdr: fleet, path: deps.harnesses }, fleet, log, deps.runtime),
         transcripts: daemonTranscriptRegistry(fleet, (agent): Presence => deps.config.screenWanted(agent)), board: (): Board => router.current,
+        agentTools: parseSwitch(settingGetOf(deps.config)('TAB_RECAP_AGENT_TOOLS')) === 'on' ? 'present' : 'absent',
     };
 }
 
@@ -152,10 +157,10 @@ export function wire(wiring: Wiring): Shared {
     const { deps, router, store, storeHost, log } = wiring;
     const { fleet, session } = router;
     const { clock, config, repos } = deps;
-    const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board } = basicsOf(wiring);
+    const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board, agentTools } = basicsOf(wiring);
     const curation = curationOf({ store, curator: () => backends.curator(), transcripts, clock, log });
     const shared: Pick<Box, 'autocompact'> = { autocompact: null };
-    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log });
+    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log, agentTools: (): Enabled => enabledOf(agentTools === 'present') });
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
@@ -173,6 +178,10 @@ export function wire(wiring: Wiring): Shared {
     const informer = router.board;
     const recent = new LaneRecent(transcripts, session);
     const claims = new LaneClaims();
+    const proposals = wireProposals({
+        store, reviewer: () => backends.reviewer(), board, recent, clock, timers: deps.timers, on: () => agentTools, log,
+        republish: (tab) => { const view = store.views.readTab(tab); if (view !== null) { store.views.writeTab(view); } },
+    });
     const autocompact = (shared.autocompact = wireAutocompact({ store: scoped, transcripts, contexts, recent, recaps, informer, decider: () => backends.decider(), log, events, claims }));
     const compaction = wireCompaction({
         fleet, records: scoped.records, boundaries: store.boundaries, ledger: scoped.ledger, compactions: store.compactions, settling: hub, webs, recaps, informer, log,
@@ -181,7 +190,7 @@ export function wire(wiring: Wiring): Shared {
     });
     const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
     return {
-        router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
+        proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),
         sweep: new AutocompactSweep({ candidates: () => candidatesOf(informer.current, log), autocompact: (): SafePointWatch | null => shared.autocompact, log }),
     };

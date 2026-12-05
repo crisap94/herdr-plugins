@@ -38,7 +38,7 @@ export interface RecapSetting {
     readonly models: Readonly<Record<BackendId, Text>>;
 }
 
-export type JobPrefix = 'TAB_RECAP_JUDGE' | 'TAB_RECAP_COMPACT' | 'TAB_RECAP_CURATE' | 'TAB_RECAP_AUTOCOMPACT';
+export type JobPrefix = 'TAB_RECAP_JUDGE' | 'TAB_RECAP_COMPACT' | 'TAB_RECAP_CURATE' | 'TAB_RECAP_REVIEW' | 'TAB_RECAP_AUTOCOMPACT';
 
 export type JobKey = `${JobPrefix}_${'BY' | 'MODEL' | 'EFFORT'}` | 'TAB_RECAP_CURATE_TIMEOUT_MS' | 'TAB_RECAP_CURATE_ANSWER' | 'TAB_RECAP_AUTOCOMPACT_COVERAGE_MODEL' | 'TAB_RECAP_AUTOCOMPACT_COVERAGE_EFFORT';
 
@@ -89,6 +89,11 @@ export function curateSettingOf(get: JobReader): JobSetting {
     const limit = parseMilliseconds(count);
     const timed: JobSetting = raw !== '' && Number.isInteger(count) && count > 0 && limit.kind === 'ok' ? { ...job, timeoutMs: limit.value } : job;
     return textOf(get('TAB_RECAP_CURATE_ANSWER')).toLowerCase() === 'schema' ? { ...timed, answer: 'schema' } : timed;
+}
+
+export function reviewSettingOf(get: JobReader, curator: JobSetting): JobSetting {
+    const own = settingFrom(get, 'TAB_RECAP_REVIEW', curator, JOB_BY_CHOICES);
+    return { ...curator, by: own.by, model: own.model === '' ? curator.model : own.model, effort: own.effort };
 }
 
 export const deciderSettingOf = (get: JobReader): DeciderSetting => settingFrom(get, 'TAB_RECAP_AUTOCOMPACT', DECIDER_SETTING, DECIDER_BY_CHOICES);

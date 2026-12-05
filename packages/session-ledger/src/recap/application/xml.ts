@@ -32,11 +32,13 @@ export function attribute(value: Text): Text {
 export type ElementName =
     | 'agent'
     | 'agent_note'
+    | 'argument'
     | 'answer'
     | 'answers'
     | 'call'
     | 'candidate'
     | 'candidates'
+    | 'change'
     | 'chunk'
     | 'compaction_input'
     | 'correction'
@@ -58,6 +60,8 @@ export type ElementName =
     | 'note'
     | 'operation'
     | 'problem'
+    | 'proposal'
+    | 'proposal_review_input'
     | 'question'
     | 'questions'
     | 'readback_input'
@@ -66,6 +70,7 @@ export type ElementName =
     | 'recap_input'
     | 'recent'
     | 'refused'
+    | 'round'
     | 'rubric'
     | 'section'
     | 'sections'
@@ -93,6 +98,7 @@ export type AttributeName =
     | 'closedat'
     | 'count'
     | 'first'
+    | 'fact'
     | 'flagged'
     | 'gate'
     | 'id'
@@ -114,21 +120,25 @@ export type AttributeName =
     | 'op'
     | 'question'
     | 'queued'
+    | 'round'
     | 'reads'
     | 'ref'
     | 'repo'
     | 'role'
     | 'section'
     | 'settled'
+    | 'short'
     | 'since'
     | 'state'
     | 'task'
+    | 'unreachable'
+    | 'verdict'
     | 'version'
     | 'what'
     | 'why'
     | 'zone';
 
-export type AttributeMark = 'yes' | 'middle' | 'user' | 'agent' | 'screen' | 'tail' | 'reconcile' | 'add' | 'update' | 'close';
+export type AttributeMark = 'yes' | 'middle' | 'user' | 'agent' | 'screen' | 'tail' | 'reconcile' | 'add' | 'update' | 'close' | 'asked' | 'rejected';
 
 export type AttributeValue = Text | Count | PositiveCount | Section | ClosedWhy | Fact['state'] | CallKind | TriggerKind | AttributeMark | null | undefined;
 

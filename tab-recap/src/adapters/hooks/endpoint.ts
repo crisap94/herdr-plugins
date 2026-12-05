@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { Pipeline, adapters } from '@stateforge-labs/harness-hooks';
 import type { HandleOptions } from '@stateforge-labs/harness-hooks';
 import { AdmissionMode, createHookHandler, serveBun } from '@stateforge-labs/harness-hooks/endpoint';
+import { agentResponse, isAgentRequest, type AgentRoute } from '#src/adapters/hooks/agent-route.ts';
 import { receiverLayer } from '#src/adapters/hooks/layer.ts';
 import { parseLine, type Line } from '#src/daemon/slots.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
@@ -14,6 +15,7 @@ export interface HookEndpointOptions {
     readonly socketPath: FsPath;
     readonly receiver: HookReceiver & PreCompactReceiver;
     readonly log: (line: Line) => void;
+    readonly agentTools?: AgentRoute | null;
 }
 
 export interface HookEndpoint {
@@ -63,8 +65,11 @@ async function preCompactResponse(request: Request, receiver: PreCompactReceiver
 }
 
 const routeHookRequests =
-    (library: Handler, receiver: HookReceiver & PreCompactReceiver): Handler =>
+    (library: Handler, receiver: HookReceiver & PreCompactReceiver, agentTools: AgentRoute | null): Handler =>
     (request) => {
+        if (isAgentRequest(request, agentTools)) {
+            return agentResponse(request, agentTools);
+        }
         const url = new URL(request.url);
         if (request.method === 'POST' && url.pathname === PRE_COMPACT_CLAUDE_PATH) {
             return preCompactResponse(request, receiver);
@@ -73,7 +78,7 @@ const routeHookRequests =
     };
 
 export async function startHookEndpoint(options: HookEndpointOptions): Promise<HookEndpoint | null> {
-    const { socketPath, receiver, log } = options;
+    const { socketPath, receiver, log, agentTools = null } = options;
     const directory = dirname(socketPath);
     await mkdir(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY });
     await chmod(directory, OWNER_ONLY_DIRECTORY);
@@ -97,7 +102,7 @@ export async function startHookEndpoint(options: HookEndpointOptions): Promise<H
         maxBodyBytes: HOOK_LIMITS.bodyBytes,
         onError: errorReport(log),
     });
-    const handler = routeHookRequests(library, receiver);
+    const handler = routeHookRequests(library, receiver, agentTools);
     const server = await serveBun({ handler, listen: { socketPath }, maxBodyBytes: HOOK_LIMITS.bodyBytes });
     await chmod(socketPath, 0o600);
     const { ino } = await stat(socketPath);

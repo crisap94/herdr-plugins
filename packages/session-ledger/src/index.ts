@@ -139,7 +139,7 @@ export { groupLinesOf, OMITTED_KINDS, type OmittedCounts, type OmittedKind, omit
 export { cleanHandoffText, type HandoffText, parseHandoffText } from './recap/restore/handoff-sanitize.ts';
 export { type Forbidden, vetHandoffText } from './recap/restore/handoff-vetting.ts';
 export type { RestoreBody, RestoreContent, RestoreNothing } from './recap/restore/restore-content.ts';
-export { fitRestore } from './recap/restore/restore-markdown.ts';
+export { fitRestore, type RestoreIds } from './recap/restore/restore-markdown.ts';
 export { restoreContentOf, restoreTextOf } from './recap/restore/restore-text.ts';
 export { utcMinuteOf } from './recap/restore/utc-minute.ts';
 export { cleanSections, forbiddenIn } from './recap/application/brief-clearance.ts';

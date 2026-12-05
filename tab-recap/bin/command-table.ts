@@ -3,11 +3,13 @@ type CommandLoader = () => Promise<{ run: (args: readonly string[]) => number | 
 
 export const COMMAND_TABLE: Readonly<Record<string, CommandLoader>> = {
     hooks: () => import('./commands/hooks.ts'),
+    mcp: () => import('./commands/mcp.ts'),
     pane: () => import('./commands/pane.ts'),
 };
 
 export const COMMAND_SLOTS: Readonly<Record<string, { readonly slot: string; readonly key: SettingName }>> = {
     hooks: { slot: 'hooks', key: 'TAB_RECAP_HOOKS' },
+    mcp: { slot: 'agent', key: 'TAB_RECAP_AGENT_TOOLS' },
     pane: { slot: 'view', key: 'TAB_RECAP_VIEW_SERVER' },
 };
 
@@ -18,6 +20,7 @@ export const SLOT_LOADERS: Readonly<Record<string, SlotLoader>> = {
     view: () => import('#src/daemon/slots/view.ts'),
     roll: () => import('#src/daemon/slots/roll.ts'),
     timing: () => import('#src/daemon/slots/timing.ts'),
+    agent: () => import('#src/daemon/slots/agent.ts'),
 };
 
 export async function slotDefault(slot: string, loaders: Readonly<Record<string, SlotLoader>> = SLOT_LOADERS): Promise<boolean> {

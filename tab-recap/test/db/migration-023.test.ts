@@ -19,7 +19,7 @@ test('migrating to 23 keeps every row and adds the five session scope tables, em
         old.close();
         const before = dumpOf(file);
         assert.equal(before.version, 22);
-        storeAt(file).close();
+        storeAt(file, MIGRATIONS.slice(0, 23)).close();
         const after = dumpOf(file);
         assert.equal(after.version, 23);
         assert.deepEqual(sameRows(before, after, Object.keys(before.tables)), []);

@@ -1,4 +1,5 @@
 import { createReceiver, type Followed } from '#src/adapters/hooks/receiver.ts';
+import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
 import { startHookEndpoint } from '#src/adapters/hooks/endpoint.ts';
 import { createRebind } from '#src/adapters/hooks/rebind.ts';
 import { createTurnEnds } from '#src/adapters/hooks/turn-ends.ts';
@@ -20,7 +21,7 @@ const followedOf = (board: Board, harness: HookHarness, session: SessionId): Fol
     return null;
 };
 
-export async function startHooks(context: SlotContext): Promise<Running> {
+export async function startHooks(context: SlotContext, agentTools: AgentRoute | null = null): Promise<Running> {
     const turnEnds = createTurnEnds(context.clock);
     const receiver = createReceiver({
         followed: (harness, session): Followed | null => followedOf(context.board(), harness, session),
@@ -46,6 +47,7 @@ export async function startHooks(context: SlotContext): Promise<Running> {
             socketPath: must(parseFsPath(hooksSocketPath(context.root))),
             receiver,
             log: context.log,
+            agentTools,
         });
         return {
             stop: async (): Promise<void> => {

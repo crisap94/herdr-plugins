@@ -1,5 +1,5 @@
 {
- "version": 23,
+ "version": 24,
  "tables": {
   "ask": [],
   "autocompact_brief": [],
@@ -29,6 +29,7 @@
   "pane_alert": [],
   "pane_note": [],
   "pane_worktree": [],
+  "proposal": [],
   "request": [],
   "run": [
    "[[\"id\",\"x'id'\"],[\"chapter_id\",\"x'id'\"],[\"at\",1795600860000],[\"cause\",\"turn-ended\"],[\"backend\",\"fake\"],[\"language\",\"en\"],[\"cost_micro_usd\",0],[\"error\",null],[\"gate_stats\",\"{\\\"refused\\\":{},\\\"flagged\\\":{\\\"G8\\\":2},\\\"dropped\\\":0}\"]]",

@@ -161,6 +161,8 @@ example take effect after the daemon restarts.
 | `TAB_RECAP_MIN_TAB_COLS` | `110` | tabs narrower than this get the bar instead of a column (restart) |
 | `TAB_RECAP_KEEP_DAYS` | `30` | days a closed tab's history is kept; `0` keeps everything |
 | `TAB_RECAP_HOOKS` | `on` | Claude Code and Codex call the daemon at each turn's end, so a recap is written once per turn; nothing is installed until `tab-recap hooks install` (restart) |
+| `TAB_RECAP_AGENT_TOOLS` | `off` | a Claude Code agent can read its session's recap and propose closing or adding a fact through MCP tools; the plugin reviews every proposal and applies the accepted ones, the agent never writes the recap; nothing is registered until `tab-recap mcp install` (restart; deny rules for the state folder are in [docs/REFERENCE.md](docs/REFERENCE.md#agent-recap-tools)) |
+| `TAB_RECAP_REVIEW_BY` / `_MODEL` / `_EFFORT` | the curator's | the model job that judges the proposals of a lane's agent (only with `TAB_RECAP_AGENT_TOOLS=on`; `off` tells the agent that the review is off on this machine, and every proposal is refused) |
 | `TAB_RECAP_SELF_ROLL` | `on` | after a plugin upgrade the daemon restarts itself on the new code once idle; `off` keeps the old code until you restart it (restart) |
 | `TAB_RECAP_TIMING_EVENTS` | `on` | autocompact decisions are also taken when a piece of work finishes, not only on the timer; `off` keeps the timer only (restart) |
 | `TAB_RECAP_SESSION_SCOPES` | `on` | one recap per agent session: every tab that shows it, in the herdr TUI or herdr-app, shows the same open items, written once per turn; `off` (or `TAB_RECAP_SESSION_SHARE=off`) goes back to one recap per tab (restart) |
