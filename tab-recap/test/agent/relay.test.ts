@@ -134,3 +134,15 @@ test('unknown methods answer -32601; a line that is not JSON answers -32700; a c
         await world.close();
     }
 });
+
+test('a request split across byte chunks, and a last line without a newline, are both answered', async () => {
+    const world = await relayWorld(scripted);
+    try {
+        const first = new TextEncoder().encode('{"jsonrpc":"2.0","id":14,"met');
+        const second = new TextEncoder().encode('hod":"ping"}\n{"jsonrpc":"2.0","id":15,"method":"ping"}');
+        const replies = await world.talkRaw([first, second]);
+        assert.deepEqual(replies, [{ jsonrpc: '2.0', id: 14, result: {} }, { jsonrpc: '2.0', id: 15, result: {} }]);
+    } finally {
+        await world.close();
+    }
+});

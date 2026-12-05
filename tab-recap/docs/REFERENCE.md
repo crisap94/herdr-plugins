@@ -261,8 +261,8 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   into the state folder and registers it with `claude mcp add -s user tab-recap -- bun <state folder>/agent-mcp.mjs`. An
   install that finds both in place changes nothing. `tab-recap mcp uninstall` runs `claude mcp remove -s user tab-recap` and
   deletes the file. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
-- **The relay.** `agent-mcp.mjs` is a small, version-independent script that Claude Code starts as an MCP server over
-  stdio. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
+- **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
+  stdio; it uses only Bun's own APIs and no package. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
   socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
   carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
   controls only the tool arguments. The daemon checks both against its own board.

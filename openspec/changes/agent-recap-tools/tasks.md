@@ -17,7 +17,7 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
       (`claude mcp add -s user` / `claude mcp remove -s user`), fake in tests. Exit codes 0/1/2/3 as `hooks`.
 - [x] A.3 Slot key `TAB_RECAP_AGENT_TOOLS` (default `off`) in `src/daemon/slots.ts`, `slot-table.ts`, `settings.ts`,
       `config.example.env`; README, GUIDE, REFERENCE (incl. Claude Code deny rules for the state folder).
-- [ ] A.4 Gates pass.
+- [x] A.4 Gates pass.
 
 ## B. Caller, route, read tools, ids
 
@@ -46,7 +46,7 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
 
 - [ ] D.1 Wire B's dispatch to C's `Proposals`; e2e over the relay → route → review → ledger with fakes.
 - [ ] D.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
-- [ ] D.3 Live check left to the owner: `tab-recap mcp install`, `TAB_RECAP_AGENT_TOOLS=on`, daemon restart, the plan's live
+- [ ] D.3 Live check left to the owner: `TAB_RECAP_AGENT_TOOLS=on`, daemon restart, `tab-recap mcp install` (it exits 3 while the key is off, as `hooks` does), a new Claude Code session, the plan's live
       steps.
 
 ## E. Archive
