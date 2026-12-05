@@ -53,11 +53,31 @@ model and effort, with the one retry of `ProposalReview` after a bad answer. A c
 its accept precision is at least 0.90. Its accept recall is at least 0.6. The winner is the cheapest config that meets the bar. The order is
 mean cost, then median latency, then the config label.
 
+The repeats of a case are not independent trials. The script first gives each case one verdict for each config. That verdict is the
+verdict that more than half of the repeats of the case give. A tie gives no verdict. A split with no verdict above half gives no
+verdict. A majority of unreadable answers gives no verdict, and no verdict counts as not accepted. The script then counts the cases, not the calls: accepted by the
+model, accepted right, gold accepted, precision, the Wilson lower bound and recall. The asked rate and the share rejected for each label
+also count cases. The counts that belong to a call stay per call: retries, unreadable answers, cost and latency. The summary also gives
+the repeat agreement of each config, which is the share of the cases whose repeats all give the same verdict. Ten repeats of one case
+give the same precision and Wilson bound as that case once. A corpus with fewer than 35 accepted cases cannot meet the bar. The Wilson lower
+bound of 35 right accepts out of 35 is the first one at or above 0.90.
+
+The script checks the table of labels and gold verdicts when it reads the corpus. A case whose gold differs from the table is a corpus
+error. The script names the file and the line, exits with code 3 and runs nothing.
+
+The recall bootstrap already treats a question as one unit. It averages the repeats of a question in one arm first. It pairs the arms
+inside the question. It resamples the questions, not the answers. A test holds this.
+
 ### D7. The scripts cannot hurt the live setup
 
 Each script refuses an `--out` inside the transcript root, the plugin state folder or the repository. It opens transcripts read-only.
 It writes `run.yaml` (commit, command, models, corpus hash), `items.jsonl`, `answers.jsonl`, `scores.jsonl`, `summary.md` and
-`summary.json` under `<out>/<run-id>/`. A run resumes with `--resume` and asks no model for what it already holds. `--smoke` runs
+`summary.json` under `<out>/<run-id>/`. A run resumes with `--resume` and asks no model for what it already holds. `run.yaml` records the
+parameters that define the corpus on one `params:` line. The recall eval records root, days, cuts, questions, repeats, subject, judge,
+seed, merge turns and smoke. The review eval records the SHA-256 of the corpus, the models, the efforts, the repeats and smoke. The
+review eval has no `--resume`. With `--resume` the recall eval compares its parameters with those of the newest run. When one differs, or
+when the newest run records none, it exits with code 2, names the differing parameter, and writes nothing. When all are equal it
+keeps the original provenance and appends one `resumed_<n>` line to `run.yaml`. `--smoke` runs
 2 cuts, 3 questions and 1 repeat (recall), or 2 configs on the 12 fixture cases (review).
 
 ### D8. Operator scripts, not commands
@@ -84,3 +104,4 @@ The scripts live in `bin/` like `bin/autocompact-*`. They are not in `COMMAND_TA
 - The review labels are synthetic. A real proposal can be harder, so a config that meets the bar here can fail on real sessions.
 - The labeller and the judge are the same family. A shared bias can raise the scores. The human check limits this.
 - A smoke run has too few items to decide anything.
+- The synthetic corpus has 12 cases. With the rule of one verdict for each case, no config can meet the precision bar on 12 cases. The owner adds real cases before the full run, at least 35 that a config can accept.
