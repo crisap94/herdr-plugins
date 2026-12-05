@@ -44,11 +44,11 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
 
 ## D. Join
 
-- [ ] D.1 Wire B's dispatch to C's `Proposals`; e2e over the relay → route → review → ledger with fakes.
-- [ ] D.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
+- [x] D.1 Wire B's dispatch to C's `Proposals`; e2e over the relay → route → review → ledger with fakes.
+- [x] D.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
 - [ ] D.3 Live check left to the owner: `TAB_RECAP_AGENT_TOOLS=on`, daemon restart, `tab-recap mcp install` (it exits 3 while the key is off, as `hooks` does), a new Claude Code session, the plan's live
       steps.
 
 ## E. Archive
 
-- [ ] E.1 `openspec archive agent-recap-tools` in the same merge request as the last task; `openspec validate --specs --strict`.
+- [x] E.1 `openspec archive agent-recap-tools` in the same merge request as the last task; `openspec validate --specs --strict`.
