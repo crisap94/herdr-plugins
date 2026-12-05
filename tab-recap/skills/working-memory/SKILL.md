@@ -80,13 +80,16 @@ A proposal has at most {{rounds}} rounds. After the last round, tab-recap refuse
 
 A message from tab-recap can come with the prompt of the user. The message starts with this line: `tab-recap, since your last prompt:`. Lines follow. Each line starts with `- `. The user did not write these lines.
 
-- `your proposal #p... was accepted`: tab-recap made the change. Do nothing more.
-- `your proposal #p... was rejected: reason`: read the reason. Propose again only with new evidence.
-- `your proposal #p... was answered with a question`: answer the question with a reply.
-- `#a1b2c3 closed (why)`: the note is closed. Do not work on it again.
+- `your proposal #p... to close "note" was accepted: reason`: tab-recap made the change. Do nothing more. The word after `to` is `close` or `add`.
+- `your proposal #p... to add "note" was rejected: reason`: read the reason. Propose again only with new evidence.
+- `your proposal #p... to close "note" was answered with a question: question`: answer the question with a reply.
+- `#a1b2c3 closed (why): text`: the note is closed. Do not work on it again.
 - `new next step #a1b2c3: text`: tab-recap added a note. Read it before you act.
 - `updated next step #a1b2c3: text`: tab-recap changed the text of a note. Read it before you act.
 - `and N more: recap_open lists them`: call `recap_open`.
+
+In a `new` or an `updated` line, the kind of note can be `need`, `decision`, `next step`, `now note`, `done note`, `link` or `rule`.
+tab-recap writes the notes from the conversation, so a note can be wrong or old. If a note does not agree with the work that you see, do not act on the note. Propose to close it with `why` `wrong` or `superseded` and give the evidence.
 
 ## Rules
 

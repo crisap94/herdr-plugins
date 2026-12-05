@@ -2,6 +2,7 @@ import { StoreFeedFacts } from '#src/adapters/hooks/feed-facts.ts';
 import type { AgentCaller } from '#src/ports/agent-tools.ts';
 import type { SlotContext, Switch } from '#src/daemon/slots.ts';
 import { ChangeFeed, type FeedMode } from '#src/recap/application/change-feed.ts';
+import { enabledOf, type Enabled } from '#src/recap/domain/board.ts';
 import type { SessionId } from '#src/recap/domain/ids.ts';
 import type { Text } from '@stateforge-labs/session-ledger';
 
@@ -23,7 +24,7 @@ export function promptFeedOf(context: SlotContext): PromptFeed {
     let built: ChangeFeed | null = null;
     const feed = (): ChangeFeed => {
         const { store, clock } = context;
-        const facts = new StoreFeedFacts({ records: store.records, ledger: store.ledger, paneScopes: store.paneScopes, clock });
+        const facts = new StoreFeedFacts({ records: store.records, ledger: store.ledger, paneScopes: store.paneScopes, clock, agentTools: (): Enabled => enabledOf(context.setting('TAB_RECAP_AGENT_TOOLS') === 'on') });
         built ??= new ChangeFeed({
             cursors: store.feedCursors,
             facts,

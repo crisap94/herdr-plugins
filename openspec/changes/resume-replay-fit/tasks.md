@@ -1,0 +1,16 @@
+## 1. Moved transcript
+
+- [ ] 1.1 `CursorCarry.cursorFor` carries the furthest cursor of another path of the same agent. It does not use the in-memory map.
+- [ ] 1.2 The Claude reader's `carry` accepts a gone old file with the same base name. The new file is long enough and a line ends at the cursor.
+- [ ] 1.3 Tests in the `session-ledger` package and in `tab-recap` hold the scenarios.
+
+## 2. Restore and skills
+
+- [x] 2.1 With the tools on, the first restore after a clear or a resume passes the short ids and the tools line.
+- [x] 2.2 `working-memory` shows each change line as the feed writes it. `troubleshoot` gives the full status command and the restart.
+- [x] 2.3 Tests in `tab-recap/test/hooks/change-feed.test.ts` and `tab-recap/test/agent/skills.test.ts` hold the scenarios.
+
+## 3. Gates and archive
+
+- [ ] 3.1 `bash gates/run.sh lint` and `bash gates/run.sh test` pass in `packages/session-ledger/` and `tab-recap/`.
+- [ ] 3.2 Run `openspec archive resume-replay-fit` in the same merge request.
