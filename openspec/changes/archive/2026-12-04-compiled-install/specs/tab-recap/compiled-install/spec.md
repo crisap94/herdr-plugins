@@ -63,8 +63,7 @@ use that lookup and no other source-relative path.
 ### Requirement: A plugin process starts another through one line
 
 A plugin process SHALL start another of the same install as `[binary, launch, <kind>]` when it is compiled, with the daemon's launcher path
-as a last word that the entry ignores, and as `[bun, <launcher>.mjs]` when it runs from source, where `bun` is the Bun that ran it. A process that hands over to another install (the column's in-place re-exec and the
-daemon's self-roll) SHALL start that install's `bin/run.ts` on the Bun that ran it (`bun` when it is compiled), so the other install decides between its own binary and its source.
+as a last word that the entry ignores, and as `[bun, <launcher>.mjs]` when it runs from source, where `bun` is the Bun that ran it.
 
 #### Scenario: The daemon is started by a compiled command
 
@@ -75,6 +74,11 @@ daemon's self-roll) SHALL start that install's `bin/run.ts` on the Bun that ran 
 
 - **WHEN** `start` runs from source
 - **THEN** it SHALL spawn the Bun that ran it on `src/daemon/launch.mjs`, as before
+
+### Requirement: A hand-over starts the other install's run script
+
+A process that hands over to another install (the column's in-place re-exec and the daemon's self-roll) SHALL start that install's
+`bin/run.ts` on the Bun that ran it (`bun` when it is compiled), so the other install decides between its own binary and its source.
 
 #### Scenario: A hand-over to a new install
 
