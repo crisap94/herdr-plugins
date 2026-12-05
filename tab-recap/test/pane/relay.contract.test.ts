@@ -184,6 +184,7 @@ interface FakeProcess {
     readonly writes: string[];
     readonly effects: string[];
     readonly execs: NodeJS.ProcessEnv[];
+    readonly lines: (readonly string[])[];
     state(): ConnState;
     halted(): boolean;
     input(chunk: string): void;
@@ -196,6 +197,7 @@ function fakeProcess(options: ProcessOptions): FakeProcess {
     const writes: string[] = [];
     const effects: string[] = [];
     const execs: NodeJS.ProcessEnv[] = [];
+    const lines: (readonly string[])[] = [];
     let state: ConnState = 'connecting';
     let gone = false;
     const input = new EventEmitter();
@@ -212,8 +214,9 @@ function fakeProcess(options: ProcessOptions): FakeProcess {
         setTimeout: ((f: () => void, ms: number) => options.scheduler.set(f, ms)) as unknown as RelayIo['setTimeout'],
         clearTimeout: ((timer: Timer) => { options.scheduler.clear(timer); }) as unknown as RelayIo['clearTimeout'],
         now: () => options.scheduler.now(),
-        execve: ((_file: string, _args: readonly string[], env: NodeJS.ProcessEnv) => {
+        execve: ((file: string, args: readonly string[], env: NodeJS.ProcessEnv) => {
             execs.push(env);
+            lines.push([file, ...args]);
             effects.push('reexec');
             if (options.exec === 'failed') {
                 throw new Error('execve failed');
@@ -224,7 +227,7 @@ function fakeProcess(options: ProcessOptions): FakeProcess {
         seen: (conn): void => { state = conn.state; },
     };
     return {
-        io, writes, effects, execs,
+        io, writes, effects, execs, lines,
         state: () => state,
         halted: () => gone,
         input: (chunk: string): void => { input.emit('data', Buffer.from(chunk)); },
@@ -561,6 +564,7 @@ test('a failed execve re-execs once with TAB_RECAP_PANE_ROLLED, enters the scree
         const done = runRelay(envFor(directory, 'column'), proc.io);
         assert.ok(await until(() => proc.writes.includes(paintOf('tab-recap', ['a'], false))));
         assert.deepEqual(proc.execs.map((env) => env['TAB_RECAP_PANE_ROLLED']), ['10.0.0']);
+        assert.deepEqual(proc.lines, [['/bin/sh', '/bin/sh', join(directory, 'bin', 'run'), 'launch', 'column']], 'the run script of the plugin folder decides between its binary and its source');
         assert.equal(proc.state(), 'connected');
         const left = proc.writes.indexOf(LEAVE);
         assert.ok(left > 0 && proc.writes[left + 1] === ENTER('column', 'tab-recap'), JSON.stringify(proc.writes));

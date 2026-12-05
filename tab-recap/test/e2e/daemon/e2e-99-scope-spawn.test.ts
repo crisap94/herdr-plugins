@@ -37,7 +37,7 @@ async function started(name: string, env: Readonly<Record<string, string>>): Pro
     const launcher = join(fixture.root, name, 'never-spawned');
     const spawned: { command: string; args: readonly string[] }[] = [];
     const ensured = await ensureDaemon({
-        root, launcher, mode: 'replace', host: 'terminal', env: { HOME: join(fixture.root, name, 'home'), ...env }, markerRoots: [], wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
+        root, line: { command: process.execPath, args: [launcher] }, mode: 'replace', host: 'terminal', env: { HOME: join(fixture.root, name, 'home'), ...env }, markerRoots: [], wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
         deps: { spawn: (command, args) => { spawned.push({ command, args }); return { pid: undefined, unref: (): void => undefined }; }, log: () => undefined },
     });
     assert.equal(ensured, 'started');

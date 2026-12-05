@@ -61,7 +61,7 @@ function world(name: string, exitsAt: number, oldRoot?: string): World {
 }
 
 const options = (w: World, markerRoots: readonly string[] = []): EnsureOptions => ({
-    root: w.root, launcher: '/x/tab-recap/src/daemon/launch.mjs', mode: 'replace', env: w.env, markerRoots, wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps,
+    root: w.root, line: { command: process.execPath, args: ['/x/tab-recap/src/daemon/launch.mjs'] }, mode: 'replace', env: w.env, markerRoots, wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps,
 });
 
 const running = (pid: number): string => `tab-recap: ${en.cli.daemonRunning(must(parsePid(pid)))}`;

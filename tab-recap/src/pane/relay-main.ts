@@ -1,9 +1,11 @@
 import { createConnection } from 'node:net';
+import { pathToFileURL } from 'node:url';
+import { installOf } from '../host/install.mjs';
 import { LEAVE } from '../wire/view/paint.ts';
 import { cookedExecve, relayEnvOf } from './relay-env.ts';
 import { runRelay } from './relay.ts';
 
-const PLUGIN_ROOT = new URL('../../', import.meta.url);
+const PLUGIN_ROOT = pathToFileURL(`${installOf().root}/`);
 
 if (process.stdin.isTTY) {
     process.stdin.setRawMode(true);

@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { isUnknown, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
@@ -11,6 +10,7 @@ import type { Messages } from '#src/i18n/index.ts';
 import { parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { saying } from '#src/recap/domain/saying.ts';
+import { installOf, ownLine } from '#src/host/install.mjs';
 import { currentTab, type CliContext, type ExitCode } from './cli-ports.ts';
 import { ensureDaemon, exitCodeOf, MERGE_BLOCKED } from './ensure-daemon.ts';
 import { markStopping } from './stop-marker.ts';
@@ -19,7 +19,7 @@ export const OK = 0;
 export const FAILED = 1;
 export const NOT_COVERED = 3;
 
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const install = installOf();
 export const m = (context: CliContext): Messages => context.config.messagesOf();
 export const pidfileOf = (context: CliContext): Pidfile => new Pidfile(fsPathOf(context.config.stateDirectory()), { table: context.deps.processes });
 const desktopRoot = (context: CliContext): string => join(context.config.stateDirectory(), 'desktop');
@@ -27,7 +27,7 @@ const desktopRoot = (context: CliContext): string => join(context.config.stateDi
 export async function launch(context: CliContext, running: 'say' | 'quiet' = 'say'): Promise<ExitCode> {
     const blocked = existsSync(join(context.config.stateDirectory(), MERGE_BLOCKED));
     return exitCodeOf(await ensureDaemon({
-        root: context.config.stateDirectory(), launcher: join(root, 'src', 'daemon', 'launch.mjs'), mode: 'replace', env: context.env, host: 'terminal', running,
+        root: context.config.stateDirectory(), line: ownLine(install, 'daemon'), mode: 'replace', env: context.env, host: 'terminal', running,
         markerRoots: blocked ? [] : [desktopRoot(context)], wedged: 'announce', makeRoot: false, markers: 'check', deps: { sleep: context.deps.sleep, kill: context.deps.kill, ...context.deps.ensure },
     }));
 }
@@ -66,7 +66,7 @@ export async function configure(context: CliContext): Promise<ExitCode> {
         return FAILED;
     }
     if (opened.kind === 'busy') {
-        context.io.err(`tab-recap: ${m(context).cli.setupBusy(must(parseText(`${join(root, 'bin', 'tab-recap.mjs')} backend`)))}`);
+        context.io.err(`tab-recap: ${m(context).cli.setupBusy(must(parseText(`${join(install.root, 'bin', 'tab-recap.mjs')} backend`)))}`);
         return FAILED;
     }
     return OK;

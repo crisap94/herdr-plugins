@@ -58,7 +58,7 @@ export function systemProcessTable(deps: Partial<SystemTableDeps> = {}): Process
 export const SYSTEM_PROCESS_TABLE: ProcessTable = systemProcessTable();
 
 export function commandKind(command: Text): CommandKind {
-    return /daemon[\\/]launch(-desktop)?\.mjs/.test(command) ? 'daemon' : 'other';
+    return /daemon[\\/]launch(-desktop)?\.mjs|(^|[\\/\s])tab-recap launch daemon(\s|$)/.test(command) ? 'daemon' : 'other';
 }
 
 export function daemonLiveness(table: ProcessTable, pid: Pid): Liveness {

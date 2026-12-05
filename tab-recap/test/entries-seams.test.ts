@@ -46,9 +46,11 @@ test('a backend change writes the injected config folder and nothing outside it'
 
 test('the pane command hands its environment to the injected execve or spawn', () => {
     const calls: string[] = [];
-    const code = run(['--mode', 'bar'], { execve: null, spawn: (_file, _args, env) => { calls.push(String(env['TAB_RECAP_SHAPE'])); return 7; } });
+    const lines: (readonly string[])[] = [];
+    const code = run(['--mode', 'bar'], { execve: null, spawn: (file, args, env) => { calls.push(String(env['TAB_RECAP_SHAPE'])); lines.push([file, ...args]); return 7; } });
     assert.equal(code, 7);
     assert.deepEqual(calls, ['bar']);
+    assert.deepEqual(lines, [[process.execPath, join(import.meta.dirname, '..', 'src', 'pane', 'launch.mjs')]]);
 });
 
 test('the launcher refuses a pane on the injected streams and exits through the injected exit', async () => {

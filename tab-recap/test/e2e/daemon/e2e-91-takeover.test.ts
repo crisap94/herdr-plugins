@@ -74,7 +74,7 @@ function world(name: string, command: string | null, onKill: OnKill): World {
 }
 
 const options = (w: World, overrides: Partial<EnsureOptions> = {}): EnsureOptions => ({
-    root: w.root, launcher: '/x/tab-recap/src/daemon/launch.mjs', mode: 'keep', env: { TAB_RECAP_STATE: w.root }, markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps, ...overrides,
+    root: w.root, line: { command: process.execPath, args: ['/x/tab-recap/src/daemon/launch.mjs'] }, mode: 'keep', env: { TAB_RECAP_STATE: w.root }, markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps, ...overrides,
 });
 
 const wedge = (root: string): void => {

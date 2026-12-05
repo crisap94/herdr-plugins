@@ -205,7 +205,7 @@ describe('a takeover that outlasts 45 s continues on the next ensure', () => {
         const kills: string[] = [];
         let clock = Date.now();
         const options: EnsureOptions = {
-            root: at.root, launcher: LAUNCHER, mode: 'replace', host: 'desktop', env: { ...at.env, TAB_RECAP_STATE: at.root, TAB_RECAP_GUI_DIR: at.desktop }, markerRoots: [at.desktop],
+            root: at.root, line: { command: process.execPath, args: [LAUNCHER] }, mode: 'replace', host: 'desktop', env: { ...at.env, TAB_RECAP_STATE: at.root, TAB_RECAP_GUI_DIR: at.desktop }, markerRoots: [at.desktop],
             wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
         };
         const first = await ensureDaemon({

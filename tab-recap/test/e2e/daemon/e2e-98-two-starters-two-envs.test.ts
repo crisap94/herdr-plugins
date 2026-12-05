@@ -52,7 +52,7 @@ function rootOf(name: string): string {
 
 function inProcess(root: string, host: RecapHostName, env: Readonly<Record<string, string>>): Promise<unknown> {
     return ensureDaemon({
-        root, launcher: LAUNCHER, mode: 'replace', host, env: { TAB_RECAP_SCOPE: 'off', ...env }, markerRoots: [], wedged: 'quiet', makeRoot: false, markers: 'check', messages: en.cli,
+        root, line: { command: process.execPath, args: [LAUNCHER] }, mode: 'replace', host, env: { TAB_RECAP_SCOPE: 'off', ...env }, markerRoots: [], wedged: 'quiet', makeRoot: false, markers: 'check', messages: en.cli,
         deps: { spawn: () => ({ pid: undefined, unref: () => undefined }), log: () => undefined },
     });
 }

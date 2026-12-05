@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { installOf } from '#src/host/install.mjs';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 
@@ -24,7 +24,7 @@ export function shouldRoll(started: Text | null, current: Text | null, seenBefor
     return started !== null && current !== null && current !== started && seenBefore === current ? 'roll' : 'stay';
 }
 
-const PLUGIN_ROOT = fsPathOf(dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url))))));
+const PLUGIN_ROOT = fsPathOf(installOf().root);
 
 export function codeVersion(root: FsPath = PLUGIN_ROOT): Text | null {
     try {

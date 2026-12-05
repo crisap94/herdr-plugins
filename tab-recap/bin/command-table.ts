@@ -11,11 +11,22 @@ export const COMMAND_SLOTS: Readonly<Record<string, { readonly slot: string; rea
     pane: { slot: 'view', key: 'TAB_RECAP_VIEW_SERVER' },
 };
 
-const SLOT_FOLDER = new URL('../src/daemon/slots/', import.meta.url);
+type SlotLoader = () => Promise<unknown>;
 
-export async function slotDefault(slot: string, folder: URL = SLOT_FOLDER): Promise<boolean> {
+export const SLOT_LOADERS: Readonly<Record<string, SlotLoader>> = {
+    hooks: () => import('#src/daemon/slots/hooks.ts'),
+    view: () => import('#src/daemon/slots/view.ts'),
+    roll: () => import('#src/daemon/slots/roll.ts'),
+    timing: () => import('#src/daemon/slots/timing.ts'),
+};
+
+export async function slotDefault(slot: string, loaders: Readonly<Record<string, SlotLoader>> = SLOT_LOADERS): Promise<boolean> {
+    const load = Object.hasOwn(loaders, slot) ? loaders[slot] : undefined;
+    if (load === undefined) {
+        return false;
+    }
     try {
-        const loaded: unknown = await import(new URL(`${slot}.ts`, folder).href);
+        const loaded = await load();
         return typeof loaded === 'object' && loaded !== null && 'defaultOn' in loaded && loaded.defaultOn === 'on';
     } catch {
         return false;

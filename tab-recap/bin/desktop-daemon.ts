@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { installOf, ownLine } from '#src/host/install.mjs';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { messagesOf } from '#src/daemon/config.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -11,8 +11,7 @@ import { ensureDaemon, exitCodeOf, MERGE_BLOCKED, type EnsureDeps } from './ensu
 import { markStopping } from './stop-marker.ts';
 
 const OK = 0;
-const plugin = dirname(dirname(fileURLToPath(import.meta.url)));
-const LAUNCHER = join(plugin, 'src', 'daemon', 'launch.mjs');
+const LINE = ownLine(installOf(), 'daemon');
 
 const desktopOf = (context: DesktopContext): string => join(context.roots.root, 'desktop');
 const blocked = (context: DesktopContext): boolean => existsSync(join(context.roots.root, MERGE_BLOCKED));
@@ -24,14 +23,14 @@ type Asked = 'ensure' | 'start';
 function ensureOwn(context: DesktopContext, asked: Asked): Promise<number> {
     const desktop = desktopOf(context);
     return ensureDaemon({
-        root: desktop, launcher: LAUNCHER, mode: 'keep', markerRoots: [], wedged: asked === 'ensure' ? 'spare' : 'quiet', running: asked === 'ensure' ? 'quiet' : 'say', makeRoot: true, markers: 'check',
+        root: desktop, line: LINE, mode: 'keep', markerRoots: [], wedged: asked === 'ensure' ? 'spare' : 'quiet', running: asked === 'ensure' ? 'quiet' : 'say', makeRoot: true, markers: 'check',
         env: { ...context.env, TAB_RECAP_STATE: desktop, TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_GUI_DIR: desktop }, deps: ensureDeps(context),
     }).then(exitCodeOf);
 }
 
 function ensureShared(context: DesktopContext, asked: Asked): Promise<number> {
     return ensureDaemon({
-        root: context.roots.root, launcher: LAUNCHER, mode: 'replace', env: context.env, host: 'desktop', markerRoots: [desktopOf(context)],
+        root: context.roots.root, line: LINE, mode: 'replace', env: context.env, host: 'desktop', markerRoots: [desktopOf(context)],
         wedged: asked === 'ensure' ? 'spare' : 'quiet', running: asked === 'ensure' ? 'quiet' : 'say', makeRoot: true, markers: 'check', deps: ensureDeps(context),
     }).then(exitCodeOf);
 }
