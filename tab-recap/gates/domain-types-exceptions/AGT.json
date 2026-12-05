@@ -68,5 +68,40 @@
     "symbol": "AgentToolDefinition",
     "field": "inputSchema",
     "reason": "agent relay wire contract: the MCP tool definition's JSON schema"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "method",
+    "reason": "agent relay wire contract: the method of a forwarded request is whatever Claude Code sent, matched against the served methods by the dispatcher"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "params",
+    "reason": "agent relay wire contract: the params of a forwarded request are the client's JSON, read field by field by the skill methods"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "result",
+    "reason": "agent relay wire contract: the result of a forwarded request is a JSON-RPC result that the relay returns to Claude Code as it is"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "code",
+    "reason": "agent relay wire contract: the code of a forwarded error is a JSON-RPC error code that the relay returns as it is"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "<anonymous>",
+    "field": "message",
+    "reason": "agent relay wire contract: the message of a forwarded error is the text of a JSON-RPC error that the relay returns as it is"
   }
 ]

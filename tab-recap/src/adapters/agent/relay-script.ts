@@ -1,8 +1,10 @@
 import { must, parseText, type Text } from '@stateforge-labs/session-ledger';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
-import { AGENT_ENV, AGENT_LIMITS, AGENT_MCP_PATH } from '#src/wire/agent/contract.ts';
+import { AGENT_ENV, AGENT_LIMITS, AGENT_MCP_PATH, AGENT_SKILLS } from '#src/wire/agent/contract.ts';
 
 export const RELAY_SERVER_NAME = 'tab-recap';
+
+const RELAY_PROTOCOLS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 const TRANSPORT = String.raw`
 const FALLBACK_PROTOCOL = '2025-06-18';
@@ -40,42 +42,67 @@ const METHODS = String.raw`
 const failure = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 const success = (id, result) => ({ jsonrpc: '2.0', id, result });
 const toolText = (text, isError) => ({ content: [{ type: 'text', text }], isError });
+const isFields = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const newRevision = (params) => isFields(params) && isFields(params._meta) && typeof params._meta[CONFIG.metaVersion] === 'string';
+const complete = (params, result) => (newRevision(params) ? { resultType: 'complete', ...result } : result);
 
-async function listTools(id, options) {
+async function listTools(id, params, options) {
     const reply = await post(options, { kind: 'list', caller: claimOf(options.env) });
     if (reply === null) return failure(id, -32603, DAEMON_DOWN);
     if (reply.kind !== 'tools' || !Array.isArray(reply.tools)) return failure(id, -32603, BAD_REPLY);
-    return success(id, { tools: reply.tools });
+    return success(id, complete(params, { tools: reply.tools }));
 }
 
 async function callTool(id, params, options) {
-    const tool = params !== null && typeof params === 'object' ? params.name : undefined;
+    const tool = isFields(params) ? params.name : undefined;
     if (typeof tool !== 'string') return failure(id, -32602, 'tools/call needs a tool name');
     const given = params.arguments;
-    const args = given !== null && typeof given === 'object' && !Array.isArray(given) ? given : {};
+    const args = isFields(given) ? given : {};
     const reply = await post(options, { kind: 'call', caller: claimOf(options.env), tool, args });
-    if (reply === null) return success(id, toolText(DAEMON_DOWN, true));
-    if (reply.kind !== 'result' || typeof reply.text !== 'string') return success(id, toolText(BAD_REPLY, true));
-    return success(id, toolText(reply.text, reply.isError === true));
+    if (reply === null) return success(id, complete(params, toolText(DAEMON_DOWN, true)));
+    if (reply.kind !== 'result' || typeof reply.text !== 'string') return success(id, complete(params, toolText(BAD_REPLY, true)));
+    return success(id, complete(params, toolText(reply.text, reply.isError === true)));
+}
+
+async function forward(id, method, params, options) {
+    const sent = isFields(params) ? params : {};
+    const reply = await post(options, { kind: 'rpc', caller: claimOf(options.env), method, params: sent });
+    if (reply === null) return failure(id, -32603, DAEMON_DOWN);
+    if (reply.kind !== 'rpc') return failure(id, -32603, BAD_REPLY);
+    if (reply.ok === true && isFields(reply.result)) return success(id, reply.result);
+    if (reply.ok === false && Number.isInteger(reply.code) && typeof reply.message === 'string') return failure(id, reply.code, reply.message);
+    return failure(id, -32603, BAD_REPLY);
 }
 
 function protocolOf(params) {
-    const asked = params !== null && typeof params === 'object' ? params.protocolVersion : undefined;
+    const asked = isFields(params) ? params.protocolVersion : undefined;
     return typeof asked === 'string' && asked !== '' ? asked : FALLBACK_PROTOCOL;
 }
 
+const serverInfo = () => ({ name: CONFIG.name, version: '1' });
+
+const discover = (id) => success(id, {
+    resultType: 'complete',
+    supportedVersions: CONFIG.versions,
+    capabilities: CONFIG.capabilities,
+    _meta: { [CONFIG.metaServerInfo]: serverInfo() },
+    ttlMs: CONFIG.ttlMs,
+    cacheScope: 'public',
+});
+
 export async function answer(message, options) {
-    if (message === null || typeof message !== 'object' || Array.isArray(message)) return failure(null, -32600, 'Invalid Request');
+    if (!isFields(message)) return failure(null, -32600, 'Invalid Request');
     const id = message.id;
     if (id === undefined || id === null) return null;
     if (typeof message.method !== 'string') return failure(id, -32600, 'Invalid Request');
     if (message.method === 'initialize') {
-        return success(id, { protocolVersion: protocolOf(message.params), capabilities: { tools: {} }, serverInfo: { name: CONFIG.name, version: '1' } });
+        return success(id, { protocolVersion: protocolOf(message.params), capabilities: CONFIG.capabilities, serverInfo: serverInfo() });
     }
+    if (message.method === 'server/discover') return discover(id);
     if (message.method === 'ping') return success(id, {});
-    if (message.method === 'tools/list') return listTools(id, options);
+    if (message.method === 'tools/list') return listTools(id, message.params, options);
     if (message.method === 'tools/call') return callTool(id, message.params, options);
-    return failure(id, -32601, 'Method not found');
+    return forward(id, message.method, message.params, options);
 }
 `;
 
@@ -125,6 +152,11 @@ export function renderRelayScript(socketPath: FsPath): Text {
         env: AGENT_ENV,
         harness: 'claude',
         name: RELAY_SERVER_NAME,
+        capabilities: { tools: {}, resources: {}, extensions: { [AGENT_SKILLS.extension]: {} } },
+        versions: RELAY_PROTOCOLS,
+        metaVersion: 'io.modelcontextprotocol/protocolVersion',
+        metaServerInfo: 'io.modelcontextprotocol/serverInfo',
+        ttlMs: AGENT_SKILLS.servedTtlMs,
     };
     return must(parseText([`const CONFIG = ${JSON.stringify(config)};`, TRANSPORT, METHODS, LOOP].join('')));
 }
