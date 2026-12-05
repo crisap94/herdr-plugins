@@ -1,7 +1,8 @@
 import { countOf, parseProbability, textOf, usdOf, type Count, type Milliseconds, type Probability, type Text, type Usd } from '@stateforge-labs/session-ledger';
 import { present, quantileMs, type Flag } from '#src/experiment/stats.ts';
 import { ratioOf, wilsonLower } from './metrics.ts';
-import { REVIEW_LABELS, type ReviewLabel } from './review-corpus.ts';
+import type { ProposalVerdict } from '#src/ports/agent-tools.ts';
+import { REVIEW_LABELS, VERDICTS, type ReviewLabel } from './review-corpus.ts';
 import type { ReviewOutcome } from './review-run.ts';
 
 export const PRECISION_BAR = 0.9;
@@ -18,6 +19,7 @@ export interface LabelRate {
 export interface ConfigMetrics {
     readonly config: Text;
     readonly cases: Count;
+    readonly calls: Count;
     readonly acceptedByModel: Count;
     readonly acceptedRight: Count;
     readonly goldAccepted: Count;
@@ -25,6 +27,7 @@ export interface ConfigMetrics {
     readonly precisionLow: Probability | null;
     readonly recall: Probability | null;
     readonly askedRate: Probability | null;
+    readonly repeatAgreement: Probability | null;
     readonly unreadable: Count;
     readonly retries: Count;
     readonly costUsd: Usd;
@@ -34,27 +37,50 @@ export interface ConfigMetrics {
     readonly byLabel: readonly LabelRate[];
 }
 
-function labelRate(outcomes: readonly ReviewOutcome[], label: ReviewLabel): LabelRate {
-    const own = outcomes.filter((outcome) => outcome.caseLabel === label);
+export interface CaseVerdict {
+    readonly caseId: Text;
+    readonly caseLabel: ReviewLabel;
+    readonly gold: ProposalVerdict;
+    readonly verdict: ProposalVerdict | null;
+    readonly agreed: Flag;
+}
+
+function settled(repeats: readonly ReviewOutcome[]): ProposalVerdict | null {
+    return VERDICTS.find((verdict) => repeats.filter((each) => each.verdict === verdict).length * 2 > repeats.length) ?? null;
+}
+
+export function caseVerdicts(outcomes: readonly ReviewOutcome[]): readonly CaseVerdict[] {
+    const byCase = new Map<Text, ReviewOutcome[]>();
+    for (const outcome of outcomes) byCase.set(outcome.caseId, [...(byCase.get(outcome.caseId) ?? []), outcome]);
+    return [...byCase.values()].flatMap((repeats): CaseVerdict[] => {
+        const [first] = repeats;
+        return first === undefined ? [] : [{ caseId: first.caseId, caseLabel: first.caseLabel, gold: first.gold, verdict: settled(repeats), agreed: repeats.every((each) => each.verdict === first.verdict) ? 'yes' : 'no' }];
+    });
+}
+
+function labelRate(verdicts: readonly CaseVerdict[], label: ReviewLabel): LabelRate {
+    const own = verdicts.filter((each) => each.caseLabel === label);
     const cases = countOf(own.length);
     return { label, cases, rejected: ratioOf(countOf(own.filter((each) => each.verdict === 'rejected').length), cases), asked: ratioOf(countOf(own.filter((each) => each.verdict === 'asked').length), cases) };
 }
 
 export function configMetrics(config: Text, outcomes: readonly ReviewOutcome[]): ConfigMetrics {
     const own = outcomes.filter((outcome) => outcome.config === config);
-    const cases = countOf(own.length);
-    const acceptedByModel = countOf(own.filter((each) => each.verdict === 'accepted').length);
-    const acceptedRight = countOf(own.filter((each) => each.verdict === 'accepted' && each.gold === 'accepted').length);
-    const goldAccepted = countOf(own.filter((each) => each.gold === 'accepted').length);
+    const verdicts = caseVerdicts(own);
+    const cases = countOf(verdicts.length);
+    const acceptedByModel = countOf(verdicts.filter((each) => each.verdict === 'accepted').length);
+    const acceptedRight = countOf(verdicts.filter((each) => each.verdict === 'accepted' && each.gold === 'accepted').length);
+    const goldAccepted = countOf(verdicts.filter((each) => each.gold === 'accepted').length);
     const spent = usdOf(own.reduce((sum, each) => sum + each.costUsd, 0));
     const times = own.map((each) => each.tookMs);
     return {
-        config, cases, acceptedByModel, acceptedRight, goldAccepted,
+        config, cases, calls: countOf(own.length), acceptedByModel, acceptedRight, goldAccepted,
         precision: ratioOf(acceptedRight, acceptedByModel), precisionLow: wilsonLower(acceptedRight, acceptedByModel), recall: ratioOf(acceptedRight, goldAccepted),
-        askedRate: ratioOf(countOf(own.filter((each) => each.verdict === 'asked').length), cases), unreadable: countOf(own.filter((each) => each.verdict === null).length),
+        askedRate: ratioOf(countOf(verdicts.filter((each) => each.verdict === 'asked').length), cases), repeatAgreement: ratioOf(countOf(verdicts.filter((each) => each.agreed === 'yes').length), cases),
+        unreadable: countOf(own.filter((each) => each.verdict === null).length),
         retries: countOf(own.filter((each) => each.retried === 'yes').length), costUsd: spent, meanCostUsd: own.length === 0 ? null : usdOf(spent / own.length),
         medianMs: quantileMs(times, present(parseProbability(0.5))), slowMs: quantileMs(times, present(parseProbability(0.95))),
-        byLabel: REVIEW_LABELS.map((label) => labelRate(own, label)),
+        byLabel: REVIEW_LABELS.map((label) => labelRate(verdicts, label)),
     };
 }
 

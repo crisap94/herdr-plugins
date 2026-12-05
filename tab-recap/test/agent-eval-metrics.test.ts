@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { countOf, textOf, usdOf } from '@stateforge-labs/session-ledger';
 import { uncheckedMilliseconds } from '#src/recap/domain/ids.ts';
 import { gainsEnough, pairedGain, recallTally, wilsonLower } from '#src/eval/agent/metrics.ts';
-import { configMetrics, meetsBar, winnerOf } from '#src/eval/agent/review-metrics.ts';
+import { caseVerdicts, configMetrics, meetsBar, winnerOf } from '#src/eval/agent/review-metrics.ts';
 import type { ReviewOutcome } from '#src/eval/agent/review-run.ts';
 import type { ArmId, Grade, RecallScore } from '#src/eval/agent/recall-types.ts';
 
-const score = (item: string, arm: ArmId, grade: Grade, confidentWrong: 'yes' | 'no' = 'no'): RecallScore => ({ item: textOf(item), arm, repeat: countOf(0), grade, confidentWrong, blind: textOf(`${item}${arm}`) });
+const score = (item: string, arm: ArmId, grade: Grade, confidentWrong: 'yes' | 'no' = 'no', repeat = 0): RecallScore => ({ item: textOf(item), arm, repeat: countOf(repeat), grade, confidentWrong, blind: textOf(`${item}${arm}${repeat}`) });
 
 interface Made {
     readonly config: string;
@@ -16,10 +16,11 @@ interface Made {
     readonly verdict: ReviewOutcome['verdict'];
     readonly cost: number;
     readonly ms: number;
+    readonly repeat?: number;
 }
 
 const outcome = (made: Made): ReviewOutcome => ({
-    config: textOf(made.config), caseId: textOf(made.id), caseLabel: made.gold === 'accepted' ? 'true-add' : 'false-close', gold: made.gold, repeat: countOf(0), verdict: made.verdict, reason: null, retried: 'no', costUsd: usdOf(made.cost), tookMs: uncheckedMilliseconds(made.ms),
+    config: textOf(made.config), caseId: textOf(made.id), caseLabel: made.gold === 'accepted' ? 'true-add' : 'false-close', gold: made.gold, repeat: countOf(made.repeat ?? 0), verdict: made.verdict, reason: null, retried: 'no', costUsd: usdOf(made.cost), tookMs: uncheckedMilliseconds(made.ms),
 });
 
 interface Shape {
@@ -97,4 +98,44 @@ test('the winner is the cheapest config over the bar; the bar needs both the pre
     assert.equal(Number(shy.recall?.toFixed(4)), 0.3636, 'the Wilson bound is fine and the recall is below 0.6');
     assert.equal(winnerOf(metrics)?.config, 'cheap', 'equal mean cost: the faster median wins');
     assert.equal(winnerOf(metrics.filter((each) => each.config === 'sloppy' || each.config === 'shy')), null);
+});
+
+const repeated = (config: string, id: string, verdicts: readonly ReviewOutcome['verdict'][], gold: ReviewOutcome['gold'] = 'accepted'): ReviewOutcome[] => verdicts.map((verdict, repeat) => outcome({ config, id, gold, verdict, cost: 0.01, ms: 100, repeat }));
+
+test('one case repeated ten times has the precision, the Wilson bound and the recall of that case once', () => {
+    const once = configMetrics(textOf('c'), repeated('c', 'k1', ['accepted']));
+    const ten = configMetrics(textOf('c'), repeated('c', 'k1', Array.from({ length: 10 }, () => 'accepted')));
+    assert.deepEqual([ten.cases, ten.acceptedByModel, ten.acceptedRight, ten.goldAccepted], [1, 1, 1, 1]);
+    assert.deepEqual([ten.precision, ten.precisionLow, ten.recall, ten.repeatAgreement], [once.precision, once.precisionLow, once.recall, once.repeatAgreement]);
+    assert.equal(Number(ten.precisionLow?.toFixed(4)), 0.2065);
+    assert.deepEqual([ten.calls, once.calls], [10, 1], 'the calls are still counted one by one');
+    assert.equal(Number(ten.costUsd.toFixed(6)), 0.1);
+    assert.equal(meetsBar(ten), 'no');
+});
+
+test('the verdict of a case is the verdict of more than half of its repeats: a tie or a majority of unreadable answers is not accepted', () => {
+    const all = [
+        ...repeated('c', 'wins', ['accepted', 'accepted', 'rejected']), ...repeated('c', 'tie', ['accepted', 'accepted', 'rejected', 'rejected']),
+        ...repeated('c', 'blurred', [null, null, 'accepted']), ...repeated('c', 'split', ['accepted', 'rejected', 'asked']), ...repeated('c', 'steady', ['accepted', 'accepted', 'accepted']),
+    ];
+    const verdicts = caseVerdicts(all).map((each) => [each.caseId, each.verdict, each.agreed]);
+    assert.deepEqual(verdicts, [['wins', 'accepted', 'no'], ['tie', null, 'no'], ['blurred', null, 'no'], ['split', null, 'no'], ['steady', 'accepted', 'yes']]);
+    const metrics = configMetrics(textOf('c'), all);
+    assert.deepEqual([metrics.cases, metrics.calls, metrics.acceptedByModel, metrics.acceptedRight, metrics.goldAccepted, metrics.unreadable], [5, 16, 2, 2, 5, 2]);
+    assert.equal(metrics.precision, 1);
+    assert.equal(metrics.recall, 0.4);
+    assert.equal(metrics.repeatAgreement, 0.2);
+});
+
+test('a question with many repeats is one resampling unit: repeats are averaged first and the interval does not narrow', () => {
+    const base = ['i1', 'i2', 'i3', 'i4'].flatMap((item, at) => [score(item, 'B', 'none'), score(item, 'C', at === 3 ? 'none' : 'full')]);
+    const eightfold = base.flatMap((each) => Array.from({ length: 8 }, (_, repeat) => ({ ...each, repeat: countOf(repeat), blind: textOf(`${each.blind}-${repeat}`) })));
+    const [once, eight] = [pairedGain(base, 'C', 'B', countOf(5)), pairedGain(eightfold, 'C', 'B', countOf(5))];
+    assert.ok(once !== null && eight !== null);
+    assert.deepEqual(eight, once);
+    assert.equal(eight.items, 4);
+    const mixed = pairedGain([score('i1', 'B', 'none'), score('i1', 'C', 'full', 'no', 0), score('i1', 'C', 'none', 'no', 1)], 'C', 'B', countOf(5));
+    assert.ok(mixed !== null);
+    assert.equal(mixed.mean.gain, 0.5, 'two repeats of one question give one value, their mean');
+    assert.equal(mixed.items, 1);
 });

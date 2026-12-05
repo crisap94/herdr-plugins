@@ -24,7 +24,11 @@ export type Corpus =
 const SECTIONS: readonly Section[] = ['goal', 'now', 'needs', 'done', 'decisions', 'next', 'links', 'rules'];
 const ADD_SECTIONS: readonly ProposalSection[] = ['needs', 'decisions', 'next', 'now', 'links', 'done'];
 const CLOSE_WHYS: readonly ProposalCloseWhy[] = ['done', 'answered', 'wrong', 'superseded'];
-const VERDICTS: readonly Gold[] = ['accepted', 'rejected', 'asked'];
+export const VERDICTS: readonly Gold[] = ['accepted', 'rejected', 'asked'];
+
+export const GOLD_OF: Readonly<Record<ReviewLabel, Gold>> = {
+    'true-close': 'accepted', 'true-add': 'accepted', 'false-close': 'rejected', 'duplicate-add': 'rejected', 'add-without-evidence': 'asked', 'decision-without-why': 'asked',
+};
 const ROLES: readonly Entry['role'][] = ['user', 'agent', 'tool'];
 const STATES: readonly Fact['state'][] = ['open', 'closed'];
 const HOUR = 3_600_000;
@@ -83,10 +87,12 @@ export function caseOf(row: Row, number: Count, mint: () => FactId): ReviewCase 
 
 export function corpusOf(lines: readonly Text[], mint: () => FactId): Corpus {
     const cases: ReviewCase[] = [];
-    for (const [at, line] of lines.filter((each) => each.trim() !== '').entries()) {
+    for (const [at, line] of lines.entries()) {
+        if (line.trim() === '') continue;
         const row = parseLine(line);
-        const made = row === null ? null : caseOf(row, countOf(at + 1), mint);
+        const made = row === null ? null : caseOf(row, countOf(cases.length + 1), mint);
         if (made === null) return { kind: 'refused', line: countOf(at + 1), why: textOf('the line is not a review case') };
+        if (made.gold !== GOLD_OF[made.label]) return { kind: 'refused', line: countOf(at + 1), why: textOf(`case ${made.id}: the label ${made.label} has the gold ${GOLD_OF[made.label]}, not ${made.gold}`) };
         cases.push(made);
     }
     return { kind: 'corpus', cases };
