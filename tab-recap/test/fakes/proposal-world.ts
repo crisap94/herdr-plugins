@@ -37,6 +37,7 @@ export interface World {
     readonly documents: string[];
     readonly republished: ScopeId[];
     readonly logs: string[];
+    readonly reviewerOff: { value: boolean };
     readonly held: { latch: Promise<void> | null; during: (() => void) | null };
     facts(): readonly Fact[];
     factNamed(text: string): Fact;
@@ -85,6 +86,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
     const runtime = fakeRuntime({ scripts: { codex: answers.map((text) => fakeOutput({ text })) } });
     const reviewer = new HarnessReviewer(libraryHarness(runtime, 'codex', 1_000), choice('gpt-test', 'medium'));
     const held: World['held'] = { latch: null, during: null };
+    const reviewerOff = { value: false };
     const documents: string[] = [];
     const logs: string[] = [];
     const republished: ScopeId[] = [];
@@ -97,7 +99,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
         stories: store.stories, additions: store.additions, republish: (scope): void => { republished.push(scope); }, now, language: (): Text => textOf('en'), zone: (): Text => textOf('UTC'), log: (line): void => { logs.push(line); },
     });
     const limits = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), reviewsPerHour: countOf(AGENT_LIMITS.reviewsPerHour), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
-    const proposals = new ReviewedProposals({ rows: store.proposals, source, limits, now, review, reviewer: (): Reviewers => reviewers, timers: time.timers });
+    const proposals = new ReviewedProposals({ rows: store.proposals, source, limits, now, review, reviewer: (): Reviewers | null => (reviewerOff.value ? null : reviewers), timers: time.timers });
     const caller: AgentCaller = { kind: 'caller', view: tabIdOf(TAB), pane: paneIdOf(PANE), session: must(parseSessionId('s-one')), scope: tabIdOf(TAB), key: paneIdOf(PANE), sessionCheck: 'matched' };
     const facts = (): readonly Fact[] => {
         const read = source.factsOf(caller);
@@ -114,7 +116,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
         return found;
     };
     return {
-        store, time, proposals, caller, documents, republished, logs, held, facts, factNamed,
+        store, time, proposals, caller, documents, republished, logs, held, reviewerOff, facts, factNamed,
         shortOf: (text): Text => shownOf({ open: facts().filter((fact) => fact.state === 'open'), closed: facts().filter((fact) => fact.state === 'closed') }).find((shown) => shown.fact.text === text)?.short ?? textOf('#none'),
         submit: (draft, wait = duration(AGENT_LIMITS.verdictWaitMs)): Promise<Submitted> => proposals.submit(caller, draft, wait),
         release: (): void => { held.latch = null; },

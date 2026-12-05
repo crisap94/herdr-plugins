@@ -154,3 +154,33 @@ test('with the setting off there is no agent slot and the hook endpoint has no a
         await harness.close();
     }
 });
+
+test('with TAB_RECAP_REVIEW_BY off, a proposal gets a final answer that the review is off', async () => {
+    const harness = await daemonHarness({
+        env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off', TAB_RECAP_REVIEW_BY: 'off' },
+        runtime: fakeRuntime({ scripts: { codex: [] } }),
+        harnesses: CODEX_ONLY,
+    });
+    const folder = mkdtempSync(join(tmpdir(), 'agent-e2e-'));
+    try {
+        harness.herdr.reply(Method.SessionSnapshot, {
+            type: 'session_snapshot',
+            snapshot: { agents: [lane], layouts: [], panes: [{ pane_id: PANE, tab_id: TAB, workspace_id: 'w1' }], protocol: PROTOCOL, tabs: [{ tab_id: TAB, workspace_id: 'w1' }], version: '0', workspaces: [{ workspace_id: 'w1' }] },
+        } as never);
+        seeded(harness);
+        const daemon = await harness.boot();
+        await daemon.awaitLog(/slot hooks on/);
+        await untilTrue('the daemon watches the lane', () => harness.herdr.requests().some((request) => request.method === 'events.subscribe' && JSON.stringify(request.params).includes(`"pane_id":"${PANE}"`)));
+        const socketPath = hooksSocketPath(daemon.root);
+        const relay = await loadRelay(folder, socketPath, null);
+        const env = { [AGENT_ENV.pane]: PANE, [AGENT_ENV.session]: SESSION };
+        const [reply] = await talkWith(relay, socketPath, [`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recap_propose_add', arguments: { section: 'next', text: 'Tag the release', argument: 'It follows the merge.' } } })}\n`], env);
+        const result = reply?.['result'] as { content: { text: string }[]; isError: boolean };
+        assert.equal(result.isError, true);
+        assert.ok(result.content[0]?.text.includes('off on this machine'), result.content[0]?.text);
+        assert.ok(!/try again/iu.test(result.content[0]?.text ?? ''), result.content[0]?.text);
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+        await harness.close();
+    }
+});

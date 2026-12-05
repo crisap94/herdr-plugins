@@ -33,6 +33,7 @@ const REFUSALS: Readonly<Record<ProposalRefusal, string>> = {
     rounds: `This proposal had its ${AGENT_LIMITS.roundsPerProposal} rounds. Start a new proposal only if you have something new to say.`,
     'unknown-reply': 'reply_to does not name a proposal of yours. Read the ids with recap_proposals.',
     'decision-needs-why': 'A decision needs its reason in why.',
+    'review-off': 'The proposal review is off on this machine, so tab-recap takes no proposal from you. This is final: do not propose again in this conversation.',
     'no-recap-yet': 'tab-recap has not written the first recap of this conversation yet. Try again after its next recap.',
 };
 
@@ -78,7 +79,7 @@ const stateOf = (record: ProposalRecord): Text => textOf(`${record.verdict}${rec
 export const proposalLine = (record: ProposalRecord): Text => textOf(`${record.shortId} round ${record.round} ${subjectOf(record)} -> ${stateOf(record)}`);
 
 export const proposalsText = (records: readonly ProposalRecord[]): Text =>
-    records.length === 0 ? textOf('You have made no proposal in this conversation.') : fitted([textOf('Your proposals, newest first:')], records.map(proposalLine), textOf('Older ones:'));
+    records.length === 0 ? textOf('You have made no proposal in this conversation.') : fitted([textOf('Your proposals, newest first:')], records.toReversed().map(proposalLine), textOf('Older ones:'));
 
 const ANSWER_HINT: Readonly<Record<'rejected' | 'asked', string>> = {
     rejected: 'You may answer with a new proposal that sets reply_to to this id and brings what was missing.',

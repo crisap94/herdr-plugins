@@ -43,7 +43,8 @@ export type ProposalRefusal =
     | 'rounds'
     | 'unknown-reply'
     | 'decision-needs-why'
-    | 'no-recap-yet';
+    | 'no-recap-yet'
+    | 'review-off';
 
 export interface ProposalRecord {
     readonly id: Text;

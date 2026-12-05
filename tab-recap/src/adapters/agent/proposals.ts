@@ -20,8 +20,6 @@ export interface ProposalsDeps extends PrepareDeps {
 
 const PROTECTED_REASON = textOf('the goal and the rules of a task are changed by the operator, not by proposals');
 
-const NO_REVIEWER = textOf('no model is set for the proposal review (TAB_RECAP_REVIEW_BY)');
-
 const LOST = textOf('the review could not be completed: propose again');
 
 type Drafted = ProposalDraft | null;
@@ -58,7 +56,7 @@ export class ReviewedProposals implements Proposals {
             return { kind: 'refused', reason: 'no-session' };
         }
         if (this.deps.reviewer() === null) {
-            return unknown({ why: 'not-found', what: NO_REVIEWER });
+            return { kind: 'refused', reason: 'review-off' };
         }
         const prepared = prepare(this.deps, caller, draft);
         if (prepared.kind === 'refused' || prepared.kind === 'unknown') {
