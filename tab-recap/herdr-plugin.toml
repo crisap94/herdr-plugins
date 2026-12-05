@@ -9,90 +9,94 @@ platforms = ["linux", "macos"]
 [[build]]
 command = ["bun", "install", "--frozen-lockfile", "--production"]
 
+# The commands, events and panes run a Bun binary compiled here and fall back to the source when it is absent or stale (bin/run). A failed compile exits 0: the plugin then runs from source.
+[[build]]
+command = ["bun", "bin/build.ts", "--soft"]
+
 # The column is the default view: the daemon starts with the herdr session…
 [[startup]]
-command = ["bun", "bin/tab-recap.mjs", "startup"]
+command = ["sh", "bin/run", "startup"]
 
 # …and is revived whenever an agent appears, so a new agent's column pops up at once.
 [[events]]
 on = "pane.agent_detected"
-command = ["bun", "bin/tab-recap.mjs", "ensure"]
+command = ["sh", "bin/run", "ensure"]
 
 [[actions]]
 id = "start"
 title = "Tab Recap: on"
 description = "Turn the herdr TUI side on: every tab with an agent gets its recap column."
-command = ["bun", "bin/tab-recap.mjs", "start"]
+command = ["sh", "bin/run", "start"]
 
 [[actions]]
 id = "stop"
 title = "Tab Recap: off"
 description = "Close every recap column and turn the herdr TUI side off (stays off across restarts). herdr-app keeps its recaps."
-command = ["bun", "bin/tab-recap.mjs", "stop"]
+command = ["sh", "bin/run", "stop"]
 
 [[actions]]
 id = "toggle"
 title = "Tab Recap: toggle"
-command = ["bun", "bin/tab-recap.mjs", "toggle"]
+command = ["sh", "bin/run", "toggle"]
 
 [[actions]]
 id = "status"
 title = "Tab Recap: status"
-command = ["bun", "bin/tab-recap.mjs", "status"]
+command = ["sh", "bin/run", "status"]
 
 [[actions]]
 id = "show"
 title = "Tab Recap: show this tab's recap"
 description = "The tab's recap as a modal over everything — the phone's view. q or Esc closes it."
 contexts = ["tab", "pane"]
-command = ["bun", "bin/tab-recap.mjs", "show"]
+command = ["sh", "bin/run", "show"]
 
 [[actions]]
 id = "column"
 title = "Tab Recap: hide / show this tab's column"
 description = "Hides this tab's recap column, or shows it again. Recaps keep being written."
 contexts = ["tab", "pane"]
-command = ["bun", "bin/tab-recap.mjs", "column"]
+command = ["sh", "bin/run", "column"]
 
 [[actions]]
 id = "columns"
 title = "Tab Recap: hide / show all columns"
 description = "Hides every recap column, or shows them all again. Recaps keep being written."
-command = ["bun", "bin/tab-recap.mjs", "columns"]
+command = ["sh", "bin/run", "columns"]
 
 [[actions]]
 id = "refresh"
 title = "Tab Recap: recap this tab now"
 contexts = ["tab", "pane"]
-command = ["bun", "bin/tab-recap.mjs", "refresh"]
+command = ["sh", "bin/run", "refresh"]
 
 [[actions]]
 id = "compact"
 title = "Tab Recap: compact the focused agent"
 description = "Asks for an optional note, then tells an idle agent what to keep while it compacts its conversation."
 contexts = ["tab", "pane"]
-command = ["bun", "bin/tab-recap.mjs", "compact"]
+command = ["sh", "bin/run", "compact"]
 
 [[actions]]
 id = "configure"
 title = "Tab Recap: configure"
 description = "A settings modal: which agent writes the recap, its model and the languages."
-command = ["bun", "bin/tab-recap.mjs", "configure"]
+command = ["sh", "bin/run", "configure"]
 
 [[panes]]
 id = "column"
 title = "Recap"
 placement = "split"
-command = ["bun", "src/pane/launch.mjs"]
+command = ["sh", "bin/run", "launch", "column"]
 
 [[panes]]
 id = "setup"
 title = "Tab Recap settings"
 placement = "popup"
-command = ["bun", "src/setup/launch.mjs"]
+command = ["sh", "bin/run", "launch", "setup"]
 
 [[panes]]
 id = "compact"
 title = "Tab Recap compact"
 placement = "popup"
-command = ["bun", "src/compact/launch.mjs"]
+command = ["sh", "bin/run", "launch", "compact"]
