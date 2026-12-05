@@ -32,7 +32,7 @@ import {
     utcMinuteOf,
     vetHandoffText,
 } from '@stateforge-labs/session-ledger';
-import type { Fact, RestoreFacts } from '@stateforge-labs/session-ledger';
+import type { Fact, RestoreFacts, Text } from '@stateforge-labs/session-ledger';
 import { factOf } from '@stateforge-labs/session-ledger/testkit';
 
 const AT = Date.parse('2026-10-10T12:00:00Z');
@@ -220,7 +220,7 @@ test('only the handoff text module makes the HandoffText brand', () => {
 });
 
 test('with an ids option each entry carries its mark and a closing line ends the text, within the budget; without it the text is unchanged', () => {
-    const ids = { mark: (id: Fact['id']) => textOf(`#${id}`), closing: textOf('Look notes up with the tools.') };
+    const ids = { mark: (id: Fact['id']): Text => textOf(`#${id}`), closing: textOf('Look notes up with the tools.') };
     const marked = restoreTextOf(LEDGER, BIG, FORBIDDEN, ids);
     assert.ok(marked.includes('- 2026-10-10 11:10Z #f1 Add a cart to the shop'));
     assert.ok(marked.includes('- 2026-10-10 11:15Z #f6 Wait for the price API key'));
