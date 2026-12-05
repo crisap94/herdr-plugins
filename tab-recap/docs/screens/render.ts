@@ -20,6 +20,7 @@ import type { ColumnView } from '#src/view-model/present.ts';
 import { catalogFor } from '#src/i18n/index.ts';
 import { setupLines } from '#src/recap/render/setup.ts';
 import { expandedLines } from './expanded-fixture.ts';
+import { feedLines, openLines, proposeLines } from './agent-fixture.ts';
 import { uncheckedAgentKind, parseAgentKind, parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { instant } from '@stateforge-labs/session-ledger';
 import { textOf, parseTextOrNull } from '@stateforge-labs/session-ledger';
@@ -187,10 +188,11 @@ const COLUMN = 44;
 const BAR = 46;
 const SETUP = 66;
 const EXPANDED = 100;
+const AGENT = 78;
 
 /** Every screenshot of the README, as HTML, from invented data. */
 export function pages(): readonly Page[] {
-    return [page('expanded-en', EXPANDED, expandedLines(EXPANDED)), ...(['en', 'es'] as const).flatMap((locale) => {
+    return [page('expanded-en', EXPANDED, expandedLines(EXPANDED)), page('agent-open-en', AGENT, openLines()), page('agent-propose-en', AGENT, proposeLines()), page('agent-feed-en', AGENT, feedLines()), ...(['en', 'es'] as const).flatMap((locale) => {
         const fixture = FIXTURES[locale];
         const view = columnView(fixture);
         return [

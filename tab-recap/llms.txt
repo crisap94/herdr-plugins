@@ -1,0 +1,152 @@
+# Tab Recap
+
+> Tab Recap is a plugin for herdr, a terminal multiplexer for coding agents. It shows a recap column beside each tab that has a coding agent. The recap is a ledger of notes: the goal, what happens now, what needs the user, decisions with reasons, next steps and links. A Claude Code agent can read its own notes and propose changes through five MCP tools. The agent only proposes. A review model decides. This file tells an AI agent how to install and check everything, step by step.
+
+## Install everything
+
+Use this procedure on Linux or macOS. Do each step in order. Do the check after each step. If a check fails, stop and read the "If a check fails" list below. The shell must have `herdr`, `bun` and `claude` on its PATH.
+
+### Step 1. Check the tools
+
+1. Run `herdr --version`. Expect version 0.9.0 or newer.
+2. Run `bun --version`. Expect version 1.4.4 or newer.
+3. Run `claude --version`. Expect a version line. Without `claude`, skip steps 5 to 10. You can use `codex` or `opencode` instead for the recap writer.
+
+Check: all three commands print a version. If `bun` is missing, install Bun first. The plugin needs Bun on the PATH of the herdr server, not only on the PATH of your shell.
+
+### Step 2. Install the plugin
+
+1. Run `herdr plugin install crisap94/herdr-plugins/tab-recap`.
+2. For a local checkout, run `herdr plugin link ./tab-recap` instead.
+
+Check: run `herdr plugin list`. Expect a line that starts with `tab-recap (Tab Recap) enabled`.
+
+### Step 3. Start the daemon
+
+1. Run `herdr plugin action invoke tab-recap.start`.
+2. Run `herdr plugin action invoke tab-recap.status`.
+
+Check: the status output has a line `daemon      pid <pid> v<version>` and a line `terminal    connected`. The `desktop` line shows the herdr-app side. Open a tab with a `claude` or `codex` agent. A recap column appears beside it.
+
+### Step 4. Find the plugin folder and the state folder
+
+1. Run `ls -d "$HOME/.config/herdr/plugins/github-installations"/tab-recap-*/*/checkout/tab-recap`. For a linked checkout, use the `tab-recap/` folder of that checkout.
+2. Call this folder PLUGIN in the next steps.
+3. Run `herdr plugin config-dir tab-recap`. Call this folder CONFIG.
+4. The state folder is on the `state` line of the status output. By default it is `~/.local/state/herdr/plugins/tab-recap`. Call it STATE.
+
+Check: the file `PLUGIN/bin/tab-recap.ts` exists. Run `bun PLUGIN/bin/tab-recap.ts --help`. Expect a line that starts with `USAGE: tab-recap`. In the next steps, `tab-recap <words>` means `bun PLUGIN/bin/tab-recap.ts <words>`.
+
+### Step 5. Switch the agent tools on
+
+1. Run `test -f CONFIG/config.env || cp PLUGIN/config.example.env CONFIG/config.env`.
+2. Open `CONFIG/config.env`. Find the line `TAB_RECAP_AGENT_TOOLS=off`.
+3. Change it to `TAB_RECAP_AGENT_TOOLS=on`. Save the file.
+4. Optional: set `TAB_RECAP_REVIEW_BY`, `TAB_RECAP_REVIEW_MODEL` and `TAB_RECAP_REVIEW_EFFORT`. If they are empty, the review uses the model of the curator job. Do not set `TAB_RECAP_REVIEW_BY=off`: every proposal is then refused.
+5. Leave `TAB_RECAP_HOOKS=on`. It is the default.
+
+Check: run `grep '^TAB_RECAP_AGENT_TOOLS=' CONFIG/config.env`. Expect `TAB_RECAP_AGENT_TOOLS=on`.
+
+### Step 6. Restart the daemon
+
+The daemon reads `TAB_RECAP_AGENT_TOOLS` once, when it starts.
+
+1. Run `herdr plugin action invoke tab-recap.stop`.
+2. If you use herdr-app, run `tab-recap-desktop stop`. The daemon exits only when both sides are off.
+3. Run `herdr plugin action invoke tab-recap.start`.
+4. If you use herdr-app, run `tab-recap-desktop start`.
+
+Check: run `herdr plugin action invoke tab-recap.status`. Expect a `daemon` line with a new pid and `terminal    connected`.
+
+### Step 7. Install the hooks
+
+The hooks give the daemon the end of each turn. The `UserPromptSubmit` hook gives the change feed.
+
+1. Run `tab-recap hooks install --harness claude`.
+2. For Codex also, run `tab-recap hooks install`. Codex asks you to trust the new hooks on its `/hooks` screen.
+
+Check: the output is `tab-recap: hooks install claude: done (<path>/settings.json)`. A second run prints `nothing to change`. The exit code is 0.
+
+### Step 8. Register the tools with Claude Code
+
+1. Run `tab-recap mcp install`.
+
+Check: the output is `tab-recap: mcp install: done (STATE/agent-mcp.mjs)`. Exit code 3 and `mcp: not available` mean the key from step 5 is not `on`. Run `claude mcp list`. Expect the line `tab-recap: bun STATE/agent-mcp.mjs - ✔ Connected`.
+
+### Step 9. Load the tools in Claude Code
+
+1. Start a new Claude Code session inside a herdr tab. Or, in a running session, run `/reload-plugins`. If the tools do not appear, restart Claude Code.
+2. In that session, ask the agent: "Call the recap_open tool and show the answer."
+
+Check: the answer starts with `Open notes of this conversation.` Each note starts with a short id like `#a1b2c3`. A new session can answer `tab-recap has no open notes for this conversation yet.` Wait for the end of one turn and ask again.
+
+### Step 10. Optional: add deny rules
+
+The agent can still read the state folder with its own Bash and Read tools. To stop that, add these rules to `~/.claude/settings.json`. Replace the path if STATE differs.
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.local/state/herdr/plugins/tab-recap/**)",
+      "Bash(* ~/.local/state/herdr/plugins/tab-recap/*)"
+    ]
+  }
+}
+```
+
+Check: run `claude mcp list` again. The `tab-recap` line still says `✔ Connected`. The relay is a child process of Claude Code, so the deny rules do not stop it.
+
+### Step 11. Optional: herdr-app
+
+1. Run `cp -r PLUGIN/../desktop/mods/tab-recap ~/.config/herdr-app/mods/tab-recap`.
+2. Run `herdr-app check ~/.config/herdr-app/mods/tab-recap`.
+3. Make sure `tab-recap-desktop` is on the PATH of herdr-app. Or set `TAB_RECAP_BIN` to its path.
+4. Run `tab-recap-desktop start`.
+
+Check: run `tab-recap-desktop status`. Expect `desktop` with `connected`. The agent tools work the same in herdr-app. The daemon finds the lane from the Claude Code session id.
+
+### If a check fails
+
+- `herdr plugin list` shows no `tab-recap`: repeat step 2 and read its error.
+- `terminal` is `blind` or `off`: run `herdr plugin action invoke tab-recap.start`.
+- `mcp install` exits 3: set `TAB_RECAP_AGENT_TOOLS=on` and repeat steps 5 and 8.
+- `claude mcp list` shows no `tab-recap`: run `tab-recap mcp install` again. It repairs a registration with another path.
+- `✘ Failed to connect`: run `bun STATE/agent-mcp.mjs` once and read the error. Check that `bun` is on the PATH of Claude Code.
+- A tool answers `tab-recap is not reachable`: the daemon is off or the key is off. Repeat steps 5 and 6.
+- A tool answers `tab-recap follows no Claude Code lane that runs this conversation`: start Claude Code inside a herdr tab with a column.
+- The daemon log is `daemon.log` in STATE.
+
+## Undo
+
+- Run `tab-recap mcp uninstall`. It works when the key is `off`.
+- Run `tab-recap hooks uninstall`.
+- Run `herdr plugin uninstall tab-recap`.
+
+## Rules for an agent that uses the tools
+
+- Call `recap_open` to read the open notes. Call `recap_search` with words to find an older note.
+- Use the short id (`#` and six or more hex characters) to name a note.
+- Call `recap_propose_close` with the short id, a reason (`done`, `answered`, `wrong` or `superseded`) and an argument.
+- Call `recap_propose_add` with a section, a text and an argument. A decision needs a `why`.
+- Do not send a pane, tab or session argument. The tools have none. The daemon finds the lane from the Claude Code session id.
+- Wait for the verdict: `accepted`, `rejected` or `asked`. After `rejected` or `asked`, propose again with `reply_to`.
+- Do not write the notes yourself. Do not propose a change of the goal or the rules.
+- Limits: 5 pending proposals. 20 reviewed proposals in one hour. 3 rounds for each chain.
+- Limits: 1 200 characters for an argument. 9 000 bytes for an answer.
+
+## Docs
+
+- [README](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/README.md): what Tab Recap is, what is new, a short install for people.
+- [User guide](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/GUIDE.md): everyday use, the settings and troubleshooting.
+- [Reference](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/docs/REFERENCE.md): the design, every setting, the daemon API and the state files.
+- [Agent recap tools](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/docs/REFERENCE.md#agent-recap-tools): the five tools, the review, the limits and the identity rule.
+- [The change feed](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/docs/REFERENCE.md#the-change-feed): what the agent reads at each prompt and after a clear or a resume.
+- [Desktop app](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/docs/REFERENCE.md#desktop-app-herdr-app): the herdr-app side and `tab-recap-desktop`.
+
+## Optional
+
+- [Example settings](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/config.example.env): every setting with its default.
+- [Vocabulary](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/CONTEXT.md): the terms the code uses.
+- [Changelog](https://github.com/crisap94/herdr-plugins/blob/main/CHANGELOG.md): what changed in each version.
+- [Eval scripts](https://github.com/crisap94/herdr-plugins/blob/main/tab-recap/docs/REFERENCE.md#operator-eval-scripts): for operators who tune a model job.
