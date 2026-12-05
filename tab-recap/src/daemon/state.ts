@@ -224,8 +224,6 @@ export function desktopEndpoint(opened: Opened): DesktopEndpoint {
     return path === undefined ? { first: opened.desktop } : { first: opened.desktop, path };
 }
 
-const showDesktopBlocked = (at: Booting, sockets: HostSockets): void => { writeLiveHosts(at.root, { desktop: { socket: sockets.desktop, state: 'blocked', at: at.clock.now() } }, at.self); };
-
 export async function openedFor(at: Booting, log: (line: Line) => void): Promise<Opened | 0 | 1> {
     const { root, pidfile, self } = at;
     const other = pidfile.lock(self, codeVersion()) ?? oldDesktopDaemon(at);
@@ -245,7 +243,7 @@ export async function openedFor(at: Booting, log: (line: Line) => void): Promise
         return 1;
     }
     if (at.storeHost === 'terminal') {
-        at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log, () => { showDesktopBlocked(at, sockets); });
+        at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log, () => { writeLiveHosts(root, { desktop: { socket: sockets.desktop, state: 'blocked', at: at.clock.now() } }, self); });
     }
     return { store, frontend, desktop, sockets };
 }
