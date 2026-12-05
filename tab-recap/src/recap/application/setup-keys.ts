@@ -1,5 +1,6 @@
 import { changes, dirty } from './setup-changes.ts';
 import { CHOICES, TEXTS } from './setup-fields.ts';
+import { currentOf, keepPick, pickedOf, pickListOf, startAt, toggled } from './setup-picks.ts';
 import { environmentName } from '@stateforge-labs/session-ledger';
 import { countOf, type Count } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
@@ -8,6 +9,7 @@ import { fieldOf, JOB_FIELDS, modelTarget, rowOf, ROWS } from './setup-state.ts'
 import type { Editing, FieldId, LanguageChange, Setup, Stepped, TestState } from './setup-state.ts';
 
 export { changes, dirty, locksOf } from './setup-changes.ts';
+export { pickListOf, type PickEntry, type PickList } from './setup-picks.ts';
 export * from './setup-state.ts';
 
 const ESC = String.fromCodePoint(0x1b);
@@ -25,6 +27,11 @@ function enter(state: Setup): Setup {
     const choice = CHOICES[field];
     if (choice !== undefined) {
         return { ...state, note: null, editing: { kind: 'choice', at: choice.at(draft) } };
+    }
+    const list = pickListOf(state, field);
+    if (list !== null) {
+        const current = currentOf(state, field);
+        return { ...state, note: null, editing: { kind: 'pick', at: startAt(list, current), picked: pickedOf(list, current) } };
     }
     const target = modelTarget(draft, state.available);
     if (field === 'model') {
@@ -62,6 +69,42 @@ function editChoice(state: Setup, at: Count, key: Text): Setup {
     return by === 0 ? state : { ...state, editing: { kind: 'choice', at: countOf((at + by + size) % size) } };
 }
 
+function confirmPick(state: Setup, at: Count, picked: readonly Text[]): Setup {
+    const field = fieldOf(state);
+    const list = pickListOf(state, field);
+    const entry = list?.entries[at];
+    const done = { ...state, editing: null, note: null };
+    if (list === null || entry === undefined) {
+        return done;
+    }
+    if (list.choices.kind === 'multi') {
+        return { ...done, draft: keepPick(state, field, textOf(picked.join(','))) };
+    }
+    if (entry.kind === 'other') {
+        return { ...state, note: null, editing: { kind: 'text', buffer: currentOf(state, field) } };
+    }
+    return entry.kind === 'hand' ? done : { ...done, draft: keepPick(state, field, entry.value) };
+}
+
+function pickToggled(state: Setup, at: Count, picked: readonly Text[]): Setup {
+    const list = pickListOf(state);
+    const entry = list?.entries[at];
+    return list?.choices.kind === 'multi' && entry?.kind === 'value' ? { ...state, editing: { kind: 'pick', at, picked: toggled(picked, entry.value) } } : state;
+}
+
+function pickMoved(state: Setup, at: Count, picked: readonly Text[], key: Text): Setup {
+    const size = pickListOf(state)?.entries.length ?? 0;
+    const by = (UP.has(key) ? -1 : 0) + (DOWN.has(key) ? 1 : 0);
+    return by === 0 || size === 0 ? state : { ...state, editing: { kind: 'pick', at: countOf((at + by + size) % size), picked } };
+}
+
+function editPick(state: Setup, at: Count, picked: readonly Text[], key: Text): Setup {
+    if (key === '\r') {
+        return confirmPick(state, at, picked);
+    }
+    return key === ' ' ? pickToggled(state, at, picked) : pickMoved(state, at, picked, key);
+}
+
 function editText(state: Setup, buffer: Text, key: Text): Setup {
     const typed = (text: Text): Setup => ({ ...state, editing: { kind: 'text', buffer: text }, note: null });
     if (key === '\r') {
@@ -80,7 +123,12 @@ function editKey(state: Setup, editing: Editing, key: Text): Stepped {
     if (key === ESC || key === '\u0003') {
         return { state: { ...state, editing: null, note: null }, effects: [] };
     }
-    const next = editing.kind === 'choice' ? editChoice(state, editing.at, key) : editText(state, editing.buffer, key);
+    const edits: Readonly<Record<Editing['kind'], () => Setup>> = {
+        choice: () => (editing.kind === 'choice' ? editChoice(state, editing.at, key) : state),
+        pick: () => (editing.kind === 'pick' ? editPick(state, editing.at, editing.picked, key) : state),
+        text: () => (editing.kind === 'text' ? editText(state, editing.buffer, key) : state),
+    };
+    const next = edits[editing.kind]();
     return { state: next, effects: [] };
 }
 

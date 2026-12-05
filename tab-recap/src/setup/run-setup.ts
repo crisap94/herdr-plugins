@@ -8,6 +8,7 @@ import { parseAgentKind, parsePaneId, uncheckedAgentKind, parseTabId } from '#sr
 import { parseDirectory } from '@stateforge-labs/session-ledger';
 import { setValues } from '#src/adapters/os/config/file.ts';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
+import { modelListsNow } from '#src/daemon/model-lists.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { AUTO_PATH_KINDS, PathHarnessDirectory } from '#src/adapters/harness/on-path.ts';
 import { styleFor } from '#src/adapters/os/terminal-style.ts';
@@ -65,6 +66,7 @@ class SetupPane {
         this.state = initial(
             draftFrom(settings, { locale: get('TAB_RECAP_LOCALE'), recapLanguage: get('TAB_RECAP_RECAP_LANG'), screenAgents: get('TAB_RECAP_SCREEN_AGENTS'), gitNote: get('TAB_RECAP_GIT_NOTE'), telemetryTags: get('TAB_RECAP_TELEMETRY_TAGS'), effort: get('TAB_RECAP_EFFORT'), compactTarget: get('TAB_RECAP_COMPACT_TARGET'), compactHint: get('TAB_RECAP_COMPACT_HINT'), contextWindow: get('TAB_RECAP_CONTEXT_WINDOW'), compactBy: get('TAB_RECAP_COMPACT_BY'), compactModel: get('TAB_RECAP_COMPACT_MODEL'), compactEffort: get('TAB_RECAP_COMPACT_EFFORT'), judgeBy: get('TAB_RECAP_JUDGE_BY'), judgeModel: get('TAB_RECAP_JUDGE_MODEL'), judgeEffort: get('TAB_RECAP_JUDGE_EFFORT'), curateBy: get('TAB_RECAP_CURATE_BY'), curateModel: get('TAB_RECAP_CURATE_MODEL'), curateEffort: get('TAB_RECAP_CURATE_EFFORT'), autocompact: get('TAB_RECAP_AUTOCOMPACT'), autocompactAt: get('TAB_RECAP_AUTOCOMPACT_AT'), autocompactStyle: get('TAB_RECAP_AUTOCOMPACT_STYLE'), autocompactMissed: get('TAB_RECAP_AUTOCOMPACT_MISSED_FACTS'), decideBy: get('TAB_RECAP_AUTOCOMPACT_BY'), decideModel: get('TAB_RECAP_AUTOCOMPACT_MODEL'), decideEffort: get('TAB_RECAP_AUTOCOMPACT_EFFORT'), herdrEvents: get('TAB_RECAP_HERDR_EVENTS'), compactNote: get('TAB_RECAP_COMPACT_NOTE') }),
             locksOf(environmentOf(io.env)),
+            modelListsNow(fsPathOf(config.stateDirectory()), io.env),
         );
     }
 
