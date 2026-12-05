@@ -86,12 +86,14 @@ const ANSWER_HINT: Readonly<Record<'rejected' | 'asked', string>> = {
     asked: 'Answer the question with a new proposal that sets reply_to to this id.',
 };
 
+const sentenceOf = (line: Text): Text => (/[.!?]$/u.test(line) ? line : textOf(`${line}.`));
+
 export function decidedText(record: ProposalRecord): Text {
-    const line = `Proposal ${record.shortId} ${stateOf(record)}`;
+    const line = sentenceOf(textOf(`Proposal ${record.shortId} ${stateOf(record)}`));
     if (record.verdict === 'accepted') {
-        return textOf(`${line}. tab-recap applied it.`);
+        return textOf(`${line} tab-recap applied it.`);
     }
-    return textOf(record.verdict === 'rejected' || record.verdict === 'asked' ? `${line}. ${ANSWER_HINT[record.verdict]}` : line);
+    return textOf(record.verdict === 'rejected' || record.verdict === 'asked' ? `${line} ${ANSWER_HINT[record.verdict]}` : line);
 }
 
 export const pendingText = (record: ProposalRecord): Text =>
