@@ -87,12 +87,12 @@ export function openDatabase(path: string, migrations: readonly Migration[]): Op
     if (path !== IN_MEMORY) {
         mkdirSync(dirname(path), { recursive: true, mode: OWNER_ONLY_FOLDER });
         closeSync(openSync(path, 'a', OWNER_ONLY_FILE));
+        [path, `${path}-wal`, `${path}-shm`, ...backupsOf(path)]
+            .filter((name) => existsSync(name))
+            .forEach((name) => {
+                chmodSync(name, OWNER_ONLY_FILE);
+            });
     }
-    [path, `${path}-wal`, `${path}-shm`]
-        .filter((name) => path !== IN_MEMORY && existsSync(name))
-        .forEach((name) => {
-            chmodSync(name, OWNER_ONLY_FILE);
-        });
     const db = connect(path);
     const current = versionOf(db);
     if (current > known) {
