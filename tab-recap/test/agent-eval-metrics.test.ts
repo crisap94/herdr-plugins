@@ -102,6 +102,14 @@ test('the winner is the cheapest config over the bar; the bar needs both the pre
 
 const repeated = (config: string, id: string, verdicts: readonly ReviewOutcome['verdict'][], gold: ReviewOutcome['gold'] = 'accepted'): ReviewOutcome[] => verdicts.map((verdict, repeat) => outcome({ config, id, gold, verdict, cost: 0.01, ms: 100, repeat }));
 
+test('a config that accepts 60 proposals of which 40 are right has the precision 0.667, the Wilson bound 0.541, and misses the bar', () => {
+    const metrics = configMetrics(textOf('loose'), many('loose', { accepted: 60, right: 40, missed: 0, cost: 0.01, ms: 100 }));
+    assert.deepEqual([metrics.acceptedByModel, metrics.acceptedRight], [60, 40]);
+    assert.equal(Number(metrics.precision?.toFixed(3)), 0.667);
+    assert.equal(Number(metrics.precisionLow?.toFixed(3)), 0.541);
+    assert.equal(meetsBar(metrics), 'no');
+});
+
 test('one case repeated ten times has the precision, the Wilson bound and the recall of that case once', () => {
     const once = configMetrics(textOf('c'), repeated('c', 'k1', ['accepted']));
     const ten = configMetrics(textOf('c'), repeated('c', 'k1', Array.from({ length: 10 }, () => 'accepted')));
