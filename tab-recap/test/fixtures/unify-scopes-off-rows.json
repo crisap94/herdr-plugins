@@ -1,5 +1,5 @@
 {
- "version": 24,
+ "version": 25,
  "tables": {
   "ask": [],
   "autocompact_brief": [],
@@ -22,6 +22,7 @@
    "[[\"id\",\"x'id'\"],[\"tab_id\",\"w1:t1\"],[\"task_id\",\"x'id'\"],[\"section\",\"now\"],[\"text\",\"Wired the lagoon kestrel xenon reader\"],[\"why\",null],[\"ref\",null],[\"agent\",null],[\"first_at\",1795600860000],[\"last_at\",1795600980000],[\"state\",\"closed\"],[\"closed_why\",\"superseded\"],[\"closed_at\",1795600980000],[\"born_run\",\"x'id'\"],[\"last_run\",\"x'id'\"],[\"language\",\"en\"],[\"anchor\",\"turn 1 item 002\"]]"
   ],
   "fact_turn": [],
+  "feed_cursor": [],
   "handoff_answer": [],
   "item": [],
   "lane": [],

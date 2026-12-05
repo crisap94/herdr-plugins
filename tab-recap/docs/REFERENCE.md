@@ -232,8 +232,9 @@ the scope rows stay and return when it is on again.
 ## Hooks
 
 With `TAB_RECAP_HOOKS=on` (the default), Claude Code and Codex call the daemon over a local socket in the state folder
-at three points: `Stop` (the end of a turn), `SessionStart` and `PreCompact`. A turn's end is a recap run for that tab,
-so the writer runs once per turn and is not woken by polling. Each harness gets the same three entries, written by
+at three points: `Stop` (the end of a turn), `SessionStart` and `PreCompact`; Claude Code also calls it at `UserPromptSubmit` (see
+[The change feed](#the-change-feed)). A turn's end is a recap run for that tab,
+so the writer runs once per turn and is not woken by polling. Each harness gets the same entries, written by
 `tab-recap hooks install [--harness claude|codex]` into `~/.claude/settings.json` (Claude Code) and `~/.codex/hooks.json`
 (Codex); `tab-recap hooks uninstall` removes them. An install that finds the entries already there changes nothing.
 
@@ -320,6 +321,26 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
 
 Exit codes of the command: 0 when it wrote, removed or found nothing to change, 1 when it refused (the `claude` command
 failed, or the file could not be written), 2 for a usage error, 3 when the key is off.
+
+## The change feed
+
+With the hook listener on and `TAB_RECAP_HOOKS_FEED` `on` (unset, it is `on` exactly when `TAB_RECAP_AGENT_TOOLS` is `on`), the
+daemon answers Claude Code's `UserPromptSubmit` for a followed lane with what changed in the session's ledger since the
+session's last answered prompt, as context the agent sees with its prompt, and with nothing at all when nothing changed.
+`tab-recap hooks install` writes the entry (an install that finds it changes nothing); the key is read at each hook.
+
+- **What it tells.** The verdicts (with reasons) of the session's proposals decided since then; the facts of the session's tasks
+  closed since then by the writer (`done`, `wrong`, `superseded`) or by you (`answered`, from the column); and the open facts
+  the writer added or reworded since then, except the goal and the Now notes. Each fact carries its short id: `#` and the
+  shortest prefix, at least 6 hex characters, of a hash of its id that no other fact of the session shares. The fact a proposal applied is
+  named by its verdict only. Each change is told once.
+- **How much.** At most 1 500 bytes; what does not fit is replaced by a last line counting it.
+- **The first prompt after `/clear` or a resume.** `SessionStart` with source `startup`, `clear` or `resume` answers nothing (herdr
+  may not have reported the new session yet) and marks the session. Its first prompt gets the restore instead of the feed, once: the
+  session's own facts, or, for a new session, those of the session the pane held before, fitted to 9 000 bytes like the
+  compaction restore, and nothing when there are none. `TAB_RECAP_HOOKS_RESTORE=off` leaves it out. A `compact` source never marks.
+- **State.** One row per session in `feed_cursor` (the instant of its last answered prompt and whether its restore is pending),
+  forgotten 30 days after its last use. A session the daemon does not follow gets nothing from the prompt hook.
 
 ## Self-roll
 

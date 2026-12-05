@@ -17,6 +17,8 @@ import type { PreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
 import type { TurnEnds } from '#src/adapters/hooks/turn-ends.ts';
 import type { Rebind, RebindMode } from '#src/adapters/hooks/rebind.ts';
 import type { ScopeBook, ScopeTarget } from '#src/ports/session-scopes.ts';
+import type { AgentCaller } from '#src/ports/agent-tools.ts';
+import type { ChangeFeed, FeedMode } from '#src/recap/application/change-feed.ts';
 
 export interface Followed {
     readonly tab: ScopeId;
@@ -37,6 +39,8 @@ export interface ReceiverDeps {
     preCompacts: PreCompacts;
     claimIdle(lane: FollowedSession): IdleClaim;
     restoreMode(): RestoreMode;
+    feed?: Pick<ChangeFeed, 'started' | 'prompted'>;
+    feedMode?(): FeedMode;
     rebindMode(): RebindMode;
     rebind: Rebind;
     clock: Clock;
@@ -72,6 +76,32 @@ const sessionStartedAnswer = (deps: ReceiverDeps, call: HookCall, session: Sessi
     return NOTHING;
 };
 
+const callerOf = (followed: Followed, session: SessionId, scope: ScopeId, key: SessionKey): AgentCaller => ({
+    kind: 'caller',
+    view: followed.tab,
+    pane: followed.pane,
+    session,
+    scope,
+    key,
+    sessionCheck: 'matched',
+});
+
+const feedModeOf = (deps: ReceiverDeps): FeedMode => (deps.feed === undefined ? 'off' : (deps.feedMode?.() ?? 'off'));
+
+const promptAnswer = (deps: ReceiverDeps, call: HookCall, caller: AgentCaller): HookAnswer => {
+    if (call.harness !== 'claude' || deps.feed === undefined || feedModeOf(deps) === 'off') {
+        return NOTHING;
+    }
+    const text = deps.feed.prompted(caller);
+    return text === null ? NOTHING : { kind: 'context', text };
+};
+
+const feedStarted = (deps: ReceiverDeps, call: HookCall, session: SessionId): void => {
+    if (call.kind === 'session-start' && call.harness === 'claude' && call.source !== 'compact' && feedModeOf(deps) === 'on') {
+        deps.feed?.started(session);
+    }
+};
+
 const rebound = (deps: ReceiverDeps, call: HookCall, session: SessionId): void => {
     if (call.kind === 'session-start' && deps.rebindMode() === 'on') {
         void deps.rebind.rebind(call.harness, session);
@@ -99,6 +129,30 @@ const preCompactAnswer = (deps: ReceiverDeps, call: PreCompactCall): PreCompactA
 
 const targetOf = (deps: ReceiverDeps, followed: Followed): ScopeTarget => deps.targets?.targetOf(followed.tab, followed.lane) ?? { scope: followed.tab, key: followed.pane };
 
+interface Placed {
+    readonly session: SessionId;
+    readonly scope: ScopeId;
+    readonly key: SessionKey;
+}
+
+const answerOf = (deps: ReceiverDeps, call: HookCall, followed: Followed, placed: Placed): HookAnswer => {
+    const { session, scope, key } = placed;
+    switch (call.kind) {
+        case 'stop':
+            stopped(deps, followed);
+            return NOTHING;
+        case 'session-start':
+            return sessionStartedAnswer(deps, call, session, scope, key);
+        case 'pre-compact':
+            deps.preCompacts.mark(session, deps.clock.now());
+            return NOTHING;
+        case 'prompt-submit':
+            return promptAnswer(deps, call, callerOf(followed, session, scope, key));
+        default:
+            return NOTHING;
+    }
+};
+
 export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactReceiver {
     const route = (call: HookCall): HookAnswer => {
         if (call.session === null || call.kind === 'other') {
@@ -108,6 +162,7 @@ export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactRec
         if (session.kind === 'err') {
             return NOTHING;
         }
+        feedStarted(deps, call, session.value);
         const followed = deps.followed(call.harness, session.value);
         if (followed === null) {
             rebound(deps, call, session.value);
@@ -119,18 +174,7 @@ export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactRec
         if (scope === null || key === null) {
             return NOTHING;
         }
-        switch (call.kind) {
-            case 'stop':
-                stopped(deps, followed);
-                return NOTHING;
-            case 'session-start':
-                return sessionStartedAnswer(deps, call, session.value, scope, key);
-            case 'pre-compact':
-                deps.preCompacts.mark(session.value, deps.clock.now());
-                return NOTHING;
-            default:
-                return NOTHING;
-        }
+        return answerOf(deps, call, followed, { session: session.value, scope, key });
     };
 
     return {

@@ -12,3 +12,4 @@ export * from './tab-host.ts';
 export * from './merged-store.ts';
 export * from './session-scopes.ts';
 export * from './proposals.ts';
+export * from './feed.ts';

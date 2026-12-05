@@ -3,7 +3,7 @@ import type { HookAnswer, HookCall, HookHarness, HookKind, HookReceiver } from '
 
 const HARNESSES: readonly HookHarness[] = ['claude', 'codex'];
 
-const KINDS: readonly HookKind[] = ['stop', 'session-start', 'pre-compact'];
+const KINDS: readonly HookKind[] = ['stop', 'session-start', 'pre-compact', 'prompt-submit'];
 
 const harnessOf = (id: HarnessId): HookHarness | null => HARNESSES.find((harness) => harness === id) ?? null;
 
