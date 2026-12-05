@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { environmentName } from '@stateforge-labs/session-ledger';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
@@ -7,9 +7,10 @@ import { draftFrom, type Draft } from '#src/recap/application/setup-keys.ts';
 import { fleet } from './support/fixture.ts';
 import { DARK, reset, world } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
+import { FakeApi, until } from './support/fake-api.ts';
 import { mount, type Mounted } from './support/mount.ts';
-import { settle } from './support/register.ts';
-import { all, byId, callsOf, click, hasId, idsOf, inputState, press, text } from './support/tree.ts';
+import { loadGui, settle } from './support/register.ts';
+import { all, byId, callsOf, click, hasId, iconsOf, idsOf, inputState, press, text } from './support/tree.ts';
 
 const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), custom: textOf('') };
 let draft: Draft = draftFrom({ backend: 'codex', models }, rawSettingsFrom(() => undefined));
@@ -41,7 +42,14 @@ async function opened(): Promise<Mounted> {
     return view;
 }
 
+const client = await loadGui<{ api: { forget(): void } }>('api.js');
+let served: FakeApi[] = [];
+
+afterEach(async () => { await Promise.all(served.map((api) => api.stop())); });
+
 test.beforeEach(() => {
+    served = [];
+    client.api.forget();
     reset();
     fleet();
     failing = false;
@@ -246,4 +254,220 @@ test('the setting names keep a minimum width so they never collapse', async () =
     const view = await opened();
     const tree = view.render();
     assert.ok(all(tree, (data) => data.calls.some((call) => call.name === 'min_w' && call.args[0] === 160)).length > 0);
+});
+
+async function serve(): Promise<FakeApi> {
+    const api = await FakeApi.start();
+    served.push(api);
+    api.advertise();
+    api.settingsReply = (method, sent): { status: number; body: unknown } => {
+        if (method === 'PUT') {
+            const set = (sent as { set: Record<string, string> }).set;
+            draft = apply(draft, {}, new Map(Object.entries(set).map(([id, value]): [Text, Text] => [textOf(id), textOf(value)]))).draft;
+            return { status: 200, body: { ...JSON.parse(body()) as object, saved: Object.keys(set), rejected: [] } };
+        }
+        return { status: 200, body: JSON.parse(body()) };
+    };
+    return api;
+}
+
+const cliSettings = (): number => world.execLog.filter((call) => call.argv[0] === 'settings').length;
+
+test('when the daemon answers, the settings are read and saved over its API and the command never runs', async () => {
+    const api = await serve();
+    const view = await opened();
+    await until(() => hasId(view.render(), 'setting-locale'), 'the rows');
+    assert.ok(api.calls.some((call) => call.method === 'GET' && call.path === '/v1/settings'));
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await until(() => api.settingsSent.length === 1, 'the save');
+    await settle();
+    assert.deepEqual(api.settingsSent, [{ set: { gitNote: 'off' } }]);
+    assert.equal(draft.gitNote, 'off');
+    assert.match(text(view.render()), /Saved/);
+    assert.equal(cliSettings(), 0);
+    assert.ok(api.calls.every((call) => call.path !== '/v1/settings' || call.auth.startsWith('Bearer ')));
+});
+
+test('a daemon that answers 404 for the route is an older one, so the command is used', async () => {
+    const api = await serve();
+    api.settingsReply = null;
+    const view = await opened();
+    await until(() => hasId(view.render(), 'setting-locale'), 'the rows');
+    assert.ok(api.calls.some((call) => call.path === '/v1/settings'));
+    assert.ok(cliSettings() >= 1);
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await until(() => sets().length === 1, 'the save');
+    await settle();
+    assert.deepEqual(sets(), [['gitNote=off']]);
+});
+
+test('a daemon that is advertised but down falls back to the command', async () => {
+    const api = await serve();
+    await api.stop();
+    served = [];
+    const view = await opened();
+    await until(() => hasId(view.render(), 'setting-locale'), 'the rows');
+    assert.ok(cliSettings() >= 1);
+});
+
+test('the first read shows placeholder rows shaped like the fields and a spinner, not a lone line', async () => {
+    const slow = pending();
+    world.execReply = (): Reply => slow.promise as unknown as Reply;
+    const view = await opened();
+    const tree = view.render();
+    assert.ok(hasId(tree, 'settings-loading'));
+    assert.ok(hasId(tree, 'settings-placeholder-0-0'));
+    assert.ok(hasId(tree, 'settings-placeholder-1-2'));
+    assert.ok(!hasId(tree, 'setting-locale'));
+    assert.match(text(byId(tree, 'settings-status')), /Refreshing/);
+    slow.box.resolve?.({ code: 0, stdout: body(), stderr: '' });
+    await settle();
+    assert.ok(hasId(view.render(), 'setting-locale'));
+    assert.ok(!hasId(view.render(), 'settings-placeholder-0-0'));
+    assert.doesNotMatch(text(byId(view.render(), 'settings-status')), /Refreshing/);
+});
+
+test('the last good body shows at once on the next open, usable, then the fresh read replaces it', async () => {
+    const view = await opened();
+    assert.ok(world.shared.has('tab-recap.settings'));
+    click(byId(view.render(), 'back'), view.cx);
+    const answered = world.execReply;
+    const slow = pending();
+    world.execReply = (): Reply => slow.promise as unknown as Reply;
+    click(byId(view.render(), 'gear'), view.cx);
+    await settle();
+    const tree = view.render();
+    assert.ok(hasId(tree, 'setting-gitNote'));
+    assert.ok(!hasId(tree, 'settings-placeholder-0-0'));
+    assert.match(text(byId(tree, 'settings-status')), /Refreshing/);
+    assert.ok(!hasId(tree, 'settings-failed'));
+    draft = { ...draft, recapLanguage: textOf('fr') };
+    world.execReply = answered;
+    slow.box.resolve?.({ code: 0, stdout: body(), stderr: '' });
+    await settle();
+    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), 'fr');
+    assert.doesNotMatch(text(byId(view.render(), 'settings-status')), /Refreshing/);
+});
+
+test('a window that was closed and reopened starts from the body kept in shared state', async () => {
+    await opened();
+    const slow = pending();
+    world.execReply = (): Reply => slow.promise as unknown as Reply;
+    const again = await mount({ role: 'fleet' });
+    click(byId(again.render(), 'gear'), again.cx);
+    await settle();
+    assert.ok(hasId(again.render(), 'setting-locale'));
+    assert.ok(!hasId(again.render(), 'settings-loading'));
+});
+
+test('with the daemon unreachable and the command failing, the panel says the daemon is not reachable and Retry works', async () => {
+    failing = true;
+    const view = await opened();
+    const tree = view.render();
+    assert.ok(hasId(tree, 'settings-failed'));
+    assert.match(text(byId(tree, 'settings-failed')), /daemon is not reachable/);
+    assert.ok(!hasId(tree, 'settings-placeholder-0-0'));
+    assert.match(text(byId(tree, 'settings-status')), /Not updated/);
+    failing = false;
+    click(byId(tree, 'settings-retry'), view.cx);
+    await settle();
+    assert.ok(hasId(view.render(), 'setting-locale'));
+    assert.ok(!hasId(view.render(), 'settings-failed'));
+});
+
+test('when the daemon answers with an error and the command fails too, the panel says the command failed', async () => {
+    const api = await serve();
+    api.settingsReply = (): { status: number; body: unknown } => ({ status: 500, body: { error: 'broken' } });
+    failing = true;
+    const view = await opened();
+    await until(() => hasId(view.render(), 'settings-failed'), 'the panel');
+    assert.match(text(byId(view.render(), 'settings-failed')), /settings command failed/);
+    assert.doesNotMatch(text(byId(view.render(), 'settings-failed')), /not reachable/);
+});
+
+test('a failed refresh keeps the cached body on screen with a stale warning', async () => {
+    const view = await opened();
+    click(byId(view.render(), 'back'), view.cx);
+    failing = true;
+    click(byId(view.render(), 'gear'), view.cx);
+    await settle();
+    const tree = view.render();
+    assert.ok(hasId(tree, 'settings-failed'));
+    assert.ok(hasId(tree, 'settings-stale'));
+    assert.match(text(byId(tree, 'settings-stale')), /out of date/);
+    assert.ok(hasId(tree, 'setting-gitNote'));
+});
+
+test('the row being saved shows Saving, then a Saved check that fades after the interval', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    const slow = pending();
+    world.execReply = (command, argv): Reply | null => (argv[1] === 'set' ? slow.promise as unknown as Reply : answered(command, argv));
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.match(text(byId(view.render(), 'status-gitNote')), /Saving/);
+    assert.match(text(byId(view.render(), 'settings-status')), /Saving/);
+    assert.ok(!hasId(view.render(), 'status-herdrEvents'));
+    world.execReply = answered;
+    draft = apply(draft, {}, new Map<Text, Text>([[textOf('gitNote'), textOf('off')]])).draft;
+    slow.box.resolve?.({ code: 0, stdout: body(), stderr: '' });
+    await settle();
+    assert.match(text(byId(view.render(), 'status-gitNote')), /Saved/);
+    assert.ok(iconsOf(byId(view.render(), 'status-gitNote')).some((path) => path.endsWith('done.svg')));
+    view.cx.advance(2600);
+    assert.ok(!hasId(view.render(), 'status-gitNote'));
+    assert.doesNotMatch(text(byId(view.render(), 'settings-status')), /Saved/);
+});
+
+test('a save that fails names the field on its row, and Retry resends that value', async () => {
+    const view = await opened();
+    failing = true;
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.match(text(byId(view.render(), 'status-gitNote')), /Could not save Git note/);
+    assert.match(text(byId(view.render(), 'settings-status')), /Could not save/);
+    failing = false;
+    click(byId(view.render(), 'retry-gitNote'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['gitNote=off'], ['gitNote=off']]);
+    assert.match(text(byId(view.render(), 'status-gitNote')), /Saved/);
+});
+
+test('a rejected value shows the reason on its row and the stored value comes back', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    world.execReply = (command, argv): Reply | null => {
+        if (argv[1] !== 'set') {
+            return answered(command, argv);
+        }
+        return { code: 0, stdout: JSON.stringify({ ...JSON.parse(body()) as object, saved: [], rejected: [{ id: 'recapLanguage', why: 'locked' }] }), stderr: '' };
+    };
+    const stored = inputState(view.render(), 'set-recapLanguage').value();
+    const language = inputState(view.render(), 'set-recapLanguage');
+    language.set_value('es');
+    language.fire('blur', view.cx);
+    await settle();
+    assert.match(text(byId(view.render(), 'status-recapLanguage')), /Set by the environment/);
+    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
+    assert.match(text(byId(view.render(), 'settings-status')), /Not a valid value/);
+});
+
+test('a read that answers after a save does not put the old value back', async () => {
+    const view = await opened();
+    const answered = world.execReply;
+    const slow = pending();
+    const stale = body();
+    world.execReply = (command, argv): Reply | null => (argv.length === 1 && argv[0] === 'settings' ? slow.promise as unknown as Reply : answered(command, argv));
+    click(byId(view.render(), 'back'), view.cx);
+    click(byId(view.render(), 'gear'), view.cx);
+    await settle();
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['gitNote=off']]);
+    slow.box.resolve?.({ code: 0, stdout: stale, stderr: '' });
+    await settle();
+    world.execReply = answered;
+    click(byId(view.render(), 'set-gitNote'), view.cx);
+    await settle();
+    assert.deepEqual(sets().at(-1), ['gitNote=on'], 'the toggle still shows the saved value, so the next click turns it back on');
 });

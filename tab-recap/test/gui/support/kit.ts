@@ -116,6 +116,8 @@ export class FakeState {
 
     constructor(options: unknown) {
         this.options = options;
+        const given = (options as { value?: unknown } | null)?.value;
+        this.text = typeof given === 'string' ? given : '';
     }
 
     static new(options: unknown): FakeState {

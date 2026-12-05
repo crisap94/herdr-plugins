@@ -2,7 +2,10 @@ export const MOD = "tab-recap";
 export const ROLES = { chip: "chip", strip: "strip", fleet: "fleet", brief: "brief", compact: "compact", resize: "resize" };
 export const DEFAULT_ROLE = ROLES.fleet;
 export const SCENES = { fleet: "fleet", brief: "brief", settings: "settings" };
-export const SETTINGS_STATE = { loading: "loading", ready: "ready", failed: "failed" };
+export const SETTINGS_STATE = { loading: "loading", refreshing: "refreshing", ready: "ready", failed: "failed" };
+export const SETTINGS_FAIL = { down: "down", command: "command" };
+export const FIELD_STATE = { saving: "saving", saved: "saved", error: "error", rejected: "rejected" };
+export const SETTINGS_PLACEHOLDER = { groups: [4, 3] };
 export const CONTROL = { toggle: "toggle", select: "select", number: "number", text: "text" };
 export const SWITCH_VALUES = ["on", "off"];
 export const MODEL_PREFIX = "model.";
@@ -56,7 +59,7 @@ export const PATHS = { gui: "gui", index: "index.json", api: "api.json", marker:
 export const SAFE_TAB = /^[A-Za-z0-9%@_][\w.:%@-]*$/;
 export const WEB_URL = /^https?:\/\//;
 export const URL_IN_TEXT = /\s*https?:\/\/\S+/g;
-export const SHARED = { rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end" };
+export const SHARED = { rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };
 export const STORAGE = { seen: "tab-recap.seen" };
 
 export const MS = { second: 1000, minute: 60000, hour: 3600000, day: 86400000 };
@@ -96,7 +99,7 @@ export const MODE = { api: "api", files: "files" };
 export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, bearer: "Bearer" };
 export const HTTP = { get: "GET", post: "POST", put: "PUT", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, json: "application/json" };
 export const ROUTE = { health: "/v1/health", index: "/v1/index", events: "/v1/events", tabs: "/v1/tabs/", refresh: "/refresh", open: "/open",
-  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply" };
+  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply", settings: "/v1/settings" };
 export const TOPIC = { index: "index", tab: "tab" };
 export const API_TIMEOUT = { health: 2000, call: 10000, pollMargin: 5000 };
 export const LONG_POLL = { wait: 25, backoffBase: 2000, backoffMax: 30000 };
