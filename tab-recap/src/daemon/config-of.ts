@@ -4,7 +4,7 @@ import { xdgPaths } from '#src/adapters/os/config/paths-xdg.ts';
 import { languageSettingOf, messagesFor, recapLanguageOfSetting } from '#src/i18n/index.ts';
 import type { LanguageSource, Locale, Messages } from '#src/i18n/index.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
-import { duration, parseDuration } from '@stateforge-labs/session-ledger';
+import { duration, parseDuration, parseNonEmptyText, type NonEmptyText } from '@stateforge-labs/session-ledger';
 import { ANY_KIND, DEFAULT_POLICY, screenKindsOf } from '#src/recap/domain/policy.ts';
 import type { Policy } from '#src/recap/domain/policy.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -213,6 +213,7 @@ export interface Config {
     readonly stateDirectory: () => Directory;
     readonly guiFrontend: () => Presence;
     readonly guiDirectory: () => Directory;
+    readonly remoteGuiDirectory: () => NonEmptyText;
     readonly hostsSetting: (log: (line: Text) => void) => readonly RecapHostName[];
     readonly loadSettings: () => Settings;
     readonly settingReader: () => SettingReader;
@@ -229,6 +230,7 @@ export function configOf(env: SettingReader, home: FsPath): Config {
     const stateDirectory = (): Directory => directoryOr(parseDirectory(env(keyOf('TAB_RECAP_STATE')) ?? env(keyOf('HERDR_PLUGIN_STATE_DIR'))), must(parseDirectory(defaults.stateDir)));
     const guiFrontend = (): Presence => (env(keyOf('TAB_RECAP_FRONTEND')) === 'gui' ? 'present' : 'absent');
     const guiDirectory = (): Directory => directoryOr(parseDirectory(env(keyOf('TAB_RECAP_GUI_DIR'))), guiFrontend() === 'present' ? stateDirectory() : must(parseDirectory(join(stateDirectory(), 'desktop'))));
+    const remoteGuiDirectory = (): NonEmptyText => must(parseNonEmptyText(env(keyOf('TAB_RECAP_REMOTE_GUI_DIR'))?.trim() || '.local/state/herdr/plugins/tab-recap/desktop/gui'));
     const hostsSetting = (log: (line: Text) => void): readonly RecapHostName[] => {
         const raw = env(keyOf('TAB_RECAP_HOSTS'));
         const chosen = parseRecapHosts(raw);
@@ -267,5 +269,5 @@ export function configOf(env: SettingReader, home: FsPath): Config {
         return screenAgents.includes(uncheckedAgentKind(ANY_KIND)) || screenAgents.includes(agent) ? 'present' : 'absent';
     };
     const messagesOf = (): Messages => messagesFor(loadSettings().locale);
-    return { configDirectory, stateDirectory, guiFrontend, guiDirectory, hostsSetting, loadSettings, settingReader, recapLanguageSource, herdrEventsPresence, switchOn, screenWanted, messagesOf };
+    return { configDirectory, stateDirectory, guiFrontend, guiDirectory, remoteGuiDirectory, hostsSetting, loadSettings, settingReader, recapLanguageSource, herdrEventsPresence, switchOn, screenWanted, messagesOf };
 }

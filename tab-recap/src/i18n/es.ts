@@ -21,6 +21,7 @@ export const spanish: Catalog = {
     allDoneShort: must(parseText('todo hecho')),
     autocompactSettings: { ceilingOverride: (enabled) => must(parseText(`límite anula cobertura ${(enabled === 'present') ? 'sí' : 'no'}`)), coverageBackoff: (window) => must(parseText(`espera de cobertura ${window}`)), missedFacts: (choice) => must(parseText(`datos que faltan ${choice}`)) },
     git: { unpushed: (count) => must(parseText(`${count} sin subir`)), changed: (count) => must(parseText(count === 1 ? '1 cambiado' : `${count} cambiados`)) },
+    remote: { stale: (machine, age) => must(parseText(`no se pudo leer ${machine}: su resumen es de ${age}`)), unread: (machine) => must(parseText(`no se pudo leer ${machine}: aún no hay resumen de esa máquina`)) },
     recapError: (error) => must(parseText(`resumen: ${error}`)),
     needsYou: (what) => must(parseText(`te necesita: ${what}`)),
     ago: agoTextOf(must(parseText('es'))),

@@ -24,6 +24,11 @@ import { HC_LEASE_PREFIX, HC_SHUT, HC_NO_COLUMN, HC_NO_NOTICE, HC_ODD_SCREEN } f
 import { HcCoreAgents } from './agents.ts';
 import type { HcSeenResult } from './agents.ts';
 import { HcCoreRoster } from './roster.ts';
+import { HcCoreRemoteGui } from './remote-gui.ts';
+import { RemoteLaneWatch, type RemoteChange } from './remote-watch.ts';
+import { isRemoteLane } from '#src/recap/domain/remote-lane.ts';
+import type { RemoteGui } from '#src/ports/remote-gui.ts';
+import type { SeenLane } from '#src/recap/domain/lane.ts';
 import { CoreEvents, CoreLink, CoreTerminals, HC_CALL_TIMEOUT, HC_READ_METHOD, hcCoreSocketPath, lastLines, parseCount as parseCoreCount, parseHcParams, parseHcScreen, unknownOfCore } from './sdk-core.ts';
 import type { CoreEventsTiming, CoreLinkTiming, SocketPath } from './sdk-core.ts';
 import type { SessionOfTerminal } from './sessions.ts';
@@ -57,6 +62,7 @@ export class HcCoreFleet implements Fleet {
     private readonly timers: Timers;
     private readonly link: CoreLink;
     private readonly roster: HcCoreRoster;
+    private readonly watch = new RemoteLaneWatch();
     private readonly streams = new Set<CoreEvents>();
     private screens: Count = ZERO;
     private readonly leases = new Map<SessionKey, ReadonlyMap<TokenName, HeldToken>>();
@@ -81,6 +87,7 @@ export class HcCoreFleet implements Fleet {
             return unknownOfCore(listing);
         }
         this.roster.loadIfCurrent(since, listing.terminals);
+        this.watch.update(this.roster.remoteLanes());
         this.phase = 'warm';
         return null;
     }
@@ -91,7 +98,19 @@ export class HcCoreFleet implements Fleet {
 
     private async seen(pane: SessionKey): Promise<HcSeenResult> {
         const failed = await this.current();
-        return failed ?? { kind: 'seen', terminal: this.roster.terminal(pane) };
+        return failed ?? { kind: 'seen', terminal: isRemoteLane(pane) === 'present' ? null : this.roster.terminal(pane) };
+    }
+
+    remoteLanes(): readonly SeenLane[] {
+        return this.roster.remoteLanes();
+    }
+
+    onRemoteChange(listener: RemoteChange): void {
+        this.watch.listen(listener);
+    }
+
+    remoteGui(): RemoteGui {
+        return new HcCoreRemoteGui(this.link);
     }
 
     async sessionOf(pane: SessionKey): Promise<SessionId | null | Unknown> {
@@ -114,6 +133,7 @@ export class HcCoreFleet implements Fleet {
         const own = new HcCoreRoster(this.sessions);
         for await (const feed of events.feed) {
             this.roster.fold(feed);
+            this.watch.update(this.roster.remoteLanes());
             for (const frame of own.fold(feed)) {
                 queue.push(frame);
             }
@@ -169,6 +189,9 @@ export class HcCoreFleet implements Fleet {
     }
 
     async readScreen(pane: SessionKey, lines: Count): Promise<ScreenOutcome> {
+        if (isRemoteLane(pane) === 'present') {
+            return unknown({ why: 'not-found', what: textOf(`the screen of ${pane}, a lane on another machine`) });
+        }
         const answer = await this.link.call(HC_READ_METHOD, must(parseHcParams({ terminal: pane, lines: ZERO })), HC_CALL_TIMEOUT);
         if (answer.kind === 'unknown') {
             return unknownOfCore(answer);

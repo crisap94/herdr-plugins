@@ -45,7 +45,7 @@ function linksOf(doc) {
 
 function laneOf(l) {
   return {
-    terminal: l.pane, agent: l.agent, name: l.heading || l.title || l.pane, status: laneStatus(l) ?? STATUS.unknown,
+    terminal: l.pane, agent: l.agent, machine: l.machine ?? null, name: l.heading || l.title || l.pane, status: laneStatus(l) ?? STATUS.unknown,
     contextPercent: l.contextPercent ?? null, window: l.context?.window ?? null, tokens: l.context?.tokens ?? null,
     hint: l.compaction?.hint ?? null, stage: l.compaction?.stage ?? null, branch: l.git?.branch ?? l.branch ?? null,
   };

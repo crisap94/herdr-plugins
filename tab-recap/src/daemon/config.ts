@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { parseText, type Result, type ParseFailure, type Text } from '@stateforge-labs/session-ledger';
+import { parseText, type NonEmptyText, type Result, type ParseFailure, type Text } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -44,6 +44,7 @@ export const configDirectory = (): Directory => system().configDirectory();
 export const stateDirectory = (): Directory => system().stateDirectory();
 export const guiFrontend = (): Presence => system().guiFrontend();
 export const guiDirectory = (): Directory => system().guiDirectory();
+export const remoteGuiDirectory = (): NonEmptyText => system().remoteGuiDirectory();
 export const hostsSetting = (log: (line: Text) => void): readonly RecapHostName[] => system().hostsSetting(log);
 export const messagesOf = (): Messages => system().messagesOf();
 export const settingReader = (): SettingReader => system().settingReader();

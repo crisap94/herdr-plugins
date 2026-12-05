@@ -2,8 +2,11 @@ import { err, ok, type Result } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { isFields } from './fields.ts';
+import { parseAgentKind, parsePaneId } from './ids.ts';
+import { parseNonEmptyText, parseText } from '@stateforge-labs/session-ledger';
 import type { HarnessKind, SessionKey, ScopeId } from './ids.ts';
 import type { ParseFailure } from '@stateforge-labs/session-ledger';
+import { isGuiGroup } from './gui-tab-parts.ts';
 import type { GuiBreak, GuiCompaction, GuiContext, GuiCut, GuiFact, GuiGit, GuiGroup, GuiNote, GuiRegions, GuiSession, GuiStory, GuiTimelineRow, GuiVersions, GuiWeb, Flag, GuiLocale } from './gui-tab-parts.ts';
 import type { NonEmptyText, Text } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
@@ -64,6 +67,7 @@ export interface GuiLane extends GuiLaneV1 {
     readonly notes: readonly GuiNote[];
     readonly git: GuiGit | null;
     readonly web: GuiWeb | null;
+    readonly machine?: Text | null;
 }
 
 export interface GuiTabV1 {
@@ -106,4 +110,43 @@ export function parseGuiVersion(input: unknown): Result<GuiVersion, ParseFailure
 
 export function parseGuiWriting(input: unknown): Result<GuiWriting, ParseFailure> {
     return input === 'writing' || input === 'resting' ? ok(input) : err({ kind: 'out-of-range' });
+}
+
+const WRITINGS: ReadonlySet<unknown> = new Set(['writing', 'resting']);
+const LOCALES: ReadonlySet<unknown> = new Set(['en', 'es']);
+
+function isLaneCore(input: unknown): input is GuiLaneV1 {
+    return isFields(input) && parsePaneId(input['pane']).kind === 'ok' && parseAgentKind(input['agent']).kind === 'ok' && parseNonEmptyText(input['status']).kind === 'ok'
+        && (input['title'] === null || parseText(input['title']).kind === 'ok');
+}
+
+export function isGuiLane(input: unknown): input is GuiLane {
+    return isLaneCore(input) && isFields(input) && parseText(input['heading']).kind === 'ok' && isFields(input['compaction']) && Array.isArray(input['notes'])
+        && (input['machine'] === undefined || input['machine'] === null || parseText(input['machine']).kind === 'ok');
+}
+
+export function isGuiTask(input: unknown): input is GuiTask {
+    return isFields(input) && parseNonEmptyText(input['id']).kind === 'ok' && parseText(input['name']).kind === 'ok' && parseText(input['markdown']).kind === 'ok'
+        && isFields(input['sections']) && isFields(input['regions']) && Array.isArray(input['facts']) && Array.isArray(input['timeline']) && Array.isArray(input['needsWaitedMs']);
+}
+
+function hasTabHead(input: unknown): input is GuiTabV1 {
+    return isFields(input) && parseNonEmptyText(input['tab']).kind === 'ok' && parseNonEmptyText(input['name']).kind === 'ok' && parseNonEmptyText(input['status']).kind === 'ok'
+        && typeof input['at'] === 'number' && WRITINGS.has(input['writing']) && (input['recapAt'] === null || typeof input['recapAt'] === 'number')
+        && (input['error'] === null || typeof input['error'] === 'string');
+}
+
+function hasTabBody(input: unknown): input is GuiTab {
+    return isFields(input) && input['version'] === GUI_TAB_VERSION && LOCALES.has(input['locale']) && typeof input['zone'] === 'string' && isFields(input['versions'])
+        && (input['session'] === null || isFields(input['session']))
+        && [input['warnings'], input['claudeRecaps'], input['breaks'], input['cuts']].every((each) => Array.isArray(each) && each.every((item) => item !== undefined));
+}
+
+function hasTabParts(input: unknown): input is GuiTab {
+    return isFields(input) && Array.isArray(input['lanes']) && input['lanes'].every(isGuiLane) && Array.isArray(input['tasks']) && input['tasks'].every(isGuiTask)
+        && Array.isArray(input['groups']) && input['groups'].every(isGuiGroup);
+}
+
+export function parseGuiTab(input: unknown): Result<GuiTab, ParseFailure> {
+    return hasTabHead(input) && hasTabBody(input) && hasTabParts(input) ? ok(input) : err({ kind: 'not-a-row' });
 }

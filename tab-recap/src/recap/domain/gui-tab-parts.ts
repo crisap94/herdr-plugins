@@ -3,7 +3,9 @@ import type { BoundaryKind, Trigger } from '@stateforge-labs/session-ledger';
 import type { WindowSource } from '@stateforge-labs/session-ledger';
 import type { Count } from '@stateforge-labs/session-ledger';
 import type { ClosedWhy, Section } from '@stateforge-labs/session-ledger';
-import type { SessionKey } from './ids.ts';
+import { isFields } from './fields.ts';
+import { parsePaneId, type SessionKey } from './ids.ts';
+import { parseNonEmptyText } from '@stateforge-labs/session-ledger';
 import type { ParseFailure } from '@stateforge-labs/session-ledger';
 import type { Origin } from './origin.ts';
 import type { RunCause } from './session-facts.ts';
@@ -105,6 +107,10 @@ export interface GuiCut {
 export interface GuiGroup {
     readonly task: NonEmptyText | null;
     readonly lanes: readonly SessionKey[];
+}
+
+export function isGuiGroup(input: unknown): input is GuiGroup {
+    return isFields(input) && Array.isArray(input['lanes']) && input['lanes'].every((pane) => parsePaneId(pane).kind === 'ok') && (input['task'] === null || parseNonEmptyText(input['task']).kind === 'ok');
 }
 
 export interface GuiVersions {

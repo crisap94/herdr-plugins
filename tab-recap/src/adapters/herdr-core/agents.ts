@@ -13,6 +13,7 @@ import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { duration as ledgerDuration } from '@stateforge-labs/session-ledger';
 import { duration, parseHcParams, unknownOfCore } from './sdk-core.ts';
 import type { CoreLink, Duration as CoreDuration, HcParams, HcPayload, HcTerminal, NonEmptyText as CoreText } from './sdk-core.ts';
+import { isRemoteLane } from '#src/recap/domain/remote-lane.ts';
 import { HC_ENTER, keysOf } from './keys.ts';
 import { HC_KEYS_METHOD, HC_LINE_REFUSED, HC_NO_TYPING, HC_WORD_REFUSED, HC_SEND_METHOD, HC_TYPING_TIMEOUT, HC_WAIT_MARGIN_MS, HC_WAIT_METHOD } from '../desktop/constants.ts';
 
@@ -41,6 +42,8 @@ interface Blocked {
 type WaitEnd = 'ended' | 'checked-in';
 
 const BLOCKED_REASONS: readonly string[] = ['blocked:', 'status_mismatch:'];
+
+const onAnotherMachine = (pane: SessionKey): Unknown => unknown({ why: 'not-found', what: textOf(`the lane ${pane} runs on another machine`) });
 
 const unreadable = (detail: Text): Prompted => unknown({ why: 'unreadable', detail: causeOf(detail) });
 
@@ -101,11 +104,17 @@ export class HcCoreAgents implements AgentPanes {
     }
 
     async prompt(pane: SessionKey, text: Text, wait: PromptWaitFor | undefined, stance: PromptStance): Promise<Prompted> {
+        if (isRemoteLane(pane) === 'present') {
+            return onAnotherMachine(pane);
+        }
         const sent = await this.pasted(pane, text, stance);
         return sent.kind !== 'sent' || wait === undefined ? sent : this.waited(pane, wait, stance);
     }
 
     async typeLine(pane: SessionKey, line: CompactionLine, behavior: LineBehavior): Promise<Prompted> {
+        if (isRemoteLane(pane) === 'present') {
+            return onAnotherMachine(pane);
+        }
         const [word, ...rest] = line.pieces;
         if (word === undefined || line.pieces.some((piece) => /[\r\n]/u.test(piece))) {
             return unreadable(HC_LINE_REFUSED);
