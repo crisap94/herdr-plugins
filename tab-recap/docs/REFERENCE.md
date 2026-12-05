@@ -265,7 +265,7 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   install would write, install removes the registration and adds it again. `tab-recap mcp uninstall` runs
   `claude mcp remove -s user tab-recap` and deletes the file. Uninstall works when the key is `off`; only install needs it `on`. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
 - **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
-  stdio; it uses only Bun's own APIs and no package. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
+  stdio; it uses only Bun's own APIs and no package. It answers `initialize`, `server/discover` and `ping` itself and forwards `tools/list`, `tools/call` and every other method to the daemon on the hook
   socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
   carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
   controls only the tool arguments. The daemon finds the lane from the session id, as the hooks do, and so it works in herdr
@@ -275,6 +275,23 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   lane when a session id is sent. An older id, an id that two lanes could claim, or an id of a pane whose board goes back and
   forth between two sessions (a nested agent), is refused: `session-mismatch` when the sent pane is a Claude Code lane,
   `not-a-lane` when it is not. When the relay sends no session id, the daemon uses the sent pane id.
+- **Relay refresh.** At start, with `TAB_RECAP_AGENT_TOOLS=on`, the daemon renders the relay again. When `agent-mcp.mjs` exists with
+  other bytes, the daemon writes the new bytes atomically at mode 0600. It leaves a current file as it is and creates no file. A
+  failure to write goes to `daemon.log` and does not stop the daemon. The change reaches a Claude Code session that starts after
+  that. `tab-recap mcp install` still registers the relay, and it is not needed after an upgrade.
+- **Skills.** The relay serves four Agent Skills through the MCP Skills extension (`io.modelcontextprotocol/skills`, protocol revision
+  2026-07-28 and later): `working-memory`, `checkpoint`, `catch-up` and `troubleshoot`. The files are `skills/<name>/SKILL.md` in the
+  plugin. They are embedded in the compiled binary and read from the source tree in the source run. The daemon fills each
+  placeholder with the limits and the setting names of the installed version. The digest (`sha256:` and 64 hex characters) covers the served bytes.
+  Claude Code lists a served skill as `/tab-recap:<name>`.
+  - The relay answers `initialize`, `server/discover` and `ping` itself. Both `initialize` and `server/discover` declare `tools`,
+    `resources` and the extension. It accepts `params._meta` and ignores it. It sends every other method to the daemon as the request
+    kind `rpc`. The daemon answers `skills/list`, `skills/get`, `resources/read`, `resources/list` and `resources/templates/list`.
+    Other methods get -32601. An unknown uri gets -32602. With the daemon down, the relay answers -32603 with the "not reachable" text.
+  - A conversation that tab-recap resolves gets the skills, with `ttlMs` 300 000 and `cacheScope` `public`. Another caller gets an
+    empty list (`ttlMs` 5 000, `cacheScope` `private`) and -32602 for `skills/get` and `resources/read`.
+  - Skills from MCP servers are a public beta. Claude Code 2.1.331 or newer reads them, not in `claude -p`. Claude Code reads at most
+    100 skills for each server, 100 KB for each text file and 400 KB for each skill. Each skill here has a few KB.
 - **Run the command.** An installed plugin puts no `tab-recap` word on your `PATH`. Run `bun bin/tab-recap.ts mcp install` in the
   plugin folder instead. On Linux the folder of a plugin from `herdr plugin install` is
   `~/.config/herdr/plugins/github-installations/tab-recap-<id>/<n>/checkout/tab-recap`. For a linked checkout it is the

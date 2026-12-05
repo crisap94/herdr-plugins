@@ -80,6 +80,12 @@ Check: the output is `tab-recap: mcp install: done (STATE/agent-mcp.mjs)`. Exit 
 
 Check: the answer starts with `Open notes of this conversation.` Each note starts with a short id like `#a1b2c3`. A new session can answer "tab-recap has no open notes for this conversation yet." Wait for the end of one turn and ask again.
 
+### Step 9b. Check the skills
+
+1. After a restart of Claude Code, type `/skills` in the session.
+
+Check: the list shows four skills of `tab-recap`: `working-memory`, `checkpoint`, `catch-up` and `troubleshoot`. They are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves them only to a conversation that it follows. If the list is empty, send one prompt in the lane and restart Claude Code. The daemon renews `STATE/agent-mcp.mjs` at start, so an upgrade needs no new `tab-recap mcp install`.
+
 ### Step 10. Optional: add deny rules
 
 The agent can still read the state folder with its own Bash and Read tools. To stop that, add these rules to `~/.claude/settings.json`. Replace the path if STATE differs.

@@ -147,6 +147,18 @@ takes the Claude Code lane whose current session is that id. If none matches, it
 before a `/clear`. The pane id is only a fallback for a caller that sends no session id. This works the same in the herdr
 terminal UI and in herdr-app. The images show invented notes.
 
+### Skills
+
+The same MCP server serves four skills to Claude Code. A skill is a short set of instructions. Claude Code lists them as `/tab-recap:working-memory`, `/tab-recap:checkpoint`, `/tab-recap:catch-up` and `/tab-recap:troubleshoot`.
+
+- `working-memory`: the rules for the notes. Claude uses it by itself.
+- `checkpoint`: type it before `/clear`, `/compact` or a break. The agent brings the notes up to date and reports the answers.
+- `catch-up`: type it to see where the work stands. It reads the notes and changes nothing.
+- `troubleshoot`: explains each refusal text of the tools.
+
+Skills from MCP servers are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. After an upgrade of
+the plugin you do not run `tab-recap mcp install` again. The daemon renews `agent-mcp.mjs` at start.
+
 ## Commands and keys
 
 Run every command as a herdr plugin action with `herdr plugin action invoke tab-recap.<action>`:
