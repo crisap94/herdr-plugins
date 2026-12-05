@@ -235,3 +235,20 @@ test('with no daemon, an rpc request answers -32603 with the not reachable text;
         }
     }
 });
+
+test('a request with id 0 is answered and is not taken for a notification; the Claude Code 2.1.337 sequence needs no initialize', async () => {
+    const world = await relayWorld((posted) => ((posted.body as { method?: string }).method === undefined ? { kind: 'tools', tools: DEFINITIONS } : { kind: 'rpc', ok: true, result: { resultType: 'complete', resources: [], ttlMs: 1, cacheScope: 'public' } }));
+    try {
+        const replies = await world.talk([
+            { jsonrpc: '2.0', id: 'server-discover-probe-1', method: 'server/discover', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 0, method: 'skills/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 1, method: 'resources/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { '_meta': META } },
+        ], ENV);
+        assert.deepEqual(replies.map((reply) => String(reply['id'])).toSorted(), ['0', '1', '2', 'server-discover-probe-1']);
+        assert.ok(replies.every((reply) => reply['error'] === undefined));
+        assert.deepEqual(world.posted.map((entry) => (entry.body as { method?: string }).method ?? 'tools').toSorted(), ['resources/list', 'skills/list', 'tools']);
+    } finally {
+        await world.close();
+    }
+});

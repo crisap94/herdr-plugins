@@ -84,7 +84,7 @@ Check: the answer starts with `Open notes of this conversation.` Each note start
 
 1. After a restart of Claude Code, type `/skills` in the session.
 
-Check: the list shows four skills of `tab-recap`: `working-memory`, `checkpoint`, `catch-up` and `troubleshoot`. They are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves them only to a conversation that it follows. If the list is empty, send one prompt in the lane and restart Claude Code. The daemon renews `STATE/agent-mcp.mjs` at start, so an upgrade needs no new `tab-recap mcp install`.
+Check: the list shows four skills of `tab-recap`: `working-memory`, `checkpoint`, `catch-up` and `troubleshoot`. They are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves them to every Claude Code session that connects while the key from step 5 is `on`. If the list is empty, check the key, restart the daemon and restart Claude Code. The daemon renews `STATE/agent-mcp.mjs` at start, so an upgrade needs no new `tab-recap mcp install`.
 
 ### Step 10. Optional: add deny rules
 

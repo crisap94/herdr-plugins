@@ -2,9 +2,8 @@ import { duration, isUnknown, parseText, textOf, type Text } from '@stateforge-l
 import type { AgentSkills } from '#src/ports/agent-skills.ts';
 import type { AgentCaller, AgentCallers, AgentLedger, CallerFacts, CallerRefusal, Proposals, Submitted } from '#src/ports/agent-tools.ts';
 import type { ShortIds } from '#src/recap/domain/short-ids.ts';
-import { AGENT_LIMITS, AGENT_TOOL_NAMES, type AgentCallerClaim, type AgentRequest, type AgentResponse, type AgentToolName } from '#src/wire/agent/contract.ts';
-import { NO } from '#src/recap/domain/gui-tab-parts.ts';
-import { isSkillMethod, skillRpc, type SkillAccess } from './agent-skill-rpc.ts';
+import { AGENT_LIMITS, AGENT_TOOL_NAMES, type AgentRequest, type AgentResponse, type AgentToolName } from '#src/wire/agent/contract.ts';
+import { skillRpc } from './agent-skill-rpc.ts';
 import { openAnswer, searchAnswer } from './agent-answers.ts';
 import { idsOfCaller } from './agent-ids.ts';
 import { addDraftOf, closeDraftOf, decidedText, pendingText, proposalsText, refusalText, type Drafted } from './agent-proposal-tools.ts';
@@ -26,8 +25,6 @@ export const CALLER_REFUSALS: Readonly<Record<CallerRefusal, string>> = {
     'no-session': 'tab-recap cannot check which conversation you are in, so it answers reads only and takes no proposal.',
 };
 
-const INTERNAL_ERROR = -32603;
-
 const UNREADABLE = textOf('tab-recap could not read its notes just now. Try again in a moment.');
 
 const answer = (text: Text): AgentResponse => ({ kind: 'result', text, isError: false });
@@ -48,7 +45,7 @@ export class AgentTools {
             return { kind: 'tools', tools: AGENT_TOOL_NAMES.map((name) => AGENT_TOOL_DEFINITIONS[name]) };
         }
         if (request.kind === 'rpc') {
-            return this.rpc(request.caller, textOf(request.method), request.params);
+            return this.rpc(textOf(request.method), request.params);
         }
         const named = parseText(request.tool);
         const tool = named.kind === 'ok' ? toolOf(named.value) : null;
@@ -69,17 +66,8 @@ export class AgentTools {
         }
     }
 
-    private rpc(claim: AgentCallerClaim, method: Text, params: ToolArgs): AgentResponse {
-        const skills = this.deps.skills?.served() ?? [];
-        if (isSkillMethod(method) === NO) {
-            return { kind: 'rpc', ...skillRpc(method, params, skills, 'refused') };
-        }
-        const caller = this.deps.callers.resolve(claim);
-        if (caller.kind === 'unknown') {
-            return { kind: 'rpc', ok: false, code: INTERNAL_ERROR, message: UNREADABLE };
-        }
-        const access: SkillAccess = caller.kind === 'caller' ? 'served' : 'refused';
-        return { kind: 'rpc', ...skillRpc(method, params, skills, access) };
+    private rpc(method: Text, params: ToolArgs): AgentResponse {
+        return { kind: 'rpc', ...skillRpc(method, params, this.deps.skills?.served() ?? []) };
     }
 
     private async run(tool: AgentToolName, caller: AgentCaller, args: ToolArgs): Promise<AgentResponse> {

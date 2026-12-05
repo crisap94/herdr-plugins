@@ -1,12 +1,9 @@
 import { textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
-import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { ServedSkill } from '#src/ports/agent-skills.ts';
 import { AGENT_SKILLS, type AgentRpcReply } from '#src/wire/agent/contract.ts';
 import type { ToolArgs } from './agent-request.ts';
 
-export type SkillAccess = 'served' | 'refused';
-
-export const SKILL_METHODS = ['skills/list', 'skills/get', 'resources/list', 'resources/read', 'resources/templates/list'] as const;
+const SKILL_METHODS = ['skills/list', 'skills/get', 'resources/list', 'resources/read', 'resources/templates/list'] as const;
 
 type SkillMethod = (typeof SKILL_METHODS)[number];
 
@@ -16,8 +13,6 @@ const METHOD_NOT_FOUND = -32601;
 const MARKDOWN = 'text/markdown';
 
 const methodOf = (method: Text): SkillMethod | null => SKILL_METHODS.find((each) => each === method) ?? null;
-
-export const isSkillMethod = (method: Text): Flag => (methodOf(method) === null ? NO : YES);
 
 interface Frontmatter {
     readonly name: Text;
@@ -56,13 +51,13 @@ type SkillResult =
     | { readonly resources: readonly ResourceLink[] }
     | { readonly resourceTemplates: readonly never[] };
 
-const complete = (result: SkillResult, access: SkillAccess): AgentRpcReply => ({
+const complete = (result: SkillResult): AgentRpcReply => ({
     ok: true,
     result: {
         resultType: 'complete',
         ...result,
-        ttlMs: access === 'served' ? AGENT_SKILLS.servedTtlMs : AGENT_SKILLS.refusedTtlMs,
-        cacheScope: access === 'served' ? 'public' : 'private',
+        ttlMs: AGENT_SKILLS.servedTtlMs,
+        cacheScope: 'public',
     },
 });
 
@@ -76,41 +71,39 @@ const entryOf = (skill: ServedSkill): SkillEntry => ({
 
 const uriOf = (params: ToolArgs): Text | null => (typeof params['uri'] === 'string' ? textOf(params['uri']) : null);
 
-const found = (skills: readonly ServedSkill[], uri: Text | null, access: SkillAccess): ServedSkill | null =>
-    access === 'served' ? (skills.find((skill) => skill.uri === uri) ?? null) : null;
+const found = (skills: readonly ServedSkill[], uri: Text): ServedSkill | null => skills.find((skill) => skill.uri === uri) ?? null;
 
-function getSkill(skills: readonly ServedSkill[], params: ToolArgs, access: SkillAccess): AgentRpcReply {
+function getSkill(skills: readonly ServedSkill[], params: ToolArgs): AgentRpcReply {
     const uri = uriOf(params);
     if (uri === null) {
         return invalid(textOf('skills/get needs the uri of a SKILL.md.'));
     }
-    const skill = found(skills, uri, access);
-    return skill === null ? invalid(textOf(`No skill is served at ${uri}`)) : complete({ skill: entryOf(skill) }, access);
+    const skill = found(skills, uri);
+    return skill === null ? invalid(textOf(`No skill is served at ${uri}`)) : complete({ skill: entryOf(skill) });
 }
 
-function readResource(skills: readonly ServedSkill[], params: ToolArgs, access: SkillAccess): AgentRpcReply {
+function readResource(skills: readonly ServedSkill[], params: ToolArgs): AgentRpcReply {
     const uri = uriOf(params);
     if (uri === null) {
         return invalid(textOf('resources/read needs a uri.'));
     }
-    const skill = found(skills, uri, access);
-    return skill === null ? invalid(textOf(`No resource is served at ${uri}`)) : complete({ contents: [{ uri: skill.uri, mimeType: MARKDOWN, text: skill.text }] }, access);
+    const skill = found(skills, uri);
+    return skill === null ? invalid(textOf(`No resource is served at ${uri}`)) : complete({ contents: [{ uri: skill.uri, mimeType: MARKDOWN, text: skill.text }] });
 }
 
-export function skillRpc(method: Text, params: ToolArgs, skills: readonly ServedSkill[], access: SkillAccess): AgentRpcReply {
-    const served = access === 'served' ? skills : [];
+export function skillRpc(method: Text, params: ToolArgs, skills: readonly ServedSkill[]): AgentRpcReply {
     const known = methodOf(method);
     switch (known) {
         case 'skills/list':
-            return complete({ skills: served.map(entryOf) }, access);
+            return complete({ skills: skills.map(entryOf) });
         case 'skills/get':
-            return getSkill(skills, params, access);
+            return getSkill(skills, params);
         case 'resources/list':
-            return complete({ resources: served.map((skill) => ({ uri: skill.uri, name: skill.name, mimeType: MARKDOWN, size: skill.size })) }, access);
+            return complete({ resources: skills.map((skill) => ({ uri: skill.uri, name: skill.name, mimeType: MARKDOWN, size: skill.size })) });
         case 'resources/templates/list':
-            return complete({ resourceTemplates: [] }, access);
+            return complete({ resourceTemplates: [] });
         case 'resources/read':
-            return readResource(skills, params, access);
+            return readResource(skills, params);
         case null:
             return { ok: false, code: METHOD_NOT_FOUND, message: textOf('Method not found') };
         default: {

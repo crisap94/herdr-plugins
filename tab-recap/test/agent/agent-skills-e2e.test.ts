@@ -69,7 +69,7 @@ function resultOf(reply: Record<string, unknown> | undefined): unknown {
 
 const ask = (id: number, method: string, params: object = {}): string => `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
 
-test('the daemon serves the four skills to the lane over the relay and the route, and an unknown conversation gets an empty list', async () => {
+test('the daemon serves the four skills to the lane over the relay and the route, and a caller that is no lane gets them too', async () => {
     const harness = await daemonHarness({
         env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off', TAB_RECAP_REVIEW_BY: 'codex', TAB_RECAP_REVIEW_MODEL: 'gpt-test', TAB_RECAP_REVIEW_EFFORT: 'medium' },
         runtime: fakeRuntime({ scripts: { codex: [] } }),
@@ -93,8 +93,8 @@ test('the daemon serves the four skills to the lane over the relay and the route
         assert.equal(text, served?.text);
         assert.equal(entries.find((entry) => entry.frontmatter.name === 'catch-up')?.resources[0]?.digest, served?.digest);
         const [stranger, missing] = await talkWith(relay, socketPath, [ask(3, 'skills/list'), ask(4, 'skills/get', { uri: 'skill://catch-up/SKILL.md' })], { [AGENT_ENV.pane]: 'w9:p9', [AGENT_ENV.session]: 'ffffffff-0000-4000-8000-0000000000ff' });
-        assert.deepEqual((resultOf(stranger) as { skills: unknown[] }).skills, []);
-        assert.equal((missing?.['error'] as { code: number } | undefined)?.code, -32602);
+        assert.equal((resultOf(stranger) as { skills: unknown[] }).skills.length, 4);
+        assert.equal((resultOf(missing) as { skill: { uri: string } }).skill.uri, 'skill://catch-up/SKILL.md');
     } finally {
         rmSync(folder, { recursive: true, force: true });
         await harness.close();

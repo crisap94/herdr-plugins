@@ -59,4 +59,4 @@ These texts come from every tool. The tools take no identity argument, so you ca
 
 ## Skills are missing
 
-The skills `/tab-recap:working-memory`, `/tab-recap:checkpoint`, `/tab-recap:catch-up` and `/tab-recap:troubleshoot` need Claude Code 2.1.331 or newer. They are a beta feature. They do not work in `claude -p`. The server shows them only for a conversation that tab-recap follows. If `/skills` does not list them, send one prompt in the lane. Then restart Claude Code.
+The skills `/tab-recap:working-memory`, `/tab-recap:checkpoint`, `/tab-recap:catch-up` and `/tab-recap:troubleshoot` need Claude Code 2.1.331 or newer. They are a beta feature. They do not work in `claude -p`. The daemon serves them while `{{agentToolsKey}}` is `on`. If `/skills` does not list them, check the key, restart the daemon and restart Claude Code.

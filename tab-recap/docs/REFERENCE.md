@@ -288,8 +288,10 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
     `resources` and the extension. It accepts `params._meta` and ignores it. It sends every other method to the daemon as the request
     kind `rpc`. The daemon answers `skills/list`, `skills/get`, `resources/read`, `resources/list` and `resources/templates/list`.
     Other methods get -32601. An unknown uri gets -32602. With the daemon down, the relay answers -32603 with the "not reachable" text.
-  - A conversation that tab-recap resolves gets the skills, with `ttlMs` 300 000 and `cacheScope` `public`. Another caller gets an
-    empty list (`ttlMs` 5 000, `cacheScope` `private`) and -32602 for `skills/get` and `resources/read`.
+  - While `TAB_RECAP_AGENT_TOOLS` is `on`, every caller gets the skills, with no caller resolution: the text is general how-to and
+    holds no data of a session. Claude Code reads `skills/list` once at connect time, before herdr follows a new lane. Every result has
+    `ttlMs` 300 000 and `cacheScope` `public`. `resources/list` answers the skill files and is never an error. Claude Code 2.1.337
+    sends `server/discover`, then `skills/list`, `resources/list` and `tools/list`, all with `params._meta` and with no `initialize`.
   - Skills from MCP servers are a public beta. Claude Code 2.1.331 or newer reads them, not in `claude -p`. Claude Code reads at most
     100 skills for each server, 100 KB for each text file and 400 KB for each skill. Each skill here has a few KB.
 - **Run the command.** An installed plugin puts no `tab-recap` word on your `PATH`. Run `bun bin/tab-recap.ts mcp install` in the

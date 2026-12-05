@@ -58,7 +58,6 @@ export const AGENT_SKILLS = {
     extension: 'io.modelcontextprotocol/skills',
     names: ['working-memory', 'checkpoint', 'catch-up', 'troubleshoot'],
     servedTtlMs: 300_000,
-    refusedTtlMs: 5_000,
     maxFileBytes: 100_000,
 } as const;
 

@@ -177,24 +177,26 @@ test('resources/list names the skill files and resources/templates/list is empty
     assert.deepEqual([other.ok, other.code], [false, -32601]);
 });
 
-test('a caller that tab-recap refuses gets an empty private list with a short ttl, and -32602 for get and read; a refused caller learns no content', async () => {
+test('an unresolved caller (no lane, no pane, no session) still gets the four skills, their text and the resource list, all public', async () => {
     for (const [pane, session] of [[null, null], ['w9:p9', 'z-session-9999']] as const) {
         const listed = await rpc('skills/list', {}, pane, session);
-        assert.equal(listed.ok, true);
-        assert.deepEqual(listed.result, { resultType: 'complete', skills: [], ttlMs: AGENT_SKILLS.refusedTtlMs, cacheScope: 'private' });
-        for (const method of ['skills/get', 'resources/read']) {
-            const reply = await rpc(method, { uri: 'skill://checkpoint/SKILL.md' }, pane, session);
-            assert.deepEqual([reply.ok, reply.code], [false, -32602]);
-        }
+        const result = listed.result as { skills: { uri: string }[]; ttlMs: number; cacheScope: string; resultType: string };
+        assert.deepEqual(result.skills.map((skill) => skill.uri).toSorted(), skills.map((skill) => skill.uri).toSorted());
+        assert.deepEqual([result.resultType, result.ttlMs, result.cacheScope], ['complete', AGENT_SKILLS.servedTtlMs, 'public']);
+        const read = await rpc('resources/read', { uri: 'skill://checkpoint/SKILL.md' }, pane, session);
+        assert.equal((read.result as { contents: { text: string }[] }).contents[0]?.text, skills.find((skill) => skill.name === 'checkpoint')?.text);
         const resources = await rpc('resources/list', {}, pane, session);
-        assert.deepEqual((resources.result as { resources: unknown[] }).resources, []);
+        assert.equal(resources.ok, true);
+        assert.equal((resources.result as { resources: unknown[] }).resources.length, 4);
     }
 });
 
-test('without a skill catalog the daemon serves an empty list', async () => {
+test('with the agent tools off the daemon has no skill catalog: skills/list and resources/list are an empty complete list, never an error', async () => {
     const bare = worldOf({ facts: [] });
     const reply = await bare.tools.handle({ kind: 'rpc', caller: claim(PANE_A, SESSION_A), method: 'skills/list', params: {} });
     assert.deepEqual(reply, { kind: 'rpc', ok: true, result: { resultType: 'complete', skills: [], ttlMs: AGENT_SKILLS.servedTtlMs, cacheScope: 'public' } });
+    const resources = await bare.tools.handle({ kind: 'rpc', caller: claim(null, null), method: 'resources/list', params: {} });
+    assert.deepEqual(resources, { kind: 'rpc', ok: true, result: { resultType: 'complete', resources: [], ttlMs: AGENT_SKILLS.servedTtlMs, cacheScope: 'public' } });
 });
 
 const propertyNames = (schema: unknown): string[] => {

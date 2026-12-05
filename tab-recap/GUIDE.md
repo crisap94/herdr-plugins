@@ -331,8 +331,8 @@ step 3. Then type `/skills` in Claude Code. The list shows the four skills of `t
 | `/tab-recap:working-memory` | Claude uses it. You can also type it. | The rules: when to read the notes, how to propose, what each answer means. |
 | `/tab-recap:troubleshoot` | When a tool answers with a refusal. | The meaning of each refusal text and the fix. |
 
-Skills from MCP servers are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves a
-skill only to a conversation that it follows. If the list is empty, send one prompt in the lane and restart Claude Code. The text of a
+Skills from MCP servers are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves the
+skills to every Claude Code session that connects while `TAB_RECAP_AGENT_TOOLS` is `on`. If the list is empty, check the key, restart the daemon and restart Claude Code. The text of a
 skill carries the limits and the setting names of the installed version. The daemon renews the relay script at start, so an upgrade
 needs no new `tab-recap mcp install`.
 
