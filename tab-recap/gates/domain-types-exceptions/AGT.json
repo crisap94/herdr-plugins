@@ -1,0 +1,23 @@
+[
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "harness",
+    "reason": "harness of AgentCallerClaim is a plain field of the agent wire contract, sent by the agent relay at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "pane",
+    "reason": "pane of AgentCallerClaim is a plain field of the agent wire contract, read from the agent relay's environment at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "session",
+    "reason": "session of AgentCallerClaim is a plain field of the agent wire contract, read from the agent relay's environment at the hook socket edge and parsed by the caller resolution, as HookCall's fields are (FND)"
+  }
+]
