@@ -1,0 +1,1778 @@
+openapi: 3.1.0
+info:
+  title: tab-recap daemon API
+  version: v1 (design)
+  description: |-
+    The one API of the tab-recap daemon. Every client is a thin client of this API:
+
+    - the two CLIs (`tab-recap`, `tab-recap-desktop`) and the plugin's actions and event,
+    - the setup and compaction popups,
+    - the herdr-app mod.
+
+    The daemon is the only process that runs tab-recap's logic. It is also the only writer of the store.
+
+    ## Two listeners, one router
+
+    | Listener | Clients | Auth |
+    | --- | --- | --- |
+    | `<state>/api/api.sock` (unix, mode 0600) | CLI, popups | None. The file mode is the guard. |
+    | `127.0.0.1:<port>` (TCP, port in `api.json`) | herdr-app mod | `Authorization: Bearer <token from api.json>`. `GET /v1/health` needs no token. |
+
+    The view panes keep `view.sock` and the agent hooks keep `hooks.sock`. They are not part of `/v1`.
+
+    ## Conventions
+
+    - **Versions.** All routes are under `/v1`. A change inside `/v1` only adds a route, an optional field or an error code.
+    A client checks `features` in `GET /v1/health`, not a version number.
+    - **Errors.** Every error body is `{"error": "<code>", "detail"?: "<text>"}`. A client reads `error` only.
+    - **Accepted work.** A call that starts work answers `202`. A compaction and a handoff answer with an id.
+    A client waits on that id with `?wait=<s>` (28 s at most).
+    - **Retries.** A `POST` that starts a compaction, a handoff or a need reply takes an `Idempotency-Key` header.
+    The daemon keeps each key for 10 minutes. A repeat starts nothing and gets the first answer.
+    - **Words for people.** A response that a CLI prints has a `text` field in the operator's language.
+    - **No harness names.** No route, field name or error code names a harness or an agent kind. A kind is only a value.
+
+    ## Status labels
+
+    Each operation says **Today** (served now, unchanged), **Changed** (served now, gets an addition) or **New** (with the
+    merge request that adds it).
+
+    ## How each command maps to the API
+
+    | Command or caller | Today it | It becomes |
+    | --- | --- | --- |
+    | `tab-recap refresh`, `tab-recap-desktop refresh` | inserts a request row | `POST /v1/tabs/{tab}/refresh` |
+    | `tab-recap column` / `columns` | inserts a request row | `POST /v1/tabs/{tab}/column/toggle` / `POST /v1/columns/toggle` |
+    | `tab-recap compact [--note]`, compaction popup | opens a herdr popup, inserts a request row | `POST /v1/tabs/{tab}/compactions` |
+    | `tab-recap handoff …` | inserts a request row, polls the answer table | `POST /v1/handoffs`, then `GET /v1/handoffs/{id}?wait=25` |
+    | `tab-recap handoff --print` / `--list-closed` | reads the store | `GET /v1/tabs/{tab}/handoff-message` / `GET /v1/tabs/{tab}/closed-lanes` |
+    | `tab-recap show` / `configure` | calls herdr directly | `POST /v1/tabs/{tab}/modal` / `POST /v1/setup` |
+    | `tab-recap backend`, `tab-recap-desktop settings [set]`, setup popup | writes `config.env` | `GET` / `PUT /v1/settings` |
+    | `tab-recap start` / `stop` / `toggle` | writes the switch file, sends SIGTERM | `PUT /v1/hosts/terminal` (after `GET /v1/hosts` for `toggle`) |
+    | `tab-recap-desktop start` / `stop` | writes the switch file, sends SIGTERM | `PUT /v1/hosts/desktop` |
+    | `tab-recap status`, `tab-recap-desktop status` | reads lock files and `hosts.live.json` | `GET /v1/daemon`, `GET /v1/hosts`, `GET /v1/settings` |
+    | `tab-recap-desktop doc` | reads files or the store | `GET /v1/tabs/{tab}` |
+    | mod restart button | runs `stop`, `start`, `ensure` | `POST /v1/daemon/restart` |
+
+    **These stay local** because they must work with no daemon, or they work on recorded data:
+
+    - `ensure`, `startup`: start a daemon, then wait until `GET /v1/health` answers.
+    - `rollback`: needs the daemon stopped.
+    - `hooks install|uninstall`: edits the harness settings, not the store.
+    - `pane`: runs a relay pane, which uses `view.sock`.
+    - `eval`, `autocompact`, and the developer tools in `bin/`: read recorded data only.
+    - The no-daemon branches of `start`, `stop`, `toggle`, `status`, `backend` and `settings`.
+tags:
+  - name: Daemon and hosts
+  - name: Tabs
+  - name: Columns
+  - name: Needs
+  - name: Compactions
+  - name: Handoffs
+  - name: Settings
+  - name: Events
+  - name: Autocompact
+paths:
+  /v1/autocompact:
+    get:
+      operationId: Autocompact_decisions
+      summary: List autocompact decisions
+      description: |-
+        The autocompact decisions listing that `tab-recap autocompact` prints.
+
+        **New, only if open question Q7 makes it an operator command.** Until then, the command stays local and read-only.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  style:
+                    type: string
+                  decisions:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: {}
+                  costUsd:
+                    type: number
+                    format: double
+                  text:
+                    type: string
+                required:
+                  - style
+                  - decisions
+                  - costUsd
+                  - text
+      tags:
+        - Autocompact
+  /v1/columns:
+    put:
+      operationId: Columns_setColumns
+      summary: Set every column
+      description: |-
+        Hides or shows every column.
+
+        **New (MR 4).**
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ColumnState'
+      tags:
+        - Columns
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hidden:
+                  type: boolean
+              required:
+                - hidden
+  /v1/columns/toggle:
+    post:
+      operationId: Columns_toggleColumns
+      summary: Toggle every column
+      description: |-
+        Flips every column.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap columns`.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ColumnState'
+      tags:
+        - Columns
+  /v1/compactions/{id}:
+    get:
+      operationId: Compactions_get
+      summary: Get a compaction
+      description: |-
+        The compaction's current stage. With `wait`, it answers when the stage changes.
+        After a restart, an unfinished compaction answers `interrupted`.
+
+        **New (MR 4).**
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid7'
+        - $ref: '#/components/parameters/WaitQuery'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Compaction'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Compactions
+  /v1/daemon:
+    get:
+      operationId: DaemonAndHosts_daemon
+      summary: Daemon status
+      description: |-
+        The daemon's own status.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap status` and `tab-recap-desktop status`. They no longer read lock files.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DaemonStatus'
+      tags:
+        - Daemon and hosts
+  /v1/daemon/restart:
+    post:
+      operationId: DaemonAndHosts_restart
+      summary: Restart the daemon
+      description: |-
+        Restarts the daemon. The daemon answers first, then a successor takes its place, as in the self-roll.
+        The successor starts the daemon when either host is on.
+
+        **New (MR 4).** Open question Q2.
+
+        **Used by:** the mod's restart button (it replaces `exec stop`, `start`, `ensure`).
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  restarting:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - restarting
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Daemon and hosts
+  /v1/events:
+    get:
+      operationId: Events_events
+      summary: Wait for events
+      description: |-
+        One long-poll stream. An event says what changed. It does not carry the data, so the client reads the resource again.
+
+        - Keep the answered `seq` and `epoch`.
+        - A new `epoch` (a new daemon) or `reset: true` (the ring lost that seq): reload everything you show.
+
+        **Changed (MR 8):** adds the topics `compaction`, `handoff`, `settings`, `hosts`, `daemon` and the `topics` filter.
+
+        **Used by:** the mod's feed. `tab-recap handoff` with `topics=handoff`.
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+          explode: false
+        - $ref: '#/components/parameters/WaitQuery'
+        - name: topics
+          in: query
+          required: false
+          description: A comma list of topics, for example `compaction,handoff`.
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seq:
+                    type: integer
+                    format: int64
+                  epoch:
+                    $ref: '#/components/schemas/Millis'
+                    description: The `startedAt` of the daemon.
+                  reset:
+                    type: boolean
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DaemonEvent'
+                required:
+                  - seq
+                  - epoch
+                  - reset
+                  - events
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Events
+  /v1/handoffs:
+    post:
+      operationId: Handoffs_start
+      summary: Start a handoff
+      description: |-
+        Starts a handoff from one lane to another.
+
+        **New (MR 4).** It replaces the `handoff` request row and the CLI's 500 ms poll of the `handoff_answer` table.
+
+        **Used by:** `tab-recap handoff --from --to [--note] [--refresh] [--from-closed --closed-at]`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Handoff'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Handoffs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tab:
+                  $ref: '#/components/schemas/TabId'
+                from:
+                  $ref: '#/components/schemas/PaneId'
+                to:
+                  $ref: '#/components/schemas/PaneId'
+                note:
+                  type: string
+                refreshFirst:
+                  type: boolean
+                closed:
+                  $ref: '#/components/schemas/ClosedSource'
+              required:
+                - tab
+                - from
+                - to
+                - refreshFirst
+  /v1/handoffs/{id}:
+    get:
+      operationId: Handoffs_get
+      summary: Get a handoff
+      description: |-
+        The handoff's current state. With `wait`, it answers when the state changes.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap handoff`, until `answered` or its deadline.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid7'
+        - $ref: '#/components/parameters/WaitQuery'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Handoff'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Handoffs
+  /v1/health:
+    get:
+      operationId: DaemonAndHosts_health
+      summary: Health and features
+      description: |-
+        The ping. It needs no token on either listener and answers no secret.
+
+        **Changed (MR 2):** adds `plugin` and `features`.
+
+        **Used by:** the mod before each call. The CLI, to find an older daemon. `ensure`, to wait until a new daemon answers.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+      tags:
+        - Daemon and hosts
+      security:
+        - {}
+  /v1/hosts:
+    get:
+      operationId: DaemonAndHosts_hosts
+      summary: List recap hosts
+      description: |-
+        The switch and the state of each recap host.
+
+        **New (MR 4).**
+
+        **Used by:** `status`, `toggle`, `ensure` (to check that the daemon serves this host on this herdr socket).
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Hosts'
+      tags:
+        - Daemon and hosts
+  /v1/hosts/{host}:
+    put:
+      operationId: DaemonAndHosts_switchHost
+      summary: Switch a recap host
+      description: |-
+        Switches a host on or off, or tells the daemon which herdr socket the caller sees.
+        With the switch off, the daemon closes that host's columns. It exits only when both hosts are off.
+        Before it exits, it writes `daemon.stopping`.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap start|stop|toggle` (host `terminal`), `tab-recap-desktop start|stop` (host `desktop`).
+        With no daemon, these commands write the switch file locally.
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RecapHostName'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostChanged'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Daemon and hosts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostChange'
+  /v1/index:
+    get:
+      operationId: Tabs_index
+      summary: List tabs
+      description: |-
+        The index of every tab.
+
+        **Today.**
+
+        **Used by:** the mod (index reload, 15 s tick, `index` events).
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TabIndex'
+      tags:
+        - Tabs
+  /v1/settings:
+    get:
+      operationId: SettingsRoutes_read
+      summary: Read settings
+      description: |-
+        The settings, with the same JSON as `tab-recap-desktop settings`.
+
+        **New** (decided on `track/SW-settings-api`).
+
+        **Used by:** the mod, the setup popup (MR 7), `tab-recap-desktop settings`, `tab-recap status`.
+        With no daemon, the CLI reads the settings locally.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Settings
+    put:
+      operationId: SettingsRoutes_save
+      summary: Save settings
+      description: |-
+        Saves settings. A setting that is unknown or locked comes back in `rejected`. That is not an HTTP error.
+        A changed language makes the daemon recap the open tabs again.
+
+        **New** (decided on `track/SW-settings-api`). MR 3 makes it a daemon command with no second store connection.
+
+        **Used by:** the mod, the setup popup, `tab-recap-desktop settings set`, `tab-recap backend`.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSaved'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                set:
+                  type: object
+                  additionalProperties:
+                    type: string
+              required:
+                - set
+  /v1/setup:
+    post:
+      operationId: Tabs_setup
+      summary: Open the setup modal
+      description: |-
+        Opens the setup modal.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap configure`.
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  opened:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - opened
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Tabs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tab:
+                  $ref: '#/components/schemas/TabId'
+  /v1/tabs/{tab}:
+    get:
+      operationId: Tabs_document
+      summary: Get a tab's document
+      description: |-
+        The tab's document (the GUI tab document, version 1).
+
+        **Today.**
+
+        **Used by:** the mod. `tab-recap-desktop doc <tab>` (it no longer builds the document from the store).
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Tabs
+  /v1/tabs/{tab}/closed-lanes:
+    get:
+      operationId: Handoffs_closedLanes
+      summary: List closed lanes
+      description: |-
+        The closed lanes of a tab that a handoff can use as its source.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap handoff --list-closed`.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lanes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClosedSource'
+                  text:
+                    type: string
+                required:
+                  - lanes
+                  - text
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Handoffs
+  /v1/tabs/{tab}/column:
+    put:
+      operationId: Columns_setColumn
+      summary: Set a tab's column
+      description: |-
+        Hides or shows this tab's column. Recaps continue.
+
+        **New (MR 4).**
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ColumnState'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Columns
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hidden:
+                  type: boolean
+              required:
+                - hidden
+  /v1/tabs/{tab}/column/toggle:
+    post:
+      operationId: Columns_toggleColumn
+      summary: Toggle a tab's column
+      description: |-
+        Flips this tab's column.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap column` (it replaced a `visibility` request row).
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ColumnState'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Columns
+  /v1/tabs/{tab}/compact:
+    post:
+      operationId: Compactions_legacyCompact
+      summary: Start a compaction (old form)
+      description: |-
+        The old form, with the pane and the note in the query.
+
+        **Today. Deprecated** inside `/v1`.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - name: pane
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/PaneId'
+          explode: false
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Queued'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Compactions
+  /v1/tabs/{tab}/compact-message:
+    get:
+      operationId: Compactions_compactMessage
+      summary: Preview the compact message
+      description: |-
+        The guidance the engine would send for this lane. It makes no model call and writes nothing.
+
+        **Today.** Adds `laneKind` (design D15).
+
+        **Used by:** the mod's compaction popover.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - name: pane
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/PaneId'
+          explode: false
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - guidance
+                  model:
+                    type: boolean
+                    enum:
+                      - false
+                  text:
+                    type: string
+                  limit:
+                    type: number
+                    enum:
+                      - 3000
+                  noteLimit:
+                    type: number
+                    enum:
+                      - 280
+                  laneKind:
+                    type: string
+                    description: The registered kind of the lane, for example `codex`. Only a value.
+                required:
+                  - kind
+                  - model
+                  - text
+                  - limit
+                  - noteLimit
+                  - laneKind
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Compactions
+  /v1/tabs/{tab}/compactions:
+    post:
+      operationId: Compactions_start
+      summary: Start a compaction
+      description: |-
+        Starts a compaction of one lane. One compaction runs per lane: a second request is `joined`.
+        With no note, when the setting asks for one, the daemon opens the compaction popup and answers `asking-note`.
+        A kind that is not compactable gets `409 unsupported`.
+
+        **New (MR 4).** It replaces the query form `POST /v1/tabs/{tab}/compact`, which stays as an alias.
+
+        **Used by:** `tab-recap compact [--note]`, the compaction popup, the mod's "Go" button.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Compaction'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Compactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pane:
+                  $ref: '#/components/schemas/PaneId'
+                note:
+                  type: string
+  /v1/tabs/{tab}/handoff-message:
+    get:
+      operationId: Handoffs_handoffMessage
+      summary: Preview the handoff text
+      description: |-
+        The handoff text, read from the store. It types into nothing.
+
+        **Changed (MR 4):** adds `note` and the closed source.
+
+        **Used by:** `tab-recap handoff --print`, the mod's "Copy handoff" button.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/PaneId'
+          explode: false
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PaneId'
+          explode: false
+        - name: note
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: closedAt
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Millis'
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - handoff
+                  text:
+                    type: string
+                  info:
+                    type: string
+                required:
+                  - kind
+                  - text
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Handoffs
+  /v1/tabs/{tab}/modal:
+    post:
+      operationId: Tabs_modal
+      summary: Open the expanded view
+      description: |-
+        Opens the tab's expanded view as a herdr popup.
+
+        **New (MR 4).**
+
+        **Used by:** `tab-recap show` (the CLI no longer imports a herdr client).
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  opened:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - opened
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Tabs
+  /v1/tabs/{tab}/needs/{id}/answer:
+    post:
+      operationId: Needs_answer
+      summary: Answer a need by hand
+      description: |-
+        Closes a need that the operator settled outside the recap. There is no undo.
+
+        **Today.**
+
+        **Used by:** the mod's "Mark done" button.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answered:
+                    type: boolean
+                    enum:
+                      - true
+                  id:
+                    type: string
+                required:
+                  - answered
+                  - id
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Needs
+  /v1/tabs/{tab}/needs/{id}/reply:
+    post:
+      operationId: Needs_reply
+      summary: Reply to a need
+      description: |-
+        Pastes the operator's text into the pane, then closes the need. This types into a lane.
+
+        **Changed (MR 4):** the text moves to the body, the query form stays. Adds `Idempotency-Key`, so a retry types
+        once. MR 4 also names this path in the red-line rules of `tab-recap/CLAUDE.md`.
+
+        **Used by:** the mod's need "Send" button.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  replied:
+                    type: boolean
+                    enum:
+                      - true
+                  id:
+                    type: string
+                required:
+                  - replied
+                  - id
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Needs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pane:
+                  $ref: '#/components/schemas/PaneId'
+                text:
+                  type: string
+              required:
+                - pane
+                - text
+  /v1/tabs/{tab}/open:
+    put:
+      operationId: Tabs_lease
+      summary: Hold the open lease
+      description: |-
+        Holds or renews the 60 s open lease: someone looks at this tab. The daemon holds at most 256 leases.
+
+        **Today.**
+
+        **Used by:** the mod, every 20 s while the tab is open.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Tabs
+    delete:
+      operationId: Tabs_release
+      summary: Drop the open lease
+      description: |-
+        Drops the open lease.
+
+        **Today.**
+
+        **Used by:** the mod, when it leaves the tab or closes the window.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+      tags:
+        - Tabs
+  /v1/tabs/{tab}/refresh:
+    post:
+      operationId: Tabs_refresh
+      summary: Recap a tab now
+      description: |-
+        Recaps the tab now. A second refresh of the same tab is coalesced.
+
+        **Today.** After MR 1 it calls the `refresh` command directly. There is no request row and no 1 s wait.
+
+        **Used by:** `tab-recap refresh`, `tab-recap-desktop refresh`, the mod's refresh buttons, a pane's `r` key.
+      parameters:
+        - name: tab
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/TabId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Queued'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Tabs
+security:
+  - {}
+  - BearerAuth: []
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+    WaitQuery:
+      name: wait
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int32
+      explode: false
+  schemas:
+    ApiError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorCode'
+          description: The code. A client branches on this field only.
+        detail:
+          type: string
+          description: Text for people. A client does not parse it.
+      description: The one error shape.
+    ClosedSource:
+      type: object
+      required:
+        - pane
+        - closedAt
+      properties:
+        pane:
+          $ref: '#/components/schemas/PaneId'
+        closedAt:
+          $ref: '#/components/schemas/Millis'
+    ColumnState:
+      type: object
+      required:
+        - hidden
+        - text
+      properties:
+        hidden:
+          type: boolean
+        text:
+          type: string
+    Compaction:
+      type: object
+      required:
+        - id
+        - tab
+        - pane
+        - origin
+        - stage
+        - text
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid7'
+        tab:
+          $ref: '#/components/schemas/TabId'
+        pane:
+          $ref: '#/components/schemas/PaneId'
+        origin:
+          type: string
+          enum:
+            - operator
+            - auto
+            - request
+        stage:
+          $ref: '#/components/schemas/CompactionStage'
+        reason:
+          type: string
+          description: The reason of a `failed` or `skipped` stage.
+        text:
+          type: string
+    CompactionStage:
+      type: string
+      enum:
+        - asking-note
+        - queued
+        - joined
+        - briefing
+        - compacting
+        - restoring
+        - compacted
+        - failed
+        - unconfirmed
+        - skipped
+        - interrupted
+      description: The stages of a compaction. The last row of names are terminal.
+    DaemonEvent:
+      type: object
+      required:
+        - seq
+        - topic
+        - tab
+        - id
+        - at
+      properties:
+        seq:
+          type: integer
+          format: int64
+        topic:
+          $ref: '#/components/schemas/EventTopic'
+        tab:
+          anyOf:
+            - $ref: '#/components/schemas/TabId'
+            - type: 'null'
+        id:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The compaction or handoff id, for those topics.
+        at:
+          $ref: '#/components/schemas/Millis'
+    DaemonStatus:
+      type: object
+      required:
+        - pid
+        - plugin
+        - startedAt
+        - beatAt
+        - state
+        - slots
+      properties:
+        pid:
+          type: integer
+          format: int32
+        plugin:
+          type: string
+        startedAt:
+          $ref: '#/components/schemas/Millis'
+        beatAt:
+          $ref: '#/components/schemas/Millis'
+          description: The time of the last beat. The daemon beats once a second.
+        state:
+          type: string
+          enum:
+            - serving
+            - stopping
+        slots:
+          type: object
+          properties:
+            hooks:
+              type: string
+              enum:
+                - 'on'
+                - 'off'
+            view:
+              type: string
+              enum:
+                - 'on'
+                - 'off'
+            roll:
+              type: string
+              enum:
+                - 'on'
+                - 'off'
+            timing:
+              type: string
+              enum:
+                - 'on'
+                - 'off'
+          required:
+            - hooks
+            - view
+            - roll
+            - timing
+          description: The optional parts of the daemon.
+    ErrorCode:
+      type: string
+      enum:
+        - unauthorized
+        - bad-host
+        - not-found
+        - method-not-allowed
+        - payload-too-large
+        - bad-request
+        - internal
+        - unavailable
+        - unknown-tab
+        - unknown-pane
+        - unknown-need
+        - unknown-compaction
+        - unknown-handoff
+        - unknown-host
+        - not-a-need
+        - not-open
+        - not-a-lane
+        - note-too-long
+        - reply-too-long
+        - empty-reply
+        - typing-busy
+        - blocked
+        - handoff-refused
+        - too-many-leases
+        - setup-busy
+        - unsupported
+        - daemon-stopping
+      description: Every error code the API can answer.
+    EventTopic:
+      type: string
+      enum:
+        - index
+        - tab
+        - notice
+        - compaction
+        - handoff
+        - settings
+        - hosts
+        - daemon
+    Handoff:
+      type: object
+      required:
+        - id
+        - state
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid7'
+        state:
+          type: string
+          enum:
+            - queued
+            - taken
+            - answered
+            - interrupted
+        outcome:
+          type: string
+          description: Set when `state` is `answered`.
+        reason:
+          type: string
+        text:
+          type: string
+    Health:
+      type: object
+      required:
+        - ok
+        - version
+        - plugin
+        - pid
+        - startedAt
+        - seq
+        - features
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        version:
+          type: number
+          enum:
+            - 1
+          description: The API version. Stays `1` for all of `/v1`.
+        plugin:
+          type: string
+          description: The plugin version that the daemon started with.
+        pid:
+          type: integer
+          format: int32
+        startedAt:
+          $ref: '#/components/schemas/Millis'
+        seq:
+          type: integer
+          format: int64
+          description: The newest event seq.
+        features:
+          type: array
+          items:
+            type: string
+          description: The route groups this daemon serves, for example `settings`, `hosts`, `compactions`, `handoffs`.
+    HostChange:
+      type: object
+      properties:
+        switch:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        socket:
+          type: string
+          description: The herdr socket that the caller sees. It replaces the write to `hosts.json`.
+    HostChanged:
+      type: object
+      required:
+        - host
+        - switch
+        - state
+        - daemon
+        - text
+      properties:
+        host:
+          $ref: '#/components/schemas/RecapHostName'
+        switch:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        state:
+          type: string
+          enum:
+            - connected
+            - blind
+            - 'off'
+            - blocked
+        daemon:
+          type: string
+          enum:
+            - serving
+            - serving-other
+            - stopping
+          description: '`serving-other`: the other host is on, so the daemon stays. `stopping`: both hosts are off, so the daemon exits.'
+        text:
+          type: string
+    HostState:
+      type: object
+      required:
+        - switch
+        - state
+      properties:
+        switch:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+          description: The operator's on/off switch for this host.
+        state:
+          type: string
+          enum:
+            - connected
+            - blind
+            - 'off'
+            - blocked
+        socket:
+          type: string
+          description: The herdr socket the daemon follows for this host.
+    Hosts:
+      type: object
+      required:
+        - terminal
+        - desktop
+      properties:
+        terminal:
+          $ref: '#/components/schemas/HostState'
+        desktop:
+          $ref: '#/components/schemas/HostState'
+    Millis:
+      type: integer
+      format: int64
+      description: Milliseconds since the epoch.
+    PaneId:
+      type: string
+      description: A herdr pane id, as herdr gives it.
+    Queued:
+      type: object
+      required:
+        - queued
+      properties:
+        queued:
+          type: boolean
+          enum:
+            - true
+    RecapHostName:
+      type: string
+      enum:
+        - terminal
+        - desktop
+      description: 'Recap hosts: the herdr TUI (`terminal`) and herdr-app (`desktop`).'
+    SettingView:
+      type: object
+      required:
+        - id
+        - env
+        - kind
+        - value
+        - options
+        - locked
+      properties:
+        id:
+          type: string
+        env:
+          type: string
+        kind:
+          type: string
+          enum:
+            - choice
+            - text
+            - number
+        value:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        locked:
+          type: boolean
+    Settings:
+      type: object
+      required:
+        - locale
+        - settings
+      properties:
+        locale:
+          type: object
+          properties:
+            setting:
+              type: string
+            effective:
+              type: string
+          required:
+            - setting
+            - effective
+        settings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingView'
+    SettingsSaved:
+      type: object
+      required:
+        - locale
+        - settings
+        - saved
+        - rejected
+      properties:
+        locale:
+          type: object
+          properties:
+            setting:
+              type: string
+            effective:
+              type: string
+          required:
+            - setting
+            - effective
+        settings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingView'
+        saved:
+          type: array
+          items:
+            type: string
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              why:
+                type: string
+                enum:
+                  - unknown
+                  - locked
+            required:
+              - id
+              - why
+        rewrites:
+          type: string
+    TabId:
+      type: string
+      description: A herdr tab id, as herdr gives it.
+    TabIndex:
+      type: object
+      required:
+        - version
+        - tabs
+      properties:
+        version:
+          type: number
+          enum:
+            - 1
+        tabs:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: One row per tab, as `gui/index.json` holds them.
+    Unauthorized:
+      type: object
+      required:
+        - body
+      properties:
+        body:
+          $ref: '#/components/schemas/ApiError'
+    Uuid7:
+      type: string
+      description: A UUIDv7.
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+servers:
+  - url: http://127.0.0.1:{port}
+    description: Loopback TCP. The port and the token are in api.json. Used by the herdr-app mod.
+    variables:
+      port:
+        default: '0'
+  - url: http://localhost
+    description: 'API socket: <state>/api/api.sock. Unix socket, no token. Used by the CLI and the popups.'
+    variables: {}

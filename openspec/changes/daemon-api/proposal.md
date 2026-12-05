@@ -37,6 +37,7 @@ This change is a design. It writes no code. It proposes:
 - **A migration in small merge requests.** Each merge request can ship alone. Old and new clients work side by side. The
   tests follow the house rule: in-process end-to-end tests over the public API with fakes.
 - A new capability spec, `tab-recap/daemon-api`, holding the contract.
+- The API as TypeSpec: `api/main.tsp`. `api/openapi.yaml` is generated from it with `@typespec/openapi3` 1.18.0 (`tsp compile main.tsp`). The TypeSpec tools stay out of the repository dependencies.
 - New nouns for `tab-recap/CONTEXT.md`. They are added with the first implementing merge request: **Daemon API** (the
   **Desktop API** becomes its TCP listener), **API socket**, **Daemon command** and **Local command**. Accepted work gets the
   name of what it is (a compaction, a handoff), never "job". The reason is that **Job** already means a model call.
