@@ -12,6 +12,7 @@ All notable changes are documented here. The format follows
 
 #### Fixed
 
+- tab-recap: the daemon rolls to the new version after an install when no herdr server runs (!638)
 - tab-recap: the daemon keeps running after the tool that started it ends, also hc exec (!637)
 
 ### [3.20.1] — 2026-12-05
