@@ -977,14 +977,14 @@ The manifest starts `sh bin/run <word>` (or `sh bin/run launch column|setup|comp
 
 `bun bin/build.ts` compiles `bin/compiled.ts` into `dist/tab-recap` and writes `dist/tab-recap.stamp` (`version=`, `bun=`,
 `fingerprint=`); it is idempotent over unchanged inputs and exits 1 on a failure. The install runs `bun bin/build.ts --soft`, which
-reports a failure on stderr, removes the stamp and exits 0 so the install never fails on it. `dist/` is git-ignored.
+reports a failure on stderr, removes the stamp and exits 0 so the install never fails on it (herdr's handling of a failed build step is unverified, so the step never fails). On a Bun older than `MIN_BUN` it compiles nothing, removes the binary and the stamp, says why and exits 0. `dist/` is git-ignored.
 
 A linked checkout needs nothing: the first edit under `src/` makes the binary older than the code and every start runs the source until
 `bun bin/build.ts` is run again. `mtime` is what is compared, so a copy that keeps old times (`cp -p`, `rsync -t`) can hide an edit: use
 `TAB_RECAP_FROM_SOURCE=1` then. A process started by the compiled binary starts its children as that binary
-(`<binary> launch daemon`); one started from source starts them as the Bun that ran it and the launcher. A process that hands over to
-another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run`.
-`src/host/install.mjs` is the one lookup of the mode, the plugin root and these lines; the Bun version check lives in the launchers and is
-not run by the binary. Measure a start with `bun bin/build.ts` and then `time sh bin/run status`, against `TAB_RECAP_FROM_SOURCE=1 time sh bin/run status`.
+(`<binary> launch daemon <root>/src/daemon/launch.mjs`: the last word is ignored, and it keeps the daemon's command line one that versions before the binary still recognise after a downgrade); one started from source starts them as the Bun that ran it and the launcher. A process that hands over to
+another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run`, and from source it sets `TAB_RECAP_BUN` to the Bun that ran it, which `bin/run` uses for its source fallback in place of `bun` from `PATH`.
+`src/host/install.mjs` is the one lookup of the mode, the plugin root and these lines; the Bun version check lives in the launchers, and the binary is
+only built by a supported Bun. Measure a start with `bun bin/build.ts` and then `time sh bin/run status`, against `TAB_RECAP_FROM_SOURCE=1 time sh bin/run status`.
 
 The code carries no comments. The lint gate fails on any comment that is not a directive pragma (`recap-no-comments`): names, types and tests carry the meaning, and the rationale lives in [`CONTEXT.md`](../CONTEXT.md) or the OpenSpec design of the change that made the decision.

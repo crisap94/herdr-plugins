@@ -44,7 +44,7 @@ if [ "${1:-}" = launch ]; then
             ;;
     esac
     shift 2
-    exec bun "$root/$entry" "$@"
+    exec "${TAB_RECAP_BUN:-bun}" "$root/$entry" "$@"
 fi
 
-exec bun "$root/bin/tab-recap.mjs" "$@"
+exec "${TAB_RECAP_BUN:-bun}" "$root/bin/tab-recap.mjs" "$@"

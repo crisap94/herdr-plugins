@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { handOverLine, installOf, ownLine, runLine } from '#src/host/install.mjs';
+import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import { commandKind } from '#src/adapters/os/process-table.ts';
+import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
+import { handOverLine, installOf, ownLine, runLine, runtimeEnv, runtimeOf, type Install } from '#src/host/install.mjs';
 import { en } from '#src/i18n/en.ts';
 import { dispatch, type Entries } from '../bin/dispatch.ts';
 import { ensureDaemon } from '../bin/ensure-daemon.ts';
@@ -36,40 +39,65 @@ function withPlugin<T>(version: string, body: (root: string) => Promise<T> | T):
     }
 }
 
+const path = (value: string): FsPath => fsPathOf(value);
+const words = (...values: readonly string[]): readonly Text[] => values.map((value) => textOf(value));
+const compiledAt = (root: string): Install => installOf({ url: textOf(COMPILED_URL), execPath: path(join(root, 'dist', 'tab-recap')) });
+const sourceAt = (root: string, bun: string): Install => installOf({ url: textOf(`file://${root}/src/host/install.mjs`), execPath: path(bun), root: path(root) });
+const urlOf = (root: string): URL => pathToFileURL(`${root}/`);
+const OLD_DAEMON_PATTERN = /daemon[\\/]launch(-desktop)?\.mjs/;
+
 test('a process from source finds its checkout and a compiled one finds the parent of its binary\'s folder', () => {
     const source = installOf();
     assert.equal(source.mode, 'source');
     assert.ok(existsSync(join(source.root, 'herdr-plugin.toml')), source.root);
     assert.equal(source.execPath, process.execPath);
-    assert.deepEqual(installOf({ url: COMPILED_URL, execPath: '/h/plugins/x/tab-recap/dist/tab-recap' }), { mode: 'compiled', root: '/h/plugins/x/tab-recap', execPath: '/h/plugins/x/tab-recap/dist/tab-recap' });
+    assert.deepEqual(compiledAt('/h/plugins/x/tab-recap'), { mode: 'compiled', root: '/h/plugins/x/tab-recap', execPath: '/h/plugins/x/tab-recap/dist/tab-recap' });
 });
 
 test('a compiled process reads the plugin version from the manifest beside its binary', () => {
     withPlugin('7.6.5', (root) => {
-        const compiled = installOf({ url: COMPILED_URL, execPath: join(root, 'dist', 'tab-recap') });
-        assert.equal(codeVersion(fsPathOf(compiled.root)), '7.6.5');
+        assert.equal(codeVersion(compiledAt(root).root), '7.6.5');
     });
 });
 
 test('the same install is started as its binary with launch, or as the Bun that ran the parent on the launcher', () => {
-    const compiled = installOf({ url: COMPILED_URL, execPath: '/p/tab-recap/dist/tab-recap' });
-    const source = installOf({ url: 'file:///p/tab-recap/src/host/install.mjs', execPath: '/b/bun', root: '/p/tab-recap' });
-    assert.deepEqual(ownLine(compiled, 'daemon'), { command: '/p/tab-recap/dist/tab-recap', args: ['launch', 'daemon'] });
+    const compiled = compiledAt('/p/tab-recap');
+    const source = sourceAt('/p/tab-recap', '/b/bun');
+    assert.deepEqual(ownLine(compiled, 'daemon'), { command: '/p/tab-recap/dist/tab-recap', args: ['launch', 'daemon', '/p/tab-recap/src/daemon/launch.mjs'] });
     assert.deepEqual(ownLine(compiled, 'column'), { command: '/p/tab-recap/dist/tab-recap', args: ['launch', 'column'] });
-    assert.deepEqual(ownLine(compiled, 'command', ['configure']), { command: '/p/tab-recap/dist/tab-recap', args: ['configure'] });
+    assert.deepEqual(ownLine(compiled, 'command', words('configure')), { command: '/p/tab-recap/dist/tab-recap', args: ['configure'] });
     assert.deepEqual(ownLine(source, 'daemon'), { command: '/b/bun', args: ['/p/tab-recap/src/daemon/launch.mjs'] });
     assert.deepEqual(ownLine(source, 'column'), { command: '/b/bun', args: ['/p/tab-recap/src/pane/launch.mjs'] });
     assert.deepEqual(ownLine(source, 'setup'), { command: '/b/bun', args: ['/p/tab-recap/src/setup/launch.mjs'] });
     assert.deepEqual(ownLine(source, 'compact'), { command: '/b/bun', args: ['/p/tab-recap/src/compact/launch.mjs'] });
-    assert.deepEqual(ownLine(source, 'command', ['compact']), { command: '/b/bun', args: ['/p/tab-recap/bin/tab-recap.mjs', 'compact'] });
+    assert.deepEqual(ownLine(source, 'command', words('compact')), { command: '/b/bun', args: ['/p/tab-recap/bin/tab-recap.mjs', 'compact'] });
+});
+
+test('the compiled daemon command line is one the daemon pattern of the versions before the binary matches, and the new pattern matches it too', () => {
+    const line = ownLine(compiledAt('/p/tab-recap'), 'daemon');
+    const command = [line.command, ...line.args].join(' ');
+    assert.match(command, OLD_DAEMON_PATTERN);
+    assert.equal(commandKind(textOf(command)), 'daemon');
+    assert.equal(commandKind(textOf('/p/tab-recap/dist/tab-recap launch daemon')), 'daemon');
+    assert.equal(commandKind(textOf('/p/tab-recap/dist/tab-recap launch column')), 'other');
 });
 
 test('another install is started through its run script, or through its launcher when it has none', () => {
-    assert.deepEqual(runLine('/n/tab-recap', 'column'), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'launch', 'column'] });
-    assert.deepEqual(runLine('/n/tab-recap', 'command', ['ensure']), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
-    const launcher = '/n/tab-recap/bin/tab-recap.mjs';
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => true), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => false), { command: 'bun', args: [launcher, 'ensure'] });
+    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'column'), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'launch', 'column'] });
+    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'command', words('ensure')), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
+    const launcher = path('/n/tab-recap/bin/tab-recap.mjs');
+    const compiled = compiledAt('/p/tab-recap');
+    const source = sourceAt('/p/tab-recap', '/b/bun');
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => true, source), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => false, compiled), { command: 'bun', args: [launcher, 'ensure'] });
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => false, source), { command: '/b/bun', args: [launcher, 'ensure'] });
+});
+
+test('a process from source hands the Bun that ran it to the run script it starts, and a compiled one hands nothing', () => {
+    assert.deepEqual(runtimeEnv(sourceAt('/p/tab-recap', '/b/bun')), { TAB_RECAP_BUN: '/b/bun' });
+    assert.deepEqual(runtimeEnv(compiledAt('/p/tab-recap')), {});
+    assert.equal(runtimeOf(sourceAt('/p/tab-recap', '/b/bun')), '/b/bun');
+    assert.equal(runtimeOf(compiledAt('/p/tab-recap')), 'bun');
 });
 
 function entries(ran: string[]): Entries {
@@ -199,6 +227,22 @@ test('a failed build removes the stamp, names the reason and leaves no temporary
     });
 });
 
+test('a Bun older than the plugin needs compiles nothing, removes the binary and the stamp, says why and still exits 0', async () => {
+    await withPlugin('3.1.0', async (root) => {
+        const made = compiler();
+        await build(root, made.ports);
+        assert.ok(existsSync(join(root, STAMP)));
+        const old = { ...made.ports, bunVersion: '1.0.0' };
+        assert.equal(await build(root, old), 'skipped');
+        assert.equal(existsSync(join(root, STAMP)), false);
+        assert.equal(existsSync(join(root, BINARY)), false);
+        assert.deepEqual(made.calls.length, 1);
+        assert.deepEqual(made.errors, ['tab-recap: Bun 1.0.0 is older than 1.4.4, so nothing is compiled and the plugin runs from source']);
+        assert.equal(await runBuild([], root, old), 0);
+        assert.deepEqual(made.lines, []);
+    });
+});
+
 test('a manifest with no version fails the build before compiling', async () => {
     await withPlugin('3.1.0', async (root) => {
         writeFileSync(join(root, 'herdr-plugin.toml'), 'id = "x"\n');
@@ -225,7 +269,7 @@ test('the soft build exits 0 when it fails, as an install needs; the plain build
 
 test('a compiled install starts the daemon as its own binary with launch daemon, from its plugin folder', async () => {
     await withPlugin('3.1.0', async (root) => {
-        const compiled = installOf({ url: COMPILED_URL, execPath: join(root, 'dist', 'tab-recap') });
+        const compiled = compiledAt(root);
         const spawned: { command: string; args: readonly string[]; cwd: unknown }[] = [];
         const state = join(root, '..', 'state');
         const ensured = await ensureDaemon({
@@ -233,6 +277,6 @@ test('a compiled install starts the daemon as its own binary with launch daemon,
             deps: { spawn: (command, args, options) => { spawned.push({ command, args, cwd: options.cwd }); return { pid: undefined, unref: (): void => undefined }; }, log: () => undefined },
         });
         assert.equal(ensured, 'started');
-        assert.deepEqual(spawned, [{ command: join(root, 'dist', 'tab-recap'), args: ['launch', 'daemon'], cwd: installOf().root }]);
+        assert.deepEqual(spawned, [{ command: join(root, 'dist', 'tab-recap'), args: ['launch', 'daemon', join(root, 'src', 'daemon', 'launch.mjs')], cwd: installOf().root }]);
     });
 });

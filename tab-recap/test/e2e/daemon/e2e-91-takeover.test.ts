@@ -18,6 +18,7 @@ import { systemDeps } from '../../../bin/cli-ports.ts';
 import { runCommand } from '../../../bin/run-command.ts';
 import { isDaemonCommand } from '../../../bin/stop-marker.ts';
 import { FakeProcessTable, processRow } from '../../support/fake-process-table.ts';
+import { lineOf } from '#test/support/launch-line.ts';
 
 const OLD = 4242;
 const NEW = 5151;
@@ -74,7 +75,7 @@ function world(name: string, command: string | null, onKill: OnKill): World {
 }
 
 const options = (w: World, overrides: Partial<EnsureOptions> = {}): EnsureOptions => ({
-    root: w.root, line: { command: process.execPath, args: ['/x/tab-recap/src/daemon/launch.mjs'] }, mode: 'keep', env: { TAB_RECAP_STATE: w.root }, markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps, ...overrides,
+    root: w.root, line: lineOf(process.execPath, ['/x/tab-recap/src/daemon/launch.mjs']), mode: 'keep', env: { TAB_RECAP_STATE: w.root }, markerRoots: [], wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps, ...overrides,
 });
 
 const wedge = (root: string): void => {

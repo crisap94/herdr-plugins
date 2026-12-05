@@ -36,8 +36,9 @@ const launcherFor = async (context: ViewContext): Promise<LaunchPort> => {
     const host = await import('#src/host/install.mjs');
     const intents = await import('../view/intents.ts');
     const slots = await import('../slots.ts');
+    const text = await import('@stateforge-labs/session-ledger');
     return (launch): void => {
-        const line = host.ownLine(host.installOf(), 'command', [launch.kind]);
+        const line = host.ownLine(host.installOf(), 'command', [text.textOf(launch.kind)]);
         const child = processes.spawn(line.command, [...line.args], { detached: true, stdio: 'ignore', env: { ...process.env, ...intents.launchEnv(launch) } });
         child.on('error', (error: Error) => {
             context.log(slots.parseLine(`view launch: ${error.message}`));

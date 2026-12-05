@@ -12,16 +12,14 @@ export const slot: SlotModule = {
         const host = await import('#src/host/install.mjs');
         const plugin = await import('#src/adapters/os/plugin-version.ts');
         const installs = await import('#src/adapters/herdr/active-install.ts');
-        const paths = await import('#src/recap/domain/fs-path.ts');
-        const result = await import('@stateforge-labs/session-ledger');
         const slots = await import('../slots.ts');
         const view = await import('../view/roll.ts');
-        const own = result.must(paths.parseFsPath(host.launcherOf(host.installOf())));
+        const own = host.launcherOf(host.installOf());
         const herdr = context.installs ?? new installs.HerdrActiveInstalls();
         const processes: Processes = context.processes ?? {
             spawnDetached: (launcher, failed): void => {
                 const line = host.handOverLine(launcher, 'ensure');
-                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), line.command, ...line.args], { detached: true, stdio: 'ignore' });
+                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), line.command, ...line.args], { detached: true, stdio: 'ignore', env: { ...process.env, ...host.runtimeEnv(host.installOf()) } });
                 child.on('error', (error: Error): void => {
                     failed(slots.parseMessage(error));
                 });

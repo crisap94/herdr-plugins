@@ -33,7 +33,7 @@ the source stays the fallback and the development path.
 ## Out of scope
 
 - Any dependency change: no runtime or dev package is added; `@anthropic-ai/claude-agent-sdk` stays external because
-  `@stateforge-labs/harness-adapters` only names it as an optional peer that tab-recap never imports.
+  `@stateforge-labs/harness-adapters` imports it only as an optional peer on a path tab-recap never takes.
 - Windows (the manifest declares linux and macos), and cross-compiling a binary for another platform.
 - Shipping a prebuilt binary in a release: the binary is built on the machine that installs the plugin.
 - `claude-code/`, `desktop/` and the user's own `tab-recap-desktop` shim: `bin/tab-recap-desktop.mjs` keeps working as it does, from

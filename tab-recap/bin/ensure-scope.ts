@@ -29,7 +29,7 @@ export interface DaemonLaunch {
 
 export function spawnScoped(launch: DaemonLaunch): Spawned {
     const { deps, root } = launch;
-    const scoped = deps.scope({ command: textOf(launch.line.command), args: launch.line.args.map((arg) => textOf(arg)) }, must(parseDirectory(root)), launch.env, instant(deps.now()));
+    const scoped = deps.scope({ command: textOf(launch.line.command), args: launch.line.args }, must(parseDirectory(root)), launch.env, instant(deps.now()));
     if (scoped.scoping === 'unscoped') {
         writeSync(launch.log, `${new Date(deps.now()).toISOString()} ${NOT_SCOPED}\n`);
     }

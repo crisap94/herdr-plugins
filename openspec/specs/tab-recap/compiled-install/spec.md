@@ -62,14 +62,14 @@ use that lookup and no other source-relative path.
 
 ### Requirement: A plugin process starts another through one line
 
-A plugin process SHALL start another of the same install as `[binary, launch, <kind>]` when it is compiled and as
-`[bun, <launcher>.mjs]` when it runs from source. A process that hands over to another install (the column's in-place re-exec and the
+A plugin process SHALL start another of the same install as `[binary, launch, <kind>]` when it is compiled, with the daemon's launcher path
+as a last word that the entry ignores, and as `[bun, <launcher>.mjs]` when it runs from source, where `bun` is the Bun that ran it. A process that hands over to another install (the column's in-place re-exec and the
 daemon's self-roll) SHALL start that install's `bin/run`, so the other install decides between its own binary and its source.
 
 #### Scenario: The daemon is started by a compiled command
 
 - **WHEN** a compiled `start` finds no daemon
-- **THEN** it SHALL spawn its own binary with `launch daemon`
+- **THEN** it SHALL spawn its own binary with `launch daemon <root>/src/daemon/launch.mjs`
 
 #### Scenario: The daemon is started by a command from source
 
@@ -79,12 +79,22 @@ daemon's self-roll) SHALL start that install's `bin/run`, so the other install d
 #### Scenario: A hand-over to a new install
 
 - **WHEN** the daemon rolls to an install that has `bin/run`
-- **THEN** the waiter SHALL start `sh <root>/bin/run ensure`, and for an install without `bin/run` it SHALL start `bun <root>/bin/tab-recap.mjs ensure`
+- **THEN** the waiter SHALL start `sh <root>/bin/run ensure`, and for an install without `bin/run` it SHALL start the Bun that ran it, or `bun` when it is compiled, on `<root>/bin/tab-recap.mjs ensure`
+
+### Requirement: The build refuses a Bun that is too old
+
+A build on a Bun older than the plugin needs SHALL compile nothing, remove the binary and the stamp, say why and exit 0, so a binary
+exists only for a supported Bun.
+
+#### Scenario: A Bun that is too old
+
+- **WHEN** the build runs on Bun 1.0.0
+- **THEN** it SHALL leave no binary and no stamp, name the Bun it found and exit 0
 
 ### Requirement: A compiled process does not check the Bun version
 
-A compiled process SHALL skip the Bun version policy, because the binary carries the Bun it was built with. A process from source SHALL
-check it as before.
+A compiled process SHALL skip the Bun version policy, because the binary carries the Bun it was built with and is only built by a Bun
+that passes the policy. A process from source SHALL check it as before.
 
 #### Scenario: Source on an old Bun
 
@@ -94,7 +104,8 @@ check it as before.
 ### Requirement: The daemon is recognised in both forms
 
 The process table SHALL count a process as the daemon when its command line runs `daemon/launch.mjs` (or `launch-desktop.mjs`), or runs
-a `tab-recap` binary with `launch daemon`.
+a `tab-recap` binary with `launch daemon`. The compiled daemon's own command line SHALL also match the first form, so a version without
+the second form still recognises it after a downgrade.
 
 #### Scenario: A compiled daemon
 

@@ -8,6 +8,7 @@ import { en } from '#src/i18n/en.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { ensureDaemon } from '../../../bin/ensure-daemon.ts';
 import { daemonWorld, type DaemonWorld } from '../support/daemon-world.ts';
+import { lineOf } from '#test/support/launch-line.ts';
 
 const LAUNCHER = join(import.meta.dirname, 'never-spawned');
 const WITHIN = 20_000;
@@ -52,7 +53,7 @@ function rootOf(name: string): string {
 
 function inProcess(root: string, host: RecapHostName, env: Readonly<Record<string, string>>): Promise<unknown> {
     return ensureDaemon({
-        root, line: { command: process.execPath, args: [LAUNCHER] }, mode: 'replace', host, env: { TAB_RECAP_SCOPE: 'off', ...env }, markerRoots: [], wedged: 'quiet', makeRoot: false, markers: 'check', messages: en.cli,
+        root, line: lineOf(process.execPath, [LAUNCHER]), mode: 'replace', host, env: { TAB_RECAP_SCOPE: 'off', ...env }, markerRoots: [], wedged: 'quiet', makeRoot: false, markers: 'check', messages: en.cli,
         deps: { spawn: () => ({ pid: undefined, unref: () => undefined }), log: () => undefined },
     });
 }

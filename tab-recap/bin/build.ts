@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { installOf } from '#src/host/install.mjs';
+import { bunAtLeast, MIN_BUN } from '#src/host/policy.mjs';
 import { parseVersion } from '#src/adapters/os/plugin-version.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 
@@ -17,7 +18,7 @@ const SKIPPED = new Set(['node_modules']);
 const FAILED = 1;
 const OK = 0;
 
-export type Built = 'compiled' | 'current' | 'failed';
+export type Built = 'compiled' | 'current' | 'failed' | 'skipped';
 
 export interface BuildPorts {
     readonly compile: (entry: string, outfile: string) => Promise<void>;
@@ -71,10 +72,20 @@ function touch(path: string): void {
     utimesSync(path, now, now);
 }
 
+function skip(root: string, ports: BuildPorts): Built {
+    rmSync(join(root, STAMP), { force: true });
+    rmSync(join(root, BINARY), { force: true });
+    ports.err(`tab-recap: Bun ${ports.bunVersion} is older than ${MIN_BUN}, so nothing is compiled and the plugin runs from source`);
+    return 'skipped';
+}
+
 export async function build(root: string, ports: BuildPorts): Promise<Built> {
     const binary = join(root, BINARY);
     const stamp = join(root, STAMP);
     const temporary = `${binary}.${ports.pid}.tmp`;
+    if (!bunAtLeast(ports.bunVersion)) {
+        return skip(root, ports);
+    }
     try {
         const version = parseVersion(textOf(readFileSync(join(root, 'herdr-plugin.toml'), 'utf8')));
         if (version === null) {
@@ -103,7 +114,7 @@ export async function build(root: string, ports: BuildPorts): Promise<Built> {
 
 export async function runBuild(argv: readonly string[], root: string, ports: BuildPorts): Promise<number> {
     const built = await build(root, ports);
-    if (built !== 'failed') {
+    if (built === 'compiled' || built === 'current') {
         ports.out(`tab-recap: ${built === 'current' ? 'binary is current' : 'binary compiled'} (${join(root, BINARY)})`);
     }
     return built === 'failed' && !argv.includes(SOFT_FLAG) ? FAILED : OK;
