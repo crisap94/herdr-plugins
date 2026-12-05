@@ -1,4 +1,5 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { claudeProjectsRoot, locateClaudeTranscript } from '@stateforge-labs/harness-adapters/claude';
 import type { RegisteredKind } from '@stateforge-labs/session-ledger';
 import { UNREAD, type ChunkResult, type InFlightResult, type Located, type ObservedResult, type Position, type PromptResult, type SourcePath, grewOf, sourcePathOf } from '@stateforge-labs/session-ledger';
@@ -10,7 +11,8 @@ import { textOf } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { fsPathOf, parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { readJsonlFrom, sameStart, tailSpan, parseUnreadable, type SupportedReading } from '../jsonl.ts';
+import type { Presence } from '#src/recap/domain/presence.ts';
+import { endsLineAt, readJsonlFrom, sameStart, tailSpan, parseUnreadable, type SupportedReading } from '../jsonl.ts';
 import { claudeObservedOf } from './context.ts';
 import { CLAUDE_SPLIT, IN_FLIGHT_MAX_BYTES, answerOf, scanFlight } from './in-flight.ts';
 import { extractClaudeOf } from './rows.ts';
@@ -34,6 +36,11 @@ function answerAt(path: FsPath, budget: Count): InFlightResult {
         scan = scanFlight(tail.lines);
     }
     return answerOf(scan, tail.truncated, CLAUDE_SPLIT);
+}
+
+function movedTo(was: FsPath, now: FsPath, cursor: Count): Presence {
+    if (existsSync(was)) return sameStart(was, now, cursor);
+    return basename(was) === basename(now) ? endsLineAt(now, cursor) : 'absent';
 }
 
 export class ClaudeReader {
@@ -131,6 +138,6 @@ export class ClaudeTranscripts implements SessionReader {
         if (from.kind !== 'located' || to.kind !== 'located') return Promise.resolve(UNREAD);
         const [was, now, cursor] = [parseFsPath(from.source), parseFsPath(to.source), parseCount(at.cursor)];
         if (was.kind !== 'ok' || now.kind !== 'ok' || cursor.kind !== 'ok') return Promise.resolve(UNREAD);
-        return Promise.resolve(sameStart(was.value, now.value, cursor.value) === 'present' ? at : UNREAD);
+        return Promise.resolve(movedTo(was.value, now.value, cursor.value) === 'present' ? at : UNREAD);
     }
 }

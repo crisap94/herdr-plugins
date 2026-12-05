@@ -73,6 +73,52 @@ test('a stored cursor for the same source but another agent is not used, so the 
     assert.deepEqual(await carry.cursorFor({ session: S1, cursors: [cursorOf('x1', 3)], wanted: cursorOf('x1', 0, 'codex'), reader }), cursorOf('x1', 0, 'codex'));
 });
 
+const readerConfirming = (asked: string[], confirmed: readonly string[]): SessionReader => ({
+    ...readerOf(asked, false),
+    carry: (from: Located, to: Located, at: Position) => {
+        const source = from.kind === 'located' ? from.source : '?';
+        asked.push(`${source}>${to.kind === 'located' ? to.source : '?'}`);
+        return Promise.resolve(confirmed.includes(source) ? at : UNREAD);
+    },
+});
+
+test('a stale cursor for the new source gives way to a further cursor of an old source the reader confirms', async () => {
+    const asked: string[] = [];
+    const was = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 5), cursorOf('old', 9)], wanted: cursorOf('new'), reader: readerConfirming(asked, ['old']) });
+    assert.equal(was.cursor, 9);
+    assert.equal(was.transcript, 'new');
+    assert.deepEqual(asked, ['old>new']);
+});
+
+test('a fresh carry, as after a daemon restart, still moves to the further cursor', async () => {
+    const reader = readerConfirming([], ['old']);
+    const was = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 5), cursorOf('old', 9)], wanted: cursorOf('new'), reader });
+    assert.equal(was.cursor, 9);
+    const again = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 9), cursorOf('old', 9)], wanted: cursorOf('new'), reader });
+    assert.equal(again.cursor, 9);
+});
+
+test('the furthest old source is asked first and the first confirmed one wins', async () => {
+    const asked: string[] = [];
+    const was = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 2), cursorOf('a', 9), cursorOf('b', 12), cursorOf('c', 4)], wanted: cursorOf('new'), reader: readerConfirming(asked, ['a', 'c']) });
+    assert.equal(was.cursor, 9);
+    assert.deepEqual(asked, ['b>new', 'a>new']);
+});
+
+test('an old source the reader does not confirm leaves the stored cursor of the new source', async () => {
+    const was = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 5), cursorOf('old', 9)], wanted: cursorOf('new'), reader: readerConfirming([], []) });
+    assert.equal(was.cursor, 5);
+    assert.equal(was.transcript, 'new');
+});
+
+test('an old source that is not ahead of the new source, or belongs to another agent, is never asked', async () => {
+    const asked: string[] = [];
+    const reader = readerConfirming(asked, ['old', 'other']);
+    const was = await new CursorCarry().cursorFor({ session: S1, cursors: [cursorOf('new', 9), cursorOf('old', 9), cursorOf('behind', 3), cursorOf('other', 20, 'codex')], wanted: cursorOf('new'), reader });
+    assert.equal(was.cursor, 9);
+    assert.deepEqual(asked, []);
+});
+
 test('a followed pane keeps its current cursor and at most four old ones', async () => {
     const world = createEngineWorld();
     const engine = createEngine(world.plugs);

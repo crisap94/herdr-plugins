@@ -171,3 +171,19 @@ export function sameStart(was: FsPath, now: FsPath, cursor: Count): Presence {
         for (const fd of opened) closeSync(fd);
     }
 }
+
+const LINE_END = 0x0a;
+
+export function endsLineAt(path: FsPath, cursor: Count): Presence {
+    if (cursor <= 0) return 'absent';
+    let opened: number | null = null;
+    try {
+        opened = openSync(path, 'r');
+        const byte = Buffer.alloc(1);
+        return readSync(opened, byte, 0, 1, cursor - 1) === 1 && byte[0] === LINE_END ? 'present' : 'absent';
+    } catch {
+        return 'absent';
+    } finally {
+        if (opened !== null) closeSync(opened);
+    }
+}
