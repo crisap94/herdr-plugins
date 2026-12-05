@@ -8,7 +8,7 @@ the plugin gates passing (`bash gates/run.sh lint` and `bash gates/run.sh test`,
 
 - [x] 1.1 This change (proposal, design, tasks, `specs/tab-recap/compiled-install/spec.md`), the `CONTEXT.md` nouns **Compiled
       binary**, **Run script**, **Build stamp**, **Plugin root** (and the **Launcher** row, which now says who runs it), and
-      `openspec/config.yaml`'s context line. Verify: the vocabulary step of `gates/run.sh lint` passes. `openspec validate compiled-install --strict` passes.
+      `openspec/config.yaml`'s context line. Verify: the vocabulary step of `gates/run.sh lint` passes. `openspec validate compiled-install --strict` is left to where the CLI is installed (it is not on the machine that wrote this change).
 - [x] 1.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
 
 ## 2. One lookup and one line
@@ -58,6 +58,8 @@ the plugin gates passing (`bash gates/run.sh lint` and `bash gates/run.sh test`,
 
 ## 6. Archive
 
-- [x] 6.1 Run `openspec archive compiled-install` once every other task above, except the owner's 5.x, is checked and the gates pass,
-      in this merge request. Verify: `openspec validate --specs --strict` passes and no main spec keeps a TBD Purpose.
+- [x] 6.1 Archive this change in this merge request once every task above except the owner's 5.x is checked and the gates pass: the folder
+      moves to `openspec/changes/archive/2026-12-04-compiled-install/` and the delta becomes `openspec/specs/tab-recap/compiled-install/spec.md`
+      with its Purpose. Done by hand, as the `openspec` CLI is not installed here. Verify: `openspec validate --specs --strict` is left to where the CLI is
+      installed; the new main spec has a Purpose and no TBD.
 - [x] 6.2 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
