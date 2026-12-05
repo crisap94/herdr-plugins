@@ -1,9 +1,12 @@
-import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import { instant, must, type Instant } from '@stateforge-labs/session-ledger';
 import { PaneSessionsRepository } from '#src/adapters/db/pane-sessions.ts';
 import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
-import type { SlotContext } from '#src/daemon/slots.ts';
+import { parseLine, parseMessage, type SlotContext } from '#src/daemon/slots.ts';
+import { parseFsPath } from '#src/recap/domain/fs-path.ts';
+import { refreshRelay } from './install.ts';
 import type { Proposals } from '#src/ports/agent-tools.ts';
 import { AgentTools } from '#src/recap/application/agent-tools.ts';
+import { bundledSkills } from './skills.ts';
 import { BoardCallers } from './callers.ts';
 import { StoreAgentLedger } from './ledger.ts';
 
@@ -13,5 +16,14 @@ export function agentRouteOf(context: Pick<SlotContext, 'board' | 'store' | 'clo
         callers: new BoardCallers({ board, targets: store.scopes, held: new PaneSessionsRepository(store.db) }),
         ledger: new StoreAgentLedger({ records: store.records, ledger: store.ledger, now: (): Instant => instant(clock.now()) }),
         proposals,
+        skills: bundledSkills(),
     });
+}
+
+export function refreshAgentRelay(context: Pick<SlotContext, 'root' | 'log'>): void {
+    try {
+        refreshRelay(must(parseFsPath(context.root)));
+    } catch (error) {
+        context.log(parseLine(`agent relay not refreshed: ${parseMessage(error)}`));
+    }
 }

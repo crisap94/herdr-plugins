@@ -8,7 +8,8 @@ async function startWithAgentTools(context: SlotContext): Promise<Running> {
     if (context.setting('TAB_RECAP_AGENT_TOOLS') !== 'on' || proposals === null) {
         return startHooks(context);
     }
-    const { agentRouteOf } = await import('#src/adapters/agent/wiring.ts');
+    const { agentRouteOf, refreshAgentRelay } = await import('#src/adapters/agent/wiring.ts');
+    refreshAgentRelay(context);
     return startHooks(context, agentRouteOf(context, proposals));
 }
 
