@@ -74,20 +74,9 @@ function openReader(path: string, migrations: readonly Migration[]): Opened | St
     return { kind: 'ready', db: connect(path), events: [] };
 }
 
-export const OWNER_ONLY_FILE = 0o600;
+const OWNER_ONLY_FILE = 0o600;
 
-export const OWNER_ONLY_FOLDER = 0o700;
-
-export function keepOwnerOnly(path: string): void {
-    if (path === IN_MEMORY) {
-        return;
-    }
-    for (const file of [path, `${path}-wal`, `${path}-shm`]) {
-        if (existsSync(file)) {
-            chmodSync(file, OWNER_ONLY_FILE);
-        }
-    }
-}
+const OWNER_ONLY_FOLDER = 0o700;
 
 export function openForRole(path: string, migrations: readonly Migration[], role: Role): Opened | StaleDatabase {
     return role === 'reader' ? openReader(path, migrations) : openDatabase(path, migrations);
@@ -99,7 +88,11 @@ export function openDatabase(path: string, migrations: readonly Migration[]): Op
         mkdirSync(dirname(path), { recursive: true, mode: OWNER_ONLY_FOLDER });
     }
     const db = connect(path);
-    keepOwnerOnly(path);
+    [path, `${path}-wal`, `${path}-shm`]
+        .filter((name) => path !== IN_MEMORY && existsSync(name))
+        .forEach((name) => {
+            chmodSync(name, OWNER_ONLY_FILE);
+        });
     const current = versionOf(db);
     if (current > known) {
         closeDatabase(db);
