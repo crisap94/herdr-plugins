@@ -37,6 +37,7 @@ export type CommandOutcome = CommandOk | CommandFailed;
 export interface RegisteredKnown {
     readonly kind: 'known';
     readonly registered: Flag;
+    readonly command: Text;
 }
 
 export type RegisteredAnswer = RegisteredKnown | CommandFailed;
@@ -59,6 +60,9 @@ const CLAUDE = 'claude';
 const EXIT_OK = 0;
 const NAME = textOf(RELAY_SERVER_NAME);
 const WORD_MCP = textOf('mcp');
+const RELAY_PROGRAM = 'bun';
+const COMMAND_LINE = /^\s*Command:\s*(.*?)\s*$/mu;
+const ARGS_LINE = /^\s*Args:\s*(.*?)\s*$/mu;
 
 export const relayScriptPath = (stateDir: FsPath): FsPath => must(parseFsPath(join(stateDir, 'agent-mcp.mjs')));
 
@@ -79,12 +83,20 @@ function outcomeOf(run: ClaudeRun): CommandOutcome {
     return run.succeeded === YES ? { kind: 'ok' } : failed(run.detail);
 }
 
+export const relayCommandOf = (script: FsPath): Text => textOf(`${RELAY_PROGRAM} ${script}`);
+
+export function registeredCommandOf(output: Text): Text {
+    const program = COMMAND_LINE.exec(output)?.[1] ?? '';
+    const args = ARGS_LINE.exec(output)?.[1] ?? '';
+    return textOf(`${program} ${args}`.trim());
+}
+
 export const systemMcpCommands: McpCommands = {
     registered: (): RegisteredAnswer => {
         const run = runClaude([WORD_MCP, textOf('get'), NAME]);
-        return run.ran === NO ? failed(run.detail) : { kind: 'known', registered: run.succeeded };
+        return run.ran === NO ? failed(run.detail) : { kind: 'known', registered: run.succeeded, command: registeredCommandOf(run.detail) };
     },
-    add: (script: FsPath): CommandOutcome => outcomeOf(runClaude([WORD_MCP, textOf('add'), textOf('-s'), textOf('user'), NAME, textOf('--'), textOf('bun'), textOf(script)])),
+    add: (script: FsPath): CommandOutcome => outcomeOf(runClaude([WORD_MCP, textOf('add'), textOf('-s'), textOf('user'), NAME, textOf('--'), textOf(RELAY_PROGRAM), textOf(script)])),
     remove: (): CommandOutcome => outcomeOf(runClaude([WORD_MCP, textOf('remove'), textOf('-s'), textOf('user'), NAME])),
 };
 
@@ -109,7 +121,11 @@ export function installMcp(stateDir: FsPath): McpResult {
         const written = writeRelay(path, renderRelayScript(must(parseFsPath(hooksSocketPath(stateDir)))));
         const known = commands.registered();
         if (known.kind === 'failed') return claudeFailed(known.detail);
-        if (known.registered === YES) return { kind: 'done', changed: written };
+        if (known.registered === YES && known.command === relayCommandOf(path)) return { kind: 'done', changed: written };
+        if (known.registered === YES) {
+            const dropped = commands.remove();
+            if (dropped.kind === 'failed') return claudeFailed(dropped.detail);
+        }
         const added = commands.add(path);
         return added.kind === 'failed' ? claudeFailed(added.detail) : { kind: 'done', changed: YES };
     } catch (error) {

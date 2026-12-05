@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { textOf } from '@stateforge-labs/session-ledger';
-import { swapMcpCommands, type CommandFailed, type McpCommands, type RegisteredAnswer } from '#src/adapters/agent/install.ts';
+import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import { registeredCommandOf, relayCommandOf, swapMcpCommands, type CommandFailed, type McpCommands, type RegisteredAnswer } from '#src/adapters/agent/install.ts';
 import { renderRelayScript } from '#src/adapters/agent/relay-script.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
@@ -13,6 +13,7 @@ import { runCli } from '#test/support/cli-in-process.ts';
 interface FakeClaude extends McpCommands {
     readonly calls: string[];
     registeredNow: boolean;
+    command: Text;
     unreachable: boolean;
 }
 
@@ -23,21 +24,24 @@ function fakeClaude(): FakeClaude {
     const claude: FakeClaude = {
         calls,
         registeredNow: false,
+        command: textOf(''),
         unreachable: false,
         registered: (): RegisteredAnswer => {
             calls.push('get');
-            return claude.unreachable ? failure() : { kind: 'known', registered: claude.registeredNow ? YES : NO };
+            return claude.unreachable ? failure() : { kind: 'known', registered: claude.registeredNow ? YES : NO, command: claude.command };
         },
         add: (script) => {
             calls.push(`add ${script}`);
             if (claude.unreachable) return failure();
             claude.registeredNow = true;
+            claude.command = relayCommandOf(script);
             return { kind: 'ok' };
         },
         remove: () => {
             calls.push('remove');
             if (claude.unreachable) return failure();
             claude.registeredNow = false;
+            claude.command = textOf('');
             return { kind: 'ok' };
         },
     };
@@ -136,4 +140,38 @@ test('with TAB_RECAP_AGENT_TOOLS off the command exits 3 and touches nothing', a
         assert.equal(existsSync(join(state, 'agent-mcp.mjs')), false);
         assert.deepEqual(claude.calls, []);
     });
+});
+
+test('uninstall works with TAB_RECAP_AGENT_TOOLS off: it removes the registration and the relay file', async () => {
+    await inWorld(async (state, claude) => {
+        await mcp(['install'], state);
+        const done = await mcp(['uninstall'], state, 'off');
+        assert.equal(done.status, 0, done.err);
+        assert.match(done.out, /mcp uninstall: done/);
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), false);
+        assert.equal(claude.registeredNow, false);
+        assert.ok(claude.calls.includes('remove'));
+    });
+});
+
+test('install registers again, remove then add, when claude shows another command than the one it would write', async () => {
+    await inWorld(async (state, claude) => {
+        const script = join(state, 'agent-mcp.mjs');
+        claude.registeredNow = true;
+        claude.command = textOf('bun /elsewhere/agent-mcp.mjs');
+        const first = await mcp(['install'], state);
+        assert.equal(first.status, 0, first.err);
+        assert.match(first.out, /mcp install: done/);
+        assert.deepEqual(claude.calls, ['get', 'remove', `add ${script}`]);
+        assert.equal(claude.command, `bun ${script}`);
+        const second = await mcp(['install'], state);
+        assert.match(second.out, /mcp install: nothing to change/);
+        assert.deepEqual(claude.calls, ['get', 'remove', `add ${script}`, 'get']);
+    });
+});
+
+test('the command claude shows for the server is read from its Command and Args lines', () => {
+    const shown = textOf('tab-recap:\n  Scope: User config\n  Status: Connected\n  Type: stdio\n  Command: bun\n  Args: /state/agent-mcp.mjs\n  Environment:\n');
+    assert.equal(registeredCommandOf(shown), 'bun /state/agent-mcp.mjs');
+    assert.equal(registeredCommandOf(textOf('No MCP server found')), '');
 });
