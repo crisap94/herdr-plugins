@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -114,6 +114,40 @@ test('an owner store, its write-ahead files and its new folder are readable by t
             store.close();
         } finally {
             process.umask(before);
+        }
+    });
+});
+
+test('an owner open tightens the backups made before they were private, and leaves other files in the folder alone', () => {
+    inFolder((file) => {
+        ready(file, 1).close();
+        const backups = [`${file}.v1.bak`, `${file}.v2.bak`];
+        const other = join(dirname(file), 'notes.txt');
+        for (const written of [...backups, other]) {
+            writeFileSync(written, 'kept');
+            chmodSync(written, 0o644);
+        }
+        ready(file, 1).close();
+        for (const backup of backups) {
+            assert.equal(statSync(backup).mode & 0o777, 0o600, backup);
+        }
+        assert.equal(statSync(other).mode & 0o777, 0o644);
+    });
+});
+
+test('a read-only open changes no file mode', () => {
+    inFolder((file) => {
+        ready(file, 2).close();
+        const backup = `${file}.v1.bak`;
+        writeFileSync(backup, 'kept');
+        const names = [file, backup].filter((name) => existsSync(name));
+        for (const name of names) {
+            chmodSync(name, 0o644);
+        }
+        ready(file, 2, 'reader').close();
+        openReadOnly(file).close();
+        for (const name of names) {
+            assert.equal(statSync(name).mode & 0o777, 0o644, name);
         }
     });
 });

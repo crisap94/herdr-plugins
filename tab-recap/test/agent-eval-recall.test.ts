@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rename
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textOf, usdOf, type LegacyWriter, type RecapRequest, type Written } from '@stateforge-labs/session-ledger';
+import { recallOptionsOf } from '../bin/eval-arguments.ts';
 import { recallEvalCommand } from '../bin/recall-eval.ts';
 import type { RecallWorld } from '../bin/eval-world.ts';
 import { cutsOf } from '#src/eval/agent/cut.ts';
@@ -259,4 +260,13 @@ test('two runs at the same instant get two run folders, and --resume continues t
     } finally {
         rmSync(place.base, { recursive: true, force: true });
     }
+});
+
+test('--smoke gives 2 cuts, 3 questions and 1 repeat, whatever the count options say, and a full run gives 20, 8 and 2', () => {
+    const smoke = recallOptionsOf(['--out', 'o', '--smoke', '--cuts', '20', '--questions', '8', '--repeats', '5']);
+    assert.ok('smoke' in smoke);
+    assert.deepEqual([smoke.smoke, smoke.cuts, smoke.questions, smoke.repeats], [true, 2, 3, 1]);
+    const full = recallOptionsOf(['--out', 'o']);
+    assert.ok('smoke' in full);
+    assert.deepEqual([full.smoke, full.cuts, full.questions, full.repeats], [false, 20, 8, 2]);
 });

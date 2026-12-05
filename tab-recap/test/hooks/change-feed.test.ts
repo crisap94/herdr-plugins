@@ -57,6 +57,20 @@ describe('the change feed on a prompt submit', () => {
         assert.equal((await world.prompt(OLD)).context, null, 'the next prompt has nothing to say');
     });
 
+    test('says an old fact the writer reworded after the last prompt is updated, not new', async () => {
+        const need = world.factsOf(OLD).find((fact) => fact.section === 'needs');
+        assert.ok(need);
+        world.advance(MINUTE);
+        world.writerRun(OLD, [{ op: 'update', id: need.id, text: textOf('Confirm the totals schema and its currency'), why: null, anchor: null }]);
+        world.advance(MINUTE);
+        const fed = (await world.prompt(OLD)).context;
+        assert.ok(fed !== null);
+        assert.match(fed, /- updated need #[0-9a-z]{6,}: Confirm the totals schema and its currency/u);
+        assert.ok(!fed.includes('new need'), 'a fact that existed at the last prompt is not new');
+        world.advance(MINUTE);
+        assert.equal((await world.prompt(OLD)).context, null, 'an update is told once');
+    });
+
     test('says an answer the operator gave from the column', async () => {
         const need = world.factsOf(OLD).find((fact) => fact.section === 'needs');
         assert.ok(need);
@@ -126,6 +140,20 @@ describe('the change feed on a prompt submit', () => {
         assert.match((await world.prompt(OLD)).context ?? '', /new need #[0-9a-z]{6,}: A new need/u);
     });
 
+    test('writes no cursor for a prompt when the tools are off and the feed is unset', async () => {
+        const quiet = await feedWorld();
+        try {
+            quiet.mode('unset', 'off');
+            quiet.herdrReports(OLD);
+            await quiet.sessionStart(OLD, 'startup');
+            quiet.advance(MINUTE);
+            assert.equal((await quiet.prompt(OLD)).context, null);
+            assert.equal(quiet.cursorOf(OLD), null);
+        } finally {
+            await quiet.close();
+        }
+    });
+
     test('says nothing for a session of a lane that is not followed', async () => {
         world.advance(MINUTE);
         world.writerRun(OLD, [adds('needs', 'A new need')]);
@@ -171,6 +199,17 @@ describe('the restore on the first prompt after a /clear or a resume', () => {
         await world.sessionStart(NEW, 'resume');
         world.advance(MINUTE);
         assert.match((await world.prompt(NEW)).context ?? '', /Confirm the totals schema/u);
+    });
+
+    test('answers nothing after a clear with TAB_RECAP_HOOKS_RESTORE=off, and then only the feed', async () => {
+        world.restoreMode('off');
+        await world.sessionStart(NEW, 'clear');
+        world.advance(MINUTE);
+        assert.equal((await world.prompt(NEW)).context, null);
+        world.advance(MINUTE);
+        world.writerRun(NEW, [adds('needs', 'Wire the totals into the cart')]);
+        world.advance(MINUTE);
+        assert.match((await world.prompt(NEW)).context ?? '', /new need #[0-9a-z]{6,}: Wire the totals into the cart/u);
     });
 
     test('answers nothing when the pane held no facts before', async () => {

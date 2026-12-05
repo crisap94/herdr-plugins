@@ -25,7 +25,14 @@ export interface AddedItem {
     readonly text: Text;
 }
 
-export type FeedItem = VerdictItem | ClosedItem | AddedItem;
+export interface UpdatedItem {
+    readonly kind: 'updated';
+    readonly fact: Text;
+    readonly section: Section;
+    readonly text: Text;
+}
+
+export type FeedItem = VerdictItem | ClosedItem | AddedItem | UpdatedItem;
 
 const HEAD = textOf('tab-recap, since your last prompt:');
 const SUBJECT_CHARS = countOf(140);
@@ -67,6 +74,8 @@ const lineOf = (item: FeedItem): Text => {
             return textOf(`- ${item.fact} closed (${item.why}): ${clipped(item.text, SUBJECT_CHARS)}`);
         case 'added':
             return textOf(`- new ${SECTION_NAMES[item.section]} ${item.fact}: ${clipped(item.text, SUBJECT_CHARS)}`);
+        case 'updated':
+            return textOf(`- updated ${SECTION_NAMES[item.section]} ${item.fact}: ${clipped(item.text, SUBJECT_CHARS)}`);
         default:
             return item satisfies never;
     }

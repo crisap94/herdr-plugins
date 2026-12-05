@@ -9,6 +9,7 @@ import { createReceiver } from '#src/adapters/hooks/receiver.ts';
 import { createTurnEnds } from '#src/adapters/hooks/turn-ends.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { SlotContext, Switch } from '#src/daemon/slots.ts';
+import type { FeedCursor } from '#src/ports/change-feed.ts';
 import { sessionScopeOf } from '#src/ports/session-scopes.ts';
 import type { AgentCaller, ProposalDraft, ProposalRecord, ProposalVerdict, Proposals } from '#src/ports/agent-tools.ts';
 import { AnsweredByHand } from '#src/recap/application/need-answer.ts';
@@ -45,6 +46,8 @@ export interface FeedWorld {
     now(): number;
     advance(ms: number): void;
     mode(value: Switch, tools?: Switch): void;
+    restoreMode(value: Switch): void;
+    cursorOf(session: string): FeedCursor | null;
     herdrReports(session: string): void;
     sessionStart(session: string, source: 'startup' | 'clear' | 'resume' | 'compact'): Promise<Reply>;
     prompt(session: string): Promise<Reply>;
@@ -81,6 +84,7 @@ export async function feedWorld(): Promise<FeedWorld> {
     let current: FollowedSession | null = null;
     let feed: Switch = 'on';
     let tools: Switch = 'unset';
+    let restoring: Switch = 'on';
     const decided: ProposalRecord[] = [];
     const real: { proposals: Proposals | null } = { proposals: null };
     const factsIn = (session: string): readonly Fact[] => {
@@ -88,7 +92,7 @@ export async function feedWorld(): Promise<FeedWorld> {
         return Array.isArray(found) ? found : [];
     };
     const answers = (): AnsweredByHand => new AnsweredByHand({ ledger: store.ledger, stories: store.stories, now: clock.now });
-    const context = { store, clock, proposals: { decidedSince: (caller: AgentCaller, since: Instant): readonly ProposalRecord[] => real.proposals?.decidedSince(caller, since) ?? decided.filter((one) => (one.decidedAt ?? 0) > since) }, setting: () => 'on' satisfies Switch } as unknown as SlotContext;
+    const context = { store, clock, proposals: { decidedSince: (caller: AgentCaller, since: Instant): readonly ProposalRecord[] => real.proposals?.decidedSince(caller, since) ?? decided.filter((one) => (one.decidedAt ?? 0) > since) }, setting: (key: string): Switch => (key === 'TAB_RECAP_HOOKS_RESTORE' ? restoring : 'on') } as unknown as SlotContext;
     const receiver = createReceiver({
         followed: (harness, session) => (current !== null && current.session === session && harness === 'claude' ? { tab: TAB, pane: PANE, lane: current } : null),
         lanesOf: () => (current === null ? [] : [current]),
@@ -99,7 +103,7 @@ export async function feedWorld(): Promise<FeedWorld> {
         turnEnds: createTurnEnds(clock),
         preCompacts: createPreCompacts(),
         claimIdle: () => 'declined',
-        restoreMode: () => 'on',
+        restoreMode: () => (restoring === 'off' ? 'off' : 'on'),
         rebindMode: () => 'off',
         rebind: { rebind: async (): Promise<void> => undefined },
         feed: promptFeedOf(context),
@@ -122,6 +126,8 @@ export async function feedWorld(): Promise<FeedWorld> {
         now: () => at,
         advance: (ms) => { at += ms; },
         mode: (value, other = 'unset') => { feed = value; tools = other; },
+        restoreMode: (value) => { restoring = value; },
+        cursorOf: (session) => store.feedCursors.read(must(parseSessionId(session))),
         herdrReports: (session) => {
             current = laneOf(session);
             store.scopes.attach(TAB, [current]);
