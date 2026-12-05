@@ -11,7 +11,7 @@ import type { AgentCaller } from '#src/ports/agent-tools.ts';
 import { AGENT_TOOLS_CLOSING } from '#src/recap/application/agent-restore-ids.ts';
 import { EventStream } from '#src/recap/application/lane-events.ts';
 import { emptyBoard, enabledOf } from '#src/recap/domain/board.ts';
-import { HANDOFF_BUDGET_BYTES } from '#src/recap/application/handoff-limits.ts';
+import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { scratchDir } from '#test/db/support.ts';
 import type { Turn } from '#test/e2e/support/replay-world.ts';
 import { overlay } from '#test/support/env-overlay.ts';
@@ -89,7 +89,7 @@ test('with the agent tools on, the restore carries a short id per note that the 
 });
 
 function checkIds(text: string, lookup: (shortId: string) => string | null): void {
-    assert.ok(Buffer.byteLength(text) <= HANDOFF_BUDGET_BYTES, `the restore is ${Buffer.byteLength(text)} bytes`);
+    assert.ok(Buffer.byteLength(text) <= HOOK_LIMITS.contextBytes, `the restore is ${Buffer.byteLength(text)} bytes`);
     assert.ok(text.endsWith(`\n\n${AGENT_TOOLS_CLOSING}`), 'the closing line names the tools');
     const entries = text.split('\n').filter((line) => line.startsWith('- '));
     assert.ok(entries.length > 20, `${entries.length} notes are shown`);
