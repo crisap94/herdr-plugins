@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
+import type { ApiContext } from '#src/adapters/desktop/api/call.ts';
 import { DesktopApi } from '#src/adapters/desktop/api/server.ts';
 import { DesktopBus } from '#src/adapters/desktop/bus.ts';
 import { OpenLeases } from '#src/adapters/desktop/lease.ts';
@@ -33,14 +34,14 @@ export interface Options {
     readonly signal?: AbortSignal;
 }
 
-export async function startRig(): Promise<Rig> {
+export async function startRig(extra: Partial<ApiContext> = {}): Promise<Rig> {
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-api-'))));
     const clock = { at: 1000 };
     const now = (): ReturnType<typeof instant> => instant(clock.at);
     const bus = new DesktopBus(now);
     const leases = new OpenLeases(now);
     const asked: string[] = [];
-    const api = new DesktopApi({ dir, bus, leases, requests: { request: (tab): void => { asked.push(tab); } }, now }, () => undefined);
+    const api = new DesktopApi({ dir, bus, leases, requests: { request: (tab): void => { asked.push(tab); } }, now, ...extra }, () => undefined);
     const started = await api.listen();
     if (started.kind === 'err') { throw new Error(started.error); }
     const found = JSON.parse(readFileSync(join(dir, 'api.json'), 'utf8'));

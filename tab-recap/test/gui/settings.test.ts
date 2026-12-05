@@ -1,8 +1,8 @@
 import { afterEach, test } from 'node:test';
 import { environmentName } from '@stateforge-labs/session-ledger';
-import { textOf } from '@stateforge-labs/session-ledger';
+import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import assert from 'node:assert/strict';
-import { apply, rawSettingsFrom, settingIds, settingsOf } from '../../bin/desktop-settings-model.ts';
+import { apply, rawSettingsFrom, settingIds, settingsJson } from '#src/daemon/desktop-settings-model.ts';
 import { draftFrom, type Draft } from '#src/recap/application/setup-keys.ts';
 import { fleet } from './support/fixture.ts';
 import { DARK, reset, world } from './support/herdr.ts';
@@ -16,7 +16,7 @@ const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: text
 let draft: Draft = draftFrom({ backend: 'codex', models }, rawSettingsFrom(() => undefined));
 let failing = false;
 
-const body = (): string => JSON.stringify({ locale: { setting: draft.locale, effective: draft.locale === 'auto' ? 'en' : draft.locale }, settings: settingsOf(draft, {}) });
+const body = (): string => JSON.stringify({ locale: { setting: draft.locale, effective: draft.locale === 'auto' ? 'en' : draft.locale }, settings: JSON.parse(settingsJson(draft, {})) });
 
 function daemon(): void {
     world.execReply = (_command, argv): { code: number; stdout: string; stderr: string } | null => {
@@ -27,7 +27,7 @@ function daemon(): void {
             return { code: 1, stdout: '', stderr: 'boom' };
         }
         if (argv[1] === 'set') {
-            draft = apply(draft, {}, new Map(argv.slice(2).map((word): [string, string] => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]))).draft;
+            draft = apply(draft, {}, new Map(argv.slice(2).map((word): [Text, Text] => [textOf(word.slice(0, word.indexOf('='))), textOf(word.slice(word.indexOf('=') + 1))]))).draft;
         }
         return { code: 0, stdout: body(), stderr: '' };
     };
@@ -152,8 +152,8 @@ test('a save that fails says so and keeps the page', async () => {
 });
 
 test('a setting fixed by the environment is shown with its reason and cannot be changed', async () => {
-    const locked = settingsOf(draft, { gitNote: environmentName(textOf('TAB_RECAP_GIT_NOTE')) });
-    world.execReply = (): { code: number; stdout: string; stderr: string } => ({ code: 0, stdout: JSON.stringify({ locale: { setting: 'auto', effective: 'en' }, settings: locked }), stderr: '' });
+    const locks = { gitNote: environmentName(textOf('TAB_RECAP_GIT_NOTE')) };
+    world.execReply = (): { code: number; stdout: string; stderr: string } => ({ code: 0, stdout: JSON.stringify({ locale: { setting: 'auto', effective: 'en' }, settings: JSON.parse(settingsJson(draft, locks)) }), stderr: '' });
     const view = await opened();
     assert.match(text(view.render()), /Set by TAB_RECAP_GIT_NOTE in the environment/);
     assert.throws(() => click(byId(view.render(), 'set-gitNote'), view.cx));
