@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BoardCallers } from '#src/adapters/agent/callers.ts';
+import { MemoryScopeBook } from '#src/engine/scope-book.ts';
+import type { CallerResolution } from '#src/ports/agent-tools.ts';
+import type { PaneSessions } from '#src/ports/pane-sessions.ts';
+import { PANE_A, PANE_B, SESSION_A, SESSION_B, boardOf, claim, laneOf, scopeOfSession, sessionId } from './agent-world.ts';
+
+const NOBODY: PaneSessions = { heldBy: () => [] };
+
+function callersOver(lanes: ReturnType<typeof laneOf>[], held: PaneSessions = NOBODY): BoardCallers {
+    const book = new MemoryScopeBook();
+    book.enable();
+    return new BoardCallers({ board: () => boardOf(...lanes), targets: book, held });
+}
+
+const TWO_LANES = [laneOf(PANE_A, 'w1:t1', SESSION_A), laneOf(PANE_B, 'w2:t2', SESSION_B)];
+
+const shown = (resolved: CallerResolution): string => (resolved.kind === 'refused' ? `refused ${resolved.reason}` : resolved.kind);
+
+test('two lanes in two panes each resolve to their own session and scope', () => {
+    const callers = callersOver(TWO_LANES);
+    const a = callers.resolve(claim(PANE_A, SESSION_A));
+    const b = callers.resolve(claim(PANE_B, SESSION_B));
+    assert.ok(a.kind === 'caller' && b.kind === 'caller', `${shown(a)} / ${shown(b)}`);
+    assert.equal(a.session, sessionId(SESSION_A));
+    assert.equal(a.scope, scopeOfSession(SESSION_A));
+    assert.equal(b.scope, scopeOfSession(SESSION_B));
+    assert.equal(a.sessionCheck, 'matched');
+    assert.notEqual(a.scope, b.scope);
+});
+
+test('a session id of another pane, as a nested Claude Code sends it, is a session mismatch', () => {
+    const callers = callersOver(TWO_LANES);
+    assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_B))), 'refused session-mismatch');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'a-nested-session'))), 'refused session-mismatch');
+});
+
+test('after the pane switches session the old id still resolves, to the pane\'s current session', () => {
+    const switched = [laneOf(PANE_A, 'w1:t1', 'a-session-0003'), TWO_LANES[1]!];
+    const callers = callersOver(switched, { heldBy: (_view, pane) => (pane === PANE_A ? [sessionId(SESSION_A)] : []) });
+    const resolved = callers.resolve(claim(PANE_A, SESSION_A));
+    assert.ok(resolved.kind === 'caller', shown(resolved));
+    assert.equal(resolved.session, sessionId('a-session-0003'));
+    assert.equal(resolved.scope, scopeOfSession('a-session-0003'));
+    assert.equal(resolved.sessionCheck, 'matched');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'never-held'))), 'refused session-mismatch');
+});
+
+test('with no session id the caller is resolved unchecked', () => {
+    const resolved = callersOver(TWO_LANES).resolve(claim(PANE_A, null));
+    assert.ok(resolved.kind === 'caller', shown(resolved));
+    assert.equal(resolved.sessionCheck, 'absent');
+    assert.equal(resolved.scope, scopeOfSession(SESSION_A));
+});
+
+test('a claim that names no lane is refused', () => {
+    const callers = callersOver([...TWO_LANES, laneOf('w3:p3', 'w3:t3', 'c-session-0004', 'codex'), laneOf('w4:p4', 'w4:t4', null)]);
+    assert.equal(shown(callers.resolve(claim(null, SESSION_A))), 'refused no-pane');
+    assert.equal(shown(callers.resolve(claim('  ', SESSION_A))), 'refused no-pane');
+    assert.equal(shown(callers.resolve(claim('w9:p9', SESSION_A))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim('w3:p3', 'c-session-0004'))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(claim('w3:p3', 'c-session-0004', 'codex'))), 'refused not-a-lane', 'the tools are for Claude Code only');
+    assert.equal(shown(callers.resolve(claim('w4:p4', null))), 'refused not-followed');
+});

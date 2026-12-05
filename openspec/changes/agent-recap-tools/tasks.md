@@ -21,15 +21,15 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
 
 ## B. Caller, route, read tools, ids
 
-- [ ] B.1 `src/adapters/agent/callers.ts` (`AgentCallers`, design D1). Verify e2e: two lanes in two panes; a nested session id in
+- [x] B.1 `src/adapters/agent/callers.ts` (`AgentCallers`, design D1). Verify e2e: two lanes in two panes; a nested session id in
       one pane is `session-mismatch`; after a pane switches session the old id still resolves to the pane's current session; no
       session id resolves `sessionChecked: false`.
-- [ ] B.2 `/agent/mcp` in `src/adapters/hooks/endpoint.ts`, started by the hook slot only when `TAB_RECAP_AGENT_TOOLS` is on;
+- [x] B.2 `/agent/mcp` in `src/adapters/hooks/endpoint.ts`, started by the hook slot only when `TAB_RECAP_AGENT_TOOLS` is on;
       `src/recap/application/agent-tools.ts` dispatches tools to `AgentLedger` and `Proposals`.
-- [ ] B.3 `recap_open`, `recap_search` answers (≤ 9 000 bytes), short ids (design D7), `AgentLedger` adapter; the restore's ids
+- [x] B.3 `recap_open`, `recap_search` answers (≤ 9 000 bytes), short ids (design D7), `AgentLedger` adapter; the restore's ids
       option and closing line (handoff bytes unchanged). Verify e2e over the route: A cannot see B's facts; tool schemas carry no
       identity field; an unknown and a foreign short id answer the same.
-- [ ] B.4 Gates pass.
+- [x] B.4 Gates pass.
 
 ## C. Proposals and their review
 

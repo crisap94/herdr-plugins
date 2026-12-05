@@ -218,3 +218,16 @@ test('only the handoff text module makes the HandoffText brand', () => {
         .filter((file) => /\bas\s+HandoffText\b|Brand<string,\s*'HandoffText'>/u.test(readFileSync(join(src, file), 'utf8')));
     assert.deepEqual(casting, [join('recap', 'restore', 'handoff-sanitize.ts')]);
 });
+
+test('with an ids option each entry carries its mark and a closing line ends the text, within the budget; without it the text is unchanged', () => {
+    const ids = { mark: (id: Fact['id']) => textOf(`#${id}`), closing: textOf('Look notes up with the tools.') };
+    const marked = restoreTextOf(LEDGER, BIG, FORBIDDEN, ids);
+    assert.ok(marked.includes('- 2026-10-10 11:10Z #f1 Add a cart to the shop'));
+    assert.ok(marked.includes('- 2026-10-10 11:15Z #f6 Wait for the price API key'));
+    assert.ok(marked.endsWith('\n\nLook notes up with the tools.'));
+    assert.equal(restoreTextOf(LEDGER, BIG, FORBIDDEN, null), restoreTextOf(LEDGER, BIG, FORBIDDEN));
+    const plain = new TextEncoder().encode(restoreTextOf(LEDGER, BIG, FORBIDDEN)).byteLength;
+    const tight = restoreTextOf(LEDGER, byteBudgetOf(countOf(plain)), FORBIDDEN, ids);
+    assert.ok(new TextEncoder().encode(tight).byteLength <= plain, 'the marks and the closing line are inside the budget');
+    assert.ok(tight.endsWith('Look notes up with the tools.'));
+});

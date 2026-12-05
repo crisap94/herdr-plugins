@@ -33,6 +33,8 @@ const RAW: Readonly<Record<string, string>> = {
     'src/recap/application/compaction-briefing.ts': 'compaction briefs read the task they are given',
     'src/recap/application/compact-preview.ts': 'the preview reads the task it is given',
     'src/recap/application/replay.ts': 'replay runs the engine on raw rows',
+    'src/adapters/agent/ledger.ts': 'the agent tools read the scope the caller resolves to, as the restore does',
+    'src/recap/application/agent-tools.ts': 'the agent tools reach the ledger through AgentLedger, for the scope the caller resolves to',
     'src/recap/application/ask-restart.ts': 'the asks ledger, not a recap ledger',
     'src/recap/application/closed-lane-source.ts': 'a closed lane reads the rows its tab kept',
     'src/recap/application/handoff-print.ts': 'the print reader store reads raw in S1 (Behaviour 16)',

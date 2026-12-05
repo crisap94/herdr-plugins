@@ -6,7 +6,7 @@ import { parseText, type Text } from '#src/recap/domain/text.ts';
 import { instant } from '#src/recap/domain/time.ts';
 import { groupedFactsOf } from './handoff-groups.ts';
 import type { RestoreContent } from './restore-content.ts';
-import { fitRestore } from './restore-markdown.ts';
+import { fitRestore, type RestoreIds } from './restore-markdown.ts';
 
 export function restoreContentOf(facts: RestoreFacts, forbidden: ForbiddenPatterns): RestoreContent {
     if (facts.lastRun === null) {
@@ -19,8 +19,8 @@ export function restoreContentOf(facts: RestoreFacts, forbidden: ForbiddenPatter
     return { kind: 'content', lastRunAt: instant(facts.lastRun.at), groups: grouped.groups, withheld: grouped.withheld };
 }
 
-export function restoreTextOf(facts: RestoreFacts, budget: ByteBudget, forbidden: ForbiddenPatterns): Text {
+export function restoreTextOf(facts: RestoreFacts, budget: ByteBudget, forbidden: ForbiddenPatterns, ids: RestoreIds | null = null): Text {
     const content = restoreContentOf(facts, forbidden);
-    const fitted = content.kind === 'content' ? fitRestore(content, budget) : null;
+    const fitted = content.kind === 'content' ? fitRestore(content, budget, ids) : null;
     return must(parseText(fitted?.kind === 'text' ? fitted.text : ''));
 }

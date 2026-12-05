@@ -15,7 +15,7 @@ import type { Debounce } from '@stateforge-labs/session-ledger';
 import type { Pacing } from '@stateforge-labs/session-ledger';
 import { viewersOf, visibleOf, type Viewers } from './view/viewers.ts';
 import type { WriterView } from '@stateforge-labs/session-ledger';
-import { lanesOf, type Board } from '#src/recap/domain/board.ts';
+import { enabledOf, lanesOf, type Board, type Enabled } from '#src/recap/domain/board.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
 import type { Backends } from './backends.ts';
 import { loadSettings } from './config.ts';
@@ -30,6 +30,7 @@ import { FlooredRegistry } from '#src/adapters/transcripts/floored.ts';
 import { scopedRecaps, scopedVisible } from '#src/engine/scoped-recaps.ts';
 import { DisplayedWriter } from '#src/adapters/job/scope-display.ts';
 import { scopeKindOf, type ScopeBook, type SessionScopes } from '#src/ports/session-scopes.ts';
+import { restoreIdsOf } from '#src/recap/application/agent-restore-ids.ts';
 
 type EngineLog = Parameters<typeof pluginEngine>[0]['environment']['log'];
 type EngineRepos = Parameters<typeof pluginEngine>[0]['environment']['repos'];
@@ -54,6 +55,7 @@ export interface EngineParts {
     readonly board: () => Board;
     readonly ledger: (event: LedgerEvent) => void;
     readonly log: EngineLog;
+    readonly agentTools?: () => Enabled;
 }
 
 export interface WiredEngine {
@@ -79,7 +81,7 @@ function scopesOf(book: ScopeBook, log: EngineLog): SessionScopes {
     return on ? 'on' : 'off';
 }
 
-export function wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger, log }: EngineParts): WiredEngine {
+export function wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger, log, agentTools = (): Enabled => enabledOf(false) }: EngineParts): WiredEngine {
     const viewers = viewersOf();
     const scopes = scopesOf(store.scopes, log);
     const summarizer = (): Writer => (scopes === 'on' ? new DisplayedWriter(backends.summarizer(), store.scopes) : backends.summarizer());
@@ -100,7 +102,7 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
         },
         restore: {
             bytes: (): Count => countOf(HOOK_LIMITS.contextBytes),
-            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(HOOK_LIMITS.contextBytes)), FORBIDDEN_PATTERNS))),
+            render: (facts): RestoreText => must(parseRestoreText(restoreTextOf(facts, byteBudgetOf(countOf(HOOK_LIMITS.contextBytes)), FORBIDDEN_PATTERNS, agentTools() ? restoreIdsOf(facts) : null))),
         },
         curate: curation.request,
         afterRun: curation.afterRun,

@@ -1,0 +1,209 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { must, textOf } from '@stateforge-labs/session-ledger';
+import type { HookReceiver } from '#src/wire/hooks/contract.ts';
+import { startHookEndpoint, type PreCompactReceiver } from '#src/adapters/hooks/endpoint.ts';
+import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
+import { parseFsPath } from '#src/recap/domain/fs-path.ts';
+import { AGENT_LIMITS, AGENT_MCP_PATH, AGENT_TOOL_NAMES, type AgentResponse } from '#src/wire/agent/contract.ts';
+import { PANE_A, PANE_B, SESSION_A, SESSION_B, closedFact, claim, factIn, worldOf, type World } from './agent-world.ts';
+
+interface Reply {
+    readonly status: number;
+    readonly body: string;
+}
+
+function post(socketPath: string, path: string, body: string): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+        const req = request({ socketPath, method: 'POST', path, headers: { host: 'localhost', 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () => { resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }); });
+            res.on('error', reject);
+        });
+        req.on('error', reject);
+        req.end(body);
+    });
+}
+
+const RECEIVER: HookReceiver & PreCompactReceiver = { handle: () => ({ kind: 'nothing' }), preCompact: () => ({ kind: 'nothing' }) };
+
+async function overRoute(route: AgentRoute | null, run: (send: (body: unknown, path?: string) => Promise<Reply>) => Promise<void>): Promise<void> {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-route-'));
+    const socketPath = must(parseFsPath(join(dir, 'hooks.sock')));
+    try {
+        const endpoint = await startHookEndpoint({ socketPath, receiver: RECEIVER, log: () => undefined, agentTools: route });
+        assert.ok(endpoint !== null);
+        try {
+            await run((body, path = AGENT_MCP_PATH) => post(socketPath, path, typeof body === 'string' ? body : JSON.stringify(body)));
+        } finally {
+            await endpoint.stop();
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+const callOf = (pane: string | null, session: string | null, tool: string, args: Record<string, unknown> = {}): unknown => ({ kind: 'call', caller: claim(pane, session), tool, args });
+
+const answerOf = async (send: (body: unknown) => Promise<Reply>, pane: string | null, session: string | null, tool: string, args: Record<string, unknown> = {}): Promise<Extract<AgentResponse, { kind: 'result' }>> => {
+    const reply = await send(callOf(pane, session, tool, args));
+    const parsed: AgentResponse = JSON.parse(reply.body);
+    assert.equal(reply.status, 200);
+    assert.ok(parsed.kind === 'result', reply.body);
+    return parsed;
+};
+
+const FACTS = [
+    factIn(SESSION_A, 'fa1', 'goal', 'Ship the cart rewrite'),
+    factIn(SESSION_A, 'fa2', 'decisions', 'Store carts in SQLite', { why: textOf('the shop already ships SQLite') }),
+    factIn(SESSION_A, 'fa3', 'needs', 'Confirm the price API key'),
+    closedFact(SESSION_A, 'fa4', 'Wait for the staging deploy', 'done'),
+    factIn(SESSION_B, 'fb1', 'goal', 'Migrate the billing tables'),
+    factIn(SESSION_B, 'fb2', 'needs', 'Ask finance about the rounding rule'),
+];
+
+const worldWith = (): World => worldOf({ facts: FACTS });
+
+function propertyNames(schema: unknown): string[] {
+    if (typeof schema !== 'object' || schema === null) {
+        return [];
+    }
+    const names: string[] = [];
+    for (const [key, value] of Object.entries(schema)) {
+        if (key === 'properties' && typeof value === 'object' && value !== null) {
+            names.push(...Object.keys(value));
+        }
+        names.push(...propertyNames(value));
+    }
+    return names;
+}
+
+test('the tool list holds the five tools and none of their schemas has an identity field', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        const reply = await send({ kind: 'list', caller: claim(PANE_A, SESSION_A) });
+        const listed: AgentResponse = JSON.parse(reply.body);
+        assert.ok(listed.kind === 'tools');
+        assert.deepEqual(listed.tools.map((tool) => tool.name), [...AGENT_TOOL_NAMES]);
+        const names = listed.tools.flatMap((tool) => propertyNames(tool.inputSchema));
+        assert.ok(names.length > 5, 'the schemas have fields');
+        assert.deepEqual(names.filter((name) => /session|tab|scope|task|pane|caller|harness/iu.test(name)), []);
+    });
+});
+
+test('an agent reads the open notes of its own conversation, by section, with short ids', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        const answer = await answerOf(send, PANE_A, SESSION_A, 'recap_open');
+        assert.equal(answer.isError, false);
+        assert.match(answer.text, /## Goal\n#[0-9a-f]{6,} Ship the cart rewrite/u);
+        assert.match(answer.text, /## Decisions\n#[0-9a-f]{6,} Store carts in SQLite \(why: the shop already ships SQLite\)/u);
+        assert.match(answer.text, /## Needs\n#[0-9a-f]{6,} Confirm the price API key/u);
+        assert.ok(!answer.text.includes('staging deploy'), 'a closed note is not open');
+    });
+});
+
+test('an agent cannot see the notes of another agent, in the open list or in a search', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        const a = await answerOf(send, PANE_A, SESSION_A, 'recap_open');
+        const b = await answerOf(send, PANE_B, SESSION_B, 'recap_open');
+        assert.ok(a.text.includes('cart') && !a.text.includes('billing') && !a.text.includes('finance'));
+        assert.ok(b.text.includes('billing') && !b.text.includes('cart'));
+        const foreign = await answerOf(send, PANE_A, SESSION_A, 'recap_search', { query: 'billing' });
+        assert.match(foreign.text, /No note of this conversation matches "billing"/u);
+        const own = await answerOf(send, PANE_B, SESSION_B, 'recap_search', { query: 'billing' });
+        assert.match(own.text, /Migrate the billing tables/u);
+    });
+});
+
+test('a search finds open and closed notes with the reason and the close reason', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        const decision = await answerOf(send, PANE_A, SESSION_A, 'recap_search', { query: 'sqlite' });
+        assert.match(decision.text, /open decisions: Store carts in SQLite \(why: the shop already ships SQLite\)/u);
+        const closed = await answerOf(send, PANE_A, SESSION_A, 'recap_search', { query: 'STAGING deploy' });
+        assert.match(closed.text, /#[0-9a-f]{6,} closed done 2026-12-04 10:01Z needs: Wait for the staging deploy/u);
+        const empty = await answerOf(send, PANE_A, SESSION_A, 'recap_search', { query: '   ' });
+        assert.match(empty.text, /Give one or more words/u);
+    });
+});
+
+test('an answer never passes the byte limit and says what it left out', async () => {
+    const many = Array.from({ length: 300 }, (_, at) => factIn(SESSION_A, `fx${at}`, 'done', `Finished step ${at} of the long cart rewrite, with a sentence that makes the line longer than most`));
+    await overRoute(worldOf({ facts: many }).tools, async (send) => {
+        for (const [tool, args] of [['recap_open', {}], ['recap_search', { query: 'step' }]] as const) {
+            const answer = await answerOf(send, PANE_A, SESSION_A, tool, args);
+            assert.ok(Buffer.byteLength(answer.text) <= AGENT_LIMITS.answerBytes, `${tool} answered ${Buffer.byteLength(answer.text)} bytes`);
+            assert.match(answer.text, /\d+ more left out\./u);
+        }
+    });
+});
+
+test('an unknown short id and the short id of another agent\'s note get the same answer', async () => {
+    const world = worldWith();
+    await overRoute(world.tools, async (send) => {
+        const foreignNote = FACTS.find((fact) => fact.id === 'fb1');
+        assert.ok(foreignNote !== undefined);
+        const foreign = world.ledger.shortIdOf(world.callerOf(PANE_B, SESSION_B), foreignNote.id);
+        const foreignAnswer = await answerOf(send, PANE_A, SESSION_A, 'recap_propose_close', { fact: foreign, why: 'done', argument: 'It is finished.' });
+        const unknownAnswer = await answerOf(send, PANE_A, SESSION_A, 'recap_propose_close', { fact: '#0a0b0c', why: 'done', argument: 'It is finished.' });
+        assert.equal(foreignAnswer.isError, true);
+        assert.deepEqual(foreignAnswer, unknownAnswer);
+        assert.deepEqual(world.submitted, [], 'nothing reached the review');
+    });
+});
+
+test('a proposal of the agent\'s own note reaches the review and its verdict comes back', async () => {
+    const world = worldWith();
+    await overRoute(world.tools, async (send) => {
+        const own = FACTS.find((fact) => fact.id === 'fa3');
+        assert.ok(own !== undefined);
+        const short = world.ledger.shortIdOf(world.callerOf(PANE_A, SESSION_A), own.id);
+        const closed = await answerOf(send, PANE_A, SESSION_A, 'recap_propose_close', { fact: short, why: 'answered', argument: 'I read the key from the vault.' });
+        assert.equal(closed.isError, false);
+        assert.match(closed.text, /Proposal #p1a2b3 accepted: the work is finished\. tab-recap applied it\./u);
+        const added = await answerOf(send, PANE_A, SESSION_A, 'recap_propose_add', { section: 'next', text: 'Write the checkout form', argument: 'The form is the next piece.' });
+        assert.equal(added.isError, false);
+        assert.deepEqual(world.submitted.map((draft) => draft.kind), ['close', 'add']);
+        const listed = await answerOf(send, PANE_A, SESSION_A, 'recap_proposals');
+        assert.match(listed.text, /^Your proposals, newest first:\n#p1a2b3 round 1 close /u);
+    });
+});
+
+test('proposals are refused without a checked session, reads are not', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        const read = await answerOf(send, PANE_A, null, 'recap_open');
+        assert.equal(read.isError, false);
+        const proposal = await answerOf(send, PANE_A, null, 'recap_propose_add', { section: 'next', text: 'Write the checkout form', argument: 'Next piece.' });
+        assert.equal(proposal.isError, true);
+        assert.match(proposal.text, /cannot check which conversation/u);
+    });
+});
+
+test('a caller that is no followed lane, a nested session and a bad request each get a plain error', async () => {
+    await overRoute(worldWith().tools, async (send) => {
+        assert.match((await answerOf(send, null, SESSION_A, 'recap_open')).text, /started inside a herdr pane/u);
+        assert.match((await answerOf(send, 'w9:p9', SESSION_A, 'recap_open')).text, /does not follow this pane/u);
+        assert.match((await answerOf(send, PANE_A, 'nested-session', 'recap_open')).text, /not the conversation that runs in its pane/u);
+        assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_delete')).text, /no tool called recap_delete/u);
+        assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_propose_add', { section: 'goal', text: 'x', argument: 'y' })).text, /needs section/u);
+        const broken = JSON.parse((await send('{not json')).body);
+        assert.deepEqual([broken.kind, broken.isError], ['result', true]);
+        const codex = JSON.parse((await send({ kind: 'call', caller: { harness: 'codex', pane: PANE_A, session: null }, tool: 'recap_open', args: {} })).body);
+        assert.equal(codex.isError, true);
+    });
+});
+
+test('without the setting the route does not exist, and other paths still reach the hook library', async () => {
+    await overRoute(null, async (send) => {
+        const reply = await send({ kind: 'list', caller: claim(PANE_A, SESSION_A) });
+        assert.ok(!reply.body.includes('recap_open'));
+    });
+    await overRoute(worldWith().tools, async (send) => {
+        const reply = await send('{}', '/hook/claude');
+        assert.ok(!reply.body.includes('recap_open'));
+        assert.notEqual(reply.status, 500);
+    });
+});
