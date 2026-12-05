@@ -127,7 +127,7 @@ function mergeRows(orm: Orm, record: MergeRecord): Count {
         try {
             rows += copyRows(orm, table, planOf(table));
         } catch (error) {
-            throw new MergeAbort(table, must(parseText(failureCauseOf(parseThrown(error)))));
+            throw new MergeAbort(table, must(parseText(error instanceof Error && error.cause instanceof Error ? `${failureCauseOf(parseThrown(error))} (${failureCauseOf(parseThrown(error.cause))})` : failureCauseOf(parseThrown(error)))));
         }
     }
     const broken = orm.all<Parent>(sql`SELECT "table" AS parent FROM pragma_foreign_key_check`);
@@ -226,7 +226,7 @@ export function mergeStore(request: MergeRequest): Merged {
         request.log(must(parseText(`merged ${rows} rows of the desktop store ${path} into the root store`)));
         return { kind: 'merged', rows, sha256 };
     } catch (error) {
-        const abort = error instanceof MergeAbort ? error : new MergeAbort(MERGE_TABLE, must(parseText(failureCauseOf(parseThrown(error)))));
+        const abort = error instanceof MergeAbort ? error : new MergeAbort(MERGE_TABLE, must(parseText(error instanceof Error && error.cause instanceof Error ? `${failureCauseOf(parseThrown(error))} (${failureCauseOf(parseThrown(error.cause))})` : failureCauseOf(parseThrown(error)))));
         request.log(must(parseText(`merge aborted: ${abort.table} ${abort.why}; nothing changed`)));
         return { kind: 'aborted', table: abort.table, why: abort.why };
     } finally {

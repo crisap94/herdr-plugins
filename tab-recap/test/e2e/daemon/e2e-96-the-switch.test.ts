@@ -44,6 +44,13 @@ const addedTabs = (was: Dump, now: Dump, table: string): readonly string[] => {
     return (now.tables[table] ?? []).filter((row) => !had.has(row)).map(tabIdOf);
 };
 
+const factIdsIn = (file: string): readonly string[] => rows(file, 'SELECT hex(id) AS id FROM fact').map((row) => String(row['id']));
+
+const sharedFactIds = (root: string, desktop: string): readonly string[] => {
+    const inRoot = new Set(factIdsIn(root));
+    return factIdsIn(desktop).filter((id) => inRoot.has(id));
+};
+
 const upLines = (log: string): number => [...log.matchAll(/daemon \d+ up, state in /g)].length;
 
 describe('the switch to one daemon', () => {
@@ -337,9 +344,9 @@ describe('removing merge-blocked after the fix runs the switch', () => {
         const own = at.daemonsIn(at.desktop)[0] ?? 0;
         assert.equal((await at.desktopCommand('stop')).code, 0);
         await until(() => !at.alive(own), 'the desktop-dir daemon stopped', () => at.log(at.desktop));
-        const taken = rows(at.rootFile, 'SELECT id FROM fact ORDER BY id LIMIT 1')[0]?.['id'];
-        assert.ok(taken instanceof Uint8Array);
-        raw(at.desktopFile, (db) => { db.exec('PRAGMA foreign_keys = OFF'); db.prepare('DELETE FROM fact WHERE id = ?').run(taken); });
+        const shared = sharedFactIds(at.rootFile, at.desktopFile);
+        assert.equal(shared.length, 1, `only the planted conflict is a fact id both stores hold: ${shared.join(' ')}`);
+        raw(at.desktopFile, (db) => { db.exec('PRAGMA foreign_keys = OFF'); db.prepare('DELETE FROM fact WHERE hex(id) = ?').run(shared[0] ?? ''); });
         rmSync(join(at.root, 'merge-blocked'));
         const ran = await at.desktopCommand('start');
         assert.equal(ran.code, 0, ran.stderr);
