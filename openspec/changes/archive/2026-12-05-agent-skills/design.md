@@ -45,9 +45,10 @@ stops the daemon at the first build of the catalog, and a test keeps the files a
 
 ### D5. Who sees the skills
 
-The same caller resolution as the tools. A caller that tab-recap resolves gets the four skills, with `cacheScope: "public"` and a
-`ttlMs` of 300 000. A refused caller gets an empty list with `cacheScope: "private"` and a `ttlMs` of 5 000, so the list returns soon
-after the lane is followed. `skills/get` and `resources/read` answer `-32602`. A caller that cannot be read answers `-32603`.
+Every caller, while the agent tools are on. The first design used the caller resolution of the tools. A live run then showed that
+Claude Code reads `skills/list` once at connect time, before herdr follows the new lane. A refused caller then never got the skills.
+The skill text is general how-to and holds no data of a session, so there is nothing to protect. Every result has
+`cacheScope: "public"` and a `ttlMs` of 300 000. An unknown uri answers `-32602`.
 
 ### D6. Four skills
 
