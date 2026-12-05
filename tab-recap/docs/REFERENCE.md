@@ -266,13 +266,28 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
   carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
   controls only the tool arguments. The daemon checks both against its own board.
-- **Reading.** `recap_open` and `recap_search` read the open and recently closed facts of the caller's own session. A fact
-  has a short id (`#` and at least six hex characters); a fact of another session answers like an unknown one.
-- **Proposing.** `recap_propose_close` proposes closing a fact and `recap_propose_add` proposes a new one. A proposal needs
-  a reason; a decision needs a why. The plugin reviews each proposal with a model job (the review settings default to the
-  curator's) and applies an accepted one through the ledger's gates. A rejection returns the reason; the agent may reply to a
-  question for up to three rounds. At most five proposals are pending per session. A call waits up to 45 seconds for the
-  verdict and then answers `pending`; `recap_proposals` lists the proposals of the session with their verdicts.
+- **Reading.** `recap_open` and `recap_search` read the open and recently closed facts of the caller's own session; an answer
+  is at most 9 000 bytes. No tool takes a session, tab or task: the daemon finds the caller from the pane and the session the
+  relay sends. A fact has a short id: `#` and at least six hex characters of a hash of the fact's id, longer when two facts of
+  the session would share them. A prefix that two facts share names none of them, and a short id of another session answers
+  like an unknown one. The text a compaction restores carries the short ids when the key is `on`, with one closing line that
+  names the tools; with the key `off` it has neither.
+- **Proposing.** `recap_propose_close` proposes closing a fact (`done`, `answered`, `wrong` or `superseded`) and
+  `recap_propose_add` proposes a new one (a section, a text and, for a decision, a why). Every proposal carries an argument of
+  at most 1 200 characters. The goal and the rules of a task are never changed by a proposal. A proposal has a short id of the
+  form `#p` and at least six hex characters, built like a fact's, and `reply_to` names the proposal of the round before.
+- **The proposal review.** One model job (the review settings in [Models](#models) default to the curator's) judges each
+  proposal against the task's open and recently closed facts, the proposal with its earlier rounds, and the lane's last turns
+  (12 000 characters). It answers a verdict and a reason of at most 24 words: `accepted`, `rejected` or `asked`. The plugin
+  applies an accepted proposal through the ledger's gates: a close as an operator's answer would close it, an add as a fact of
+  the tab's latest run, then it redraws the column. A refusal by a gate is a `rejected` verdict with the gate's reason. The
+  review runs one proposal at a time for each scope. A model that cannot be reached, or an answer that fails its check twice, leaves
+  the proposal without a verdict and tells the agent to propose again.
+- **Limits.** At most five proposals are pending per session and at most three rounds per chain: after a `rejected` or
+  `asked` verdict the agent may reply once more with `reply_to`, and a fourth round is refused. A proposal needs the session
+  id: without one the caller can read but not propose. A call waits up to 45 seconds for the verdict and then answers
+  `pending`; `recap_proposals` lists the proposals of the session with their verdicts, so a later verdict is found there. A
+  restart of the daemon drops the proposals that were still pending.
 - **Deny rules.** The agent's own Bash and Read tools can still read the state folder, including the store. To keep it to
   the tools, deny them in `~/.claude/settings.json` (replace the path with your state folder):
 
@@ -517,6 +532,7 @@ command) with a model and an effort. The settings modal lists them under **Model
 | compaction brief | `TAB_RECAP_COMPACT_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off` = template only) | `TAB_RECAP_COMPACT_MODEL` (empty = the harness's configured model) | `TAB_RECAP_COMPACT_EFFORT` (`high`) |
 | recap judge | `TAB_RECAP_JUDGE_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off`) | `TAB_RECAP_JUDGE_MODEL` (empty = the recap writer's model for that harness) | `TAB_RECAP_JUDGE_EFFORT` (`medium`) |
 | curator (the story, and the reconciliation of the ledger) | `TAB_RECAP_CURATE_BY` (`recap` = the recap writer's harness; or `auto`, a harness, `off` = no paragraph, no merges, no reconciliation) | `TAB_RECAP_CURATE_MODEL` (empty = the harness's configured model) | `TAB_RECAP_CURATE_EFFORT` (`medium`) |
+| proposal review (judges what a lane's agent proposes; only with `TAB_RECAP_AGENT_TOOLS=on`) | `TAB_RECAP_REVIEW_BY` (empty = the curator's; `off` = every proposal is refused with "no model is set") | `TAB_RECAP_REVIEW_MODEL` (empty = the curator's) | `TAB_RECAP_REVIEW_EFFORT` (empty = the curator's) |
 
 The enumeration of a run (see [How a turn is read](#how-the-recap-is-kept)) is not a job of its own: it runs on the recap writer's harness and model at `low` effort.
 
