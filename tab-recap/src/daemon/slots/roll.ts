@@ -19,7 +19,7 @@ export const slot: SlotModule = {
         const processes: Processes = context.processes ?? {
             spawnDetached: (launcher, failed): void => {
                 const line = host.handOverLine(launcher, 'ensure');
-                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), line.command, ...line.args], { detached: true, stdio: 'ignore', env: { ...process.env, ...host.runtimeEnv(host.installOf()) } });
+                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), line.command, ...line.args], { detached: true, stdio: 'ignore' });
                 child.on('error', (error: Error): void => {
                     failed(slots.parseMessage(error));
                 });

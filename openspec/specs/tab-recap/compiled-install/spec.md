@@ -30,24 +30,25 @@ SHALL not compile again.
 
 ### Requirement: Every start goes through the run script, which picks the binary or the source
 
-Every command, event, action and pane of the manifest SHALL start `bin/run`. The run script SHALL run `dist/tab-recap` only when the
-binary is executable, its stamp names the manifest's version, no source input is newer than the binary and
-`TAB_RECAP_FROM_SOURCE` is unset or empty; otherwise it SHALL run `bun` on the source entry point of the same word or launch kind.
+Every command, event, action and pane of the manifest SHALL start `bun bin/run.ts`, a Bun file. The run script SHALL spawn `dist/tab-recap` with
+the terminal inherited, and pass on its exit code and any fatal signal, only when the binary is executable, its stamp names the manifest's version,
+no source input is newer than the binary and `TAB_RECAP_FROM_SOURCE` is unset or empty; otherwise it SHALL load the source entry point of the same
+word or launch kind in its own process.
 
 #### Scenario: A fresh binary
 
-- **WHEN** `bin/run status` runs beside a fresh binary
+- **WHEN** `bin/run.ts status` runs beside a fresh binary
 - **THEN** the binary SHALL answer
 
 #### Scenario: A source file was edited after the build
 
 - **WHEN** a file under `src/` is newer than the binary
-- **THEN** `bin/run` SHALL run the source, so a linked checkout never runs stale code
+- **THEN** `bin/run.ts` SHALL run the source, so a linked checkout never runs stale code
 
 #### Scenario: The operator opts out
 
 - **WHEN** `TAB_RECAP_FROM_SOURCE=1` is set
-- **THEN** `bin/run` SHALL run the source
+- **THEN** `bin/run.ts` SHALL run the source
 
 ### Requirement: A compiled process finds the plugin root without its source
 
@@ -64,7 +65,7 @@ use that lookup and no other source-relative path.
 
 A plugin process SHALL start another of the same install as `[binary, launch, <kind>]` when it is compiled, with the daemon's launcher path
 as a last word that the entry ignores, and as `[bun, <launcher>.mjs]` when it runs from source, where `bun` is the Bun that ran it. A process that hands over to another install (the column's in-place re-exec and the
-daemon's self-roll) SHALL start that install's `bin/run`, so the other install decides between its own binary and its source.
+daemon's self-roll) SHALL start that install's `bin/run.ts` on the Bun that ran it (`bun` when it is compiled), so the other install decides between its own binary and its source.
 
 #### Scenario: The daemon is started by a compiled command
 
@@ -78,8 +79,8 @@ daemon's self-roll) SHALL start that install's `bin/run`, so the other install d
 
 #### Scenario: A hand-over to a new install
 
-- **WHEN** the daemon rolls to an install that has `bin/run`
-- **THEN** the waiter SHALL start `sh <root>/bin/run ensure`, and for an install without `bin/run` it SHALL start the Bun that ran it, or `bun` when it is compiled, on `<root>/bin/tab-recap.mjs ensure`
+- **WHEN** the daemon rolls to an install that has `bin/run.ts`
+- **THEN** the waiter SHALL start the Bun that ran it, or `bun` when it is compiled, on `<root>/bin/run.ts ensure`, and for an install without `bin/run.ts` on `<root>/bin/tab-recap.mjs ensure`
 
 ### Requirement: The build refuses a Bun that is too old
 

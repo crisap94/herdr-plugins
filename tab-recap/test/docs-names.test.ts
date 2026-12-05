@@ -17,7 +17,7 @@ const docOf = (path: string): string => readFileSync(join(REPO, path), 'utf8');
 
 function sourceFiles(folder: string): readonly string[] {
     return readdirSync(join(REPO, folder), { recursive: true, encoding: 'utf8' })
-        .filter((file) => /(\.(ts|mjs|js)|(^|\/)run)$/.test(file) && !file.includes('node_modules'))
+        .filter((file) => /\.(ts|mjs|js)$/.test(file) && !file.includes('node_modules'))
         .map((file) => join(REPO, folder, file));
 }
 

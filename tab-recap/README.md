@@ -61,15 +61,15 @@ herdr plugin action invoke tab-recap.start               # turn the daemon on
 
 The install runs two `[[build]]` steps of `herdr-plugin.toml`: `bun install --frozen-lockfile --production`, then
 `bun bin/build.ts --soft`, which compiles the plugin into one binary, `dist/tab-recap` (about 115 MB, a copy of Bun
-with the plugin inside). Every command, key binding, event and pane starts `bin/run`, which runs that binary and so
-starts about three times faster (a `status` took 100 ms instead of 340 ms on a busy machine). If the compile fails, or the binary is missing or older than the code, `bin/run`
-runs the source with `bun` instead: nothing breaks, it only starts slower. Bun is the only runtime. The recap engine
+with the plugin inside). Every command, key binding, event and pane starts `bun bin/run.ts`, which runs that binary and so
+starts about three times faster (a `status` took 42 ms instead of 131 ms). If the compile fails, or the binary is missing or older than the code, `bin/run.ts`
+runs the source in the same Bun instead: nothing breaks, it only starts slower. Bun is the only runtime. The recap engine
 lives in the `session-ledger` package of the same repository (`packages/session-ledger`), and the install links it
 from there: nothing extra is downloaded.
 
 Working on the plugin? A linked checkout (`herdr plugin link ./tab-recap`) runs the source as soon as you edit a file,
 because the binary is then older than the code; `bun bin/build.ts` compiles again, and `TAB_RECAP_FROM_SOURCE=1` in the
-environment of herdr's server makes `bin/run` ignore the binary altogether.
+environment of herdr's server makes `bin/run.ts` ignore the binary altogether.
 
 To turn the herdr TUI side off, run `herdr plugin action invoke tab-recap.stop`. It closes every column and stays off until
 you start it again; herdr-app keeps its recaps, and the daemon exits only when `tab-recap-desktop stop` has been run too. To remove the plugin, run `herdr plugin uninstall tab-recap`.

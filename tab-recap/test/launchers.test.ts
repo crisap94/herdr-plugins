@@ -80,10 +80,10 @@ const KINDS = ['daemon', 'column', 'setup', 'compact'];
 
 test('every start command of the manifest is the run script: a word, or `launch` and a kind', () => {
     const manifest = readFileSync(join(ROOT, 'herdr-plugin.toml'), 'utf8');
-    const starts = [...manifest.matchAll(/^command = (\["(?!bun")[^\]]+\])$/gm)].map((found) => JSON.parse(found[1] ?? '[]') as string[]);
+    const starts = [...manifest.matchAll(/^command = (\["bun", "bin\/run\.ts"[^\]]*\])$/gm)].map((found) => JSON.parse(found[1] ?? '[]') as string[]);
     assert.ok(starts.length >= 14, 'the actions, the startup, the event and the panes');
     for (const command of starts) {
-        assert.deepEqual(command.slice(0, 2), ['sh', 'bin/run'], command.join(' '));
+        assert.deepEqual(command.slice(0, 2), ['bun', 'bin/run.ts'], command.join(' '));
     }
     const launches = starts.filter((command) => command[2] === 'launch');
     assert.deepEqual(launches.map((command) => command.slice(3)), [['column'], ['setup'], ['compact']]);
@@ -100,10 +100,8 @@ test('the manifest builds twice: the install, then the soft compile that never f
 });
 
 test('every launch kind has the launcher the run script falls back to', () => {
-    const script = readFileSync(join(ROOT, 'bin', 'run'), 'utf8');
-    for (const kind of KINDS) {
-        const launcher = LAUNCH_FILES[kind as keyof typeof LAUNCH_FILES];
-        assert.match(script, new RegExp(`${kind}\\) entry=${launcher.replaceAll('/', '\\/').replaceAll('.', '\\.')} ;;`), kind);
+    assert.deepEqual(Object.keys(LAUNCH_FILES), KINDS);
+    for (const launcher of Object.values(LAUNCH_FILES)) {
         assert.ok(existsSync(join(ROOT, launcher)), launcher);
     }
 });

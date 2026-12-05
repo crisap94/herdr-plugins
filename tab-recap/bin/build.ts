@@ -1,20 +1,16 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { installOf } from '#src/host/install.mjs';
+import { BINARY, inputsOf, STAMP } from './inputs.ts';
 import { bunAtLeast, MIN_BUN } from '#src/host/policy.mjs';
 import { parseVersion } from '#src/adapters/os/plugin-version.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 
-export const BINARY = join('dist', 'tab-recap');
-export const STAMP = join('dist', 'tab-recap.stamp');
+export { BINARY, STAMP };
 export const ENTRY = join('bin', 'compiled.ts');
 export const SOFT_FLAG = '--soft';
 const EXTERNAL = ['@anthropic-ai/claude-agent-sdk'];
-const FOLDERS = ['src', 'bin'];
-const FILES = ['package.json', 'herdr-plugin.toml', join('..', 'bun.lock')];
-const PACKAGES = join('..', 'packages');
-const SKIPPED = new Set(['node_modules']);
 const FAILED = 1;
 const OK = 0;
 
@@ -26,25 +22,6 @@ export interface BuildPorts {
     readonly pid: number;
     readonly err: (line: string) => void;
     readonly out: (line: string) => void;
-}
-
-function filesUnder(folder: string): readonly string[] {
-    if (!existsSync(folder)) {
-        return [];
-    }
-    return readdirSync(folder, { withFileTypes: true })
-        .filter((entry) => !SKIPPED.has(entry.name))
-        .toSorted((left, right) => left.name.localeCompare(right.name))
-        .flatMap((entry) => (entry.isDirectory() ? filesUnder(join(folder, entry.name)) : [join(folder, entry.name)]));
-}
-
-function inputsOf(root: string): readonly string[] {
-    const packages = existsSync(join(root, PACKAGES)) ? readdirSync(join(root, PACKAGES)).toSorted() : [];
-    return [
-        ...FOLDERS.flatMap((folder) => filesUnder(join(root, folder))),
-        ...FILES.map((file) => join(root, file)).filter((file) => existsSync(file)),
-        ...packages.flatMap((name) => filesUnder(join(root, PACKAGES, name, 'src')).concat(join(root, PACKAGES, name, 'package.json'))).filter((file) => existsSync(file)),
-    ];
 }
 
 export function fingerprintOf(root: string): string {

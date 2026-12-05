@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,9 +8,10 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { commandKind } from '#src/adapters/os/process-table.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { handOverLine, installOf, ownLine, runLine, runtimeEnv, runtimeOf, type Install } from '#src/host/install.mjs';
+import { handOverLine, installOf, ownLine, runLine, runtimeOf, type Install } from '#src/host/install.mjs';
 import { en } from '#src/i18n/en.ts';
 import { dispatch, type Entries } from '../bin/dispatch.ts';
+import { freshBinary, FROM_SOURCE, run, type Exit, type RunPorts } from '../bin/run.ts';
 import { ensureDaemon } from '../bin/ensure-daemon.ts';
 import { BINARY, build, runBuild, SOFT_FLAG, STAMP, type BuildPorts } from '../bin/build.ts';
 
@@ -82,22 +83,111 @@ test('the compiled daemon command line is one the daemon pattern of the versions
     assert.equal(commandKind(textOf('/p/tab-recap/dist/tab-recap launch column')), 'other');
 });
 
-test('another install is started through its run script, or through its launcher when it has none', () => {
-    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'column'), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'launch', 'column'] });
-    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'command', words('ensure')), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
-    const launcher = path('/n/tab-recap/bin/tab-recap.mjs');
+test('another install is started through its run script on the Bun of the parent, or through its launcher when it has none', () => {
     const compiled = compiledAt('/p/tab-recap');
     const source = sourceAt('/p/tab-recap', '/b/bun');
-    assert.deepEqual(handOverLine(launcher, 'ensure', () => true, source), { command: '/bin/sh', args: ['/n/tab-recap/bin/run', 'ensure'] });
+    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'column', [], source), { command: '/b/bun', args: ['/n/tab-recap/bin/run.ts', 'launch', 'column'] });
+    assert.deepEqual(runLine(urlOf('/n/tab-recap'), 'command', words('ensure'), compiled), { command: 'bun', args: ['/n/tab-recap/bin/run.ts', 'ensure'] });
+    const launcher = path('/n/tab-recap/bin/tab-recap.mjs');
+    assert.deepEqual(handOverLine(launcher, 'ensure', () => true, source), { command: '/b/bun', args: ['/n/tab-recap/bin/run.ts', 'ensure'] });
     assert.deepEqual(handOverLine(launcher, 'ensure', () => false, compiled), { command: 'bun', args: [launcher, 'ensure'] });
     assert.deepEqual(handOverLine(launcher, 'ensure', () => false, source), { command: '/b/bun', args: [launcher, 'ensure'] });
+    assert.equal(runtimeOf(source), '/b/bun');
+    assert.equal(runtimeOf(compiled), 'bun');
 });
 
-test('a process from source hands the Bun that ran it to the run script it starts, and a compiled one hands nothing', () => {
-    assert.deepEqual(runtimeEnv(sourceAt('/p/tab-recap', '/b/bun')), { TAB_RECAP_BUN: '/b/bun' });
-    assert.deepEqual(runtimeEnv(compiledAt('/p/tab-recap')), {});
-    assert.equal(runtimeOf(sourceAt('/p/tab-recap', '/b/bun')), '/b/bun');
-    assert.equal(runtimeOf(compiledAt('/p/tab-recap')), 'bun');
+interface Ran {
+    readonly spawned: { command: string; args: readonly string[] }[];
+    readonly loaded: string[];
+    readonly args: (readonly string[])[];
+    readonly errors: string[];
+    readonly ports: RunPorts;
+}
+
+function runPorts(exit: Exit = { code: 0, signal: null }): Ran {
+    const spawned: { command: string; args: readonly string[] }[] = [];
+    const loaded: string[] = [];
+    const args: (readonly string[])[] = [];
+    const errors: string[] = [];
+    return {
+        spawned, loaded, args, errors,
+        ports: {
+            spawn: (command, rest) => { spawned.push({ command, args: rest }); return Promise.resolve(exit); },
+            load: (entry) => { loaded.push(entry); return Promise.resolve(undefined); },
+            args: (rest) => { args.push(rest); },
+            err: (line) => { errors.push(line); },
+        },
+    };
+}
+
+const WATCHED_PAST = new Date(Date.now() - 60_000);
+
+async function withBinary<T>(version: string, body: (root: string) => Promise<T> | T): Promise<T> {
+    return withPlugin(version, async (root) => {
+        await build(root, compiler().ports);
+        return body(root);
+    });
+}
+
+test('the run script spawns the binary with its words when the stamp names the manifest version and no input is newer', async () => {
+    await withBinary('3.1.0', async (root) => {
+        const exit: Exit = { code: 7, signal: null };
+        const made = runPorts(exit);
+        assert.deepEqual(await run(['status', '--json'], root, {}, made.ports), exit);
+        assert.deepEqual(made.spawned, [{ command: join(root, BINARY), args: ['status', '--json'] }]);
+        assert.deepEqual(made.loaded, []);
+        assert.equal(freshBinary(root, { [FROM_SOURCE]: '' }), join(root, BINARY));
+    });
+});
+
+test('every other state of the binary runs the source: forced, no stamp, a stamp of another version, a newer file, a newer folder, a binary that cannot run', async () => {
+    await withBinary('3.1.0', async (root) => {
+        const fresh = (): string | null => freshBinary(root, {});
+        assert.notEqual(fresh(), null);
+        assert.equal(freshBinary(root, { [FROM_SOURCE]: '1' }), null, 'forced');
+        const binary = join(root, BINARY);
+        const stamped = readFileSync(join(root, STAMP), 'utf8');
+        writeFileSync(join(root, STAMP), stamped.replace('version=3.1.0', 'version=3.0.0'));
+        assert.equal(fresh(), null, 'another version');
+        rmSync(join(root, STAMP));
+        assert.equal(fresh(), null, 'no stamp');
+        writeFileSync(join(root, STAMP), stamped);
+        assert.notEqual(fresh(), null);
+        utimesSync(binary, WATCHED_PAST, WATCHED_PAST);
+        assert.equal(fresh(), null, 'a source newer than the binary');
+        const now = new Date();
+        utimesSync(binary, now, now);
+        utimesSync(join(root, 'src'), new Date(now.getTime() + 60_000), new Date(now.getTime() + 60_000));
+        assert.equal(fresh(), null, 'a folder that changed since: a file was added or removed');
+        utimesSync(join(root, 'src'), WATCHED_PAST, WATCHED_PAST);
+        assert.notEqual(fresh(), null);
+        writeFileSync(binary, 'binary');
+        chmodSync(binary, 0o644);
+        assert.equal(fresh(), null, 'not executable');
+    });
+});
+
+test('the source runs in this process: a word loads the commands launcher with the words, a launch kind loads its launcher with the rest', async () => {
+    await withPlugin('3.1.0', async (root) => {
+        const word = runPorts();
+        assert.equal(await run(['status', 'x'], root, {}, word.ports), null);
+        assert.deepEqual([word.loaded, word.args, word.spawned], [[join(root, 'bin', 'tab-recap.mjs')], [['status', 'x']], []]);
+        const launch = runPorts();
+        assert.equal(await run(['launch', 'column', 'extra'], root, {}, launch.ports), null);
+        assert.deepEqual([launch.loaded, launch.args], [[join(root, 'src', 'pane', 'launch.mjs')], [['extra']]]);
+    });
+});
+
+test('an unknown launch kind is a usage error that loads and spawns nothing, with or without a binary', async () => {
+    await withBinary('3.1.0', async (root) => {
+        const forced = runPorts();
+        assert.deepEqual(await run(['launch', 'nope'], root, { [FROM_SOURCE]: '1' }, forced.ports), { code: 2, signal: null });
+        assert.deepEqual(forced.errors, ['tab-recap: 2 — USAGE: tab-recap launch daemon|column|setup|compact']);
+        assert.deepEqual([forced.loaded, forced.spawned], [[], []]);
+        const bare = runPorts();
+        assert.deepEqual(await run(['launch'], root, { [FROM_SOURCE]: '1' }, bare.ports), { code: 2, signal: null });
+        assert.equal(bare.errors.length, 1);
+    });
 });
 
 function entries(ran: string[]): Entries {

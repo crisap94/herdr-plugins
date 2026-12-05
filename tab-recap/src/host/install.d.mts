@@ -24,13 +24,10 @@ export interface RunningFacts {
     readonly root?: FsPath;
 }
 
-export type RuntimeEnv = Partial<Record<'TAB_RECAP_BUN', FsPath>>;
-
 export const LAUNCHERS: Readonly<Record<LaunchKind, string>>;
 export function installOf(running?: RunningFacts): Install;
 export function ownLine(install: Install, kind: LaunchKind | 'command', args?: readonly Text[]): LaunchLine;
-export function runLine(root: URL, kind: LaunchKind | 'command', args?: readonly Text[]): LaunchLine;
+export function runLine(root: URL, kind: LaunchKind | 'command', args?: readonly Text[], install?: Install): LaunchLine;
 export function handOverLine(launcher: FsPath, word: HandOverWord, present?: (path: FsPath) => boolean, install?: Install): LaunchLine;
 export function launcherOf(install: Install): FsPath;
 export function runtimeOf(install: Install): FsPath | 'bun';
-export function runtimeEnv(install: Install): RuntimeEnv;

@@ -564,8 +564,7 @@ test('a failed execve re-execs once with TAB_RECAP_PANE_ROLLED, enters the scree
         const done = runRelay(envFor(directory, 'column'), proc.io);
         assert.ok(await until(() => proc.writes.includes(paintOf('tab-recap', ['a'], false))));
         assert.deepEqual(proc.execs.map((env) => env['TAB_RECAP_PANE_ROLLED']), ['10.0.0']);
-        assert.deepEqual(proc.execs.map((env) => env['TAB_RECAP_BUN']), [process.execPath], 'the Bun that ran the relay runs the run script\'s source fallback');
-        assert.deepEqual(proc.lines, [['/bin/sh', '/bin/sh', join(directory, 'bin', 'run'), 'launch', 'column']], 'the run script of the plugin folder decides between its binary and its source');
+        assert.deepEqual(proc.lines, [[process.execPath, process.execPath, join(directory, 'bin', 'run.ts'), 'launch', 'column']], 'the run script of the plugin folder, on the Bun that ran the relay, decides between its binary and its source');
         assert.equal(proc.state(), 'connected');
         const left = proc.writes.indexOf(LEAVE);
         assert.ok(left > 0 && proc.writes[left + 1] === ENTER('column', 'tab-recap'), JSON.stringify(proc.writes));

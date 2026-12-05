@@ -427,9 +427,9 @@ daemon log is `daemon.log` in that state folder (by default
 - **The column keeps closing**: if you close it, the daemon reopens it, but at most 3 times in 2
   minutes. After that it leaves you alone for 10 minutes. To turn it off for good, run
   `tab-recap.stop`.
-- **Commands start slowly (about 0.3 s or more)**: the plugin is running from its source, not from the compiled binary. Run `bun bin/build.ts` in the
+- **Commands start slowly (about 0.13 s or more)**: the plugin is running from its source, not from the compiled binary. Run `bun bin/build.ts` in the
   plugin's folder and look for a build error on stderr; `status` names the binary on its `bun` line once it runs compiled. A binary
-  older than the code, a different plugin version or `TAB_RECAP_FROM_SOURCE` in herdr's environment all make `bin/run` use the source.
+  older than the code, a different plugin version or `TAB_RECAP_FROM_SOURCE` in herdr's environment all make `bin/run.ts` use the source.
 - **Turn it off**: `herdr plugin action invoke tab-recap.stop` closes every column and stays off
   until you run `tab-recap.start` again. herdr-app keeps its recaps; to turn that side off too, run `tab-recap-desktop stop`.
 - **See what runs**: `herdr plugin action invoke tab-recap.status` (or `tab-recap-desktop status`) prints the daemon, one line for

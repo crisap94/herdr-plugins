@@ -2,7 +2,7 @@
 
 Paths are under `tab-recap/` unless they start with `openspec/` or `ci/`. Each numbered group is its own commit. Every group ends with
 the plugin gates passing (`bash gates/run.sh lint` and `bash gates/run.sh test`, from `tab-recap/`). No test starts a process, runs a real
-`claude`, `codex`, `opencode` or `herdr`, or calls a model: the shell script and the compiled binary are exercised by `ci/install-smoke.sh`.
+`claude`, `codex`, `opencode` or `herdr`, or calls a model: the run script, the compiled binary and its fallbacks are exercised by `ci/install-smoke.sh`.
 
 ## 1. The change and its words
 
@@ -33,9 +33,9 @@ the plugin gates passing (`bash gates/run.sh lint` and `bash gates/run.sh test`,
       `test/compiled-install.test.ts` (each kind loads its own root; an unknown kind is a usage error and loads nothing).
 - [x] 3.2 `bin/build.ts`: atomic compile, the stamp, the fingerprint, the idempotent re-run, the soft exit. `dist/` is git-ignored. Verify:
       `test/compiled-install.test.ts` (stamp lines, no temporary file, no compile over unchanged inputs, a failure removes the stamp, soft exit 0 and plain exit 1).
-- [x] 3.3 `bin/run` and the manifest: every command, event, action and pane starts `sh bin/run`, and a second `[[build]]` entry runs
+- [x] 3.3 `bin/run.ts` and the manifest: every command, event, action and pane starts `bun bin/run.ts`, and a second `[[build]]` entry runs
       `bun bin/build.ts --soft`. Verify: `test/manifest-actions.test.ts` and `test/launchers.test.ts` (the manifest's commands, the
-      launch kinds, the two build entries, the run script's source fallbacks); `shellcheck -s sh bin/run` is clean; the run script runs the binary,
+      launch kinds, the two build entries); `test/compiled-install.test.ts` (the run script's decisions on injected ports); the run script runs the binary,
       then the source after an edit, `TAB_RECAP_FROM_SOURCE=1`, a missing stamp and a different version, by hand and in 4.2.
 - [x] 3.4 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
 
@@ -43,7 +43,7 @@ the plugin gates passing (`bash gates/run.sh lint` and `bash gates/run.sh test`,
 
 - [x] 4.1 README, GUIDE and REFERENCE: the install, the development path (`herdr plugin link`, `bun bin/build.ts`,
       `TAB_RECAP_FROM_SOURCE`), the troubleshooting line for a slow start, and `CLAUDE.md`'s layout. Verify: the links test passes.
-- [x] 4.2 `ci/install-smoke.sh` builds the binary, runs `status` through `bin/run` and checks the binary, the version, and each fallback.
+- [x] 4.2 `ci/install-smoke.sh` builds the binary, runs `status` through `bin/run.ts` and checks the binary, the version, and each fallback.
       Verify: the script passes on a committed checkout (run locally on the branch's commit).
 - [x] 4.3 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
 

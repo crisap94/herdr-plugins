@@ -1,6 +1,6 @@
 import type { Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { installOf, runLine, runtimeEnv } from '../host/install.mjs';
+import { runLine } from '../host/install.mjs';
 import { LineSplitter, decodeDaemon, encode } from '../wire/view/codec.ts';
 import { initialConn, step } from '../wire/view/connection.ts';
 import type { Conn, ConnEvent, ConnState, Effect, Facts } from '../wire/view/connection.ts';
@@ -212,7 +212,7 @@ class Relay {
         if (execve === null || effect.kind !== 'reexec') return 'failed';
         try {
             const line = runLine(this.env.pluginRoot, 'column');
-            execve(line.command, [line.command, ...line.args], { ...process.env, ...runtimeEnv(installOf()), TAB_RECAP_PANE_ROLLED: effect.toward });
+            execve(line.command, [line.command, ...line.args], { ...process.env, TAB_RECAP_PANE_ROLLED: effect.toward });
         } catch {
             return 'failed';
         }

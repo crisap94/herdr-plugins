@@ -22,15 +22,15 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' herdr-plugin.toml | head -n 1)"
 isolated bun bin/tab-recap.mjs status
 isolated bun bin/build.ts
 [ -x dist/tab-recap ] && [ -f dist/tab-recap.stamp ] || { echo "install-smoke: 1 — the build left no binary or stamp" >&2; exit 1; }
-runs() { isolated sh bin/run status | sed -n 's/^bun  *\([^ ]*\) .*$/\1/p'; }
+runs() { isolated bun bin/run.ts status | sed -n 's/^bun  *\([^ ]*\) .*$/\1/p'; }
 expect_binary() {
-    case "$(runs)" in */dist/tab-recap) ;; *) echo "install-smoke: 1 — $1: bin/run did not run the binary" >&2; exit 1 ;; esac
+    case "$(runs)" in */dist/tab-recap) ;; *) echo "install-smoke: 1 — $1: bin/run.ts did not run the binary" >&2; exit 1 ;; esac
 }
 expect_source() {
-    case "$(runs)" in */dist/tab-recap | '') echo "install-smoke: 1 — $1: bin/run did not fall back to the source" >&2; exit 1 ;; esac
+    case "$(runs)" in */dist/tab-recap | '') echo "install-smoke: 1 — $1: bin/run.ts did not fall back to the source" >&2; exit 1 ;; esac
 }
 expect_binary "a fresh build"
-[ "$(isolated sh bin/run status | sed -n 's/^version  *//p')" = "$version" ] || { echo "install-smoke: 1 — the binary does not report the manifest's version $version" >&2; exit 1; }
+[ "$(isolated bun bin/run.ts status | sed -n 's/^version  *//p')" = "$version" ] || { echo "install-smoke: 1 — the binary does not report the manifest's version $version" >&2; exit 1; }
 TAB_RECAP_FROM_SOURCE=1 expect_source "TAB_RECAP_FROM_SOURCE=1"
 touch src/host/install.mjs
 expect_source "a source file newer than the binary"
@@ -40,19 +40,19 @@ rm dist/tab-recap.stamp
 expect_source "a missing stamp"
 isolated bun bin/build.ts
 expect_binary "a build after a missing stamp"
-isolated sh bin/run --help | grep -q 'hooks|pane' || { echo "install-smoke: 1 — the binary's command list lacks the commands behind the static slot map (hooks, pane)" >&2; exit 1; }
+isolated bun bin/run.ts --help | grep -q 'hooks|pane' || { echo "install-smoke: 1 — the binary's command list lacks the commands behind the static slot map (hooks, pane)" >&2; exit 1; }
 unknown=0
-isolated sh bin/run launch nope 2>/dev/null || unknown=$?
+isolated bun bin/run.ts launch nope 2>/dev/null || unknown=$?
 [ "$unknown" = 2 ] || { echo "install-smoke: 1 — launch nope exited $unknown, not 2" >&2; exit 1; }
-isolated sh bin/run ensure
+isolated bun bin/run.ts ensure
 for _ in $(seq 1 40); do [ -s "$work/state/daemon.pid" ] && break; sleep 0.5; done
 [ -s "$work/state/daemon.pid" ] || { echo "install-smoke: 1 — the compiled daemon wrote no pidfile" >&2; exit 1; }
 daemon="$(cat "$work/state/daemon.pid")"
 command="$(ps -ww -o command= -p "$daemon")"
 case "$command" in */dist/tab-recap\ launch\ daemon\ *) ;; *) echo "install-smoke: 1 — the daemon is not the binary's launch daemon: $command" >&2; exit 1 ;; esac
 case "$command" in */daemon/launch.mjs) ;; *) echo "install-smoke: 1 — the daemon's command line would not be found by a version before the binary: $command" >&2; exit 1 ;; esac
-isolated sh bin/run status | grep -q "^daemon  *pid $daemon " || { echo "install-smoke: 1 — status does not find the compiled daemon $daemon" >&2; exit 1; }
-isolated sh bin/run autocompact | grep -q 'autocompact decisions' || { echo "install-smoke: 1 — a command that opens the store did not answer from the compiled binary" >&2; exit 1; }
+isolated bun bin/run.ts status | grep -q "^daemon  *pid $daemon " || { echo "install-smoke: 1 — status does not find the compiled daemon $daemon" >&2; exit 1; }
+isolated bun bin/run.ts autocompact | grep -q 'autocompact decisions' || { echo "install-smoke: 1 — a command that opens the store did not answer from the compiled binary" >&2; exit 1; }
 kill "$daemon"
 for _ in $(seq 1 40); do kill -0 "$daemon" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$daemon" 2>/dev/null; then echo "install-smoke: 1 — the compiled daemon did not stop on SIGTERM" >&2; exit 1; fi

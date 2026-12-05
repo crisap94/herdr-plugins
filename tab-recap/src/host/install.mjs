@@ -3,8 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const COMPILED_URL = 'file:///$bunfs/';
-const RUN_SCRIPT = join('bin', 'run');
-const RUNTIME_VARIABLE = 'TAB_RECAP_BUN';
+const RUN_SCRIPT = join('bin', 'run.ts');
 const COMMAND_LAUNCHER = join('bin', 'tab-recap.mjs');
 
 export const LAUNCHERS = {
@@ -32,21 +31,17 @@ export function ownLine(install, kind, args = []) {
     return { command: install.execPath, args: [join(install.root, launcher), ...args] };
 }
 
-export function runLine(root, kind, args = []) {
-    return { command: '/bin/sh', args: [join(fileURLToPath(root), RUN_SCRIPT), ...(kind === 'command' ? [] : ['launch', kind]), ...args] };
+export function runLine(root, kind, args = [], install = installOf()) {
+    return { command: runtimeOf(install), args: [join(fileURLToPath(root), RUN_SCRIPT), ...(kind === 'command' ? [] : ['launch', kind]), ...args] };
 }
 
 export function runtimeOf(install) {
     return install.mode === 'source' ? install.execPath : 'bun';
 }
 
-export function runtimeEnv(install) {
-    return install.mode === 'source' ? { [RUNTIME_VARIABLE]: install.execPath } : {};
-}
-
 export function handOverLine(launcher, word, present = existsSync, install = installOf()) {
     const run = join(dirname(dirname(launcher)), RUN_SCRIPT);
-    return present(run) ? { command: '/bin/sh', args: [run, word] } : { command: runtimeOf(install), args: [launcher, word] };
+    return { command: runtimeOf(install), args: [present(run) ? run : launcher, word] };
 }
 
 export function launcherOf(install) {

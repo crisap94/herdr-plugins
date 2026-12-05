@@ -48,12 +48,12 @@ async function usageWords(): Promise<ReadonlySet<string>> {
 test('each action of the manifest runs the command word its id names, through the run script', () => {
     const pairs = Object.fromEntries(blocksOf('actions').map((block) => [JSON.parse(fieldOf(block, 'id')) as string, wordsOf(block)]));
     assert.deepEqual(Object.keys(pairs).toSorted(), Object.keys(ACTIONS).toSorted());
-    for (const [id, word] of Object.entries(ACTIONS)) assert.deepEqual(pairs[id], ['sh', 'bin/run', word], id);
+    for (const [id, word] of Object.entries(ACTIONS)) assert.deepEqual(pairs[id], ['bun', 'bin/run.ts', word], id);
 });
 
 test('every word the manifest hands the CLI is a command the CLI knows', async () => {
     const known = await usageWords();
-    const handed = [...MANIFEST.matchAll(/^command = \["sh", "bin\/run", "([^"]+)"\]$/gm)].map((found) => found[1] ?? '');
+    const handed = [...MANIFEST.matchAll(/^command = \["bun", "bin\/run\.ts", "([^"]+)"\]$/gm)].map((found) => found[1] ?? '');
     assert.ok(handed.includes('startup') && handed.includes('ensure'), 'the startup and the event');
     for (const word of handed) assert.ok(known.has(word), `${word} is a tab-recap command`);
 });

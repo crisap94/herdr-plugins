@@ -158,10 +158,10 @@ describe('the commands the manifest launches, run as the manifest says', () => {
         world.close();
     });
 
-    test('every command is the run script or a bun build step, never a flag first, and every script is a file of the plugin', { timeout: 30_000 }, () => {
+    test('every command is bun and a script, never a flag first, and every script is a file of the plugin', { timeout: 30_000 }, () => {
         assert.ok(commands.length >= 14);
         for (const command of commands) {
-            assert.ok(command[0] === 'sh' || command[0] === 'bun', command.join(' '));
+            assert.equal(command[0], 'bun', command.join(' '));
             assert.match(command[1] ?? '', /^[^-]/, `a flag leads: ${command.join(' ')}`);
         }
         for (const command of commands.filter((one) => one[1] !== 'install')) {
@@ -172,7 +172,7 @@ describe('the commands the manifest launches, run as the manifest says', () => {
     test('the commands that do not start anything run to their own answer: status says itself, the tab commands say no tab', { timeout: 30_000 }, async () => {
         const expected: Readonly<Record<string, number>> = { status: 0, refresh: 3, column: 3, compact: 3, show: 3 };
         const ran: string[] = [];
-        for (const command of commands.filter((one) => one[0] === 'sh' && one[1] === 'bin/run' && expected[one[2] ?? ''] !== undefined)) {
+        for (const command of commands.filter((one) => one[1] === 'bin/run.ts' && expected[one[2] ?? ''] !== undefined)) {
             const result = await world.run(command.slice(2));
             assert.equal(result.code, expected[command[2] ?? ''], `${command.join(' ')}: ${result.stderr}`);
             ran.push(command[2] ?? '');

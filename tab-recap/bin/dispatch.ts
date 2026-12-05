@@ -22,6 +22,8 @@ export const ENTRIES: Entries = {
     err: (line) => { console.error(line); },
 };
 
+export const usageLine = (kinds: readonly string[]): string => `tab-recap: ${USAGE_CODE} — USAGE: tab-recap ${LAUNCH_WORD} ${kinds.join('|')}`;
+
 const isKind = (word: string | undefined, kinds: Entries['kinds']): word is LaunchKind => word !== undefined && Object.hasOwn(kinds, word);
 
 export async function dispatch(argv: readonly string[], entries: Entries = ENTRIES): Promise<number | null> {
@@ -31,7 +33,7 @@ export async function dispatch(argv: readonly string[], entries: Entries = ENTRI
         return null;
     }
     if (!isKind(kind, entries.kinds)) {
-        entries.err(`tab-recap: ${USAGE_CODE} — USAGE: tab-recap ${LAUNCH_WORD} ${Object.keys(entries.kinds).join('|')}`);
+        entries.err(usageLine(Object.keys(entries.kinds)));
         return USAGE_CODE;
     }
     await entries.kinds[kind]();

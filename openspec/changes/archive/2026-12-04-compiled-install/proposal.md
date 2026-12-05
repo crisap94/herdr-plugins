@@ -17,15 +17,15 @@ the source stays the fallback and the development path.
   compact) through literal imports the bundler follows. `bun bin/build.ts` compiles it to `dist/tab-recap` and writes
   a stamp (plugin version, Bun version, source fingerprint) beside it. `dist/` is git-ignored.
 - `herdr-plugin.toml` gets a second `[[build]]` entry that runs the build in a soft mode (a failure is reported and exits 0), and
-  every command, event, action and pane starts `sh bin/run ...`. `bin/run` is a POSIX `sh` script that runs the binary when it
-  is present and fresh, and otherwise `bun` on today's source entry points.
+  every command, event, action and pane starts `bun bin/run.ts ...`. `bin/run.ts` is a Bun file that spawns the binary when it
+  is present and fresh, and otherwise loads today's source entry points in its own process. Every entry of the plugin is Bun; no shell is added.
 - One lookup, `src/host/install.mjs`, says whether the process is compiled and where the plugin root is, and replaces the
   source-relative lookups in the code (the version read, the launchers, the daemon spawn, the relay's root). It also builds the line
-  for starting a plugin process: the running install's own line, and the line of another install through its `bin/run`.
+  for starting a plugin process: the running install's own line, and the line of another install through its `bin/run.ts`.
 - The Bun version policy is not run by a compiled process (the binary carries its Bun); from source it is unchanged.
 - `slotDefault` and the `hooks` command read a static map instead of a computed import.
 - The process table recognises the compiled daemon's command line as a daemon.
-- `ci/install-smoke.sh` also builds the binary, runs `status` through `bin/run`, and checks that a stale or opted-out binary
+- `ci/install-smoke.sh` also builds the binary, runs `status` through `bin/run.ts`, and checks that a stale or opted-out binary
   falls back to source.
 - Docs: the README, GUIDE and REFERENCE install and develop sections; `CONTEXT.md` nouns **Compiled binary**, **Run script**,
   **Plugin root**; `openspec/config.yaml`'s context line.

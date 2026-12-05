@@ -56,26 +56,26 @@ exits 0; without it (`bun bin/build.ts`, CI) it exits 1. herdr's reaction to a f
 fails: an install that aborts on a build failure would turn a compiler problem into a missing plugin, and an install that ignores
 it would leave a plugin with no binary, which runs from source. The manifest carries no comment about this: the rule is here.
 
-### D3. The run script: one decision point, in `sh`
+### D3. The run script: one decision point, in Bun
 
-`bin/run` is POSIX `sh` (the manifest runs it as `sh bin/run`, so the executable bit is not needed) and the only place that decides
-between the binary and the source. It runs `dist/tab-recap` when all of these hold, else `bun` on the same word:
+`bin/run.ts` (the manifest runs it as `bun bin/run.ts`; the owner's rule is that everything is Bun) is the only place that decides
+between the binary and the source. It spawns `dist/tab-recap` when all of these hold, else loads the source entry point of the same word:
 
 1. `TAB_RECAP_FROM_SOURCE` is unset or empty (the operator's switch).
 2. `dist/tab-recap` is executable and `dist/tab-recap.stamp` exists.
 3. The stamp's first line is `version=` and the manifest's `version`.
-4. No input file or folder is newer than the binary (`find ... -newer`).
+4. No input file or folder is newer than the binary (`statSync` over the same inputs the build fingerprints, plus their folders, so an added or removed file counts).
 
 Rule 4 is what protects a developer's linked checkout: any edit under `src/`, `bin/` or a workspace package makes the binary stale
 and the next start runs the source with no flag to remember, until `bun bin/build.ts` is run again. Rule 3 protects an update that lands
 in the same folder: the version changes before the build runs. Rule 1 is for the developer who wants the source whatever the
 stamp says. Every rule fails towards the source.
 
-The check costs one `find` over about 900 files, 4 ms (measured on the machine of the numbers in the MR description). It is shell so that the fresh path starts no
-Bun.
-
-Why not decide in TypeScript: the source fallback must work when the binary does not, and a compiled binary cannot decide anything
-for a stale copy of itself. Why a `find -newer` and not the stamp's fingerprint: the fingerprint needs every file read (tens of
+The launcher costs one Bun start (about 13 ms over the binary run directly, see the table in the MR description) and the `statSync` walk; the
+fresh path then spawns the binary with `Bun.spawn`, the terminal inherited (a pane keeps its tty), passes its exit code on and re-raises a fatal
+signal; `SIGTERM` and `SIGHUP` sent to the launcher are forwarded (`SIGINT` too when stdin is not a terminal, since a terminal delivers it to both).
+The source fallback imports the launcher in the same process after setting `process.argv` as `bun <launcher> <rest>` had it, so it costs no
+second Bun. A compiled binary cannot decide for a stale copy of itself, which is why the decision is outside it. Why a `statSync` walk and not the stamp's fingerprint: the fingerprint needs every file read (tens of
 milliseconds), while a start must stay near the binary's own start-up; the fingerprint is used by the build to skip work.
 
 ### D4. One lookup for the plugin root and the mode
@@ -100,13 +100,12 @@ line still matches the `daemon/launch.mjs` pattern of the versions before the bi
 find it and start no second daemon. A compiled parent needs no freshness check for its own child: the child is its own file. It replaces the
 `process.execPath` plus launcher pairs of `ensure-scope.ts`, `slots/view.ts` and `commands/pane.ts`.
 
-`runLine(root, kind, args)` is `[/bin/sh, <root>/bin/run, ...]`, for a process that hands over to another install or to whatever the
+`runLine(root, kind, args, install)` is `[<runtime>, <root>/bin/run.ts, ...]`, with the Bun that ran the parent (`bun` when it is compiled), for a process that hands over to another install or to whatever the
 disk holds now: the column's in-place `execve` after the plugin version on disk changed (the binary there may not be built yet, or may be
-stale), and the daemon's self-roll waiter through `handOverLine`, which starts `sh <root>/bin/run ensure` for an install that has
-the run script and `bun <root>/bin/tab-recap.mjs ensure` for an older one (a rollback to a version before this change still rolls).
-So the freshness decision stays in `bin/run`, and a source process that sees a new compiled install starts it compiled. A process from
-source sets `TAB_RECAP_BUN` to the Bun that ran it (`runtimeEnv`) and `bin/run` runs its source fallback with `${TAB_RECAP_BUN:-bun}`, so a
-hand-over keeps the runtime the parent had instead of resolving `bun` through `PATH`; the older-install fallback of `handOverLine` does the same.
+stale), and the daemon's self-roll waiter through `handOverLine`, which starts `<runtime> <root>/bin/run.ts ensure` for an install that has
+the run script and `<runtime> <root>/bin/tab-recap.mjs ensure` for an older one (a rollback to a version before this change still rolls).
+So the freshness decision stays in `bin/run.ts`, and a source process that sees a new compiled install starts it compiled. The runtime is the Bun
+that ran the parent, as on main (`process.execPath`), not `bun` resolved through `PATH`, and the run script loads the source in that same Bun.
 
 `ensureDaemon` takes the `line` to spawn instead of a `launcher` path; its callers derive it with `ownLine(installOf(), 'daemon')`, and a test passes the line of a compiled install.
 
@@ -126,7 +125,7 @@ across the two forms stops the old daemon and starts the new.
 
 `status` prints the Bun's path and version on its `bun` line, as before: compiled, the path is the binary and the version is the Bun it
 carries, which tells the operator which form runs without a new message (the message catalogs have a golden test).
-`ci/install-smoke.sh` runs the soft build, then `status` through `bin/run`, then checks `TAB_RECAP_FROM_SOURCE=1`, a touched source
+`ci/install-smoke.sh` runs the soft build, then `status` through `bin/run.ts`, then checks `TAB_RECAP_FROM_SOURCE=1`, a touched source
 file and a missing stamp each fall back to source (the line of `status` shows the bun path), and keeps the source smoke. It also runs, under `env -i` with scratch state and no herdr socket, the commands that go through the static slot map and the store, `launch nope`, and the compiled daemon (start, found by `status`, stopped).
 
 ## Deviations from the first design, and why
@@ -134,9 +133,10 @@ file and a missing stamp each fall back to source (the line of `status` shows th
 | First design | Done | Why |
 | --- | --- | --- |
 | A child is `[binary, kind, ...]` when compiled | `[binary, launch, kind, ...]`; a command word is `[binary, word]` | `column` and `compact` are command words as well as pane kinds; a prefix keeps both |
-| The relay's `execve` and the self-roll target "the new install's binary when it exists" | They start the install's `bin/run` (`sh <root>/bin/run`) and let it decide | The existence of a file is not freshness: the binary of a freshly updated folder may be absent, half-built or stale, and a second copy of that check in TypeScript would have to agree with the shell one forever |
+| The relay's `execve` and the self-roll target "the new install's binary when it exists" | They start the install's `bin/run.ts` (`<bun> <root>/bin/run.ts`) and let it decide | The existence of a file is not freshness: the binary of a freshly updated folder may be absent, half-built or stale, and a second copy of that check would have to agree with the first one forever |
 | The desktop daemon is a launch kind | No: `launch daemon` is the one daemon; `launch-desktop.mjs` stays a source launcher | `bin/desktop-daemon.ts` already starts `src/daemon/launch.mjs`; `launch-desktop.mjs` only exists for an old shell, and the process table already counts it |
 | A `build` script in `package.json` | `bun bin/build.ts` | `ci/check-track.ts` (see D2) |
+| The run script is POSIX `sh` (first design) | `bin/run.ts`, a Bun file | The owner's rule: everything is Bun. It costs one Bun start over the shell (measured in the MR description) and removes the second language |
 | The stamp is compared by the run script | The run script compares the stamp's version line and the modification times; the fingerprint is compared by the build | A hash of the sources on every start would cost tens of milliseconds |
 | `ensureDaemon({ launcher })` | `ensureDaemon({ line })`, a command and its arguments | A compiled launch has no launcher file |
 | `bin/tab-recap-desktop.mjs` "must work in both modes" | Unchanged, from source; its daemon start goes through `ownLine` like the other commands | The user's shim runs it with Bun from the checkout; it needs no binary of its own |
@@ -146,7 +146,7 @@ file and a missing stamp each fall back to source (the line of `status` shows th
 | Piece | Why no built-in fits |
 | --- | --- |
 | `bin/build.ts` stamp and fingerprint | `bun build` writes a binary and nothing about the plugin version or the inputs it came from; the run script and the idempotent rebuild need both |
-| `bin/run` | herdr runs a command, not a condition; "binary if fresh else source" needs a small program that starts before any Bun does. `sh` is the only interpreter every host has |
+| `bin/run.ts` | herdr runs a command, not a condition; "binary if fresh else source" needs a small program that starts first. It is a Bun file, so the fresh path pays one Bun start |
 | `src/host/install.mjs` | `import.meta.url` and `process.execPath` are the only facts a process has; Bun offers no "plugin root". It is plain JavaScript because the relay's closure admits no TypeScript-only helper beyond `node:` |
 | `bin/dispatch.ts` | A bundle has one entry; the four launch kinds and the command line need a table the bundler can follow |
 
@@ -157,12 +157,12 @@ file and a missing stamp each fall back to source (the line of `status` shows th
 - A second copy of the plugin's code runs from the binary while the source is on disk: a developer who edits the source and forgets
   to rebuild gets the source (rule 4), never the stale binary. A process started by a stale `launch daemon` of a binary that was
   replaced in place keeps running the old code until the daemon's self-roll or a restart, as a daemon did before.
-- `find -newer` compares modification times: a clock that moves backwards, or a tool that sets old times on new files
+- The freshness walk compares modification times: a clock that moves backwards, or a tool that sets old times on new files
   (`cp -p`, `rsync -t`, a tarball), can make an edited file look old. The run script then keeps a binary that is stale. The version
   rule and `bun bin/build.ts` (which re-compiles on a changed fingerprint) cover updates; a developer in that situation uses
   `TAB_RECAP_FROM_SOURCE=1`.
 - herdr's behaviour when a build step fails, and which working directory it gives a build step, are unverified here: the second entry assumes
   the plugin root, as the first does (`bun install` finds `package.json`). Task 5.1 is the owner's live check.
-- The relay re-executes through `sh`, so `process.argv` of the new process differs; nothing reads it.
+- The relay re-executes through `bin/run.ts`, so `process.argv` of the new process differs; nothing reads it.
 - `launch-desktop.mjs` and the user's own `tab-recap-desktop` shim run from source and are unchanged; the daemon they start is
   started through the same line as every other.

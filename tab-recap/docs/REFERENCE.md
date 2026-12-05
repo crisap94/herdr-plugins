@@ -967,13 +967,13 @@ See [`CLAUDE.md`](../CLAUDE.md) (layers and red lines) and [`CONTEXT.md`](../CON
 
 ### Compiled binary and source
 
-The manifest starts `sh bin/run <word>` (or `sh bin/run launch column|setup|compact`) for every command, event, action and pane, and
-`bin/run` is the one place that picks how to run it:
+The manifest starts `bun bin/run.ts <word>` (or `bun bin/run.ts launch column|setup|compact`) for every command, event, action and pane, and
+`bin/run.ts` is the one place that picks how to run it:
 
-| Condition | `bin/run` runs |
+| Condition | `bin/run.ts` runs |
 | --- | --- |
-| `dist/tab-recap` is executable, `dist/tab-recap.stamp` names the manifest's `version`, no file of `src/`, `bin/`, `package.json`, `herdr-plugin.toml`, `../bun.lock` or `../packages/*/src` is newer than the binary, and `TAB_RECAP_FROM_SOURCE` is unset or empty | the binary, `dist/tab-recap <word>` |
-| anything else | `bun bin/tab-recap.mjs <word>`, or `bun src/<column\|setup\|compact\|daemon>/launch.mjs` for a launch kind |
+| `dist/tab-recap` is executable, `dist/tab-recap.stamp` names the manifest's `version`, no file of `src/`, `bin/`, `package.json`, `herdr-plugin.toml`, `../bun.lock` or `../packages/*/src` is newer than the binary, and `TAB_RECAP_FROM_SOURCE` is unset or empty | the binary, `dist/tab-recap <word>`, spawned with the terminal inherited; its exit code and any fatal signal are passed through, and a `SIGTERM` or `SIGHUP` sent to the launcher is forwarded |
+| anything else | the launcher of the word (`bin/tab-recap.mjs`) or of the launch kind (`src/<column\|setup\|compact\|daemon>/launch.mjs`), imported in the same process with `process.argv` as `bun <launcher> <rest>` had it |
 
 `bun bin/build.ts` compiles `bin/compiled.ts` into `dist/tab-recap` and writes `dist/tab-recap.stamp` (`version=`, `bun=`,
 `fingerprint=`); it is idempotent over unchanged inputs and exits 1 on a failure. The install runs `bun bin/build.ts --soft`, which
@@ -983,8 +983,8 @@ A linked checkout needs nothing: the first edit under `src/` makes the binary ol
 `bun bin/build.ts` is run again. `mtime` is what is compared, so a copy that keeps old times (`cp -p`, `rsync -t`) can hide an edit: use
 `TAB_RECAP_FROM_SOURCE=1` then. A process started by the compiled binary starts its children as that binary
 (`<binary> launch daemon <root>/src/daemon/launch.mjs`: the last word is ignored, and it keeps the daemon's command line one that versions before the binary still recognise after a downgrade); one started from source starts them as the Bun that ran it and the launcher. A process that hands over to
-another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run`, and from source it sets `TAB_RECAP_BUN` to the Bun that ran it, which `bin/run` uses for its source fallback in place of `bun` from `PATH`.
+another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run.ts` on the Bun that ran it (`bun` from `PATH` when it is compiled).
 `src/host/install.mjs` is the one lookup of the mode, the plugin root and these lines; the Bun version check lives in the launchers, and the binary is
-only built by a supported Bun. Measure a start with `bun bin/build.ts` and then `time sh bin/run status`, against `TAB_RECAP_FROM_SOURCE=1 time sh bin/run status`.
+only built by a supported Bun. Measure a start with `bun bin/build.ts` and then `time bun bin/run.ts status`, against `TAB_RECAP_FROM_SOURCE=1 time bun bin/run.ts status` and `time dist/tab-recap status`. Every command of the manifest is a Bun file; the one `sh -c` line left is the daemon's self-roll waiter, which main already had.
 
 The code carries no comments. The lint gate fails on any comment that is not a directive pragma (`recap-no-comments`): names, types and tests carry the meaning, and the rationale lives in [`CONTEXT.md`](../CONTEXT.md) or the OpenSpec design of the change that made the decision.
