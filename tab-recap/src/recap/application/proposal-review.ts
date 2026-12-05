@@ -81,7 +81,12 @@ export class ProposalReview {
                 deps.rows.drop(row.id);
                 return;
             }
-            this.record(row, { verdict: this.verdictOf(row, facts, asked.reading), asked, reviewer, started });
+            const fresh = deps.source.factsOf(callerOf(row));
+            if (isUnknown(fresh)) {
+                deps.rows.drop(row.id);
+                return;
+            }
+            this.record(row, { verdict: this.verdictOf(row, fresh, asked.reading), asked, reviewer, started });
         } catch (error) {
             deps.log(must(parseText(`${LOG_WHERE} ${row.id}: ${error instanceof Error ? error.message : String(error)}`)));
             deps.rows.drop(row.id);

@@ -36,7 +36,7 @@ export interface World {
     readonly documents: string[];
     readonly republished: ScopeId[];
     readonly logs: string[];
-    readonly held: { latch: Promise<void> | null };
+    readonly held: { latch: Promise<void> | null; during: (() => void) | null };
     facts(): readonly Fact[];
     factNamed(text: string): Fact;
     shortOf(text: string): Text;
@@ -66,6 +66,7 @@ function gated(reviewer: Reviewers, held: World['held']): Reviewers {
             if (held.latch !== null) {
                 await held.latch;
             }
+            held.during?.();
             return reviewer.review(document);
         },
     };
@@ -80,7 +81,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
     });
     const runtime = fakeRuntime({ scripts: { codex: answers.map((text) => fakeOutput({ text })) } });
     const reviewer = new HarnessReviewer(libraryHarness(runtime, 'codex', 1_000), choice('gpt-test', 'medium'));
-    const held: World['held'] = { latch: null };
+    const held: World['held'] = { latch: null, during: null };
     const documents: string[] = [];
     const logs: string[] = [];
     const republished: ScopeId[] = [];
