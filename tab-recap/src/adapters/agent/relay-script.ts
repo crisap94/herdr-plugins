@@ -28,12 +28,10 @@ async function post(options, body) {
 function claimOf(env) {
     const pane = env[CONFIG.env.pane];
     const session = env[CONFIG.env.session];
-    const terminal = env[CONFIG.env.terminal];
     return {
         harness: CONFIG.harness,
         pane: typeof pane === 'string' && pane !== '' ? pane : null,
         session: typeof session === 'string' && session !== '' ? session : null,
-        terminal: typeof terminal === 'string' && terminal !== '' ? terminal : null,
     };
 }
 `;

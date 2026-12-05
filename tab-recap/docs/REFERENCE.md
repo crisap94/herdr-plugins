@@ -266,17 +266,17 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
 - **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
   stdio; it uses only Bun's own APIs and no package. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
   socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
-  carries on. It sends the pane (`HERDR_PANE_ID`), the herdr-core terminal (`HC_TERMINAL_ID`, set in herdr-app panes) and
-  the session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model controls only the tool arguments. The daemon finds
-  the lane on its own board by the pane id, else by the terminal id (herdr-app's board knows a pane by its terminal id), and
-  checks the session against that lane. A relay rendered before the terminal id existed sends none; run
-  `tab-recap mcp install` again after an upgrade so the relay sends it. A session id that is not the lane's current
-  session is accepted only when it is the session the pane held just before the current one and the board has not reported it
-  again since the current session first appeared (after `/clear`, for example). An older id, or an id of a pane whose board
-  goes back and forth between two sessions (a nested agent), is refused `session-mismatch`.
+  carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
+  controls only the tool arguments. The daemon finds the lane from the session id, as the hooks do, and so it works in herdr
+  and in herdr-app alike: the Claude Code lane whose current session is the sent id. When no lane has that session, the
+  daemon takes the one Claude Code lane whose pane held the sent id just before its current session, and the board has not
+  reported it again since the current session first appeared (after `/clear`, for example). The pane id never picks the
+  lane when a session id is sent. An older id, an id that two lanes could claim, or an id of a pane whose board goes back and
+  forth between two sessions (a nested agent), is refused: `session-mismatch` when the sent pane is a Claude Code lane,
+  `not-a-lane` when it is not. When the relay sends no session id, the daemon uses the sent pane id.
 - **Reading.** `recap_open` and `recap_search` read the open facts and the facts closed in the last two hours of the caller's
   own session; an answer is at most 9 000 bytes. A fact closed earlier answers like an unknown id. The proposal review reads the
-  same window. No tool takes a session, tab or task: the daemon finds the caller from the pane and the session the
+  same window. No tool takes a session, tab or task: the daemon finds the caller from the session (else the pane) the
   relay sends. A fact has a short id: `#` and at least six hex characters of a hash of the fact's id, longer when two facts of
   the session would share them. A prefix that two facts share names none of them, and a short id of another session answers
   like an unknown one. The text a compaction restores carries the short ids when the key is `on`, with one closing line that

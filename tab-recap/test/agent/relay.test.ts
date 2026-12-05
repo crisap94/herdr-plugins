@@ -5,7 +5,7 @@ import { ROUTE, relayWorld, type Posted } from './relay-world.ts';
 
 const DEFINITIONS = [{ name: 'recap_open', description: 'Open the facts', inputSchema: { type: 'object', properties: {} } }];
 const ENV = { [AGENT_ENV.pane]: 'p_7', [AGENT_ENV.session]: 'sess-1' };
-const CLAIM = { harness: 'claude', pane: 'p_7', session: 'sess-1', terminal: null };
+const CLAIM = { harness: 'claude', pane: 'p_7', session: 'sess-1' };
 
 function scripted(posted: Posted): AgentResponse {
     const request = posted.body as AgentRequest;
@@ -70,17 +70,7 @@ test('without the herdr pane or session variables the claim carries nulls; argum
     try {
         const replies = await world.talk([{ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'recap_search' } }], { [AGENT_ENV.session]: '' });
         assert.deepEqual(replies, [{ jsonrpc: '2.0', id: 6, result: { content: [{ type: 'text', text: 'ran recap_search' }], isError: false } }]);
-        assert.deepEqual(world.posted.map((entry) => entry.body), [{ kind: 'call', caller: { harness: 'claude', pane: null, session: null, terminal: null }, tool: 'recap_search', args: {} }]);
-    } finally {
-        await world.close();
-    }
-});
-
-test('under herdr-app the claim also carries the herdr-core terminal id from HC_TERMINAL_ID', async () => {
-    const world = await relayWorld(scripted);
-    try {
-        await world.talk([{ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'recap_open', arguments: {} } }], { [AGENT_ENV.pane]: 'w2F:p1', [AGENT_ENV.session]: 'sess-1', [AGENT_ENV.terminal]: 't3p' });
-        assert.deepEqual(world.posted.map((entry) => entry.body), [{ kind: 'call', caller: { harness: 'claude', pane: 'w2F:p1', session: 'sess-1', terminal: 't3p' }, tool: 'recap_open', args: {} }]);
+        assert.deepEqual(world.posted.map((entry) => entry.body), [{ kind: 'call', caller: { harness: 'claude', pane: null, session: null }, tool: 'recap_search', args: {} }]);
     } finally {
         await world.close();
     }
