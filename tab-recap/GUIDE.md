@@ -306,10 +306,16 @@ proposal returns to the agent with its reason. The feature is off by default.
 2. Run `tab-recap hooks install --harness claude`. The hooks give the daemon the end of each turn and the change feed.
 3. Run `tab-recap mcp install`. It writes the relay script `agent-mcp.mjs` into the state folder. It registers the script with
    `claude mcp add -s user tab-recap -- bun <state folder>/agent-mcp.mjs`.
-4. Start a new Claude Code session. In a running session, run `/reload-plugins`. If the tools do not appear, restart Claude Code.
+4. Start a new Claude Code session. A session that was open before step 3 does not get the tools. `/reload-plugins` and
+   `/reload-skills` do not start a user-scope MCP server, so quit that session and start it again. `claude --continue` keeps the
+   conversation.
 5. Run `claude mcp list`. It shows `tab-recap … ✔ Connected`.
 6. In a lane, ask the agent to call `recap_open`. The answer lists the open notes. A new session can have none. The answer is then
    "tab-recap has no open notes for this conversation yet." Wait for one turn and ask again.
+7. Optional: append [`docs/claude-md-section.md`](docs/claude-md-section.md) to `~/.claude/CLAUDE.md`, or to the `CLAUDE.md` of one
+   repository. With it, each agent reads the notes at the start of a session and after a compaction, a `/clear` or a resume. It
+   proposes changes while the evidence is in the recent turns, and a subagent does not propose. The section does nothing in a session
+   without the tools. To remove it, remove the section `## Working memory: tab-recap`.
 
 `tab-recap mcp uninstall` removes the registration and the script. It works when the key is `off` also. To fix a registration
 that points to another path, run `tab-recap mcp install` again.

@@ -3,6 +3,8 @@ import type { AgentCaller } from '#src/ports/agent-tools.ts';
 import type { FeedFacts, FeedRestore, PaneScopes } from '#src/ports/change-feed.ts';
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import { scopeKindOf, sessionKeyOfId, sessionOfScope } from '#src/ports/session-scopes.ts';
+import { restoreIdsOf } from '#src/recap/application/agent-restore-ids.ts';
+import type { Enabled } from '#src/recap/domain/board.ts';
 import { FORBIDDEN_PATTERNS } from '#src/recap/domain/forbidden-words.ts';
 import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
@@ -12,6 +14,7 @@ export interface FeedStore {
     readonly ledger: Pick<GuardedLedger, 'allOf' | 'openOf' | 'recentlyClosed'>;
     readonly paneScopes: PaneScopes;
     readonly clock: Clock;
+    readonly agentTools: () => Enabled;
 }
 
 interface Held {
@@ -89,6 +92,6 @@ export class StoreFeedFacts implements FeedFacts, FeedRestore {
             return NOTHING;
         }
         const facts: RestoreFacts = { at, lastRun: last, open, closed };
-        return restoreTextOf(facts, byteBudgetOf(countOf(HOOK_LIMITS.contextBytes)), FORBIDDEN_PATTERNS);
+        return restoreTextOf(facts, byteBudgetOf(countOf(HOOK_LIMITS.contextBytes)), FORBIDDEN_PATTERNS, this.store.agentTools() ? restoreIdsOf(facts) : null);
     }
 }

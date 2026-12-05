@@ -55,8 +55,10 @@ These texts come from every tool. The tools take no identity argument, so you ca
 3. The key `{{agentToolsKey}}` must be `on`. Restart the daemon after a change.
 4. The key `{{reviewByKey}}` must not be `off`. Empty means the model job of the curator. The keys `{{reviewModelKey}}` and `{{reviewEffortKey}}` set its model and effort.
 5. The key `{{feedKey}}` controls the change lines in the prompt. The key `{{restoreKey}}` controls the restore of the notes after a /clear or a resume. `off` turns each off.
-6. Read `daemon.log` in the state folder of the plugin. The command `tab-recap.status` prints its path.
+6. Read `daemon.log` in the state folder of the plugin. The command `herdr plugin action invoke tab-recap.status` prints its path.
 
 ## Skills are missing
 
 The skills `/tab-recap:working-memory`, `/tab-recap:checkpoint`, `/tab-recap:catch-up` and `/tab-recap:troubleshoot` need Claude Code 2.1.331 or newer. They are a beta feature. They do not work in `claude -p`. The daemon serves them while `{{agentToolsKey}}` is `on`. If `/skills` does not list them, check the key, restart the daemon and restart Claude Code.
+
+Claude Code asks for the skills one time, when it starts the tab-recap relay. A relay that started before an upgrade keeps the old code. `/reload-plugins` and `/reload-skills` do not start the relay again, because tab-recap is a user-scope MCP server. After an upgrade, tell the user to quit Claude Code and start it again. `claude --continue` keeps the conversation.

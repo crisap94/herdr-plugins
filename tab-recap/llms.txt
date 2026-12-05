@@ -75,7 +75,7 @@ Check: the output is `tab-recap: mcp install: done (STATE/agent-mcp.mjs)`. Exit 
 
 ### Step 9. Load the tools in Claude Code
 
-1. Start a new Claude Code session inside a herdr tab. Or, in a running session, run `/reload-plugins`. If the tools do not appear, restart Claude Code.
+1. Start a new Claude Code session inside a herdr tab. A session that was open before step 8 does not get the tools: `/reload-plugins` and `/reload-skills` do not start a user-scope MCP server. Quit that session and start it again. `claude --continue` keeps the conversation.
 2. In that session, ask the agent: "Call the recap_open tool and show the answer."
 
 Check: the answer starts with `Open notes of this conversation.` Each note starts with a short id like `#a1b2c3`. A new session can answer "tab-recap has no open notes for this conversation yet." Wait for the end of one turn and ask again.
@@ -85,6 +85,16 @@ Check: the answer starts with `Open notes of this conversation.` Each note start
 1. After a restart of Claude Code, type `/skills` in the session.
 
 Check: the list shows four skills of `tab-recap`: `working-memory`, `checkpoint`, `catch-up` and `troubleshoot`. They are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves them to every Claude Code session that connects while the key from step 5 is `on`. If the list is empty, check the key, restart the daemon and restart Claude Code. The daemon renews `STATE/agent-mcp.mjs` at start, so an upgrade needs no new `tab-recap mcp install`.
+
+### Step 9c. Give every agent the working-memory rules
+
+The file `PLUGIN/docs/claude-md-section.md` holds a section for the `CLAUDE.md` of the user. With it, each Claude Code session reads the notes at the start and after a compaction, a `/clear` or a resume. Each session also proposes changes while the evidence is recent. The section does nothing in a session without the tools.
+
+1. Ask the user before you change `~/.claude/CLAUDE.md`. It is the file of the user.
+2. Run `grep -q '^## Working memory: tab-recap$' ~/.claude/CLAUDE.md 2>/dev/null || { printf '\n'; cat PLUGIN/docs/claude-md-section.md; } >> ~/.claude/CLAUDE.md`.
+3. For one repository only, append the section to the `CLAUDE.md` at the root of that repository instead.
+
+Check: run `grep -c '^## Working memory: tab-recap$' ~/.claude/CLAUDE.md`. Expect `1`. A second run of item 2 changes nothing. The section starts in a new Claude Code session.
 
 ### Step 10. Optional: add deny rules
 
@@ -127,6 +137,7 @@ Check: run `tab-recap-desktop status`. Expect `desktop` with `connected`. The ag
 
 - Run `tab-recap mcp uninstall`. It works when the key is `off`.
 - Run `tab-recap hooks uninstall`.
+- Remove the section `## Working memory: tab-recap` from `~/.claude/CLAUDE.md`. It ends before the next `## ` heading or at the end of the file.
 - Run `herdr plugin uninstall tab-recap`.
 
 ## Rules for an agent that uses the tools

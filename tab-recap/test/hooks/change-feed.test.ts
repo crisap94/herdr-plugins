@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOf } from '@stateforge-labs/session-ledger';
+import { AGENT_TOOLS_CLOSING } from '#src/recap/application/agent-restore-ids.ts';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import { closeOf, said } from '#test/fakes/proposal-world.ts';
 import { adds, feedWorld, type FeedWorld } from './feed-world.ts';
@@ -199,6 +200,27 @@ describe('the restore on the first prompt after a /clear or a resume', () => {
         await world.sessionStart(NEW, 'resume');
         world.advance(MINUTE);
         assert.match((await world.prompt(NEW)).context ?? '', /Confirm the totals schema/u);
+    });
+
+    test('with the agent tools on, the restore after a resume starts each note with its short id and ends with the tools line', async () => {
+        world.mode('on', 'on');
+        await world.sessionStart(NEW, 'resume');
+        world.advance(MINUTE);
+        const restored = (await world.prompt(NEW)).context ?? '';
+        assert.match(restored, /#[0-9a-f]{6,} Confirm the totals schema/u);
+        assert.match(restored, /#[0-9a-f]{6,} Totals are cents/u);
+        assert.ok(restored.trimEnd().endsWith(AGENT_TOOLS_CLOSING), 'the restore names the tools');
+        assert.ok(bytes(restored) <= HOOK_LIMITS.contextBytes);
+    });
+
+    test('with the agent tools off, the restore after a resume has no short ids and no tools line', async () => {
+        world.mode('on', 'off');
+        await world.sessionStart(NEW, 'resume');
+        world.advance(MINUTE);
+        const restored = (await world.prompt(NEW)).context ?? '';
+        assert.match(restored, /Confirm the totals schema/u);
+        assert.doesNotMatch(restored, /#[0-9a-f]{6,} Confirm/u);
+        assert.ok(!restored.includes(AGENT_TOOLS_CLOSING));
     });
 
     test('answers nothing after a clear with TAB_RECAP_HOOKS_RESTORE=off, and then only the feed', async () => {

@@ -85,6 +85,12 @@ export async function feedWorld(): Promise<FeedWorld> {
     let feed: Switch = 'on';
     let tools: Switch = 'unset';
     let restoring: Switch = 'on';
+    const settingOf = (key: string): Switch => {
+        if (key === 'TAB_RECAP_HOOKS_RESTORE') {
+            return restoring;
+        }
+        return key === 'TAB_RECAP_AGENT_TOOLS' ? tools : 'on';
+    };
     const decided: ProposalRecord[] = [];
     const real: { proposals: Proposals | null } = { proposals: null };
     const factsIn = (session: string): readonly Fact[] => {
@@ -92,7 +98,7 @@ export async function feedWorld(): Promise<FeedWorld> {
         return Array.isArray(found) ? found : [];
     };
     const answers = (): AnsweredByHand => new AnsweredByHand({ ledger: store.ledger, stories: store.stories, now: clock.now });
-    const context = { store, clock, proposals: { decidedSince: (caller: AgentCaller, since: Instant): readonly ProposalRecord[] => real.proposals?.decidedSince(caller, since) ?? decided.filter((one) => (one.decidedAt ?? 0) > since) }, setting: (key: string): Switch => (key === 'TAB_RECAP_HOOKS_RESTORE' ? restoring : 'on') } as unknown as SlotContext;
+    const context = { store, clock, proposals: { decidedSince: (caller: AgentCaller, since: Instant): readonly ProposalRecord[] => real.proposals?.decidedSince(caller, since) ?? decided.filter((one) => (one.decidedAt ?? 0) > since) }, setting: (key: string): Switch => settingOf(key) } as unknown as SlotContext;
     const receiver = createReceiver({
         followed: (harness, session) => (current !== null && current.session === session && harness === 'claude' ? { tab: TAB, pane: PANE, lane: current } : null),
         lanesOf: () => (current === null ? [] : [current]),

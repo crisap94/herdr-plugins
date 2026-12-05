@@ -125,6 +125,9 @@ To switch the tools on:
 2. Run `tab-recap hooks install --harness claude`.
 3. Run `tab-recap mcp install`.
 4. Start a new Claude Code session. Run `claude mcp list`. It shows `tab-recap … ✔ Connected`.
+5. Optional: append [`docs/claude-md-section.md`](docs/claude-md-section.md) to `~/.claude/CLAUDE.md`. Then each agent reads the notes
+   at the start of a session and after a compaction, and proposes changes while the evidence is recent. The section does nothing in a
+   session without the tools.
 
 In an installed plugin, run each `tab-recap` command as `bun bin/tab-recap.ts` in the plugin folder. The
 [reference](docs/REFERENCE.md#agent-recap-tools) shows the folder and the other checks.
@@ -157,7 +160,8 @@ The same MCP server serves four skills to Claude Code. A skill is a short set of
 - `troubleshoot`: explains each refusal text of the tools.
 
 Skills from MCP servers are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. After an upgrade of
-the plugin you do not run `tab-recap mcp install` again. The daemon renews `agent-mcp.mjs` at start.
+the plugin you do not run `tab-recap mcp install` again. The daemon renews `agent-mcp.mjs` at start. Restart each open Claude Code
+session once: `/reload-plugins` and `/reload-skills` do not start the relay again.
 
 ## Commands and keys
 

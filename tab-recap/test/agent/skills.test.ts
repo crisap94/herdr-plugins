@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { textOf } from '@stateforge-labs/session-ledger';
+import { countOf, textOf } from '@stateforge-labs/session-ledger';
+import { feedTextOf, type FeedItem } from '#src/recap/domain/feed.ts';
 import { BUNDLED_TEMPLATES, BUNDLED_VALUES, bundledSkills, filled, skillsFrom } from '#src/adapters/agent/skills.ts';
 import { CALLER_REFUSALS } from '#src/recap/application/agent-tools.ts';
 import { refusalText } from '#src/recap/application/agent-proposal-tools.ts';
@@ -106,6 +107,38 @@ test('troubleshoot quotes the start of every refusal text the tools can return',
     for (const literal of ['tab-recap is not reachable: the recap tools are off or the daemon is not running.', 'tab-recap could not read its notes just now', 'tab-recap has no tool called', 'tab-recap could not understand that request.', 'tab-recap could not answer that request.', 'tab-recap answered with something this relay does not understand.']) {
         assert.ok(trouble.includes(literal), `troubleshoot misses: ${literal}`);
     }
+});
+
+test('working-memory shows the shape of every change line the prompt feed writes', () => {
+    const memory = skills.find((skill) => skill.name === 'working-memory')?.text ?? '';
+    const subject = textOf('Wire the totals');
+    const fact = textOf('#a1b2c3');
+    const sections = ['needs', 'decisions', 'next', 'now', 'done', 'links', 'rules'] as const;
+    const items: readonly FeedItem[] = [
+        ...(['accepted', 'rejected', 'asked'] as const).flatMap((verdict) => (['close', 'add'] as const).map((asks): FeedItem => ({ kind: 'verdict', proposal: textOf('#p1a2b3'), asks, subject, verdict, reason: textOf('measured') }))),
+        { kind: 'closed', fact, why: 'done', text: subject },
+        ...sections.flatMap((section): FeedItem[] => [{ kind: 'added', fact, section, text: subject }, { kind: 'updated', fact, section, text: subject }]),
+    ];
+    const shownAs = (item: FeedItem, line: string): string => {
+        const bare = line.replace(/^- /u, '');
+        switch (item.kind) {
+            case 'verdict':
+                return `was ${bare.split(' was ')[1]?.split(':')[0] ?? ''}`;
+            case 'closed':
+                return bare.replace('(done)', '(why)').replace(subject, 'text');
+            default:
+                return `\`${bare.replace(/^(new|updated) /u, '').replace(` #a1b2c3: ${subject}`, '')}\``;
+        }
+    };
+    for (const item of items) {
+        const line = feedTextOf([item], countOf(4000))?.split('\n')[1] ?? '';
+        assert.ok(memory.includes(shownAs(item, line)), `working-memory misses the change line: ${line}`);
+        if (item.kind === 'verdict') {
+            assert.ok(memory.includes(`your proposal #p... to ${item.asks} "note"`), `working-memory misses: to ${item.asks} "note"`);
+        }
+    }
+    assert.ok(memory.includes('tab-recap, since your last prompt:'));
+    assert.ok(memory.includes('and N more: recap_open lists them'));
 });
 
 test('working-memory names every tool, and each tool name of a skill is a real tool', () => {
