@@ -9,7 +9,7 @@ import { runDesktopCommand } from '../bin/run-desktop.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const REPO = join(ROOT, '..');
-const DOCS = ['tab-recap/README.md', 'tab-recap/GUIDE.md', 'tab-recap/docs/REFERENCE.md', 'tab-recap/CONTEXT.md', 'desktop/README.md', 'desktop/mods/tab-recap/RECIPE.md'];
+const DOCS = ['tab-recap/README.md', 'tab-recap/GUIDE.md', 'tab-recap/docs/REFERENCE.md', 'tab-recap/CONTEXT.md', 'desktop/README.md', 'desktop/mods/tab-recap/RECIPE.md', 'tab-recap/llms.txt', 'tab-recap/skills/troubleshoot/SKILL.md', 'tab-recap/skills/working-memory/SKILL.md'];
 const SOURCES = ['tab-recap/src', 'tab-recap/bin', 'packages/session-ledger/src', 'packages/session-ledger-sqlite/src', 'packages/recap-view/src', 'packages/workplaces-git/src', 'desktop/mods/tab-recap'];
 const NAME = /TAB_RECAP_[A-Z0-9_]+/g;
 

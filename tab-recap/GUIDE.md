@@ -548,6 +548,9 @@ Start with:
 herdr plugin action invoke tab-recap.status
 ```
 
+With herdr-app only, run `tab-recap-desktop status`. The first command needs a running herdr server and returns
+`server_not_running` without one.
+
 It prints whether the daemon runs, which agent writes the recaps, and the state and config folders. The daemon log is `daemon.log`
 in the state folder (by default `~/.local/state/herdr/plugins/tab-recap/`).
 
