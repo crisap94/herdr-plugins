@@ -92,15 +92,19 @@ function archive(root: Directory, file: FsPath, merged: Merged, log: (line: Line
     }
 }
 
-export async function mergeDesktopStore(root: Directory, notifier: NotifierPort, log: (line: Line) => void): Promise<DesktopBlock> {
+export async function mergeDesktopStore(root: Directory, notifier: NotifierPort, log: (line: Line) => void, showBlocked: () => void): Promise<DesktopBlock> {
     if (blockOf(root) === 'blocked') {
-        return 'blocked';
+        showBlocked();
+        if (blockOf(root) === 'blocked') {
+            return 'blocked';
+        }
     }
     const from = must(parseDirectory(join(root, 'desktop')));
     const file = databaseFile(from);
     const merged = mergeStore({ root, from, log: (line): void => { log(parseLine(line)); }, now: instant(Date.now()), precondition: 'the caller holds the daemon lock and no daemon has the desktop store open' });
     if (merged.kind === 'aborted') {
         const sha = existsSync(file) ? shaOf(file) : '';
+        showBlocked();
         writeAtomically(fsPathOf(join(root, MERGE_BLOCKED)), textOf(`${merged.table}\n${merged.why}\n${sha}\n${new Date().toISOString()}\n`));
         await refuse(notifier, log, parseLine(`merge aborted: ${merged.table} ${merged.why}; herdr-app stays on its own store`));
         return 'blocked';
@@ -239,7 +243,7 @@ export async function openedFor(at: Booting, log: (line: Line) => void): Promise
         return 1;
     }
     if (at.storeHost === 'terminal') {
-        at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log);
+        at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log, () => { writeLiveHosts(root, { desktop: { socket: sockets.desktop, state: 'blocked', at: at.clock.now() } }, self); });
     }
     return { store, frontend, desktop, sockets };
 }

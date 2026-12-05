@@ -10,6 +10,10 @@ import { DESKTOP_ONE, DESKTOP_TWO, storeAt } from '#test/unify/prompt-world.ts';
 import { missingRows, sameRows, type Dump } from '#test/unify/store-dump.ts';
 import { ensureDaemon, type EnsureOptions } from '../../../bin/ensure-daemon.ts';
 import { lineOf } from '#test/support/launch-line.ts';
+import { must, parseDirectory } from '@stateforge-labs/session-ledger';
+import { mergeDesktopStore } from '#src/daemon/state.ts';
+import type { Notice, NotifierPort } from '#src/ports/notifier.ts';
+import { scratchDir } from '#test/db/support.ts';
 import {
     OLD_OPEN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
 } from '../support/switch-world.ts';
@@ -357,5 +361,33 @@ describe('removing merge-blocked after the fix runs the switch', () => {
         assert.deepEqual(at.daemonsIn(at.desktop), []);
         await nap(WITHIN / 30);
         assert.equal(at.daemonsIn(at.root).length, 1);
+    });
+});
+
+const silent: NotifierPort = { notify: (): Promise<Notice> => Promise.resolve({ kind: 'shown' }) };
+
+function blockedRoot(): string {
+    const root = scratchDir('e2e96-blocked');
+    mkdirSync(join(root, 'desktop'));
+    writeFileSync(join(root, 'merge-blocked'), 'fact\nconflict\n\n2026-12-05T00:00:00.000Z\n');
+    return root;
+}
+
+describe('a boot that finds merge-blocked shows it before it decides', () => {
+    test('while the file stays, the boot reports blocked after it shows the block', async () => {
+        const root = blockedRoot();
+        const seen: boolean[] = [];
+        const block = await mergeDesktopStore(must(parseDirectory(root)), silent, () => undefined, () => { seen.push(existsSync(join(root, 'merge-blocked'))); });
+        assert.equal(block, 'blocked');
+        assert.deepEqual(seen, [true], 'the block is shown once, while the file is still there');
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    test('a removal that lands while the block is shown lets the same boot merge', async () => {
+        const root = blockedRoot();
+        const block = await mergeDesktopStore(must(parseDirectory(root)), silent, () => undefined, () => { rmSync(join(root, 'merge-blocked')); });
+        assert.equal(block, 'open');
+        assert.equal(existsSync(join(root, 'merge-blocked')), false);
+        rmSync(root, { recursive: true, force: true });
     });
 });
