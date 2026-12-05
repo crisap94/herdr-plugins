@@ -267,6 +267,28 @@ plugin finds a TypeSafe key. This happens whatever `TAB_RECAP_AUTOCOMPACT_BY` sa
 logs or shows the key. A decision costs a fraction of a cent. The details and every key are in
 [the reference](docs/REFERENCE.md#autocompact).
 
+## Lanes on other machines
+
+You can add another machine to herdr-core with `hc machine`. The herdr-app view then lists the agents of that machine too. Their ids
+start with the machine name, for example `build-box/t22`.
+
+Each machine runs its own tab-recap, with its own daemon, hooks and agent tools. Install and start Tab Recap on every machine that
+runs agents. The daemon of that machine writes the recap of its agents.
+
+The tab-recap on your laptop only reads that recap. It does not write a recap for the remote agent. It does not read the transcript
+or the screen of the remote agent. It does not compact the agent, hand it off or type into it. The herdr-app view shows the remote
+recap with a small tag that has the machine name on the lane.
+
+- **A tab with only remote agents** shows the recap of the remote daemon as it is.
+- **A tab with local and remote agents** shows the local tasks first. The remote tasks follow, and their ids start with the machine name.
+- **A machine that does not answer.** The view keeps the last recap and adds one warning. The warning names the machine and says how old the data is.
+
+The laptop reads the recap about once a minute, and at once when the status of a remote agent changes.
+
+The remote daemon must write its files to the default folder. If it uses another folder, set `TAB_RECAP_REMOTE_GUI_DIR` on the laptop.
+The value is a path relative to the home of the remote machine. The default is `.local/state/herdr/plugins/tab-recap/desktop/gui`. See
+[Lanes on other machines](docs/REFERENCE.md#lanes-on-other-machines) in the reference.
+
 ## Hooks
 
 Claude Code and Codex can call Tab Recap. They call it at the end of each turn (`Stop`), when a session starts (`SessionStart`) and

@@ -856,6 +856,50 @@ The compact message is the engine's own guidance for the lane with an optional n
 text on the clipboard. Both buttons need the API.
 
 
+### Lanes on other machines
+
+herdr-core can list the terminals of other machines. You add a machine with `hc machine`. The core puts the machine name before the
+terminal id: `build-box/t22`. A lane with such an id is a **remote lane**.
+
+Each machine runs its own tab-recap daemon, its own hooks and its own agent tools. The daemon of that machine writes the recap of
+its lanes. The daemon on this machine only reads that recap. It never writes to the other machine.
+
+For a remote lane the daemon on this machine does none of these:
+
+- It does not look up a session by pid.
+- It does not read a transcript or a screen.
+- It does not run a recap, a curator, an autocompact check, a compaction or a handoff.
+- It does not resolve a hook caller or an agent-tool caller to the lane.
+
+The lane still shows in the lanes of its tab, with the status that herdr-core reports. The tab id is the same on both machines.
+
+**How the daemon reads the remote recap.** For each machine that has remote lanes on a shown tab, the daemon sends the request
+`file.read` over its herdr-core link. The request names the machine in the parameter `on`. The daemon reads `index.json` of the
+remote GUI folder. It reads `<tab>.json` only for a tab whose remote `at` changed since the last read. A read starts when the status
+of a remote lane changes. A timer of 60 seconds starts a read while such a tab exists. One read runs at a time for each machine,
+and each read has a timeout. The daemon reads a reply of more than one page page by page.
+
+**What the document shows.** The daemon merges the remote recap into the document that it publishes. Files and API show the same
+merged document. Each remote lane has `pane` set to `<machine>/<id>` and a new optional field `machine`. A local lane has no
+`machine`. The document version stays 2.
+
+| The tab has | The document shows |
+| --- | --- |
+| Only remote lanes, all on one machine | The remote document as it is: tasks, groups, breaks, cuts, session, claudeRecaps, recapAt, writing and error. The index row takes the headline, needs and waitingSince of the remote row. |
+| Local and remote lanes | The local lanes and tasks first. The remote tasks and groups come after them, with ids that start with `<machine>/`. `recapAt` is the newer value. `writing` is `writing` when any side writes. |
+
+**When a machine does not answer.** The daemon keeps the last good document. It adds one warning to the `warnings` of the tab. The
+warning names the machine and the age of the data. The daemon never invents a recap. The daemon ignores a file that does not parse and
+logs it once. The warning goes away when a read works again.
+
+**The mod.** A remote lane shows a small tag with the machine name. No other part of the mod changes.
+
+**The laptop view never writes.** The buttons that type into a lane (Reply, Compact and the handoff) refuse a remote lane. Use the
+tab-recap of the remote machine for them.
+
+The setting `TAB_RECAP_REMOTE_GUI_DIR` names the remote folder, relative to the home of the remote machine. The default is
+`.local/state/herdr/plugins/tab-recap/desktop/gui`. Change it only when the remote daemon uses `TAB_RECAP_GUI_DIR` or another state folder.
+
 ## Platform notes
 
 ### macOS
@@ -995,6 +1039,7 @@ Keys new with the one daemon:
 | `TAB_RECAP_STATE` | the plugin's state folder (`HERDR_PLUGIN_STATE_DIR`) | The daemon's root: store, lock, log. For the mod and `tab-recap-desktop` it names the desktop folder instead, and the root is its parent. |
 | `TAB_RECAP_ROOT` | the parent of `TAB_RECAP_STATE`, else the plugin's state folder | `tab-recap-desktop` only: the daemon's root. |
 | `TAB_RECAP_GUI_DIR` | `<root>/desktop` | The folder that holds the `gui/` tree the mod reads. |
+| `TAB_RECAP_REMOTE_GUI_DIR` | `.local/state/herdr/plugins/tab-recap/desktop/gui` | The folder of the `gui/` tree of a remote machine, relative to its home. The daemon reads it for [lanes on other machines](#lanes-on-other-machines). |
 | `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user --scope`. |
 
 Key new with the hooks: `TAB_RECAP_HOOKS` (`on` by default: the daemon's listener for Claude Code and Codex turn-end, session-start and pre-compact calls; `off` starts none). `TAB_RECAP_HOOKS_RESTORE` (`on` by default: the SessionStart compact hook returns the restore text; `off` leaves it to the typed restore). See [Hooks](#hooks). Nothing is written into the agents' settings until `tab-recap hooks install` runs. Key new with the self-roll: `TAB_RECAP_SELF_ROLL` (`on` by default: the daemon restarts itself on the new code after a plugin upgrade, once idle; `off` keeps it on the old code). See [Self-roll](#self-roll).
