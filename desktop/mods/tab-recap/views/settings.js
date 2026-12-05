@@ -1,11 +1,13 @@
 import { div } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
-import { CONTROL, SETTINGS_STATE } from "../constants.js";
+import { CONTROL, FIELD_STATE, ICON, SETTINGS_FAIL, SETTINGS_PLACEHOLDER, SETTINGS_STATE, SPIN_MS, TINT } from "../constants.js";
 import { SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
 import { controlOf, isShort, flipped, hintOf, isSwitchOn, labelOf, layoutOf, optionLabel } from "../settings-model.js";
 import { btn } from "../ui/button.js";
 import { card } from "../ui/card.js";
+import { icon } from "../ui/icon.js";
+import { tint } from "../theme.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 
@@ -42,32 +44,81 @@ function control(c, s) {
   return entry(c, s, kind === CONTROL.number && isShort(s) ? SIZE.numberW : SIZE.fieldW);
 }
 
-function row(c, s, last) {
-  const { t } = c;
-  const hint = hintOf(TEXT, s.id);
-  return h_flex().id(`setting-${s.id}`).gap(SIZE.gapMd).items_center().py(SIZE.padSm).border_color(t.border).when(!last, (e) => e.border_b(SIZE.border))
-    .child(v_flex().flex_1().min_w(SIZE.labelMin).gap(SIZE.tiny2)
-      .child(h_flex().gap(SIZE.headGap).items_center().child(div().font_semibold().child(labelOf(TEXT, s.id))))
-      .when(Boolean(hint) || s.locked, (e) => e.child(div().text_size(SIZE.hint).text_color(t.dim).child(s.locked ? TEXT.lockedBy(s.env) : hint))))
-    .child(div().flex_shrink(1).min_w(0).max_w(SIZE.fieldW * 2).child(control(c, s)));
+function bar(t, id, w, h) {
+  return div().id(id).flex_none().w(w).h(h).rounded(SIZE.radiusSm).bg(t.hover);
+}
+
+function placeholderRow(t, key, last) {
+  return h_flex().id(`settings-placeholder-${key}`).gap(SIZE.gapMd).items_center().justify_between().py(SIZE.padSm).border_color(t.border).when(!last, (e) => e.border_b(SIZE.border))
+    .child(v_flex().gap(SIZE.headGap).child(bar(t, `${key}-label`, SIZE.skelLabel, SIZE.skelLine)).child(bar(t, `${key}-hint`, SIZE.skelHint, SIZE.skelThin)))
+    .child(bar(t, `${key}-control`, SIZE.fieldW, SIZE.ctl));
+}
+
+function placeholders(t) {
+  return SETTINGS_PLACEHOLDER.groups.map((count, g) => card(t, TEXT.settingGroups[Object.keys(TEXT.settingGroups)[g]], Array.from({ length: count }, (_, i) => placeholderRow(t, `${g}-${i}`, i === count - 1))).id(`settings-placeholder-${g}`));
+}
+
+function spinning(t, name, color) {
+  return icon(name, SIZE.icon, color).spin(SPIN_MS);
+}
+
+function loading(t) {
+  return [h_flex().id("settings-loading").gap(SIZE.headGap).items_center().text_color(t.dim).child(spinning(t, ICON.working, t.dim)).child(TEXT.settingsLoading), ...placeholders(t)];
+}
+
+function failedPanel(c) {
+  const { t, settings } = c;
+  const down = settings.failure === SETTINGS_FAIL.down;
+  const stale = Boolean(settings.body);
+  return v_flex().id("settings-failed").gap(SIZE.gap).px(SIZE.cardPad).py(SIZE.cardPadV).rounded(SIZE.cardRadius).border(SIZE.border).border_color(t.blocked).bg(tint(t.blocked, TINT.banner))
+    .child(h_flex().gap(SIZE.headGap).items_center().font_semibold().text_color(t.blocked).child(icon("blocked", SIZE.icon, t.blocked)).child(down ? TEXT.settingsDownTitle : TEXT.settingsCommandTitle))
+    .child(div().text_color(t.muted).child(down ? TEXT.settingsDownBody : TEXT.settingsCommandBody))
+    .when(stale, (e) => e.child(div().id("settings-stale").text_color(t.working).child(TEXT.settingsStale)))
+    .child(h_flex().child(btn(t, TEXT.settingsRetry, { id: "settings-retry", icon: "refresh", onClick: c.onSettingsRetry })));
 }
 
 function notice(c) {
   const { t, settings } = c;
-  if (settings.state === SETTINGS_STATE.loading) return [div().text_color(t.dim).child(TEXT.settingsLoading)];
-  if (settings.state === SETTINGS_STATE.failed) {
-    return [div().text_color(t.blocked).child(TEXT.settingsFailed), h_flex().child(btn(t, TEXT.settingsRetry, { id: "settings-retry", icon: "refresh", onClick: c.onSettingsRetry }))];
-  }
+  if (settings.state === SETTINGS_STATE.loading && !settings.body) return loading(t);
+  if (settings.state === SETTINGS_STATE.failed) return [failedPanel(c)];
   return [];
+}
+
+function status(c, s) {
+  const { t } = c;
+  const mark = c.settings.marks.get(s.id);
+  if (!mark) return null;
+  const line = h_flex().id(`status-${s.id}`).gap(SIZE.headGap).items_center().justify_end().flex_wrap().text_size(SIZE.hint);
+  if (mark.phase === FIELD_STATE.saving) return line.text_color(t.dim).child(spinning(t, ICON.working, t.dim)).child(TEXT.saving);
+  if (mark.phase === FIELD_STATE.saved) return line.text_color(t.done).child(icon("done", SIZE.icon, t.done)).child(TEXT.savedOk);
+  if (mark.phase === FIELD_STATE.rejected) return line.text_color(t.blocked).child(icon("blocked", SIZE.icon, t.blocked)).child(mark.reason);
+  return line.text_color(t.blocked).child(icon("blocked", SIZE.icon, t.blocked)).child(TEXT.fieldFailed(labelOf(TEXT, s.id), mark.reason))
+    .child(btn(t, TEXT.settingsRetry, { id: `retry-${s.id}`, icon: "refresh", onClick: (_e, cx) => c.onSave(s.id, mark.value, cx) }));
+}
+
+function row(c, s, last) {
+  const { t } = c;
+  const hint = hintOf(TEXT, s.id);
+  const note = status(c, s);
+  return h_flex().id(`setting-${s.id}`).gap(SIZE.gapMd).items_center().py(SIZE.padSm).border_color(t.border).when(!last, (e) => e.border_b(SIZE.border))
+    .child(v_flex().flex_1().min_w(SIZE.labelMin).gap(SIZE.tiny2)
+      .child(h_flex().gap(SIZE.headGap).items_center().child(div().font_semibold().child(labelOf(TEXT, s.id))))
+      .when(Boolean(hint) || s.locked, (e) => e.child(div().text_size(SIZE.hint).text_color(t.dim).child(s.locked ? TEXT.lockedBy(s.env) : hint))))
+    .child(v_flex().flex_shrink(1).min_w(0).max_w(SIZE.fieldW * 2).items_end().gap(SIZE.tiny2).child(control(c, s)).when(Boolean(note), (e) => e.child(note)));
 }
 
 export function settingsStatus(c) {
   const { t, settings } = c;
-  if (settings.busy) return div().id("settings-status").text_color(t.dim).child(TEXT.saving);
-  if (settings.message === "saved") return div().id("settings-status").text_color(t.done).child(TEXT.savedOk);
-  if (settings.message === "invalid") return div().id("settings-status").text_color(t.blocked).child(TEXT.saveInvalid);
-  if (settings.message === "failed") return div().id("settings-status").text_color(t.blocked).child(TEXT.saveFailed);
-  return div().id("settings-status");
+  const marks = [...settings.marks.values()];
+  const has = (phase) => marks.some((m) => m.phase === phase);
+  const el = h_flex().id("settings-status").gap(SIZE.headGap).items_center();
+  if (has(FIELD_STATE.saving)) return el.text_color(t.dim).child(spinning(t, ICON.working, t.dim)).child(TEXT.saving);
+  if (has(FIELD_STATE.error)) return el.text_color(t.blocked).child(TEXT.saveFailed);
+  if (has(FIELD_STATE.rejected)) return el.text_color(t.blocked).child(TEXT.saveInvalid);
+  if (has(FIELD_STATE.saved)) return el.text_color(t.done).child(icon("done", SIZE.icon, t.done)).child(TEXT.savedOk);
+  if (settings.state === SETTINGS_STATE.loading || settings.state === SETTINGS_STATE.refreshing) return el.text_color(t.dim).child(spinning(t, ICON.working, t.dim)).child(TEXT.settingsRefreshing);
+  if (settings.state === SETTINGS_STATE.failed) return el.text_color(t.blocked).child(TEXT.settingsStaleShort);
+  return el;
 }
 
 export function settingsView(c) {

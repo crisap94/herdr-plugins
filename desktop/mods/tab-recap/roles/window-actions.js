@@ -1,13 +1,13 @@
 import { InputState } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared, shared } from "herdr";
-import { ACTION, CONTROL, INTERVAL, MODE, MOD, REFRESH_ALL_MAX, ROLES, SCENES, SETTINGS_STATE, SHARED, STATUS, VIEWS } from "../constants.js";
+import { ACTION, CONTROL, FIELD_STATE, INTERVAL, MODE, MOD, REFRESH_ALL_MAX, ROLES, SCENES, SETTINGS_FAIL, SETTINGS_STATE, SHARED, STATUS, VIEWS } from "../constants.js";
 import { clearMarker, jumpToLane, refreshAll, refreshTab, restartDaemon, safe, touchMarker } from "../commands.js";
 import { visible } from "../derive.js";
 import { listIndex } from "./fleet.js";
 import { keyAction, keyName } from "../keys.js";
 import { systemLang } from "../env.js";
 import { currentLang, setLang } from "../lang.js";
-import { languageOf, readSettings, saveSettings } from "../settings.js";
+import { keepSettings, keptSettings, languageOf, readSettings, saveSettings } from "../settings.js";
 import { controlOf, KNOWN_IDS } from "../settings-model.js";
 import { TEXT } from "../text.js";
 import { tabRows } from "../model.js";
@@ -137,23 +137,29 @@ export class WindowActions {
   openSettings(cx) {
     this.leave();
     this.scene = SCENES.settings;
+    this.settings.marks.clear();
     this.ensureFields();
+    if (!this.settings.body) { const kept = keptSettings(); if (kept) this.takeBody(kept); }
     cx.notify();
     this.loadSettings(cx);
   }
 
   async loadSettings(cx) {
-    this.settings.state = SETTINGS_STATE.loading;
+    const s = this.settings;
+    s.state = s.body ? SETTINGS_STATE.refreshing : SETTINGS_STATE.loading;
+    s.failure = null;
     cx.notify();
-    const body = await readSettings();
-    if (body) this.takeBody(body);
-    else this.settings.state = SETTINGS_STATE.failed;
+    const out = await readSettings();
+    if (out.body) this.takeBody(out.body);
+    else { s.state = SETTINGS_STATE.failed; s.failure = out.failure; }
     cx.notify();
   }
 
   takeBody(body) {
     this.settings.body = body;
     this.settings.state = SETTINGS_STATE.ready;
+    this.settings.failure = null;
+    keepSettings(body);
     this.ensureFields();
     this.syncFields();
   }
@@ -201,25 +207,39 @@ export class WindowActions {
     if (value !== setting.value) this.save(id, value, cx);
   }
 
+  mark(id, phase, value, reason, cx) {
+    const s = this.settings;
+    s.stamp += 1;
+    const stamp = s.stamp;
+    s.marks.set(id, { phase, value, reason, stamp });
+    cx.notify();
+    if (phase !== FIELD_STATE.saved) return;
+    cx.timer.after(INTERVAL.saved, (c) => { if (s.marks.get(id)?.stamp === stamp) { s.marks.delete(id); c.notify(); } });
+  }
+
+  verdict(id, value, before, out) {
+    if (!out.body) return [FIELD_STATE.error, out.failure === SETTINGS_FAIL.down ? TEXT.failDown : TEXT.failCommand];
+    const refused = out.body.rejected?.find((r) => r?.id === id);
+    if (refused) return [FIELD_STATE.rejected, TEXT.rejectedWhy[refused.why] ?? TEXT.saveInvalid];
+    const kept = out.body.settings.find((x) => x.id === id)?.value;
+    if (kept === before && value !== before) return [FIELD_STATE.rejected, TEXT.saveInvalid];
+    return [FIELD_STATE.saved, null];
+  }
+
   async save(id, value, cx) {
-    const before = this.settings.body?.settings.find((s) => s.id === id)?.value;
-    this.settings.inflight += 1;
-    this.settings.busy = true;
-    this.settings.message = null;
-    cx.notify();
-    const body = await saveSettings([[id, value]]);
-    this.settings.inflight -= 1;
-    this.settings.busy = this.settings.inflight > 0;
-    if (body) this.takeBody(body);
+    const s = this.settings;
+    const before = s.body?.settings.find((x) => x.id === id)?.value;
+    s.inflight += 1;
+    this.mark(id, FIELD_STATE.saving, value, null, cx);
+    const stamp = s.stamp;
+    const out = await saveSettings([[id, value]]);
+    s.inflight -= 1;
+    if (out.body) this.takeBody(out.body);
     else this.restoreField(id);
-    const kept = body?.settings.find((s) => s.id === id)?.value;
-    if (!body || body.rejected?.length) this.settings.message = "failed";
-    else this.settings.message = kept === before && value !== before ? "invalid" : "saved";
-    if (this.settings.message === "saved" && id === "locale") await this.applyLanguage(body, cx);
+    const [phase, reason] = this.verdict(id, value, before, out);
+    if (s.marks.get(id)?.stamp === stamp) this.mark(id, phase, value, reason, cx);
+    if (phase === FIELD_STATE.saved && id === "locale") await this.applyLanguage(out.body, cx);
     cx.notify();
-    this.settings.stamp += 1;
-    const stamp = this.settings.stamp;
-    cx.timer.after(INTERVAL.saved, (c) => { if (stamp === this.settings.stamp) { this.settings.message = null; c.notify(); } });
   }
 
   restoreField(id) {

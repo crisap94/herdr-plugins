@@ -121,8 +121,8 @@ export class Api {
     return this.send(HTTP.post, path, body);
   }
 
-  put(path) {
-    return this.send(HTTP.put, path);
+  put(path, body) {
+    return this.send(HTTP.put, path, body);
   }
 
   del(path) {

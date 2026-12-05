@@ -20,6 +20,11 @@ export interface Failure {
     readonly detail?: string;
 }
 
+export interface SettingsAnswer {
+    readonly status: number;
+    readonly body: unknown;
+}
+
 export type Route = 'answer' | 'compact' | 'handoff' | 'compactRun' | 'reply';
 
 const JSON_TYPE = { 'Content-Type': 'application/json' };
@@ -62,6 +67,8 @@ export class FakeApi {
     slowCompact: number[] = [];
     slowHandoff: number[] = [];
     compactText: ((pane: string, note: string) => string) | null = null;
+    settingsReply: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
+    settingsSent: unknown[] = [];
     inflight = 0;
     peak = 0;
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
@@ -253,13 +260,29 @@ export class FakeApi {
         if (this.plain(res, path) || this.guided(req, res, path, query) || this.typed(req, res, path, query)) {
             return;
         }
-        if (tab !== undefined) {
+        if (path === '/v1/settings') {
+            this.settingsRoute(req, res);
+        } else if (tab !== undefined) {
             this.tab(res, tab);
         } else if (path === '/v1/events') {
             this.stream(res, query);
         } else {
             this.mutate(req, res);
         }
+    }
+
+    private settingsRoute(req: IncomingMessage, res: ServerResponse): void {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+        req.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            const sent: unknown = raw === '' ? null : JSON.parse(raw);
+            if (req.method === 'PUT') {
+                this.settingsSent.push(sent);
+            }
+            const answer = this.settingsReply?.(req.method ?? '', sent) ?? { status: 404, body: { error: 'not-found' } };
+            res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
+        });
     }
 
     private guided(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): boolean {
