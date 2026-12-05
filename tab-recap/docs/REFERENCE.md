@@ -25,6 +25,7 @@ the desktop app, the other tools and the state. The [README](../README.md) has t
 - [Configuration reference](#configuration-reference)
 - [Recap runs](#recap-runs)
 - [State and rolling back](#state-and-rolling-back)
+- [Operator eval scripts](#operator-eval-scripts)
 - [Develop](#develop)
 
 ## What the recap is
@@ -274,6 +275,18 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   lane when a session id is sent. An older id, an id that two lanes could claim, or an id of a pane whose board goes back and
   forth between two sessions (a nested agent), is refused: `session-mismatch` when the sent pane is a Claude Code lane,
   `not-a-lane` when it is not. When the relay sends no session id, the daemon uses the sent pane id.
+- **Run the command.** An installed plugin puts no `tab-recap` word on your `PATH`. Run `bun bin/tab-recap.ts mcp install` in the
+  plugin folder instead. On Linux the folder of a plugin from `herdr plugin install` is
+  `~/.config/herdr/plugins/github-installations/tab-recap-<id>/<n>/checkout/tab-recap`. For a linked checkout it is the
+  `tab-recap/` folder of that checkout. The commands in this document that start with `tab-recap` run the same way.
+- **Load and check.** Claude Code reads its MCP servers when a session starts, so start a new session. In a running session, run
+  `/reload-plugins` and, if the tools are still missing, restart Claude Code. `claude mcp list` then shows
+  `tab-recap: bun <state folder>/agent-mcp.mjs - ✔ Connected`. In a lane, ask the agent to call `recap_open`: the answer starts
+  with `Open notes of this conversation.`, or says "tab-recap has no open notes for this conversation yet." when the session has
+  no notes. A refusal text tells why the caller was not found (`not-a-lane`, `session-mismatch` and the others below).
+- **herdr-app.** The tools work the same in herdr-app and in the herdr terminal UI. The daemon finds the lane from the
+  session id and not from the pane. herdr-app needs nothing more for them. The mod starts the one daemon with
+  `tab-recap-desktop ensure` (see [Desktop app (herdr-app)](#desktop-app-herdr-app)), and the relay talks to that daemon.
 - **Reading.** `recap_open` and `recap_search` read the open facts and the facts closed in the last two hours of the caller's
   own session; an answer is at most 9 000 bytes. A fact closed earlier answers like an unknown id. The proposal review reads the
   same window. No tool takes a session, tab or task: the daemon finds the caller from the session (else the pane) the
@@ -1004,7 +1017,9 @@ result with the existing `--merge-turns 1` report. The replay report names the m
 The plugin keeps what it knows in one SQLite file, `tab-recap.db`, in its state directory (the path `tab-recap.status` prints;
 it must be on a local disk — WAL does not work on network filesystems). Process files stay files: `daemon.lock` (held by the running
 daemon), `daemon.pid`, `daemon.beat`, `daemon.version` (kept so older starters see a running daemon), `daemon.log`, `disabled`
-(the terminal switch) and `summarizer/`. One daemon serves both hosts from this one store.
+(the terminal switch) and `summarizer/`. One daemon serves both hosts from this one store. The daemon keeps the state folder at mode 0700. It keeps the database, its
+write-ahead files and its backups at 0600, because the recaps carry the gist of your prompts. The relay script `agent-mcp.mjs` is 0600, and the
+hook scripts and the sockets are owner-only.
 
 **From 1.6.0 on** the first daemon that starts moves the old JSON files (`recaps/`, `tabs/`, `requests/`, `visibility/`,
 `hidden.json`) into the database in one transaction, checks every tab reads back identically, and only then moves the files to
@@ -1062,6 +1077,25 @@ they are not merged back; they stay in the set-aside folder, which `tab-recap ro
 before you start again. e2e-95 `rollback restores the root store and sets the current one aside` and `rollback refuses while a daemon
 runs` prove the first two steps; e2e-96 `a merge fallback followed by rollback leaves both stores usable by 3.9.0` proves the whole way back.
 
+
+## Operator eval scripts
+
+The `evals/` folder of the repository holds one suite for each model job of the plugin. It is for operators who tune a job. It
+is not part of the plugin. The install does not download it. The suites are `writer`, `curator-story`, `curator-reconcile`,
+`judge-agreement`, `compaction-brief`, `coverage-check` and `moment-decider`. Each suite has a `README.md`, a `SPEC.md` and a
+`run.ts`. Every command runs from `evals/` after `bun install` there.
+
+```bash
+bun curator-story/run.ts --stub                   # no model is called
+bun curator-story/run.ts --smoke                  # a small run on the real models
+bun curator-story/run.ts --label <label>          # the full run
+bun curator-story/run.ts --report-only --label <label>   # score the stored answers again, with no call
+```
+
+A suite scores each model configuration with code checks and with a judge model, and it keeps its answers under the label you give.
+A full run calls real models and costs money. The suites use the plugin's own prompts and parsers, so a score describes the code
+you ship. `tab-recap eval` (see [How recaps are checked](#how-recaps-are-checked)) is the other tool: it judges the recaps of your own
+sessions. The proposal review has no suite here. Its model job is set with `TAB_RECAP_REVIEW_BY`, `_MODEL` and `_EFFORT`.
 
 ## Develop
 

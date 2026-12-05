@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" width="760" height="430" role="img" aria-labelledby="t d" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+  <title id="t">How the agent tools of tab-recap work</title>
+  <desc id="d">Claude Code calls the MCP relay over stdio. The relay posts to the hooks socket of the tab-recap daemon. The daemon sends each proposal to the proposal review. An accepted proposal goes to the ledger. The ledger feeds the column and the feed at the next prompt.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8b949e"/>
+    </marker>
+  </defs>
+  <rect width="760" height="430" rx="12" fill="#0d1117"/>
+  <g font-size="13" fill="#e6edf3" text-anchor="middle">
+    <g stroke="#30363d" stroke-width="1.5">
+      <rect x="20" y="40" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="180" y="40" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="340" y="40" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="500" y="40" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="500" y="170" width="130" height="64" rx="8" fill="#1f2d3d"/>
+      <rect x="340" y="170" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="180" y="170" width="130" height="64" rx="8" fill="#161b22"/>
+      <rect x="340" y="270" width="130" height="64" rx="8" fill="#161b22"/>
+    </g>
+    <text x="85" y="68" font-weight="700">Claude Code</text>
+    <text x="85" y="88" fill="#8b949e" font-size="11">the agent in a lane</text>
+    <text x="245" y="68" font-weight="700">MCP relay</text>
+    <text x="245" y="88" fill="#8b949e" font-size="11">agent-mcp.mjs (stdio)</text>
+    <text x="405" y="68" font-weight="700">Hooks socket</text>
+    <text x="405" y="88" fill="#8b949e" font-size="11">/agent/mcp</text>
+    <text x="565" y="68" font-weight="700">tab-recap daemon</text>
+    <text x="565" y="88" fill="#8b949e" font-size="11">finds the lane</text>
+    <text x="565" y="198" font-weight="700">Proposal review</text>
+    <text x="565" y="218" fill="#8b949e" font-size="11">accepted, rejected, asked</text>
+    <text x="405" y="198" font-weight="700">Ledger</text>
+    <text x="405" y="218" fill="#8b949e" font-size="11">the notes of the session</text>
+    <text x="245" y="198" font-weight="700">Column and bar</text>
+    <text x="245" y="218" fill="#8b949e" font-size="11">redrawn at once</text>
+    <text x="405" y="298" font-weight="700">Next-prompt feed</text>
+    <text x="405" y="318" fill="#8b949e" font-size="11">at most 1 500 bytes</text>
+  </g>
+  <g stroke="#8b949e" stroke-width="1.8" fill="none" marker-end="url(#ah)">
+    <path d="M150 72 H176"/>
+    <path d="M310 72 H336"/>
+    <path d="M470 72 H496"/>
+    <path d="M565 104 V166"/>
+    <path d="M496 202 H474"/>
+    <path d="M336 202 H314"/>
+    <path d="M405 234 V266"/>
+    <path d="M336 302 H85 V108" stroke-dasharray="5 4"/>
+  </g>
+  <g font-size="11" fill="#8b949e">
+    <text x="95" y="290" text-anchor="start">added to the next prompt of the agent</text>
+    <text x="573" y="140" text-anchor="start">each proposal</text>
+    <text x="485" y="250" text-anchor="middle">accepted: applied</text>
+  </g>
+  <g font-size="12" fill="#e6edf3">
+    <text x="20" y="378">1. Claude Code calls one of five tools: recap_open, recap_search, recap_propose_close,</text>
+    <text x="20" y="396">    recap_propose_add, recap_proposals. The relay sends the session id, not an identity argument.</text>
+    <text x="20" y="414">2. Claude only proposes. The review model decides. The agent never writes the ledger.</text>
+  </g>
+</svg>

@@ -2,37 +2,28 @@
 
 [![ci](https://github.com/crisap94/herdr-plugins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/crisap94/herdr-plugins/actions/workflows/ci.yml)
 
-A recap column beside every [herdr](https://github.com/ogulcancelik/herdr) tab with a coding agent: the goal,
-what is happening now and what needs you, kept as a ledger of facts so a long session keeps its thread.
+Tab Recap puts a recap column beside every [herdr](https://github.com/ogulcancelik/herdr) tab that has a coding agent. The
+column shows the goal, what happens now and what needs you. A ledger of facts keeps the thread of a long session.
 
-```text
- Payments API migration
- ● idle · claude · recap 2m ago
- ⚑ idle 12m ago · feat/x · 7 unmerged · dirty
- › keep the old endpoint until Friday
+<p align="center">
+  <img src="docs/screens/column-en.png" alt="The recap column: who is in the tab, then the goal, now, needs you, done, next and links" width="340">
+</p>
 
- GOAL
- Move checkout to the v2 API
- NOW
- • Running CI on !940
- NEEDS YOU
- • Approve the prod deploy
- DONE · DECISIONS · NEXT · LINKS
-```
-
-- **A column per tab.** A tab with an agent of a kind in `TAB_RECAP_AGENTS` gets a column beside it.
-- **A bar on a narrow tab.** A tab narrower than `TAB_RECAP_MIN_TAB_COLS` columns gets a one-row bar along the bottom.
-- **A ledger of facts.** The recap lists the facts of each task, with their time and, for a decision, its reason.
-- **Your agent writes it.** `claude`, `codex` or `opencode` writes the recap, or your own command does.
-- **One daemon for both herdr programs.** The same daemon serves the herdr TUI and herdr-app from one store. A session shown in both is
-  summarised once, and each tab shows the other's open tasks under its own, read-only.
+- **A column for each tab.** A tab with an agent of a kind in `TAB_RECAP_AGENTS` gets a column.
+- **A bar on a narrow tab.** A tab narrower than `TAB_RECAP_MIN_TAB_COLS` columns gets a one-row bar.
+- **A ledger of facts.** Each fact has a time. A decision has its reason. A finished fact stays in the story with a reason.
+- **Your agent writes it.** `claude`, `codex` or `opencode` writes the recap. You can also use your own command.
+- **One daemon for both herdr programs.** The herdr terminal UI and herdr-app share one store. A session that both show gets one recap.
 - **Clickable references.** Merge requests, pull requests, issues, commits, branches and files open on Ctrl-click.
+- **Your agent can use its own recap.** A Claude Code agent reads its notes and proposes changes. See [Agent tools](#agent-tools).
 
 ## Contents
 
+- [What is new](#what-is-new)
 - [Requirements](#requirements)
 - [Install](#install)
 - [First use](#first-use)
+- [Agent tools](#agent-tools)
 - [Commands and keys](#commands-and-keys)
 - [Configuration](#configuration)
 - [Documentation](#documentation)
@@ -42,15 +33,29 @@ what is happening now and what needs you, kept as a ledger of facts so a long se
 - [Security](#security)
 - [License](#license)
 
+## What is new
+
+- **Agent tools (3.17).** A Claude Code agent reads the open notes of its own session and proposes to close or add a note.
+  tab-recap judges each proposal with a review model. The agent never writes the ledger.
+- **A change feed (3.18).** At each prompt, the agent reads what changed in its notes since the last prompt. After `/clear` or a
+  resume, it gets its notes back.
+- **Restore after a compaction (3.16).** After a compaction, the agent gets its newest notes back whole. The text fits 9 000 bytes.
+- **The same in herdr-app (3.18.1).** The daemon finds the Claude Code lane from the session id. It works the same in the herdr
+  terminal UI and in herdr-app.
+- **Faster start (3.16).** The install compiles the plugin into one binary. A command starts about three times faster.
+- **Safer files.** The state folder is owner-only (0700). The database, its write-ahead files and its backups are 0600.
+- **Checked settings (3.16).** The settings offer fixed choices and refuse a typing error before they save it.
+
+The [changelog](../CHANGELOG.md) lists every change.
+
 ## Requirements
 
 - herdr 0.9.0 or newer.
-- Bun 1.4.4 or newer on the PATH of herdr's server, not only of your shell: the install uses it to fetch the
-  dependencies and to compile the plugin, and the plugin runs from its source with it when the compiled file is
-  missing or stale. The [platform notes](docs/REFERENCE.md#platform-notes) show how to fix a missing PATH.
+- Bun 1.4.4 or newer on the PATH of the herdr server. The install uses it to install the dependencies and to compile the plugin.
+  If the compiled file is missing or stale, the plugin runs from its source with Bun. The
+  [platform notes](docs/REFERENCE.md#platform-notes) show how to fix a missing PATH.
 - Linux or macOS.
-- At least one agent on the PATH: `claude`, `codex` or `opencode`, or your own command
-  (`TAB_RECAP_CUSTOM_CMD`).
+- At least one agent on the PATH: `claude`, `codex` or `opencode`. Or set your own command in `TAB_RECAP_CUSTOM_CMD`.
 
 ## Install
 
@@ -59,25 +64,20 @@ herdr plugin install crisap94/herdr-plugins/tab-recap   # from a checkout: herdr
 herdr plugin action invoke tab-recap.start               # turn the daemon on
 ```
 
-The install runs two `[[build]]` steps of `herdr-plugin.toml`: `bun install --frozen-lockfile --production`, then
-`bun bin/build.ts --soft`, which compiles the plugin into one binary, `dist/tab-recap` (about 115 MB, a copy of Bun
-with the plugin inside). Every command, key binding, event and pane starts `bun bin/run.ts`, which runs that binary and so
-starts about three times faster (a `status` took 42 ms instead of 131 ms). If the compile fails, or the binary is missing or older than the code, `bin/run.ts`
-runs the source in the same Bun instead: nothing breaks, it only starts slower. Bun is the only runtime. The recap engine
-lives in the `session-ledger` package of the same repository (`packages/session-ledger`), and the install links it
-from there: nothing extra is downloaded.
+The install runs two `[[build]]` steps of `herdr-plugin.toml`. The first is `bun install --frozen-lockfile --production`. The
+second is `bun bin/build.ts --soft`, which compiles the plugin into one binary, `dist/tab-recap` (about 115 MB). If the compile
+fails, `bin/run.ts` runs the source in the same Bun. Nothing breaks. The start is only slower. Bun is the only runtime.
 
-Working on the plugin? A linked checkout (`herdr plugin link ./tab-recap`) runs the source as soon as you edit a file,
-because the binary is then older than the code; `bun bin/build.ts` compiles again, and `TAB_RECAP_FROM_SOURCE=1` in the
-environment of herdr's server makes `bin/run.ts` ignore the binary altogether.
+An AI agent that must install and check everything can follow [llms.txt](llms.txt). It has one step at a time, with a check after
+each step.
 
-To turn the herdr TUI side off, run `herdr plugin action invoke tab-recap.stop`. It closes every column and stays off until
-you start it again; herdr-app keeps its recaps, and the daemon exits only when `tab-recap-desktop stop` has been run too. To remove the plugin, run `herdr plugin uninstall tab-recap`.
+To turn the herdr terminal UI side off, run `herdr plugin action invoke tab-recap.stop`. It closes every column. herdr-app keeps its
+recaps. To remove the plugin, run `herdr plugin uninstall tab-recap`.
 
 ## First use
 
-Open a tab with a `claude` or `codex` agent. A column appears beside it. The recap fills in when the agent finishes a
-turn; press `r` in the column to write it now.
+Open a tab with a `claude` or `codex` agent. A column appears beside it. The recap fills in when the agent ends a turn. Press
+`r` in the column to write it now.
 
 Check the plugin at any time:
 
@@ -85,7 +85,7 @@ Check the plugin at any time:
 herdr plugin action invoke tab-recap.status
 ```
 
-It prints one line per item:
+It prints one line for each item:
 
 ```text
 version     <plugin version>
@@ -101,26 +101,68 @@ config      <config.env path>
 rollback    <newest rollback point> — tab-recap rollback | none
 ```
 
-The state folder is `~/.local/state/herdr/plugins/tab-recap/` by default. The daemon log is `daemon.log` in it. The daemon keeps the folder to
-you alone (0700) and the database, its write-ahead files and its backups at 0600: the recaps carry the gist of your prompts.
-The [guide](GUIDE.md) walks through everyday use.
+The state folder is `~/.local/state/herdr/plugins/tab-recap/` by default. The log of the daemon is `daemon.log` in it. The
+[guide](GUIDE.md) shows everyday use.
+
+<p align="center">
+  <img src="docs/screens/expanded-en.png" alt="The expanded view: goal, now, what needs you, the timeline with its breaks, decisions with their reasons and the session facts" width="760">
+</p>
+
+## Agent tools
+
+A Claude Code agent that runs in a tab with a column can use its own recap through five MCP tools: `recap_open`,
+`recap_search`, `recap_propose_close`, `recap_propose_add` and `recap_proposals`. The tools are off by default. The agent only
+proposes. A review model of tab-recap answers `accepted`, `rejected` or `asked`, with a reason. tab-recap applies an accepted
+proposal. The agent never writes the ledger.
+
+<p align="center">
+  <img src="docs/screens/agent-tools-flow.svg" alt="Claude Code calls the MCP relay. The relay calls the hooks socket of the daemon. The daemon sends proposals to the proposal review. Accepted proposals go to the ledger, which feeds the column and the next prompt." width="760">
+</p>
+
+To switch the tools on:
+
+1. Set `TAB_RECAP_AGENT_TOOLS=on` in `config.env`. Restart the daemon.
+2. Run `tab-recap hooks install --harness claude`.
+3. Run `tab-recap mcp install`.
+4. Start a new Claude Code session. Run `claude mcp list`. It shows `tab-recap … ✔ Connected`.
+
+In an installed plugin, run each `tab-recap` command as `bun bin/tab-recap.ts` in the plugin folder. The
+[reference](docs/REFERENCE.md#agent-recap-tools) shows the folder and the other checks.
+
+The agent names a note by its short id: `#` and six or more hex characters.
+
+<p align="center">
+  <img src="docs/screens/agent-open-en.png" alt="The answer of recap_open: the open notes, each with a short id" width="560">
+  <img src="docs/screens/agent-propose-en.png" alt="A proposal to close a note, and its verdict" width="560">
+</p>
+
+At each prompt, the daemon tells the agent what changed since the last prompt. This is the change feed. It is at most 1 500 bytes.
+
+<p align="center">
+  <img src="docs/screens/agent-feed-en.png" alt="The change feed at the next prompt: the verdict of a proposal, a note that closed and a note that opened" width="560">
+</p>
+
+The agent has no argument that names a session, a tab or a pane. The daemon finds the lane from the Claude Code session id. It
+takes the Claude Code lane whose current session is that id. If none matches, it takes the lane whose pane held that session just
+before a `/clear`. The pane id is only a fallback for a caller that sends no session id. This works the same in the herdr
+terminal UI and in herdr-app. The images show invented notes.
 
 ## Commands and keys
 
-Every command is a herdr plugin action, run with `herdr plugin action invoke tab-recap.<action>`:
+Run every command as a herdr plugin action with `herdr plugin action invoke tab-recap.<action>`:
 
 | action | what it does |
 | --- | --- |
-| `start`, `stop`, `toggle` | turn the herdr TUI side on or off; off closes every column and stays off, and herdr-app keeps its recaps |
-| `show` | the current tab's expanded view, as a modal |
+| `start`, `stop`, `toggle` | turn the herdr terminal UI side on or off. Off closes every column. herdr-app keeps its recaps. |
+| `show` | the expanded view of the current tab, as a modal |
 | `refresh` | recap the current tab now |
-| `column` | hide this tab's column, or show it again |
+| `column` | hide the column of this tab, or show it again |
 | `columns` | hide every column, or show them all again |
 | `compact` | compact the focused agent (`TAB_RECAP_COMPACT_TARGET` picks the agents) |
 | `configure` | the settings modal: agent, model, interface and recap language |
-| `status` | the versions, the bound keys, the daemon, the backend, the recap language and where it was set (settings file, environment variable or system language), and the state and config paths |
+| `status` | the versions, the bound keys, the daemon, the backend, the language, and the state and config paths |
 
-Bind actions to keys in `~/.config/herdr/config.toml`, then run `herdr server reload-config`:
+Bind actions to keys in `~/.config/herdr/config.toml`. Then run `herdr server reload-config`:
 
 ```toml
 [[keys.command]]
@@ -129,71 +171,71 @@ type = "plugin_action"
 command = "tab-recap.column"
 ```
 
-The [guide](GUIDE.md#everyday-use) lists the bindings and the keys inside the column: `j`/`k` or the arrows scroll, `r`
-recaps now, `c` compacts, `s` opens the settings, `h` hides the column, Enter opens the expanded view, and `q` or Esc
-closes it.
+The [guide](GUIDE.md#everyday-use) lists the keys in the column. `j` and `k` or the arrows scroll. `r` recaps now. `c` compacts.
+`s` opens the settings. `h` hides the column. Enter opens the expanded view. `q` or Esc closes it.
 
-From a checkout, the same commands run through `bun bin/tab-recap.ts <command>`. `bun bin/tab-recap.ts --help` lists
-them. An unknown option exits with code 2.
+From a checkout, run the same commands as `bun bin/tab-recap.ts <command>`. `bun bin/tab-recap.ts --help` lists them. An unknown
+option exits with code 2.
 
-Exit codes: `0` the command did what was asked, `1` it failed, `2` a usage error, `3` the request is outside what the
-command covers.
+Exit codes: `0` the command did what you asked. `1` it failed. `2` a usage error. `3` the request is outside what the command covers.
 
 ## Configuration
 
-Settings live in `config.env` in the plugin's config folder, printed by `herdr plugin config-dir tab-recap`
-(by default `~/.config/herdr/plugins/config/tab-recap/config.env`). [`config.example.env`](config.example.env) lists
-every setting with its default.
+Settings are in `config.env` in the config folder of the plugin. Run `herdr plugin config-dir tab-recap` to print it. By default
+it is `~/.config/herdr/plugins/config/tab-recap/config.env`. [`config.example.env`](config.example.env) lists every setting
+with its default.
 
-Environment variables win over the file, except for `TAB_RECAP_LOCALE` and `TAB_RECAP_RECAP_LANG`: for these two the file, which the settings modal writes, wins. The file is re-read on every recap. Settings marked *(restart)* in the
-example take effect after the daemon restarts.
+Environment variables win over the file. The exceptions are `TAB_RECAP_LOCALE` and `TAB_RECAP_RECAP_LANG`: for these two, the
+file wins, because the settings modal writes it. The daemon reads the file again on every recap. A setting marked *(restart)* takes
+effect after the daemon restarts.
 
 | setting | default | what it does |
 | --- | --- | --- |
 | `TAB_RECAP_AGENTS` | `claude,codex,opencode` | agent kinds that get a column (restart) |
-| `TAB_RECAP_BACKEND` | `auto` | the agent that writes the recap: `auto`, `claude`, `codex`, `opencode`, or `custom` |
-| `TAB_RECAP_CUSTOM_CMD` | empty | your own writer command, used with `TAB_RECAP_BACKEND=custom` |
+| `TAB_RECAP_BACKEND` | `auto` | the agent that writes the recap: `auto`, `claude`, `codex`, `opencode` or `custom` |
+| `TAB_RECAP_CUSTOM_CMD` | empty | your own writer command, for `TAB_RECAP_BACKEND=custom` |
 | `TAB_RECAP_LOCALE` | `auto` | the language of the column and the messages |
-| `TAB_RECAP_RECAP_LANG` | `ui` | the language the recap is written in; `ui` follows the interface |
-| `TAB_RECAP_EFFORT` | `medium` | the effort of the recap writer; opencode always runs at its own default effort, because its effort setting is not measured |
-| `TAB_RECAP_CLAUDE_POLICY_ACK` | `off` | `on` lets a Claude job run on the Claude login the machine already holds; off, a Claude job fails and names this key |
-| `TAB_RECAP_COMPACT_TARGET` | `focused` | which agents `compact` reaches: `focused`, `all`, or kinds such as `claude,codex` |
-| `TAB_RECAP_MIN_TAB_COLS` | `110` | tabs narrower than this get the bar instead of a column (restart) |
-| `TAB_RECAP_KEEP_DAYS` | `30` | days a closed tab's history is kept; `0` keeps everything |
-| `TAB_RECAP_HOOKS` | `on` | Claude Code and Codex call the daemon at each turn's end, so a recap is written once per turn; nothing is installed until `tab-recap hooks install` (restart) |
-| `TAB_RECAP_AGENT_TOOLS` | `off` | a Claude Code agent can read its session's recap and propose closing or adding a fact through MCP tools; the plugin reviews every proposal and applies the accepted ones, the agent never writes the recap; nothing is registered until `tab-recap mcp install` (restart; deny rules for the state folder are in [docs/REFERENCE.md](docs/REFERENCE.md#agent-recap-tools)) |
-| `TAB_RECAP_REVIEW_BY` / `_MODEL` / `_EFFORT` | the curator's | the model job that judges the proposals of a lane's agent (only with `TAB_RECAP_AGENT_TOOLS=on`; `off` tells the agent that the review is off on this machine, and every proposal is refused) |
-| `TAB_RECAP_HOOKS_FEED` | `on` when `TAB_RECAP_AGENT_TOOLS` is `on`, else `off` | at a Claude prompt the daemon tells the agent, in at most 1 500 bytes, what changed in its session's ledger since its last prompt (verdicts of its proposals, facts the writer or you closed or added), and gives the agent its facts back at the first prompt after `/clear` or a resume; needs `tab-recap hooks install` to have written the `UserPromptSubmit` entry |
-| `TAB_RECAP_SELF_ROLL` | `on` | after a plugin upgrade the daemon restarts itself on the new code once idle; `off` keeps the old code until you restart it (restart) |
-| `TAB_RECAP_TIMING_EVENTS` | `on` | autocompact decisions are also taken when a piece of work finishes, not only on the timer; `off` keeps the timer only (restart) |
-| `TAB_RECAP_SESSION_SCOPES` | `on` | one recap per agent session: every tab that shows it, in the herdr TUI or herdr-app, shows the same open items, written once per turn; `off` (or `TAB_RECAP_SESSION_SHARE=off`) goes back to one recap per tab (restart) |
-| `TAB_RECAP_VIEW_SERVER` | `on` | the column, the bar and the modal draw from the daemon through the relay pane; `off` stops the daemon's view server and the Recap panes show that the daemon is not reachable; there is no in-process column any more (restart) |
+| `TAB_RECAP_RECAP_LANG` | `ui` | the language of the recap. `ui` follows the interface. |
+| `TAB_RECAP_EFFORT` | `medium` | the effort of the recap writer. opencode always uses its own default effort. |
+| `TAB_RECAP_CLAUDE_POLICY_ACK` | `off` | `on` lets a Claude job use the Claude login of the machine. When `off`, a Claude job fails and names this key. |
+| `TAB_RECAP_COMPACT_TARGET` | `focused` | the agents that `compact` reaches: `focused`, `all`, or kinds such as `claude,codex` |
+| `TAB_RECAP_MIN_TAB_COLS` | `110` | tabs narrower than this get the bar (restart) |
+| `TAB_RECAP_KEEP_DAYS` | `30` | days that the history of a closed tab stays. `0` keeps everything. |
+| `TAB_RECAP_HOOKS` | `on` | Claude Code and Codex call the daemon at the end of each turn. Nothing is installed until you run `tab-recap hooks install` (restart). |
+| `TAB_RECAP_HOOKS_RESTORE` | `on` | the restore text after a compaction reaches the agent through its `SessionStart` hook |
+| `TAB_RECAP_AGENT_TOOLS` | `off` | the agent tools. Nothing is registered until you run `tab-recap mcp install` (restart). |
+| `TAB_RECAP_REVIEW_BY`, `_MODEL`, `_EFFORT` | the curator's | the model job that judges proposals. `TAB_RECAP_REVIEW_BY=off` refuses every proposal. |
+| `TAB_RECAP_HOOKS_FEED` | `on` when `TAB_RECAP_AGENT_TOOLS` is `on`, else `off` | the change feed at each Claude prompt. It needs `tab-recap hooks install`. |
+| `TAB_RECAP_SELF_ROLL` | `on` | after a plugin upgrade, the daemon restarts itself on the new code when it is idle (restart) |
+| `TAB_RECAP_TIMING_EVENTS` | `on` | autocompact also decides when a piece of work ends. `off` keeps the timer only (restart). |
+| `TAB_RECAP_SESSION_SCOPES` | `on` | one recap for each agent session, the same in every tab that shows it. `off` goes back to one recap for each tab (restart). |
+| `TAB_RECAP_VIEW_SERVER` | `on` | the column, the bar and the modal draw from the daemon. `off` stops the view server (restart). |
 
-The models, compaction, handoff, autocompact and telemetry settings are in
-[`config.example.env`](config.example.env) and in the [configuration reference](docs/REFERENCE.md#configuration-reference).
+The settings for models, compaction, handoff, autocompact and telemetry are in [`config.example.env`](config.example.env) and in
+the [configuration reference](docs/REFERENCE.md#configuration-reference).
 
 ## Documentation
 
-- [GUIDE.md](GUIDE.md): install, first run, everyday use and troubleshooting.
-- [docs/REFERENCE.md](docs/REFERENCE.md): how the recap is kept, the expanded view, compaction, handoff, autocompact,
-  the models, the desktop app, the other tools, the settings and the state.
-- [CONTEXT.md](CONTEXT.md): the vocabulary the code uses.
-- [../desktop/README.md](../desktop/README.md): the desktop mod for the herdr app.
-- [ROADMAP.md](ROADMAP.md): what has shipped and what is planned.
+- [llms.txt](llms.txt): a procedure for an AI agent to install and check everything.
+- [GUIDE.md](GUIDE.md): install, first run, everyday use, the agent tools and troubleshooting.
+- [docs/REFERENCE.md](docs/REFERENCE.md): the design, the agent tools, the desktop app, every setting, the state and the eval scripts.
+- [CONTEXT.md](CONTEXT.md): the vocabulary of the code.
+- [../desktop/README.md](../desktop/README.md): the desktop mod for herdr-app.
+- [ROADMAP.md](ROADMAP.md): what is shipped and what is planned.
 
 ## Troubleshooting
 
-Start with `herdr plugin action invoke tab-recap.status`. The [guide's troubleshooting section](GUIDE.md#troubleshooting)
+Start with `herdr plugin action invoke tab-recap.status`. The [troubleshooting section of the guide](GUIDE.md#troubleshooting)
 has more.
 
-- **"No recap writer found"**: no agent was found on your `PATH`. Install `claude`, `codex` or `opencode`,
-  or set `TAB_RECAP_BACKEND` and `TAB_RECAP_CUSTOM_CMD`.
-- **No column appears**: the tab needs an agent of a kind in `TAB_RECAP_AGENTS`, and the daemon must be on
-  (`tab-recap.start`).
-- **The column keeps closing**: the daemon reopens a column you close, at most 3 times in 2 minutes. After that it
-  leaves the column closed for 10 minutes. To hide a column for good, use `tab-recap.column`.
-- **A link does not open**: hold Ctrl while clicking. Your terminal must pass the modified click to herdr.
-- **Anything else**: `daemon.log` in the state folder records the daemon's runs and errors.
+- **"No recap writer found"**: no agent is on your `PATH`. Install `claude`, `codex` or `opencode`, or set `TAB_RECAP_BACKEND`
+  and `TAB_RECAP_CUSTOM_CMD`.
+- **No column appears**: the tab needs an agent of a kind in `TAB_RECAP_AGENTS`. The daemon must be on (`tab-recap.start`).
+- **The column keeps closing**: the daemon reopens a column that you close, at most 3 times in 2 minutes. Then it leaves the
+  column closed for 10 minutes. To hide a column for good, use `tab-recap.column`.
+- **A link does not open**: hold Ctrl while you click. Your terminal must pass the modified click to herdr.
+- **`claude mcp list` does not show `tab-recap`**: run `tab-recap mcp install` again. See [Agent tools](#agent-tools).
+- **Anything else**: `daemon.log` in the state folder records the runs and the errors of the daemon.
 
 ## Support
 
@@ -202,12 +244,12 @@ See [SUPPORT.md](../SUPPORT.md).
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup and the gates: `bash gates/run.sh lint` and `bash gates/run.sh test`, run in this
-folder. The rules shared by every plugin are in [../CONTRIBUTING.md](../CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup and the gates: `bash gates/run.sh lint` and `bash gates/run.sh test`, run in
+this folder. The rules for every plugin are in [../CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Security
 
-Report a vulnerability privately, not as a public issue. See [SECURITY.md](../SECURITY.md).
+Report a vulnerability in private, not as a public issue. See [SECURITY.md](../SECURITY.md).
 
 ## License
 
