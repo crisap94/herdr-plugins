@@ -162,7 +162,7 @@ describe('the desktop store is merged into the root store once', () => {
         assert.equal(merged.kind, 'aborted');
         assert.equal(merged.table, 'fact');
         assert.match(lines.join('\n'), /^merge aborted: fact .+; nothing changed$/m);
-        assert.match(merged.why, /^SQLiteError: SQLITE_CONSTRAINT/);
+        assert.match(merged.why, /^DrizzleError \(SQLiteError: SQLITE_CONSTRAINT/);
         assert.deepEqual(dumpOf(rootFile()), r0);
         assert.deepEqual(r0.tables['merged_store'], []);
         assert.deepEqual(entriesOf(from), before);
