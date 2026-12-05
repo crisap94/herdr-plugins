@@ -1,16 +1,16 @@
 ## Purpose
 
-The daemon API is the one way every tab-recap client (the CLIs, the plugin's actions, events and popup panes, the herdr-app mod
-and the agent hooks) asks the daemon to read or do something. The daemon is the only process that runs tab-recap's logic and
-writes its store, and every client is a thin client of this API.
+The daemon API is the one way every tab-recap client asks the daemon to read or do something. The clients are the CLIs, the
+plugin's actions, events and popup panes, the herdr-app mod and the agent hooks. The daemon is the only process that runs
+tab-recap's logic and writes its store. Every client is a thin client of this API.
 
 ## ADDED Requirements
 
 ### Requirement: The daemon is the only writer while it runs
 
 While a daemon runs, no other process SHALL write the plugin's store, `config.env`, a recap host's `disabled` switch or
-`hosts.json`, except a client's fallback path for an older daemon during the one release after the thin CLI ships. A client
-SHALL ask the daemon through the API instead. When no daemon runs, a local command MAY write `config.env`, a `disabled`
+`hosts.json`. The one exception is a client's fallback path for an older daemon during the one release after the thin CLI
+ships. A client SHALL ask the daemon through the API instead. When no daemon runs, a local command MAY write `config.env`, a `disabled`
 switch or `hosts.json`, and nothing else.
 
 #### Scenario: Saving a setting with the daemon running
@@ -25,8 +25,19 @@ switch or `hosts.json`, and nothing else.
 
 ### Requirement: One command layer serves every caller
 
-Each action the daemon performs for a client (refresh a tab, hide or show a column, compact a lane, curate a tab, hand off,
-answer or reply to a need, save settings, switch a recap host, restart) SHALL be one daemon command. The API handlers, the view
+Each action the daemon performs for a client SHALL be one daemon command. The actions are:
+
+- refresh a tab
+- hide or show a column
+- compact a lane
+- curate a tab
+- hand off
+- answer or reply to a need
+- save settings
+- switch a recap host
+- restart
+
+The API handlers, the view
 server's pane intents and the daemon's own timers SHALL call that command. No caller SHALL insert a row in
 the `request` table for the daemon to poll back.
 
@@ -38,13 +49,14 @@ the `request` table for the daemon to poll back.
 #### Scenario: Curating when the expanded view opens
 
 - **WHEN** the expanded view of a tab is read and its story is stale
-- **THEN** the daemon SHALL call the `curate` command directly, and a wait for a recap run SHALL show as the stage
+- **THEN** the daemon SHALL call the `curate` command directly. A wait for a recap run SHALL show as the stage
   `waiting-for-run` instead of waiting unseen behind a deferred run
 
 ### Requirement: Two listeners serve one router
 
-The daemon SHALL serve the same routes on a unix socket at `<state>/api/api.sock` (mode `0600`, in a `0700` folder, no token)
-and on a loopback TCP listener (bearer token, `Host` check, discovery in `api.json`). `GET /v1/health` SHALL need no token on
+The daemon SHALL serve the same routes on two listeners. The first is a unix socket at `<state>/api/api.sock` (mode `0600`,
+in a `0700` folder, no token). The second is a loopback TCP listener (bearer token, `Host` check, discovery in `api.json`).
+`GET /v1/health` SHALL need no token on
 either listener and SHALL answer no secret. When the socket path is longer than the platform allows, the daemon SHALL serve TCP
 only, and `api.json` SHALL say so.
 
@@ -140,17 +152,23 @@ what it shows.
 - **WHEN** a compaction moves from `queued` to `briefing`
 - **THEN** a waiting `GET /v1/events?topics=compaction` SHALL answer an event with topic `compaction` and the compaction's id
 
-#### Scenario: The daemon was replaced
+#### Scenario: A new daemon replaces the old daemon
 
 - **WHEN** a client resumes with a `since` from a previous daemon
 - **THEN** the answer SHALL carry the new `epoch`, and the client SHALL reload
 
 ### Requirement: The CLI is a thin client
 
-A CLI command backed by the API SHALL import only the shared route table and client, SHALL NOT open the store, and SHALL print
-the `text` the daemon answers. The local commands SHALL be exactly `ensure`, `startup`, `rollback`, `hooks`, `pane`, `eval`,
-`autocompact` and the offline developer tools, plus the down-daemon branches of `start`, `stop`, `toggle`, `status`, `backend` and `settings`. Every
-command word SHALL be declared either API-backed or local, checked at compile time.
+A CLI command backed by the API SHALL import only the shared route table and client. It SHALL NOT open the store. It SHALL
+print the `text` the daemon answers. Every command word SHALL be declared as API-backed
+or as local, and a check at compile time SHALL enforce this.
+
+#### Scenario: The set of local commands
+
+- **WHEN** a command word is declared local
+- **THEN** it SHALL be in exactly one of two groups. The first group is `ensure`, `startup`, `rollback`, `hooks`, `pane`,
+  `eval`, `autocompact` and the offline developer tools. The second group is the down-daemon branches of `start`, `stop`,
+  `toggle`, `status`, `backend` and `settings`
 
 #### Scenario: Refresh from the CLI
 
@@ -159,9 +177,10 @@ command word SHALL be declared either API-backed or local, checked at compile ti
 
 ### Requirement: An older daemon is met with a fallback, then a restart
 
-When a route answers `404 not-found`, or `features` lacks its group, or `health.plugin` is older than the client's code, the
-client SHALL, for one release after the thin CLI ships, run the command's previous path; after that release it SHALL say that
-the daemon must restart, and `ensure` SHALL replace it.
+Take three conditions: a route answers `404 not-found`, `features` lacks its group, or `health.plugin` is older than the
+client's code. When any one is true, the client SHALL act as follows. For one release after the thin CLI ships, it SHALL run
+the command's previous path. After that release, it SHALL say that the daemon must restart, and `ensure` SHALL replace the
+daemon.
 
 #### Scenario: A new CLI and an old daemon during a self-roll
 
@@ -176,4 +195,4 @@ SHALL wait until `GET /v1/health` answers, for at most 11 seconds, before they r
 #### Scenario: A cold start
 
 - **WHEN** `tab-recap startup` runs with no daemon
-- **THEN** it SHALL start one and exit `0` only after `GET /v1/health` has answered on the API socket
+- **THEN** it SHALL start one and exit `0` only after `GET /v1/health` answers on the API socket
