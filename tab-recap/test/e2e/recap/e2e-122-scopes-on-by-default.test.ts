@@ -142,7 +142,7 @@ describe('an upgraded version 22 store', () => {
 
     test('migrates to 23 and the first follow adopts what the other tab holds, as one imported run', { timeout: 30_000 }, async () => {
         const version = await world.until(() => (world.rows('PRAGMA user_version')[0]?.['user_version'] === MIGRATIONS.length ? MIGRATIONS.length : undefined), 'the migration');
-        assert.equal(version, 23);
+        assert.equal(version, MIGRATIONS.length);
         const imported = await world.until(() => {
             const rows = world.rows(`SELECT r.id FROM run r JOIN chapter c ON c.id = r.chapter_id WHERE c.tab_id = '${SCOPE}' AND r.cause = 'imported'`);
             return rows.length > 0 ? rows : undefined;

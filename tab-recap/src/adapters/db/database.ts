@@ -40,6 +40,9 @@ import { RunInputStore } from './run-inputs.ts';
 import { VerdictRowStore } from './verdicts.ts';
 import { SessionSourceStore } from './session-source.ts';
 import { StoriesRepository } from './stories.ts';
+import { ProposalRowsRepository } from './proposals.ts';
+import { LedgerAdditionsRepository } from './ledger-additions.ts';
+import type { LedgerAdditions, ProposalRows } from '#src/ports/proposal-rows.ts';
 import { RetentionRepository } from './retention.ts';
 import { TabViewRowStore } from './tab-views.ts';
 import type { HandoffAnswerStore } from '#src/ports/handoff-answers.ts';
@@ -92,6 +95,8 @@ export interface Store {
     readonly floors: TranscriptFloors;
     readonly scopes: ScopeBook;
     readonly scopeRetention: ScopeRetention;
+    readonly proposals: ProposalRows;
+    readonly additions: LedgerAdditions;
     checkpoint(): void;
     close(): void;
 }
@@ -122,6 +127,7 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
         worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
         sessionHistory: adoptedHistory(new SessionHistoryRepository(db, tabHosts, now), scopes), floors, scopes, scopeRetention: new ScopeRetention(db, new StatGrowth()),
+        proposals: new ProposalRowsRepository(db), additions: new LedgerAdditionsRepository(db, ledger),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

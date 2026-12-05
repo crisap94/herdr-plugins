@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { HarnessBrief } from '#src/adapters/job/brief.ts';
 import { HarnessJudge } from '#src/adapters/job/judge.ts';
 import { HarnessCurator } from '#src/adapters/job/curator.ts';
+import { HarnessReviewer } from '#src/adapters/job/proposal-reviewer.ts';
+import type { Reviewers } from '#src/ports/proposal-review.ts';
 import { HarnessEnumerator } from '#src/adapters/job/enumerator.ts';
 import { RecapWriter } from '#src/adapters/job/writer.ts';
 import type { BriefWriter } from '#src/ports/compaction-briefs.ts';
@@ -91,6 +93,11 @@ export function curatorFor(config: Settings, available: Available, work: Directo
     return placed === null ? null : new HarnessCurator(MAKERS[placed.harness](config, work, runtime, jobTagFor(config, 'curator'), log), { model: placed.model, effort: placed.effort, ...(placed.timeoutMs === undefined ? {} : { timeoutMs: placed.timeoutMs }) }, placed.answer ?? 'text');
 }
 
+export function reviewerFor(config: Settings, available: Available, work: Directory, runtime: HarnessRuntime, log?: LogLine): Reviewers | null {
+    const placed = placementFor(config.review, { backend: config.backend, models: config.models }, available);
+    return placed === null ? null : new HarnessReviewer(MAKERS[placed.harness](config, work, runtime, jobTagFor(config, 'curator'), log), { model: placed.model, effort: placed.effort, ...(placed.timeoutMs === undefined ? {} : { timeoutMs: placed.timeoutMs }) });
+}
+
 interface HarnessSources {
     readonly herdr: HarnessDirectory;
     readonly path: HarnessDirectory;
@@ -159,6 +166,10 @@ export class Backends {
 
     coverageDecider(): DeciderPort | null {
         return this.whenLoaded(() => coverageDeciderFor(loadSettings(), this.available, this.work, this.runtime, this.log), () => null);
+    }
+
+    reviewer(): Reviewers | null {
+        return this.whenLoaded(() => reviewerFor(loadSettings(), this.available, this.work, this.runtime, this.log), () => null);
     }
 
     curator(): Curators | null {

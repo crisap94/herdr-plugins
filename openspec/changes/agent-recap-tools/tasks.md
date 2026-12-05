@@ -33,14 +33,14 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
 
 ## C. Proposals and their review
 
-- [ ] C.1 Migration `024-proposals.ts` and its repository (Drizzle builders, `writeTransaction`).
-- [ ] C.2 `src/recap/domain/proposal.ts` (pure rules: limits, rounds, sections, refusals) and
+- [x] C.1 Migration `024-proposals.ts` and its repository (Drizzle builders, `writeTransaction`).
+- [x] C.2 `src/recap/domain/proposal.ts` (pure rules: limits, rounds, sections, refusals) and
       `src/recap/application/proposal-review.ts` (input XML + DTD, answer check, one retry, apply through the gates, republish);
       `Proposals` adapter with the 45 s wait (design D4–D6); `TAB_RECAP_REVIEW_BY/_MODEL/_EFFORT`.
-- [ ] C.3 Verify e2e with a fake harness scripting verdicts: accept applies and redraws; reject returns the reason; asked then a
+- [x] C.3 Verify e2e with a fake harness scripting verdicts: accept applies and redraws; reject returns the reason; asked then a
       reply round; a gate refusal is rejected; a fourth round is refused; a sixth pending is refused; past the wait → pending,
       then listed decided.
-- [ ] C.4 Gates pass.
+- [x] C.4 Gates pass.
 
 ## D. Join
 

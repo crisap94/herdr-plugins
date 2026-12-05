@@ -22,6 +22,8 @@ const SCOPED: Readonly<Record<string, string>> = {
 const RAW: Readonly<Record<string, string>> = {
     'src/adapters/db/import/import-files.ts': 'import',
     'src/adapters/db/import/import-rows.ts': 'import',
+    'src/adapters/agent/caller-source.ts': 'the agent reads the rows of the scope its caller resolved to',
+    'src/adapters/db/ledger-additions.ts': 'the store adapter',
     'src/adapters/db/recap-read.ts': 'the store adapter',
     'src/adapters/db/recap-records.ts': 'the store adapter',
     'src/adapters/db/stories.ts': 'the store adapter',

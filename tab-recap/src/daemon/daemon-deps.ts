@@ -54,6 +54,8 @@ import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import type { HandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import type { TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { routePaneTokens, wireWorktrees, type Worktrees } from './worktrees.ts';
+import { wireProposals } from './proposals.ts';
+import type { Proposals } from '#src/ports/agent-tools.ts';
 
 export type ExitCode = 0 | 1;
 export type Unsubscribe = () => void;
@@ -84,6 +86,7 @@ export interface DaemonDeps {
     readonly repos: Workplaces;
     readonly sockets: (root: Directory) => HostSockets;
     readonly models?: ModelLister;
+    readonly agentTools?: Presence;
 }
 
 export interface Shared {
@@ -110,6 +113,7 @@ export interface Shared {
     readonly statuses: (listener: (event: StatusEvent) => void) => () => void;
     readonly ledger: (listener: (event: LedgerEvent) => void) => () => void;
     readonly informerFor: (fleet: Fleet, view: Store) => Informer;
+    readonly proposals: Proposals | null;
 }
 
 export interface Wiring {
@@ -173,6 +177,10 @@ export function wire(wiring: Wiring): Shared {
     const informer = router.board;
     const recent = new LaneRecent(transcripts, session);
     const claims = new LaneClaims();
+    const proposals = wireProposals({
+        store, reviewer: () => backends.reviewer(), board, recent, clock, timers: deps.timers, on: () => deps.agentTools ?? 'absent', log,
+        republish: (tab) => { const view = store.views.readTab(tab); if (view !== null) { store.views.writeTab(view); } },
+    });
     const autocompact = (shared.autocompact = wireAutocompact({ store: scoped, transcripts, contexts, recent, recaps, informer, decider: () => backends.decider(), log, events, claims }));
     const compaction = wireCompaction({
         fleet, records: scoped.records, boundaries: store.boundaries, ledger: scoped.ledger, compactions: store.compactions, settling: hub, webs, recaps, informer, log,
@@ -181,7 +189,7 @@ export function wire(wiring: Wiring): Shared {
     });
     const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
     return {
-        router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
+        proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),
         sweep: new AutocompactSweep({ candidates: () => candidatesOf(informer.current, log), autocompact: (): SafePointWatch | null => shared.autocompact, log }),
     };

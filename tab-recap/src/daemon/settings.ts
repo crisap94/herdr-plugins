@@ -102,6 +102,9 @@ export type SettingName =
     | 'TAB_RECAP_CURATE_BY'
     | 'TAB_RECAP_CURATE_EFFORT'
     | 'TAB_RECAP_CURATE_MODEL'
+    | 'TAB_RECAP_REVIEW_BY'
+    | 'TAB_RECAP_REVIEW_EFFORT'
+    | 'TAB_RECAP_REVIEW_MODEL'
     | 'TAB_RECAP_GIT_NOTE'
     | 'TAB_RECAP_HOOKS'
     | 'TAB_RECAP_HOOKS_RESTORE'
@@ -142,6 +145,7 @@ export interface Settings {
     readonly keepBrief: BriefRetention;
     readonly curator: JobSetting;
     readonly curatorRepair: RepairMode;
+    readonly review: JobSetting;
     readonly autocompact: WatchPolicy;
     readonly tuning: CompactTuning;
     readonly decider: DeciderSetting;

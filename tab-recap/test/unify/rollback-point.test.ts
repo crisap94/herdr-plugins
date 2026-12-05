@@ -165,7 +165,7 @@ test('a 22 to 23 upgrade leaves a rollback point, and restoring it gives a v22 s
         }
         assert.match(point.path, /\/rollback\/tab-recap\.db\.v22\.\d{8}T\d{6}Z$/);
         assert.equal(checkPoint(point), 'matches');
-        assert.equal(dumpFromCopy(file, spare).version, 23);
+        assert.equal(dumpFromCopy(file, spare).version, MIGRATIONS.length);
         const restored = join(spare, 'restored.db');
         copyFileSync(point.path, restored);
         const old = storeAt(restored, MIGRATIONS.slice(0, 22));
