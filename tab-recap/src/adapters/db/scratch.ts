@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
@@ -12,8 +12,9 @@ export interface Scratch {
     dispose(): void;
 }
 
-export function scratchStore(): Scratch {
-    const dir = must(parseFsPath(mkdtempSync(join(tmpdir(), 'tab-recap-replay-'))));
+export function scratchStoreIn(parent: FsPath): Scratch {
+    mkdirSync(parent, { recursive: true });
+    const dir = must(parseFsPath(mkdtempSync(join(parent, 'tab-recap-replay-'))));
     const opened = openStoreAt(must(parseFsPath(join(dir, 'replay.db'))));
     if (opened.kind !== 'ready') {
         rmSync(dir, { recursive: true, force: true });
@@ -21,3 +22,5 @@ export function scratchStore(): Scratch {
     }
     return { store: opened, dir, dispose: (): void => { opened.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+export const scratchStore = (): Scratch => scratchStoreIn(must(parseFsPath(tmpdir())));

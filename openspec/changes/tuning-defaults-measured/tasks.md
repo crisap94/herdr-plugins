@@ -48,7 +48,21 @@ the same chapter; on the EXP-001 corpus 223 of 816 (27 %), costing $1.21, 32 % o
 - [ ] 3.3a Maintainer: turn the window on at 60 000 ms in your own daemon for that hour, then off. Verify: the start and end
   instants are in the MR.
 
-## 4. Archive
+## 4. Agent tools and review defaults (carried from `agent-tools-eval`)
 
-- [ ] 4.1 `openspec archive tuning-defaults-measured` in the merge request that closes its last measurement task, once every
+The change `agent-tools-eval` built the scripts `bin/recall-eval.ts` and `bin/review-eval.ts` and the pre-registration
+`experiments/EXP-005-agent-tools/PREREG.md`. The full run is the operator's.
+
+- [ ] 4.1 Operator: run the two smoke commands of `experiments/EXP-005-agent-tools/manifest.yaml`. Verify: each writes its run folder
+  and exits 0.
+- [ ] 4.2 Operator: check 40 questions, 60 answers and 60 review cases by hand. Verify: kappa between the judge and the operator is
+  at least 0.6, or the operator grades all answers by hand.
+- [ ] 4.3 Operator full run, then the `TAB_RECAP_AGENT_TOOLS` and review defaults: run both scripts as the pre-registration says.
+  Commit only the metrics to `experiments/EXP-005-agent-tools/`. Move `TAB_RECAP_AGENT_TOOLS` to `on` and set the review model in
+  separate merge requests labelled `changelog::changed`, only if the decision rules of `PREREG.md` hold. If they do not, leave the
+  defaults and record the failing measure. Verify: the merge request states which.
+
+## 5. Archive
+
+- [ ] 5.1 `openspec archive tuning-defaults-measured` in the merge request that closes its last measurement task, once every
   other task is checked and the gates pass.
