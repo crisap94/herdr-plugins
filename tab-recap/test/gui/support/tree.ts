@@ -52,6 +52,14 @@ function fire(node: El, name: string, args: unknown[]): void {
 
 export const click = (node: El, cx: FakeCx): void => { fire(node, 'on_click', [{ bounds: BOUNDS }, cx]); };
 export const mouseDown = (node: El, cx: FakeCx): void => { fire(node, 'on_mouse_down', [{ bounds: BOUNDS }, cx]); };
+
+export function pressTrigger(popover: El, trigger: El, cx: FakeCx): void {
+    const stops = cx.stops;
+    dataOf(trigger).handlers.get('on_mouse_down')?.({ bounds: BOUNDS }, cx);
+    if (cx.stops === stops) {
+        fire(popover, 'on_open_change', [dataOf(popover).extra.get('open') !== true, cx]);
+    }
+}
 export interface Point { x: number; y: number }
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface MouseSpec { position: Point; bounds?: Bounds; click_count?: number }

@@ -47,10 +47,10 @@ function dropdown(c, s) {
   const { t } = c;
   const open = c.settings.open === s.id && !s.locked;
   const trigger = h_flex().id(`set-${s.id}`).flex_none().h(SIZE.ctl).w(SIZE.fieldW).px(SIZE.chipPad).gap(SIZE.headGap).items_center().rounded(SIZE.radiusSm).border(SIZE.border)
-    .border_color(open ? t.accent : t.border).bg(t.bg).text_size(SIZE.text).on_mouse_down("left", stop)
+    .border_color(open ? t.accent : t.border).bg(t.bg).text_size(SIZE.text)
     .child(div().flex_1().truncate().text_color(isCustom(s) ? t.muted : t.fg).child(shownValue(TEXT, s)))
     .child(icon("chevron", SIZE.icon, t.dim));
-  if (s.locked) return div().id(`set-${s.id}-tip`).flex_none().tooltip(TEXT.lockedBy(s.env)).child(trigger.opacity(SIZE.faint));
+  if (s.locked) return div().id(`set-${s.id}-tip`).flex_none().tooltip(TEXT.lockedBy(s.env)).on_mouse_down("left", stop).child(trigger.opacity(SIZE.faint));
   const pick = (value) => (_e, cx) => { c.onPickOpen(s.id, false, cx); if (value !== s.value) c.onSave(s.id, value, cx); };
   const rows = [
     ...(isCustom(s) ? [choiceRow(t, `pick-${s.id}-custom`, true, TEXT.customValue(s.value), (_e, cx) => c.onPickOpen(s.id, false, cx))] : []),
