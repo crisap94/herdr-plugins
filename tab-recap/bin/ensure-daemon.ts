@@ -8,7 +8,7 @@ import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os
 
 export { MERGE_BLOCKED };
 import { installOf, type LaunchLine } from '#src/host/install.mjs';
-import { spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
+import { servicePid, spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
@@ -244,13 +244,18 @@ function claimStarting(path: string, deps: EnsureDeps): boolean {
 
 type Attempt = 'first' | 'last';
 
-async function awaitHolder(run: Ensure, attempt: Attempt): Promise<Ensured> {
+async function awaitLiveHolder(run: Ensure): Promise<LockHolder | null> {
     const until = run.deps.now() + STARTING_WAIT_MS;
     let holder = run.lock.liveHolder();
     while (holder === null && run.deps.now() < until) {
         await run.deps.sleep(STARTING_POLL_MS);
         holder = run.lock.liveHolder();
     }
+    return holder;
+}
+
+async function awaitHolder(run: Ensure, attempt: Attempt): Promise<Ensured> {
+    const holder = await awaitLiveHolder(run);
     if (holder !== null) {
         run.say(run.t.daemonRunning(holder.pid));
         return 'running';
@@ -268,9 +273,10 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
-        const child = spawnScoped({ deps: run.deps, line: run.options.line, root, env: run.options.env, plugin: PLUGIN, log: out });
-        child.unref();
-        run.say(run.t.daemonStarted(must(parseText(String(child.pid ?? '?'))), must(parseText(logPath))));
+        const daemon = { deps: run.deps, line: run.options.line, root, env: run.options.env, plugin: PLUGIN, log: out, logPath };
+        const { child, scoping } = spawnScoped(daemon);
+        const pid = scoping === 'service' ? await servicePid(daemon, () => awaitLiveHolder(run)) : child.pid;
+        run.say(run.t.daemonStarted(must(parseText(String(pid ?? '?'))), must(parseText(logPath))));
         return 'started';
     } finally {
         rmSync(starting, { force: true });

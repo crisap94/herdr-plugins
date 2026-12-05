@@ -108,6 +108,6 @@ test('every launch kind has the launcher the run script falls back to', () => {
 
 test('the daemon is started through the line of its install, and the package script runs it from source', () => {
     assert.match(readFileSync(join(ROOT, 'bin', 'cli-actions.ts'), 'utf8'), /line: ownLine\(install, 'daemon'\)/);
-    assert.match(readFileSync(join(ROOT, 'bin', 'ensure-scope.ts'), 'utf8'), /deps\.scope\(\{ command: textOf\(launch\.line\.command\)/);
+    assert.match(readFileSync(join(ROOT, 'bin', 'ensure-scope.ts'), 'utf8'), /deps\.scope\(\{\s*line: \{ command: textOf\(launch\.line\.command\)/);
     assert.match(readFileSync(join(ROOT, 'package.json'), 'utf8'), /bun src\/daemon\/launch\.mjs/);
 });

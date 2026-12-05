@@ -9,7 +9,16 @@ export interface SpawnLine {
     readonly args: readonly Text[];
 }
 
-export type Scoping = 'off' | 'scoped' | 'unscoped';
+export type Scoping = 'off' | 'service' | 'unscoped';
+
+export interface ScopeRequest {
+    readonly line: SpawnLine;
+    readonly root: Directory;
+    readonly env: StarterEnv;
+    readonly now: Instant;
+    readonly plugin: Directory;
+    readonly log: Text;
+}
 
 export interface ScopedLine {
     readonly line: SpawnLine;
@@ -17,14 +26,16 @@ export interface ScopedLine {
 }
 
 const SYSTEMD_RUN = must(parseText('systemd-run'));
-const SCOPE_FLAGS = ['--user', '--scope', '--quiet', '--collect'];
+const SERVICE_FLAGS = ['--user', '--quiet', '--collect'];
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PROBE_MS = 2_000;
 
-export const NOT_SCOPED: Text = must(parseText("not in a systemd scope: stopping the starter's unit may stop the daemon"));
+export const NOT_A_SERVICE: Text = must(parseText("not in a systemd user service: the end of the tool that started the daemon may stop the daemon"));
+export const SERVICE_DID_NOT_START: Text = must(parseText("the systemd user service did not start the daemon: the starter starts the daemon directly"));
 
 function probed(env: StarterEnv): Presence {
     try {
-        const ran = spawnSync(SYSTEMD_RUN, [...SCOPE_FLAGS, 'true'], { env, stdio: 'ignore', timeout: PROBE_MS });
+        const ran = spawnSync(SYSTEMD_RUN, [...SERVICE_FLAGS, 'true'], { env, stdio: 'ignore', timeout: PROBE_MS });
         return ran.error === undefined && ran.status === 0 ? 'present' : 'absent';
     } catch {
         return 'absent';
@@ -37,12 +48,27 @@ export type ScopeProbe = (env: StarterEnv) => Presence;
 
 export const systemProbe: ScopeProbe = probed;
 
-export function scopedLine(line: SpawnLine, root: Directory, env: StarterEnv, now: Instant, probe: ScopeProbe = systemProbe): ScopedLine {
-    if (env['TAB_RECAP_SCOPE'] === 'off') {
-        return { line, scoping: 'off' };
+const settable = (env: StarterEnv): Text[] => Object.entries(env).filter(([name, value]) => ENV_NAME.test(name) && value !== undefined && !/[\0\n]/.test(value)).map(([name]) => textOf(`--setenv=${name}`));
+
+const serviceArgs = (request: ScopeRequest): Text[] => [
+    ...SERVICE_FLAGS.map((flag) => textOf(flag)),
+    unitOf(request.root, request.now),
+    textOf(`--working-directory=${request.plugin}`),
+    textOf(`--property=StandardOutput=append:${request.log}`),
+    textOf(`--property=StandardError=append:${request.log}`),
+    textOf('--property=KillMode=process'),
+    ...settable(request.env),
+    textOf('--'),
+    request.line.command,
+    ...request.line.args,
+];
+
+export function scopedLine(request: ScopeRequest, probe: ScopeProbe = systemProbe): ScopedLine {
+    if (request.env['TAB_RECAP_SCOPE'] === 'off') {
+        return { line: request.line, scoping: 'off' };
     }
-    if (probe(env) === 'absent') {
-        return { line, scoping: 'unscoped' };
+    if (probe(request.env) === 'absent') {
+        return { line: request.line, scoping: 'unscoped' };
     }
-    return { line: { command: SYSTEMD_RUN, args: [...SCOPE_FLAGS, unitOf(root, now), '--', line.command, ...line.args].map((word) => textOf(word)) }, scoping: 'scoped' };
+    return { line: { command: SYSTEMD_RUN, args: serviceArgs(request) }, scoping: 'service' };
 }

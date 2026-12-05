@@ -800,9 +800,15 @@ under `hosts.json.lock` and never for the other host (e2e-98 `a starter never wr
 socket differs from the one the running daemon connected to restarts that daemon, so a changed socket is picked up. The daemon writes
 `<root>/hosts.live.json` with each host's state and its own pid; one left by an earlier daemon does not make a starter take over the
 daemon that is booting now (e2e-98 `a hosts.live.json left by an earlier daemon does not make the starter take over the one booting
-now`). The daemon runs in its own systemd user scope when `systemd-run` is there, so closing the terminal that started it does not
-end it (e2e-99 `with systemd-run available, the starter wraps the daemon in a user scope`); `TAB_RECAP_SCOPE=off` never runs
-`systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
+now`). When `systemd-run` is there, the daemon runs as a transient systemd user service. It survives the end of the shell or tool that
+started it, including `hc exec` (e2e-99 `with systemd-run available, the starter runs the daemon as a transient user service that
+carries the environment`). The starter passes the name of each environment variable with `--setenv=NAME`, because a service does not
+inherit the environment of the caller. The pid that the starter shows is the pid of the daemon (e2e-99 `with a transient service, the
+pid the starter records is the daemon's, not systemd-run's`). If `systemd-run` fails, the starter starts the daemon directly and
+writes one line to the log (e2e-99 `when systemd-run fails, the starter starts the daemon directly, says so once, and records its
+pid`). Sometimes the service starts but no daemon holds the lock at the end of the wait. Then the starter also starts the daemon
+directly and writes one line to the log. The daemon lock lets only one daemon run (e2e-99 `with a transient service whose daemon never takes the
+lock, the starter starts the daemon directly, says so once, and records its pid`). `TAB_RECAP_SCOPE=off` never runs `systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
 
 | Setting | Values | Does |
 | --- | --- | --- |
@@ -1045,7 +1051,7 @@ Keys new with the one daemon:
 | `TAB_RECAP_ROOT` | the parent of `TAB_RECAP_STATE`, else the plugin's state folder | `tab-recap-desktop` only: the daemon's root. |
 | `TAB_RECAP_GUI_DIR` | `<root>/desktop` | The folder that holds the `gui/` tree the mod reads. |
 | `TAB_RECAP_REMOTE_GUI_DIR` | `.local/state/herdr/plugins/tab-recap/desktop/gui` | The folder of the `gui/` tree of a remote machine, relative to its home. The daemon reads it for [lanes on other machines](#lanes-on-other-machines). |
-| `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user --scope`. |
+| `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user`. |
 
 Key new with the hooks: `TAB_RECAP_HOOKS` (`on` by default: the daemon's listener for Claude Code and Codex turn-end, session-start and pre-compact calls; `off` starts none). `TAB_RECAP_HOOKS_RESTORE` (`on` by default: the SessionStart compact hook returns the restore text; `off` leaves it to the typed restore). See [Hooks](#hooks). Nothing is written into the agents' settings until `tab-recap hooks install` runs. Key new with the self-roll: `TAB_RECAP_SELF_ROLL` (`on` by default: the daemon restarts itself on the new code after a plugin upgrade, once idle; `off` keeps it on the old code). See [Self-roll](#self-roll).
 
