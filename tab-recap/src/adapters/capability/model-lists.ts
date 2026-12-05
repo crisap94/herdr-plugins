@@ -43,7 +43,7 @@ export function parseModelPicks(raw: Text): ModelPicks {
         return Array.isArray(models) ? models.flatMap((entry) => {
             const slug = isFields(entry) && typeof entry['slug'] === 'string' ? entry['slug'].trim() : '';
             const name = isFields(entry) && typeof entry['display_name'] === 'string' ? entry['display_name'].trim() : '';
-            const shown = isFields(entry) && (entry['visibility'] === undefined || entry['visibility'] === LISTED);
+            const shown = isFields(entry) && entry['visibility'] === LISTED;
             return slug === '' || !shown ? [] : [{ slug: textOf(slug), name: textOf(name === '' ? slug : name) }];
         }) : [];
     } catch {

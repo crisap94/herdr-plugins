@@ -24,6 +24,7 @@ const CODEX_CACHE = { fetched_at: 'now', identity: { email: IDENTITY }, models: 
     { slug: 'gpt-fixture-sol', display_name: 'GPT Fixture Sol', visibility: 'list', priority: 1 },
     { slug: 'gpt-fixture-hidden', display_name: 'Hidden', visibility: 'hide', priority: 2 },
     { slug: 'gpt-fixture-luna', visibility: 'list', priority: 3 },
+    { slug: 'gpt-fixture-unmarked', display_name: 'Unmarked', priority: 4 },
 ] };
 const kept: Record<string, string | undefined> = {};
 const envFile = (): string => (existsSync(join(config, 'config.env')) ? readFileSync(join(config, 'config.env'), 'utf8') : '');
@@ -117,6 +118,7 @@ test('a model is a choice of the models its agent offers: claude aliases, codex 
     assert.deepEqual(codex.labels, { '': 'codex default', 'gpt-fixture-sol': 'GPT Fixture Sol' });
     assert.ok(!text.includes(IDENTITY));
     assert.ok(!text.includes('gpt-fixture-hidden'));
+    assert.ok(!text.includes('gpt-fixture-unmarked'));
 });
 
 test('with no codex cache, or one that cannot be read, the codex list falls back to a fixed one', { timeout: 30_000 }, async () => {
