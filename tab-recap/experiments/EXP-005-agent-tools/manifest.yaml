@@ -1,0 +1,24 @@
+experiment: EXP-005
+code: bin/recall-eval.ts and bin/review-eval.ts (tab-recap)
+openspec_change: agent-tools-eval
+status: planned
+corpus_recall: real Claude Code transcripts with a compaction boundary, last 30 days, 20 cuts, seed 42 (private; listed in REMOVED-ON-MAIN.txt when it exists)
+corpus_review: test/fixtures/agent-eval/review-cases.jsonl (12 synthetic cases), plus real cases the owner adds
+subject: claude-sonnet:medium
+labeller: gpt-6.1-sol:high
+judge: gpt-6.1-sol:high
+review_models: gpt-6-luna, gpt-6.1-sol
+review_efforts: low, medium, high
+restore_bytes: 9000
+tool_call_limit: 4
+bootstrap_resamples: 2000
+wilson_z: 1.96
+decision_gain_bar: 0.10
+decision_precision_bar: 0.90
+decision_recall_bar: 0.6
+kappa_bar: 0.6
+human_check: 40 questions, 60 answers, 60 review cases
+smoke_commands:
+  - bun bin/recall-eval.ts --out ~/.cache/tab-recap-eval/recall-smoke --smoke
+  - bun bin/review-eval.ts --out ~/.cache/tab-recap-eval/review-smoke --corpus test/fixtures/agent-eval/review-cases.jsonl --smoke
+full_run: planned (operator step; not run by the change that adds the scripts)
