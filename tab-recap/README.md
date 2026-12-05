@@ -101,7 +101,8 @@ config      <config.env path>
 rollback    <newest rollback point> — tab-recap rollback | none
 ```
 
-The state folder is `~/.local/state/herdr/plugins/tab-recap/` by default. The daemon log is `daemon.log` in it.
+The state folder is `~/.local/state/herdr/plugins/tab-recap/` by default. The daemon log is `daemon.log` in it. The daemon keeps the folder to
+you alone (0700) and the database, its write-ahead files and its backups at 0600: the recaps carry the gist of your prompts.
 The [guide](GUIDE.md) walks through everyday use.
 
 ## Commands and keys

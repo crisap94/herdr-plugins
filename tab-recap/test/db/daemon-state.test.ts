@@ -4,7 +4,7 @@ import { storeRead } from '#test/db/support.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { latestVersion } from '@stateforge-labs/session-ledger-sqlite/unstable/migrate.ts';
 import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
@@ -78,6 +78,29 @@ test('a database newer than this plugin: the daemon says which backup to restore
         } else {
             process.env['TAB_RECAP_LOCALE'] = locale;
         }
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+const modeOf = (path: string): number => statSync(path).mode & 0o777;
+
+test('the daemon keeps its state folder, its store and the store\'s write-ahead files to the owner alone', async () => {
+    const dir = scratchDir('daemon-modes');
+    try {
+        chmodSync(dir, 0o755);
+        const { notifier } = recorder();
+        const store = await openStateAt(must(parseDirectory(dir)), notifier, () => undefined);
+        if (store === null) {
+            assert.fail('the daemon starts');
+        }
+        const file = databaseFile(must(parseDirectory(dir)));
+        assert.equal(modeOf(dir), 0o700);
+        assert.equal(modeOf(file), 0o600);
+        for (const side of [`${file}-wal`, `${file}-shm`].filter((path) => existsSync(path))) {
+            assert.equal(modeOf(side), 0o600, side);
+        }
+        store.close();
+    } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });
