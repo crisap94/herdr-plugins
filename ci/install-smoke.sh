@@ -52,7 +52,12 @@ if [ -r "/proc/$daemon/cmdline" ]; then command="$(tr '\0' ' ' < "/proc/$daemon/
 case "$command" in */dist/tab-recap\ launch\ daemon\ *) ;; *) echo "install-smoke: 1 — the daemon is not the binary's launch daemon: $command" >&2; exit 1 ;; esac
 case "$command" in */daemon/launch.mjs*) ;; *) echo "install-smoke: 1 — the daemon's command line would not be found by a version before the binary: $command" >&2; exit 1 ;; esac
 isolated bun bin/run.ts status | grep -q "^daemon  *pid $daemon " || { echo "install-smoke: 1 — status does not find the compiled daemon $daemon" >&2; exit 1; }
-isolated bun bin/run.ts autocompact | grep -q 'autocompact decisions' || { echo "install-smoke: 1 — a command that opens the store did not answer from the compiled binary" >&2; exit 1; }
+answered=""
+for _ in $(seq 1 40); do
+    if isolated bun bin/run.ts autocompact 2>/dev/null | grep -q 'autocompact decisions'; then answered=1; break; fi
+    sleep 0.5
+done
+[ -n "$answered" ] || { echo "install-smoke: 1 — a command that opens the store did not answer from the compiled binary within 20 s of the daemon's start" >&2; exit 1; }
 kill "$daemon"
 for _ in $(seq 1 40); do kill -0 "$daemon" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$daemon" 2>/dev/null; then echo "install-smoke: 1 — the compiled daemon did not stop on SIGTERM" >&2; exit 1; fi
