@@ -25,8 +25,9 @@ export const HOOK_EVENTS: {
     codex: ['Stop', 'SessionStart', 'PreCompact'],
 };
 export const PRE_COMPACT_CLAUDE_PATH = '/pre-compact/claude';
-export const HOOK_LIMITS: { readonly bodyBytes: 1_048_576; readonly layerMs: 1500; readonly shimMs: 5000 } = {
+export const HOOK_LIMITS: { readonly bodyBytes: 1_048_576; readonly layerMs: 1500; readonly shimMs: 5000; readonly contextBytes: 9000 } = {
     bodyBytes: 1_048_576,
     layerMs: 1500,
     shimMs: 5000,
+    contextBytes: 9000,
 };

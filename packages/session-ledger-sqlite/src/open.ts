@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import { backUp, backupPath, backupsOf } from './backup.ts';
@@ -74,6 +74,10 @@ function openReader(path: string, migrations: readonly Migration[]): Opened | St
     return { kind: 'ready', db: connect(path), events: [] };
 }
 
+const OWNER_ONLY_FILE = 0o600;
+
+const OWNER_ONLY_FOLDER = 0o700;
+
 export function openForRole(path: string, migrations: readonly Migration[], role: Role): Opened | StaleDatabase {
     return role === 'reader' ? openReader(path, migrations) : openDatabase(path, migrations);
 }
@@ -81,8 +85,14 @@ export function openForRole(path: string, migrations: readonly Migration[], role
 export function openDatabase(path: string, migrations: readonly Migration[]): Opened {
     const known = latestVersion(migrations);
     if (path !== IN_MEMORY) {
-        mkdirSync(dirname(path), { recursive: true });
+        mkdirSync(dirname(path), { recursive: true, mode: OWNER_ONLY_FOLDER });
+        closeSync(openSync(path, 'a', OWNER_ONLY_FILE));
     }
+    [path, `${path}-wal`, `${path}-shm`]
+        .filter((name) => path !== IN_MEMORY && existsSync(name))
+        .forEach((name) => {
+            chmodSync(name, OWNER_ONLY_FILE);
+        });
     const db = connect(path);
     const current = versionOf(db);
     if (current > known) {

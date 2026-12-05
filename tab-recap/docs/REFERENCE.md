@@ -310,6 +310,11 @@ whatever order the hook and the confirmation arrive in. A Claude compaction, whi
 get the session's open facts from the hook instead. With `TAB_RECAP_HOOKS_RESTORE=off` the hook returns nothing and the
 typed restore is always sent.
 
+**The restore fits what the agent shows whole.** The open facts the hook returns are fitted to 9 000 bytes, below the 10 000
+characters Claude Code keeps whole (a longer context reaches the model only as a short preview). When they do not fit, the
+oldest Now and Next notes go first, then the oldest Done, Links and closed notes, then the oldest needs, decisions and rules;
+the goal always stays, and a last line counts what was left out. A handoff keeps its own 16 KiB budget and never drops a need.
+
 **One compaction per lane.** A lane has one compaction at a time, whatever asked for it (you, autocompact, or
 another tool's `compact-req-<tool>` token). A request for a lane that is already queued or compacting joins that
 compaction and starts no second one. The operator's toast says so (`already compacting: this request joins that

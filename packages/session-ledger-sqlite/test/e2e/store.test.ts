@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { IN_MEMORY, MigrationFailed, backupsOf, latestVersion, openReadOnly, openStore, type ReadOnlyStore, type Store } from '@stateforge-labs/session-ledger-sqlite';
 import { handleOf } from '@stateforge-labs/session-ledger-sqlite/driver';
@@ -98,5 +98,22 @@ test('the low-level opens say what they found: a ready database with its events,
         }
         assert.deepEqual([reader.found, reader.known], [2, 3]);
         reader.close();
+    });
+});
+
+test('an owner store, its write-ahead files and its new folder are readable by their owner alone, whatever the umask', () => {
+    inFolder((file) => {
+        const before = process.umask(0o000);
+        try {
+            const store = ready(file, 1);
+            store.writeTransaction(() => handleOf(store).exec("INSERT INTO t1 (note) VALUES ('a')"));
+            for (const written of [file, `${file}-wal`, `${file}-shm`].filter((name) => existsSync(name))) {
+                assert.equal(statSync(written).mode & 0o777, 0o600, written);
+            }
+            assert.equal(statSync(dirname(file)).mode & 0o777, 0o700);
+            store.close();
+        } finally {
+            process.umask(before);
+        }
     });
 });
