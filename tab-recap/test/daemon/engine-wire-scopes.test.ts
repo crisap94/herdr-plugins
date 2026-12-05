@@ -23,7 +23,9 @@ class HeardEvents extends EventStream {
     }
 }
 
-const curation: Curating = { request: (): Promise<void> => Promise.resolve(), afterRun: (): Promise<void> => Promise.resolve() };
+const curated: ScopeId[] = [];
+
+const curation: Curating = { request: (scope): Promise<void> => { curated.push(tabId(String(scope))); return Promise.resolve(); }, afterRun: (): Promise<void> => Promise.resolve() };
 
 function eventsOf(): HeardEvents {
     return new HeardEvents({
@@ -114,5 +116,27 @@ test('the wired engine paces a session scope by its views: shown in a focused te
         await world.engine.flushAll();
         world.recaps.turnEnded(tabId(DESKTOP_LANE.tab), [desktop], 'turn-ended');
         assert.equal(world.logs.filter((line) => line.includes('deferred (not visible)')).length, 1, 'with no view shown the run waits');
+    });
+});
+
+test('a curate asked for a session scope whose run is deferred as hidden starts at once and runs the deferred recap first', async () => {
+    await wired('wire-scopes-curate-deferred', async (world, _events, lanes) => {
+        const desktop = world.lane(DESKTOP_LANE);
+        lanes.set(desktop.pane, desktop);
+        world.recaps.sync(tabId(DESKTOP_LANE.tab), [desktop]);
+        world.say(SESSION_X, askOf('first', 1));
+        await world.turn(DESKTOP_LANE, [desktop]);
+        const runs = scopeRuns(world, SCOPE_X);
+        const deferred = (): number => world.logs.filter((line) => line.includes(`recap ${SCOPE_X}: deferred (not visible)`)).length;
+        const before = deferred();
+        world.say(SESSION_X, askOf('hidden', 1));
+        world.recaps.turnEnded(tabId(DESKTOP_LANE.tab), [desktop], 'turn-ended');
+        assert.equal(deferred(), before + 1, 'the run waits for a view');
+        curated.length = 0;
+        const asked = world.engine.curate(tabId(SCOPE_X));
+        const settled = await Promise.race([asked.then(() => 'curated'), new Promise<string>((resolve) => { setTimeout(() => { resolve('still waiting'); }, 2000); })]);
+        assert.equal(settled, 'curated', 'the curate does not wait out the deferral');
+        assert.deepEqual(curated, [tabId(SCOPE_X)]);
+        assert.equal(scopeRuns(world, SCOPE_X), runs + 1, 'the deferred recap ran before the curate, so the story reads the new facts');
     });
 });
