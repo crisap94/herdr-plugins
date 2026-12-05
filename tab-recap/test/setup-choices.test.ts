@@ -60,7 +60,7 @@ test('the screen agents pick from the known kinds; a hand-set one stays until th
     const open = keys(start(draftOf({ screenAgents: textOf('gemini,mystery') })), [...down(4), '\r']);
     assert.match(screen(open), /\[x\] gemini/);
     assert.equal(keys(open, [ESC]).draft.screenAgents, 'gemini,mystery');
-    assert.equal(keys(open, ['j', 'j', ' ', '\r']).draft.screenAgents, 'gemini,qwen');
+    assert.equal(keys(open, ['j', ' ', '\r']).draft.screenAgents, 'gemini,pi');
 });
 
 test('the recap language picks a common language, or Other… to type any name', () => {
