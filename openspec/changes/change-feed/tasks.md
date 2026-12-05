@@ -33,14 +33,14 @@ Paths are under `tab-recap/`. Built against the contracts of `agent-recap-tools`
       none for a pane without facts, none for a session whose start was not seen, none after `compact`.
 - [x] C.3 `TAB_RECAP_HOOKS_FEED` (and `TAB_RECAP_AGENT_TOOLS` where change 2 has not yet added it) in `src/daemon/slots.ts`,
       `src/daemon/settings.ts`, `config.example.env`; README and `docs/REFERENCE.md`.
-- [ ] C.4 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
+- [x] C.4 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass.
 
 ## D. Join
 
-- [ ] D.1 Renumber the migration to follow `024-proposals`; set `SlotContext.proposals` to change 2's `Proposals`; join
+- [x] D.1 Renumber the migration to follow `024-proposals`; set `SlotContext.proposals` to change 2's `Proposals`; join
       `HOOK_EVENTS`, the slot keys and the docs with change 2's edits.
 - [ ] D.2 Live check left to the owner: `tab-recap hooks install`, `TAB_RECAP_HOOKS_FEED=on`, daemon restart, a prompt after a writer run.
 
 ## E. Archive
 
-- [ ] E.1 `openspec archive change-feed` in the same merge request as the last task; `openspec validate --specs --strict`.
+- [x] E.1 `openspec archive change-feed` in the same merge request as the last task; `openspec validate --specs --strict`.
