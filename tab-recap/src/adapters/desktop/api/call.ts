@@ -2,10 +2,20 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RequestPort } from '#src/ports/requests.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
-import type { Text } from '@stateforge-labs/session-ledger';
+import type { Count, Text } from '@stateforge-labs/session-ledger';
 import type { DesktopBus } from '../bus.ts';
 import type { DesktopEngine } from '../engine.ts';
 import type { OpenLeases } from '../lease.ts';
+
+export interface SettingsSave {
+    readonly body: Text;
+    readonly rejected: Count;
+}
+
+export interface DesktopSettings {
+    read(): Text;
+    save(assignments: ReadonlyMap<Text, Text>): SettingsSave;
+}
 
 export interface ApiContext {
     readonly dir: Directory;
@@ -14,6 +24,7 @@ export interface ApiContext {
     readonly requests: Pick<RequestPort, 'request'>;
     readonly now: () => Instant;
     readonly engine?: DesktopEngine;
+    readonly settings?: DesktopSettings;
 }
 
 export interface ApiCall {
@@ -21,6 +32,7 @@ export interface ApiCall {
     readonly response: ServerResponse;
     readonly url: URL;
     readonly gone: AbortSignal;
+    readonly body: Text;
     readonly startedAt: Instant;
 }
 

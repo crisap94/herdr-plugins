@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runDesktopInThread } from '#test/support/cli-thread.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
-import { apply, modelBackends, settingIds, settingsOf } from '../bin/desktop-settings-model.ts';
+import { apply, modelBackends, settingIds, settingsOf } from '#src/daemon/desktop-settings-model.ts';
 import { changes, draftFrom, FIELDS, initial, ROWS } from '#src/recap/application/setup-keys.ts';
 import type { Draft } from '#src/recap/application/setup-keys.ts';
 
@@ -29,7 +29,7 @@ test('choices list the values the terminal choice list cycles through, the curre
     assert.deepEqual([locale?.kind, locale?.options, locale?.value], ['choice', ['auto', 'en', 'es'], 'auto']);
     const harness = byId('harness');
     assert.equal(harness?.value, 'codex');
-    assert.ok(harness.options.includes('codex') && harness.options.includes('auto'));
+    assert.ok(harness.options.includes(textOf('codex')) && harness.options.includes(textOf('auto')));
     assert.deepEqual(byId('gitNote')?.options, ['on', 'off']);
 });
 
@@ -41,14 +41,14 @@ test('numbers and texts carry the value the terminal shows, and a model is its o
 });
 
 test('applying a value goes through the terminal keep functions and the same change set', () => {
-    const applied = apply(draft, {}, new Map([['locale', 'es'], ['compactHint', '55'], ['model.codex', ' gpt-7 ']]));
+    const applied = apply(draft, {}, new Map([[textOf('locale'), textOf('es')], [textOf('compactHint'), textOf('55')], [textOf('model.codex'), textOf(' gpt-7 ')]]));
     assert.deepEqual(applied.rejected, []);
     const written = changes({ ...initial(draft, {}), draft: applied.draft });
     assert.deepEqual([...written].toSorted((a, b) => a[0].localeCompare(b[0])), [['TAB_RECAP_COMPACT_HINT', '55'], ['TAB_RECAP_LOCALE', 'es'], ['TAB_RECAP_MODEL_CODEX', 'gpt-7']]);
 });
 
 test('an unknown field, a value outside the choices and a locked field are rejected, the rest still applies', () => {
-    const applied = apply(draft, { gitNote: environmentName(textOf('TAB_RECAP_GIT_NOTE')) }, new Map([['nope', 'x'], ['locale', 'fr'], ['gitNote', 'off'], ['effort', 'high']]));
+    const applied = apply(draft, { gitNote: environmentName(textOf('TAB_RECAP_GIT_NOTE')) }, new Map([[textOf('nope'), textOf('x')], [textOf('locale'), textOf('fr')], [textOf('gitNote'), textOf('off')], [textOf('effort'), textOf('high')]]));
     assert.deepEqual(applied.rejected.map((each) => [each.id, each.why]), [['nope', 'unknown'], ['locale', 'unknown'], ['gitNote', 'locked']]);
     assert.equal(applied.draft.effort, 'high');
     assert.equal(applied.draft.gitNote, 'on');

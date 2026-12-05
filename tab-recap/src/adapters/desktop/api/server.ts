@@ -15,19 +15,22 @@ const hash = (text: Text): Text => must(parseText(createHash('sha256').update(te
 
 const same = (given: Text, expected: Text): Flag => (timingSafeEqual(Buffer.from(hash(given)), Buffer.from(hash(expected))) ? YES : NO);
 
-async function withinCap(request: IncomingMessage): Promise<Flag> {
-    if (Number(request.headers['content-length'] ?? 0) > API_BODY_CAP) { return NO; }
+async function bodyWithinCap(request: IncomingMessage): Promise<Text | null> {
+    if (Number(request.headers['content-length'] ?? 0) > API_BODY_CAP) { return null; }
+    const pieces: Buffer[] = [];
     let size = 0;
     try {
         for await (const chunk of request) {
             const piece: unknown = chunk;
-            size += Buffer.isBuffer(piece) ? piece.length : 0;
-            if (size > API_BODY_CAP) { return NO; }
+            if (!Buffer.isBuffer(piece)) { continue; }
+            size += piece.length;
+            if (size > API_BODY_CAP) { return null; }
+            pieces.push(piece);
         }
     } catch {
-        return NO;
+        return null;
     }
-    return YES;
+    return must(parseText(Buffer.concat(pieces).toString('utf8')));
 }
 
 export class DesktopApi {
@@ -112,12 +115,13 @@ export class DesktopApi {
     private async serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
         try {
             if (this.admit(request, response) === NO) { return; }
-            if (await withinCap(request) === NO) { return sendFailure(response, 413, 'payload-too-large'); }
+            const body = await bodyWithinCap(request);
+            if (body === null) { return sendFailure(response, 413, 'payload-too-large'); }
             const gone = new AbortController();
             response.on('close', () => { gone.abort(); });
             const url = URL.canParse(request.url ?? '/', `http://${API_HOST}:${this.port}`) ? new URL(request.url ?? '/', `http://${API_HOST}:${this.port}`) : null;
             if (url === null) { return sendFailure(response, 400, 'bad-request'); }
-            await dispatch({ request, response, url, gone: gone.signal, startedAt: this.started }, this.context);
+            await dispatch({ request, response, url, gone: gone.signal, body, startedAt: this.started }, this.context);
         } catch (error) {
             this.log(must(parseNonEmptyText(`api: ${error instanceof Error ? error.message : String(error)}`)));
             sendFailure(response, 500, 'internal');
