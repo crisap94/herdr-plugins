@@ -1,7 +1,10 @@
 import { duration, isUnknown, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import type { AgentSkills } from '#src/ports/agent-skills.ts';
 import type { AgentCaller, AgentCallers, AgentLedger, CallerFacts, CallerRefusal, Proposals, Submitted } from '#src/ports/agent-tools.ts';
 import type { ShortIds } from '#src/recap/domain/short-ids.ts';
-import { AGENT_LIMITS, AGENT_TOOL_NAMES, type AgentRequest, type AgentResponse, type AgentToolName } from '#src/wire/agent/contract.ts';
+import { AGENT_LIMITS, AGENT_TOOL_NAMES, type AgentCallerClaim, type AgentRequest, type AgentResponse, type AgentToolName } from '#src/wire/agent/contract.ts';
+import { NO } from '#src/recap/domain/gui-tab-parts.ts';
+import { isSkillMethod, skillRpc, type SkillAccess } from './agent-skill-rpc.ts';
 import { openAnswer, searchAnswer } from './agent-answers.ts';
 import { idsOfCaller } from './agent-ids.ts';
 import { addDraftOf, closeDraftOf, decidedText, pendingText, proposalsText, refusalText, type Drafted } from './agent-proposal-tools.ts';
@@ -12,15 +15,18 @@ export interface AgentToolDeps {
     readonly callers: AgentCallers;
     readonly ledger: AgentLedger;
     readonly proposals: Proposals;
+    readonly skills?: AgentSkills;
 }
 
-const CALLER_REFUSALS: Readonly<Record<CallerRefusal, string>> = {
+export const CALLER_REFUSALS: Readonly<Record<CallerRefusal, string>> = {
     'no-pane': 'tab-recap cannot tell which conversation this is: Claude Code sent no session id and no pane id.',
     'not-a-lane': 'tab-recap follows no Claude Code lane that runs this conversation, so it has no notes for it.',
     'not-followed': 'tab-recap does not follow a conversation in this pane yet. Try again after the next turn.',
     'session-mismatch': 'This is not the conversation that runs in its pane (for example a Claude Code started inside another one), so tab-recap does not answer.',
     'no-session': 'tab-recap cannot check which conversation you are in, so it answers reads only and takes no proposal.',
 };
+
+const INTERNAL_ERROR = -32603;
 
 const UNREADABLE = textOf('tab-recap could not read its notes just now. Try again in a moment.');
 
@@ -41,6 +47,9 @@ export class AgentTools {
         if (request.kind === 'list') {
             return { kind: 'tools', tools: AGENT_TOOL_NAMES.map((name) => AGENT_TOOL_DEFINITIONS[name]) };
         }
+        if (request.kind === 'rpc') {
+            return this.rpc(request.caller, textOf(request.method), request.params);
+        }
         const named = parseText(request.tool);
         const tool = named.kind === 'ok' ? toolOf(named.value) : null;
         if (tool === null) {
@@ -58,6 +67,19 @@ export class AgentTools {
         } catch {
             return failure(UNREADABLE);
         }
+    }
+
+    private rpc(claim: AgentCallerClaim, method: Text, params: ToolArgs): AgentResponse {
+        const skills = this.deps.skills?.served() ?? [];
+        if (isSkillMethod(method) === NO) {
+            return { kind: 'rpc', ...skillRpc(method, params, skills, 'refused') };
+        }
+        const caller = this.deps.callers.resolve(claim);
+        if (caller.kind === 'unknown') {
+            return { kind: 'rpc', ok: false, code: INTERNAL_ERROR, message: UNREADABLE };
+        }
+        const access: SkillAccess = caller.kind === 'caller' ? 'served' : 'refused';
+        return { kind: 'rpc', ...skillRpc(method, params, skills, access) };
     }
 
     private async run(tool: AgentToolName, caller: AgentCaller, args: ToolArgs): Promise<AgentResponse> {
