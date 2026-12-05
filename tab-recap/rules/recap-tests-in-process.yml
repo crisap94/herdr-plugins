@@ -27,7 +27,6 @@ ignores:
   - "**/test/proposal-review-input.test.ts"
   - "**/test/reconcile.test.ts"
   - "**/test/writer-context.test.ts"
-  - "**/test/e2e/daemon/e2e-99-scope-spawn.test.ts"
   - "**/test/hooks/hook-shim-runs.test.ts"
 constraints:
   SIGNAL:
