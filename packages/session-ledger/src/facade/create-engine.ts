@@ -182,7 +182,7 @@ export function engineOver(plugs: FacadePlugs): Engine {
         curate: async (scope: ScopeId): Promise<void> => {
             const held = tabOf(scope);
             if (held !== null) {
-                await legacy.idle(held);
+                await legacy.flush(held, 'requested');
             }
             await plugs.curate?.(scope);
         },
