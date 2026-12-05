@@ -92,9 +92,9 @@ test('install appends one group per event, keeps the other keys in order, and wr
         const script = hookPreCompactPath(room.stateDir);
         const json: { hooks: Record<string, unknown[]> } = JSON.parse(read(room.settingsPath));
         assert.deepEqual(Object.keys(json), ['model', 'permissions', 'hooks', 'effortLevel']);
-        assert.deepEqual(Object.keys(json.hooks), ['SessionStart', 'Stop', 'PreCompact']);
+        assert.deepEqual(Object.keys(json.hooks), ['SessionStart', 'Stop', 'UserPromptSubmit', 'PreCompact']);
         assert.equal(json.hooks['SessionStart']?.length, 2);
-        for (const event of ['Stop', 'SessionStart']) assert.deepEqual(json.hooks[event]?.at(-1), { hooks: [{ type: 'command', command: `${shim} ${event}` }] }, event);
+        for (const event of ['Stop', 'SessionStart', 'UserPromptSubmit']) assert.deepEqual(json.hooks[event]?.at(-1), { hooks: [{ type: 'command', command: `${shim} ${event}` }] }, event);
         assert.deepEqual(json.hooks['PreCompact']?.at(-1), { hooks: [{ type: 'command', command: `${script} PreCompact` }] });
         assert.equal(statSync(shim).mode & 0o777, 0o700);
         assert.equal(read(shim), renderCurlShim({ harness: 'claude', socketPath: hooksSocketPath(room.stateDir), timeoutMs: HOOK_LIMITS.shimMs, tokenSource: 'none', failClosed: false }));
@@ -126,7 +126,7 @@ test("a second state directory's entries survive the first's uninstall", async (
         uninstallHooks(room.stateDir, settings);
         const text = read(room.settingsPath);
         assert.equal(text.includes(hookShimPath(room.stateDir, 'claude')), false);
-        for (const event of ['Stop', 'SessionStart']) assert.ok(text.includes(`${hookShimPath(room.otherStateDir, 'claude')} ${event}`), event);
+        for (const event of ['Stop', 'SessionStart', 'UserPromptSubmit']) assert.ok(text.includes(`${hookShimPath(room.otherStateDir, 'claude')} ${event}`), event);
         assert.ok(text.includes(`${hookPreCompactPath(room.otherStateDir)} PreCompact`));
         assert.equal(text.includes(hookPreCompactPath(room.stateDir)), false);
         assert.ok(existsSync(hookShimPath(room.otherStateDir, 'claude')));

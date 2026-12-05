@@ -63,6 +63,9 @@ import type { ScopeBook } from '#src/ports/session-scopes.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
 import { SessionScopesRepository } from './session-scopes.ts';
 import { ScopeRetention } from './scope-retention.ts';
+import { FeedCursorRepository } from './feed-cursors.ts';
+import type { FeedCursors, PaneScopes } from '#src/ports/change-feed.ts';
+import { PaneScopesRepository } from './pane-scopes.ts';
 import { StatGrowth } from '#src/adapters/transcripts/growth.ts';
 import { adoptedHistory } from '#src/recap/application/scope-view.ts';
 
@@ -97,6 +100,8 @@ export interface Store {
     readonly scopeRetention: ScopeRetention;
     readonly proposals: ProposalRows;
     readonly additions: LedgerAdditions;
+    readonly feedCursors: FeedCursors;
+    readonly paneScopes: PaneScopes;
     checkpoint(): void;
     close(): void;
 }
@@ -128,6 +133,7 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
         sessionHistory: adoptedHistory(new SessionHistoryRepository(db, tabHosts, now), scopes), floors, scopes, scopeRetention: new ScopeRetention(db, new StatGrowth()),
         proposals: new ProposalRowsRepository(db), additions: new LedgerAdditionsRepository(db, ledger),
+        feedCursors: new FeedCursorRepository(db), paneScopes: new PaneScopesRepository(db),
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

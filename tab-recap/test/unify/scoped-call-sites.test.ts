@@ -39,6 +39,7 @@ const RAW: Readonly<Record<string, string>> = {
     'src/recap/application/agent-tools.ts': 'the agent tools reach the ledger through AgentLedger, for the scope the caller resolves to',
     'src/recap/application/ask-restart.ts': 'the asks ledger, not a recap ledger',
     'src/recap/application/closed-lane-source.ts': 'a closed lane reads the rows its tab kept',
+    'src/adapters/hooks/feed-facts.ts': 'the change feed reads the tasks of the caller\'s own session scope',
     'src/recap/application/handoff-print.ts': 'the print reader store reads raw in S1 (Behaviour 16)',
 };
 

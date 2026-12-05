@@ -1,5 +1,5 @@
 export type HookHarness = keyof typeof HOOK_EVENTS;
-export type HookKind = 'stop' | 'session-start' | 'pre-compact' | 'other';
+export type HookKind = 'stop' | 'session-start' | 'pre-compact' | 'prompt-submit' | 'other';
 export type HookSource = 'startup' | 'resume' | 'clear' | 'compact' | 'fork';
 export interface HookCall {
     readonly harness: HookHarness;
@@ -18,16 +18,17 @@ export interface HookReceiver {
     handle(call: HookCall): HookAnswer;
 }
 export const HOOK_EVENTS: {
-    readonly claude: readonly ['Stop', 'SessionStart', 'PreCompact'];
+    readonly claude: readonly ['Stop', 'SessionStart', 'PreCompact', 'UserPromptSubmit'];
     readonly codex: readonly ['Stop', 'SessionStart', 'PreCompact'];
 } = {
-    claude: ['Stop', 'SessionStart', 'PreCompact'],
+    claude: ['Stop', 'SessionStart', 'PreCompact', 'UserPromptSubmit'],
     codex: ['Stop', 'SessionStart', 'PreCompact'],
 };
 export const PRE_COMPACT_CLAUDE_PATH = '/pre-compact/claude';
-export const HOOK_LIMITS: { readonly bodyBytes: 1_048_576; readonly layerMs: 1500; readonly shimMs: 5000; readonly contextBytes: 9000 } = {
+export const HOOK_LIMITS: { readonly bodyBytes: 1_048_576; readonly layerMs: 1500; readonly shimMs: 5000; readonly contextBytes: 9000; readonly feedBytes: 1500 } = {
     bodyBytes: 1_048_576,
     layerMs: 1500,
     shimMs: 5000,
     contextBytes: 9000,
+    feedBytes: 1500,
 };
