@@ -61,6 +61,8 @@ for (const { name, make, fromPs } of subjects) {
         assert.equal(commandKind(own), commandKind(own));
         assert.equal(commandKind(textOf(DAEMON_LINE)), 'daemon');
         assert.equal(commandKind(textOf('/x/src/daemon/launch-desktop.mjs')), 'daemon');
+        assert.equal(commandKind(textOf('/x/dist/tab-recap launch daemon')), 'daemon');
+        assert.equal(commandKind(textOf('/x/dist/tab-recap launch column')), 'other');
         assert.equal(commandKind(textOf('bun src/column/launch.mjs')), 'other');
         assert.equal(isDaemonCommand(own), commandKind(own) === 'daemon');
         assert.equal(isDaemonCommand(DAEMON_LINE), true);

@@ -71,6 +71,15 @@ test('only a tab-recap daemon command counts as the stopping daemon, so a reused
     assert.equal(isDaemonCommand('bun src/column/launch.mjs'), false);
 });
 
+test('a compiled daemon command is a daemon command, and a compiled column or command is not', () => {
+    assert.equal(isDaemonCommand('/h/plugins/x/tab-recap/dist/tab-recap launch daemon'), true);
+    assert.equal(isDaemonCommand('tab-recap launch daemon'), true);
+    assert.equal(isDaemonCommand('/h/plugins/x/tab-recap/dist/tab-recap launch column'), false);
+    assert.equal(isDaemonCommand('/h/plugins/x/tab-recap/dist/tab-recap status'), false);
+    assert.equal(isDaemonCommand('/h/plugins/x/tab-recap/dist/not-tab-recap launch daemon'), false);
+    assert.equal(isDaemonCommand('/h/plugins/x/tab-recap/dist/tab-recap launch daemons'), false);
+});
+
 test('a desktop daemon command is a daemon command', () => {
     assert.equal(isDaemonCommand('/x/src/daemon/launch-desktop.mjs'), true);
     assert.equal(isDaemonCommand('/x/src/daemon/launch.mjs'), true);

@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 const ROOT = join(import.meta.dirname, '..', '..');
 const ENTRY = 'src/pane/launch.mjs';
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/gu;
-const ALLOWED = /^src\/(?:pane|wire)\//u;
+const ALLOWED = /^src\/(?:(?:pane|wire)\/|host\/install\.mjs$)/u;
 
 interface Closure { readonly files: readonly string[]; readonly outside: readonly string[] }
 
@@ -41,7 +41,7 @@ function closureOf(root: string, entry: string): Closure {
     return { files: [...files].toSorted(), outside: [...outside].toSorted() };
 }
 
-test('the closure of src/pane/launch.mjs holds node:* modules, src/pane and src/wire files only, and no Bun global', () => {
+test('the closure of src/pane/launch.mjs holds node:* modules, src/pane and src/wire files and the install lookup only, and no Bun global', () => {
     const closure = closureOf(ROOT, ENTRY);
     assert.deepEqual(closure.outside, []);
     for (const file of ['src/pane/launch.mjs', 'src/pane/relay-main.ts', 'src/pane/relay.ts', 'src/pane/relay-env.ts', 'src/pane/version.ts', 'src/wire/view/connection.ts', 'src/wire/view/codec.ts', 'src/wire/paths.ts']) {

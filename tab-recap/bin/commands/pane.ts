@@ -1,13 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { settingGetter } from '#src/daemon/config.ts';
+import { installOf, ownLine } from '#src/host/install.mjs';
 import { BESIDE_KEY } from '#src/pane/relay-env.ts';
 
 const NOT_COVERED = 3;
 const USAGE = 2;
 const FAILED = 1;
-const LAUNCH = fileURLToPath(new URL('../../src/pane/launch.mjs', import.meta.url));
 const MODES: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
     ['column', { TAB_RECAP_MODE: '', TAB_RECAP_SHAPE: '' }],
     ['modal', { TAB_RECAP_MODE: 'modal', TAB_RECAP_SHAPE: '' }],
@@ -47,6 +46,7 @@ export function run(args: readonly string[], probes: PaneProbes = systemPane): n
         console.error('tab-recap: 2 — USAGE: tab-recap pane [<tab>] [--mode column|modal|bar]');
         return USAGE;
     }
-    probes.execve?.(process.execPath, [process.execPath, LAUNCH], env);
-    return probes.spawn(process.execPath, [LAUNCH], env) ?? FAILED;
+    const line = ownLine(installOf(), 'column');
+    probes.execve?.(line.command, [line.command, ...line.args], env);
+    return probes.spawn(line.command, line.args, env) ?? FAILED;
 }
