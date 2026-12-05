@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { countOf, textOf } from '@stateforge-labs/session-ledger';
 import { argumentOf, decisionRefusal, reasonFit, roomFor, roundOf, taskOf } from '#src/recap/domain/proposal.ts';
 
-const LIMITS = { pendingPerSession: countOf(5), roundsPerProposal: countOf(3), argumentChars: countOf(1_200) };
+const LIMITS = { pendingPerSession: countOf(5), roundsPerProposal: countOf(3), reviewsPerHour: countOf(20), argumentChars: countOf(1_200) };
 
 test('the rounds of one chain: a new proposal is round one, a reply follows an asked or rejected one, a fourth is refused', () => {
     assert.deepEqual(roundOf(null, LIMITS), { kind: 'round', round: 1 });
-    assert.deepEqual(roundOf({ round: countOf(1), standing: 'asked' }, LIMITS), { kind: 'round', round: 2 });
-    assert.deepEqual(roundOf({ round: countOf(2), standing: 'rejected' }, LIMITS), { kind: 'round', round: 3 });
-    assert.deepEqual(roundOf({ round: countOf(3), standing: 'asked' }, LIMITS), { kind: 'refused', reason: 'rounds' });
-    assert.deepEqual(roundOf({ round: countOf(1), standing: 'accepted' }, LIMITS), { kind: 'refused', reason: 'unknown-reply' });
-    assert.deepEqual(roundOf({ round: countOf(1), standing: 'pending' }, LIMITS), { kind: 'refused', reason: 'unknown-reply' });
+    assert.deepEqual(roundOf({ chain: countOf(1), standing: 'asked' }, LIMITS), { kind: 'round', round: 2 });
+    assert.deepEqual(roundOf({ chain: countOf(2), standing: 'rejected' }, LIMITS), { kind: 'round', round: 3 });
+    assert.deepEqual(roundOf({ chain: countOf(3), standing: 'asked' }, LIMITS), { kind: 'refused', reason: 'rounds' });
+    assert.deepEqual(roundOf({ chain: countOf(1), standing: 'accepted' }, LIMITS), { kind: 'refused', reason: 'unknown-reply' });
+    assert.deepEqual(roundOf({ chain: countOf(1), standing: 'pending' }, LIMITS), { kind: 'refused', reason: 'unknown-reply' });
 });
 
 test('five pending are the most; a decision needs a why; a task is the only one of the caller', () => {

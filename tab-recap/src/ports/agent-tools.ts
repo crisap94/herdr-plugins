@@ -39,6 +39,7 @@ export type ProposalRefusal =
     | 'task-ambiguous'
     | 'no-task'
     | 'too-many-pending'
+    | 'too-many-reviews'
     | 'rounds'
     | 'unknown-reply'
     | 'decision-needs-why'

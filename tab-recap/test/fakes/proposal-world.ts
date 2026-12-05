@@ -93,7 +93,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
         rows: store.proposals, source, reviewer: (): Reviewers => reviewers, recent: (): Promise<readonly Entry[]> => Promise.resolve([{ role: 'user', text: textOf('Ship from release/2.1, not main.'), at: instant(NOW - 5 * MIN) }]),
         stories: store.stories, additions: store.additions, republish: (scope): void => { republished.push(scope); }, now, language: (): Text => textOf('en'), zone: (): Text => textOf('UTC'), log: (line): void => { logs.push(line); },
     });
-    const limits = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
+    const limits = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), reviewsPerHour: countOf(AGENT_LIMITS.reviewsPerHour), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
     const proposals = new ReviewedProposals({ rows: store.proposals, source, limits, now, review, reviewer: (): Reviewers => reviewers, timers: time.timers });
     const caller: AgentCaller = { kind: 'caller', view: tabIdOf(TAB), pane: paneIdOf(PANE), session: must(parseSessionId('s-one')), scope: tabIdOf(TAB), key: paneIdOf(PANE), sessionCheck: 'matched' };
     const facts = (): readonly Fact[] => {

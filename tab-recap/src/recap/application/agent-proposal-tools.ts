@@ -29,6 +29,7 @@ const REFUSALS: Readonly<Record<ProposalRefusal, string>> = {
     'task-ambiguous': 'The notes of this conversation belong to more than one piece of work, so tab-recap cannot tell where this one goes. Close an existing note instead.',
     'no-task': 'tab-recap has no piece of work for this conversation yet. Try again after its next recap.',
     'too-many-pending': `You have ${AGENT_LIMITS.pendingPerSession} proposals waiting for an answer. Wait for them: recap_proposals lists them.`,
+    'too-many-reviews': `You have had ${AGENT_LIMITS.reviewsPerHour} proposals reviewed in the last hour. Wait before you propose again.`,
     rounds: `This proposal had its ${AGENT_LIMITS.roundsPerProposal} rounds. Start a new proposal only if you have something new to say.`,
     'unknown-reply': 'reply_to does not name a proposal of yours. Read the ids with recap_proposals.',
     'decision-needs-why': 'A decision needs its reason in why.',

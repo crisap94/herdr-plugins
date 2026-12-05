@@ -1,8 +1,9 @@
-import { countOf, textOf, type Count, type Fact, type Section, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, textOf, type Count, type Fact, type Instant, type Section, type Text } from '@stateforge-labs/session-ledger';
 
 export interface ProposalLimits {
     readonly pendingPerSession: Count;
     readonly roundsPerProposal: Count;
+    readonly reviewsPerHour: Count;
     readonly argumentChars: Count;
 }
 
@@ -10,11 +11,39 @@ export const REASON_WORDS: Count = countOf(24);
 
 export type Standing = 'pending' | 'accepted' | 'rejected' | 'asked';
 
-export type Refusal = 'too-many-pending' | 'rounds' | 'unknown-reply' | 'decision-needs-why' | 'unknown-fact' | 'fact-closed' | 'no-task' | 'task-ambiguous';
+export type Refusal = 'too-many-pending' | 'too-many-reviews' | 'rounds' | 'unknown-reply' | 'decision-needs-why' | 'unknown-fact' | 'fact-closed' | 'no-task' | 'task-ambiguous';
 
 export interface Parent {
-    readonly round: Count;
+    readonly chain: Count;
     readonly standing: Standing;
+}
+
+export interface Link {
+    readonly id: Text;
+    readonly parent: Text | null;
+    readonly round: Count;
+}
+
+export const HOUR_MS = 3_600_000;
+
+function rootOf(links: readonly Link[], from: Link): Text {
+    const byId = new Map(links.map((link) => [link.id, link] as const));
+    const seen = new Set<Text>([from.id]);
+    let root = from;
+    while (root.parent !== null) {
+        const up = byId.get(root.parent);
+        if (up === undefined || seen.has(up.id)) {
+            break;
+        }
+        seen.add(up.id);
+        root = up;
+    }
+    return root.id;
+}
+
+export function chainRound(links: readonly Link[], from: Link): Count {
+    const root = rootOf(links, from);
+    return countOf(Math.max(from.round, ...links.filter((link) => rootOf(links, link) === root).map((link) => link.round)));
 }
 
 export type Round = { readonly kind: 'round'; readonly round: Count } | { readonly kind: 'refused'; readonly reason: Refusal };
@@ -32,7 +61,11 @@ export function roundOf(parent: Parent | null, limits: ProposalLimits): Round {
     if (parent.standing === 'pending' || parent.standing === 'accepted') {
         return { kind: 'refused', reason: 'unknown-reply' };
     }
-    return parent.round + 1 > limits.roundsPerProposal ? { kind: 'refused', reason: 'rounds' } : { kind: 'round', round: countOf(parent.round + 1) };
+    return parent.chain + 1 > limits.roundsPerProposal ? { kind: 'refused', reason: 'rounds' } : { kind: 'round', round: countOf(parent.chain + 1) };
+}
+
+export function budgetFor(opened: readonly Instant[], now: Instant, limits: ProposalLimits): Refusal | null {
+    return opened.filter((at) => at > now - HOUR_MS).length >= limits.reviewsPerHour ? 'too-many-reviews' : null;
 }
 
 export function roomFor(pending: Count, limits: ProposalLimits): Refusal | null {

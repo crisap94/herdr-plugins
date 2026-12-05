@@ -1,7 +1,7 @@
 import { countOf, isUnknown, type Instant, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import type { AgentCaller, ProposalCloseWhy, ProposalDraft, ProposalRefusal, ProposalSection } from '#src/ports/agent-tools.ts';
 import type { CallerSource, NewProposal, ProposalRow, ProposalRows } from '#src/ports/proposal-rows.ts';
-import { argumentOf, decisionRefusal, roomFor, roundOf, targetOf, taskOf, type ProposalLimits } from '#src/recap/domain/proposal.ts';
+import { argumentOf, budgetFor, chainRound, decisionRefusal, roomFor, roundOf, targetOf, taskOf, type ProposalLimits } from '#src/recap/domain/proposal.ts';
 import { factByShort, shortOf } from './proposal-facts.ts';
 import { payloadText } from './proposal-payload.ts';
 import { proposalByShort } from './proposal-shorts.ts';
@@ -89,13 +89,17 @@ export function prepare(deps: PrepareDeps, caller: AgentCaller, draft: ProposalD
     if (parent === 'unknown') {
         return refused('unknown-reply');
     }
-    const round = roundOf(parent === null ? null : { round: parent.round, standing: parent.verdict }, deps.limits);
+    const round = roundOf(parent === null ? null : { chain: chainRound(rows, parent), standing: parent.verdict }, deps.limits);
     if (round.kind === 'refused') {
         return refused(round.reason);
     }
     const full = roomFor(countOf(rows.filter((row) => row.verdict === 'pending').length), deps.limits);
     if (full !== null) {
         return refused(full);
+    }
+    const spent = budgetFor(rows.map((row) => row.at), deps.now(), deps.limits);
+    if (spent !== null) {
+        return refused(spent);
     }
     const base: Base = { scope: caller.scope, view: caller.view, session: caller.session, pane: caller.pane, key: caller.key, argument: argumentOf(draft.argument, deps.limits), parent: parent === null ? null : parent.id, round: round.round, at: deps.now() };
     return draft.kind === 'close' ? closing(deps, caller, draft, base) : adding(deps, caller, draft, base);

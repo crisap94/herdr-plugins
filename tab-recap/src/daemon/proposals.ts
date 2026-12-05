@@ -42,7 +42,7 @@ export function wireProposals(parts: ProposalParts): Proposals | null {
     });
     store.proposals.pending().forEach((row) => { store.proposals.drop(row.id); });
     return new ReviewedProposals({
-        rows: store.proposals, source, limits: { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), argumentChars: countOf(AGENT_LIMITS.argumentChars) },
+        rows: store.proposals, source, limits: { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), reviewsPerHour: countOf(AGENT_LIMITS.reviewsPerHour), argumentChars: countOf(AGENT_LIMITS.argumentChars) },
         now, review, reviewer: parts.reviewer, timers: parts.timers,
     });
 }

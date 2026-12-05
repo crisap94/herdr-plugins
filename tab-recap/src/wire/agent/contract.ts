@@ -31,6 +31,7 @@ export const AGENT_LIMITS: {
     readonly relayTimeoutMs: 60_000;
     readonly pendingPerSession: 5;
     readonly roundsPerProposal: 3;
+    readonly reviewsPerHour: 20;
     readonly argumentChars: 1_200;
     readonly answerBytes: 9_000;
     readonly shortIdHex: 6;
@@ -39,6 +40,7 @@ export const AGENT_LIMITS: {
     relayTimeoutMs: 60_000,
     pendingPerSession: 5,
     roundsPerProposal: 3,
+    reviewsPerHour: 20,
     argumentChars: 1_200,
     answerBytes: 9_000,
     shortIdHex: 6,
