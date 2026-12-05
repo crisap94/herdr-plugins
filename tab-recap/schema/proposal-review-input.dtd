@@ -47,11 +47,14 @@
   verdict (asked|rejected) #REQUIRED>
 <!ELEMENT reason (#PCDATA)>
 
-<!-- The lane's last turns, oldest first (the most recent ones that fit): the evidence. omitted = turns left out before them. -->
+<!-- The last turns of the conversation the proposal came from, oldest first (the most recent ones that fit): the evidence. omitted =
+     turns left out before them. unreachable = yes when that conversation's transcript cannot be read: there are no turns, and the
+     review must not take another conversation's words as evidence. -->
 <!ELEMENT recent (turn|tools)*>
 <!ATTLIST recent
   since   CDATA #IMPLIED
-  omitted CDATA "0">
+  omitted CDATA "0"
+  unreachable (yes|no) "no">
 <!ELEMENT turn (#PCDATA)>
 <!ATTLIST turn
   role    (user|agent) #REQUIRED

@@ -1,20 +1,20 @@
-import { duration, isUnknown, must, parseText, textOf, usdOf, type Entry, type FactId, type Instant, type Text, type Usd } from '@stateforge-labs/session-ledger';
+import { duration, isUnknown, must, parseText, textOf, usdOf, type FactId, type Instant, type Text, type Usd } from '@stateforge-labs/session-ledger';
 import type { AgentCaller, CallerFacts, ProposalVerdict } from '#src/ports/agent-tools.ts';
 import type { CallerSource, Decision, ProposalRow, ProposalRows } from '#src/ports/proposal-rows.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
-import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
+import type { ScopeId, SessionId, SessionKey } from '#src/recap/domain/ids.ts';
 import { applyProposal, type ApplyDeps } from './proposal-apply.ts';
 import { shownOf } from './proposal-facts.ts';
 import { payloadOf, type Payload } from './proposal-payload.ts';
 import { readAnswer, repairDocument, type Reading, type ReadAnswer } from './proposal-review-answer.ts';
-import { reviewInput, type ReviewChange, type ReviewMaterial, type ReviewRound } from './proposal-review-input.ts';
+import { reviewInput, type Evidence, type ReviewChange, type ReviewMaterial, type ReviewRound } from './proposal-review-input.ts';
 import { proposalShortOf } from './proposal-shorts.ts';
 
 export interface ReviewDeps extends ApplyDeps {
     readonly rows: Pick<ProposalRows, 'byId' | 'ofSession' | 'decide' | 'drop'>;
     readonly source: CallerSource;
     readonly reviewer: () => Reviewers | null;
-    readonly recent: (pane: SessionKey) => Promise<readonly Entry[]>;
+    readonly recent: (pane: SessionKey, session: SessionId) => Promise<Evidence>;
     readonly republish: (scope: ScopeId) => void;
     readonly zone: () => Text;
     readonly log: (line: Text) => void;
@@ -135,7 +135,7 @@ export class ProposalReview {
         const material: ReviewMaterial = {
             name: deps.source.nameOf(callerOf(row), row.task), language: deps.language(), clock: { now: deps.now(), zone: deps.zone() },
             facts: shownOf(facts).filter((each) => each.fact.task.key === row.task), short: proposalShortOf(all, row), round: row.round, change: changeOf(payload, textOf(target?.text ?? '')), argument: row.argument,
-            earlier: chainOf(all, row), recent: await deps.recent(row.pane),
+            earlier: chainOf(all, row), recent: await deps.recent(row.pane, row.session),
         };
         return reviewInput(material);
     }

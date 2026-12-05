@@ -1,4 +1,4 @@
-import { countOf, duration, instant, isUnknown, must, textOf, usdOf, type Entry, type Fact, type Duration, type Instant, type Operation, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, duration, instant, isUnknown, must, textOf, usdOf, type Fact, type Duration, type Instant, type Operation, type Text } from '@stateforge-labs/session-ledger';
 import { fakeOutput } from '@stateforge-labs/harness-adapters/testing';
 import { ReviewedProposals } from '#src/adapters/agent/proposals.ts';
 import { StoreCallerSource } from '#src/adapters/agent/caller-source.ts';
@@ -7,7 +7,8 @@ import type { Store } from '#src/adapters/db/database.ts';
 import type { AgentCaller, ProposalDraft, ProposalRecord, Submitted } from '#src/ports/agent-tools.ts';
 import type { ReviewAnswer, Reviewers } from '#src/ports/proposal-review.ts';
 import { shownOf } from '#src/recap/application/proposal-facts.ts';
-import { ProposalReview } from '#src/recap/application/proposal-review.ts';
+import { ProposalReview, type ReviewDeps } from '#src/recap/application/proposal-review.ts';
+import type { Evidence } from '#src/recap/application/proposal-review-input.ts';
 import { paneIdOf, parseSessionId, tabIdOf, type ScopeId } from '#src/recap/domain/ids.ts';
 import { AGENT_LIMITS } from '#src/wire/agent/contract.ts';
 import { choice, fakeRuntime, libraryHarness } from '#test/fakes/harness-runtime.ts';
@@ -72,7 +73,9 @@ function gated(reviewer: Reviewers, held: World['held']): Reviewers {
     };
 }
 
-export function proposalWorld(answers: readonly string[], seed: readonly Operation[] = SEED): World {
+const SHIPPING: Evidence = { kind: 'turns', entries: [{ role: 'user', text: textOf('Ship from release/2.1, not main.'), at: instant(NOW - 5 * MIN) }] };
+
+export function proposalWorld(answers: readonly string[], seed: readonly Operation[] = SEED, evidence: ReviewDeps['recent'] = (): Promise<Evidence> => Promise.resolve(SHIPPING)): World {
     const time = new ManualTime(instant(NOW));
     const store = memoryStore({ now: () => instant(time.clock.now()) });
     recordOps(store, {
@@ -90,7 +93,7 @@ export function proposalWorld(answers: readonly string[], seed: readonly Operati
     const now = (): Instant => instant(time.clock.now());
     const source = new StoreCallerSource({ records: store.records, ledger: store.ledger, now });
     const review = new ProposalReview({
-        rows: store.proposals, source, reviewer: (): Reviewers => reviewers, recent: (): Promise<readonly Entry[]> => Promise.resolve([{ role: 'user', text: textOf('Ship from release/2.1, not main.'), at: instant(NOW - 5 * MIN) }]),
+        rows: store.proposals, source, reviewer: (): Reviewers => reviewers, recent: evidence,
         stories: store.stories, additions: store.additions, republish: (scope): void => { republished.push(scope); }, now, language: (): Text => textOf('en'), zone: (): Text => textOf('UTC'), log: (line): void => { logs.push(line); },
     });
     const limits = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), reviewsPerHour: countOf(AGENT_LIMITS.reviewsPerHour), argumentChars: countOf(AGENT_LIMITS.argumentChars) };

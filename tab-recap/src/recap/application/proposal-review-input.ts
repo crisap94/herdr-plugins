@@ -24,6 +24,8 @@ export interface ReviewRound {
     readonly reason: Text;
 }
 
+export type Evidence = { readonly kind: 'turns'; readonly entries: readonly Entry[] } | { readonly kind: 'unreachable' };
+
 export interface ReviewMaterial {
     readonly name: Text;
     readonly language: Text;
@@ -34,7 +36,7 @@ export interface ReviewMaterial {
     readonly change: ReviewChange;
     readonly argument: Text;
     readonly earlier: readonly ReviewRound[];
-    readonly recent: readonly Entry[];
+    readonly recent: Evidence;
 }
 
 const NEST = '\n';
@@ -64,7 +66,7 @@ function roundOf(earlier: ReviewRound): Text {
 export function reviewInput(material: ReviewMaterial): Text {
     const { clock } = material;
     const rows = material.facts.map((shown) => `${NEST} ${factOf(shown, clock)}`).join('');
-    const recent = turnsOf(material.recent, clock, RECENT_CHARS);
+    const recent = material.recent.kind === 'turns' ? turnsOf(material.recent.entries, clock, RECENT_CHARS) : { attrs: { unreachable: textOf('yes') }, body: textOf('') };
     const body = [
         `${NEST}${element('task', { name: material.name === '' ? null : material.name, language: material.language, now: localTime(clock.now, clock.now, clock.zone) })}`,
         `${NEST}${element('ledger', {}, textOf(rows === '' ? '' : `${rows}${NEST}`))}`,
