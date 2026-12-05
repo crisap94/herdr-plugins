@@ -10,12 +10,12 @@ makes a model call or runs a real `claude`, `codex` or `opencode` process.
 
 ## A. Relay and install
 
-- [ ] A.1 `src/adapters/agent/relay-script.ts`: renders the relay (design D3). Verify: the rendered relay, loaded in-process with
+- [x] A.1 `src/adapters/agent/relay-script.ts`: renders the relay (design D3). Verify: the rendered relay, loaded in-process with
       fake stdin/stdout and a fake socket server, answers `initialize`, `ping`, `tools/list`, `tools/call`, ignores
       notifications, and turns a dead socket into a tool error.
-- [ ] A.2 `bin/commands/mcp.ts` (`install`, `uninstall`), in `COMMAND_TABLE`/`COMMAND_SLOTS`; registers through a command seam
+- [x] A.2 `bin/commands/mcp.ts` (`install`, `uninstall`), in `COMMAND_TABLE`/`COMMAND_SLOTS`; registers through a command seam
       (`claude mcp add -s user` / `claude mcp remove -s user`), fake in tests. Exit codes 0/1/2/3 as `hooks`.
-- [ ] A.3 Slot key `TAB_RECAP_AGENT_TOOLS` (default `off`) in `src/daemon/slots.ts`, `slot-table.ts`, `settings.ts`,
+- [x] A.3 Slot key `TAB_RECAP_AGENT_TOOLS` (default `off`) in `src/daemon/slots.ts`, `slot-table.ts`, `settings.ts`,
       `config.example.env`; README, GUIDE, REFERENCE (incl. Claude Code deny rules for the state folder).
 - [ ] A.4 Gates pass.
 

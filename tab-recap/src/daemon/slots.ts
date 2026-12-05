@@ -20,8 +20,8 @@ import type { Launch } from './view/launch.ts';
 import type { ActiveInstalls } from '#src/ports/active-install.ts';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 
-export type SlotName = 'hooks' | 'view' | 'roll' | 'timing';
-export type SlotKey = 'TAB_RECAP_HOOKS' | 'TAB_RECAP_HOOKS_RESTORE' | 'TAB_RECAP_HOOKS_REBIND' | 'TAB_RECAP_VIEW_SERVER' | 'TAB_RECAP_SELF_ROLL' | 'TAB_RECAP_TIMING_EVENTS';
+export type SlotName = 'hooks' | 'view' | 'roll' | 'timing' | 'agent';
+export type SlotKey = 'TAB_RECAP_HOOKS' | 'TAB_RECAP_HOOKS_RESTORE' | 'TAB_RECAP_HOOKS_REBIND' | 'TAB_RECAP_VIEW_SERVER' | 'TAB_RECAP_SELF_ROLL' | 'TAB_RECAP_TIMING_EVENTS' | 'TAB_RECAP_AGENT_TOOLS';
 export type Switch = 'on' | 'off' | 'unset';
 export type Mode = 'on' | 'off';
 export type Root = Brand<string, 'Root'>;

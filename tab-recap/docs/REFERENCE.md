@@ -11,6 +11,7 @@ the desktop app, the other tools and the state. The [README](../README.md) has t
 - [Chapters and retention](#chapters-and-retention)
 - [How the recap is kept](#how-the-recap-is-kept)
 - [Hooks](#hooks)
+- [Agent recap tools](#agent-recap-tools)
 - [Self-roll](#self-roll)
 - [Compaction](#compaction)
 - [Handoff](#handoff)
@@ -250,6 +251,49 @@ so the writer runs once per turn and is not woken by polling. Each harness gets 
 
 Exit codes of the command: 0 when it wrote or found the entries, 1 when it refused (with the reason), 2 for a usage
 error, 3 when the hooks switch is off.
+
+## Agent recap tools
+
+With `TAB_RECAP_AGENT_TOOLS=on` (`off` by default), a Claude Code agent that runs in a lane can read its own session's
+ledger and propose changes to it through five MCP tools. The agent only proposes: it never writes the ledger.
+
+- **Install.** Set the key to `on`, restart the daemon, then run `tab-recap mcp install`. It writes `agent-mcp.mjs` (mode 0600)
+  into the state folder and registers it with `claude mcp add -s user tab-recap -- bun <state folder>/agent-mcp.mjs`. An
+  install that finds both in place changes nothing. `tab-recap mcp uninstall` runs `claude mcp remove -s user tab-recap` and
+  deletes the file. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
+- **The relay.** `agent-mcp.mjs` is a small, version-independent script that Claude Code starts as an MCP server over
+  stdio. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
+  socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
+  carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
+  controls only the tool arguments. The daemon checks both against its own board.
+- **Reading.** `recap_open` and `recap_search` read the open and recently closed facts of the caller's own session. A fact
+  has a short id (`#` and at least six hex characters); a fact of another session answers like an unknown one.
+- **Proposing.** `recap_propose_close` proposes closing a fact and `recap_propose_add` proposes a new one. A proposal needs
+  a reason; a decision needs a why. The plugin reviews each proposal with a model job (the review settings default to the
+  curator's) and applies an accepted one through the ledger's gates. A rejection returns the reason; the agent may reply to a
+  question for up to three rounds. At most five proposals are pending per session. A call waits up to 45 seconds for the
+  verdict and then answers `pending`; `recap_proposals` lists the proposals of the session with their verdicts.
+- **Deny rules.** The agent's own Bash and Read tools can still read the state folder, including the store. To keep it to
+  the tools, deny them in `~/.claude/settings.json` (replace the path with your state folder):
+
+  ```json
+  {
+    "permissions": {
+      "deny": [
+        "Read(~/.local/state/herdr/plugins/tab-recap/**)",
+        "Bash(* ~/.local/state/herdr/plugins/tab-recap/*)"
+      ]
+    }
+  }
+  ```
+
+  The MCP server is a child process of Claude Code, not a tool call, so these rules do not stop it. A Bash rule matches
+  command text only; it does not catch every way to reach a file.
+- **Off.** `TAB_RECAP_AGENT_TOOLS=off` serves no tools, and `tab-recap mcp` exits 3 (not available). The key is read once
+  at daemon start: restart the daemon after changing it.
+
+Exit codes of the command: 0 when it wrote, removed or found nothing to change, 1 when it refused (the `claude` command
+failed, or the file could not be written), 2 for a usage error, 3 when the key is off.
 
 ## Self-roll
 
@@ -871,6 +915,8 @@ Keys new with the one daemon:
 | `TAB_RECAP_SCOPE` | unset | `off` starts the daemon without `systemd-run --user --scope`. |
 
 Key new with the hooks: `TAB_RECAP_HOOKS` (`on` by default: the daemon's listener for Claude Code and Codex turn-end, session-start and pre-compact calls; `off` starts none). `TAB_RECAP_HOOKS_RESTORE` (`on` by default: the SessionStart compact hook returns the restore text; `off` leaves it to the typed restore). See [Hooks](#hooks). Nothing is written into the agents' settings until `tab-recap hooks install` runs. Key new with the self-roll: `TAB_RECAP_SELF_ROLL` (`on` by default: the daemon restarts itself on the new code after a plugin upgrade, once idle; `off` keeps it on the old code). See [Self-roll](#self-roll).
+
+Key new with the agent tools: `TAB_RECAP_AGENT_TOOLS` (`off` by default, or `on`: the daemon serves the MCP tools a Claude Code agent uses to read its session's ledger and propose changes to it; read once at daemon start). See [Agent recap tools](#agent-recap-tools). Nothing is registered with Claude Code until `tab-recap mcp install` runs.
 
 Key new with herdr events: `TAB_RECAP_HERDR_EVENTS` (`off` by default, or `on`: lanes are shared on herdr's event stream as pane tokens, and another tool's `compact-req-<tool>` request is answered in `tab-recap-compact`; see the setting "Herdr events"). Off writes no token and answers no request; the typing leases and `awaiting` tokens of other tools are honoured either way. `TAB_RECAP_HANDOFF_REQUESTS` (`off` by default, or `on`, effective only with herdr events on) lets another tool ask for a handoff of its lane, answered in `tab-recap-handoff` (see "For other tools").
 

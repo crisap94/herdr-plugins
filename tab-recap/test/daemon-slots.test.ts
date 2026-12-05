@@ -7,12 +7,14 @@ import * as hooks from '../src/daemon/slots/hooks.ts';
 import * as view from '../src/daemon/slots/view.ts';
 import * as roll from '../src/daemon/slots/roll.ts';
 import * as timing from '../src/daemon/slots/timing.ts';
+import * as agent from '../src/daemon/slots/agent.ts';
 
 const SLOT_MODULES = [
     { name: 'hooks', file: 'hooks', mod: hooks },
     { name: 'view', file: 'view', mod: view },
     { name: 'roll', file: 'roll', mod: roll },
     { name: 'timing', file: 'timing', mod: timing },
+    { name: 'agent', file: 'agent', mod: agent },
 ] as const;
 
 interface FactStore {
@@ -69,6 +71,17 @@ test('slot files have no static import other than import type', () => {
             assert.match(line, /^import type /);
         }
     }
+});
+
+test('the agent tools slot is off unless its key says on', async () => {
+    assert.equal(agent.defaultOn, 'off');
+    const entry = SLOT_TABLE.find((candidate) => candidate.name === 'agent');
+    assert.equal(entry?.key, 'TAB_RECAP_AGENT_TOOLS');
+    const book = ledger();
+    await startSlots(SLOT_TABLE.filter((candidate) => candidate.name === 'agent'), contextWith({}, book));
+    assert.deepEqual(book.logs, []);
+    await startSlots(SLOT_TABLE.filter((candidate) => candidate.name === 'agent'), contextWith({ TAB_RECAP_AGENT_TOOLS: 'on' }, book));
+    assert.deepEqual(book.logs, ['slot agent on']);
 });
 
 test('a slot starts when its key is on, or when the key is unset and its default is on', async () => {

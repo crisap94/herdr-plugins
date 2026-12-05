@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { textOf } from '@stateforge-labs/session-ledger';
+import { swapMcpCommands, type CommandFailed, type McpCommands, type RegisteredAnswer } from '#src/adapters/agent/install.ts';
+import { renderRelayScript } from '#src/adapters/agent/relay-script.ts';
+import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { runCli } from '#test/support/cli-in-process.ts';
+
+interface FakeClaude extends McpCommands {
+    readonly calls: string[];
+    registeredNow: boolean;
+    unreachable: boolean;
+}
+
+const failure = (): CommandFailed => ({ kind: 'failed', detail: textOf('claude did not run: not found') });
+
+function fakeClaude(): FakeClaude {
+    const calls: string[] = [];
+    const claude: FakeClaude = {
+        calls,
+        registeredNow: false,
+        unreachable: false,
+        registered: (): RegisteredAnswer => {
+            calls.push('get');
+            return claude.unreachable ? failure() : { kind: 'known', registered: claude.registeredNow ? YES : NO };
+        },
+        add: (script) => {
+            calls.push(`add ${script}`);
+            if (claude.unreachable) return failure();
+            claude.registeredNow = true;
+            return { kind: 'ok' };
+        },
+        remove: () => {
+            calls.push('remove');
+            if (claude.unreachable) return failure();
+            claude.registeredNow = false;
+            return { kind: 'ok' };
+        },
+    };
+    return claude;
+}
+
+async function mcp(args: readonly string[], state: string, key = 'on'): Promise<{ status: number; out: string; err: string }> {
+    const done = await runCli(['mcp', ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: state, HERDR_PLUGIN_CONFIG_DIR: state, TAB_RECAP_STATE: state, TAB_RECAP_LOCALE: 'en', TAB_RECAP_AGENT_TOOLS: key } });
+    return { status: done.status, out: done.stdout, err: done.stderr };
+}
+
+async function inWorld(body: (state: string, claude: FakeClaude) => Promise<void>): Promise<void> {
+    const state = mkdtempSync(join(tmpdir(), 'tab-recap-mcp-'));
+    const claude = fakeClaude();
+    const restore = swapMcpCommands(claude);
+    try {
+        await body(state, claude);
+    } finally {
+        restore();
+        rmSync(state, { recursive: true, force: true });
+    }
+}
+
+test('install writes the relay 0600 in the state folder, registers it once and is idempotent', async () => {
+    await inWorld(async (state, claude) => {
+        const script = join(state, 'agent-mcp.mjs');
+        const first = await mcp(['install'], state);
+        assert.equal(first.status, 0, first.err);
+        assert.match(first.out, /mcp install: done/);
+        assert.equal(statSync(script).mode & 0o777, 0o600);
+        assert.equal(readFileSync(script, 'utf8'), renderRelayScript(fsPathOf(join(state, 'hooks', 'hooks.sock'))));
+        assert.deepEqual(claude.calls, ['get', `add ${script}`]);
+        const second = await mcp(['install'], state);
+        assert.equal(second.status, 0, second.err);
+        assert.match(second.out, /mcp install: nothing to change/);
+        assert.deepEqual(claude.calls, ['get', `add ${script}`, 'get']);
+    });
+});
+
+test('install over a stale relay file rewrites it without registering twice', async () => {
+    await inWorld(async (state, claude) => {
+        await mcp(['install'], state);
+        rmSync(join(state, 'agent-mcp.mjs'));
+        const again = await mcp(['install'], state);
+        assert.match(again.out, /mcp install: done/);
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), true);
+        assert.equal(claude.calls.filter((call) => call.startsWith('add')).length, 1);
+    });
+});
+
+test('uninstall removes the registration and the relay file, and a second uninstall changes nothing', async () => {
+    await inWorld(async (state, claude) => {
+        await mcp(['install'], state);
+        const first = await mcp(['uninstall'], state);
+        assert.equal(first.status, 0, first.err);
+        assert.match(first.out, /mcp uninstall: done/);
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), false);
+        assert.equal(claude.registeredNow, false);
+        assert.ok(claude.calls.includes('remove'));
+        const second = await mcp(['uninstall'], state);
+        assert.equal(second.status, 0, second.err);
+        assert.match(second.out, /mcp uninstall: nothing to change/);
+        assert.equal(claude.calls.filter((call) => call === 'remove').length, 1);
+    });
+});
+
+test('with claude not reachable install exits 1 and says why; uninstall still deletes the relay file and exits 1', async () => {
+    await inWorld(async (state, claude) => {
+        claude.unreachable = true;
+        const installed = await mcp(['install'], state);
+        assert.equal(installed.status, 1);
+        assert.match(installed.err, /^tab-recap: 1 — mcp install: claude-failed: claude did not run/);
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), true);
+        const removed = await mcp(['uninstall'], state);
+        assert.equal(removed.status, 1);
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), false);
+    });
+});
+
+test('a missing or unknown action, or extra words, exit 2 with the usage line', async () => {
+    await inWorld(async (state, claude) => {
+        for (const args of [[], ['frobnicate'], ['install', '--harness', 'claude']]) {
+            const done = await mcp(args, state);
+            assert.equal(done.status, 2, args.join(' '));
+            assert.equal(done.err, 'tab-recap: 2 — usage: tab-recap mcp install|uninstall\n');
+        }
+        assert.deepEqual(claude.calls, []);
+    });
+});
+
+test('with TAB_RECAP_AGENT_TOOLS off the command exits 3 and touches nothing', async () => {
+    await inWorld(async (state, claude) => {
+        const done = await mcp(['install'], state, 'off');
+        assert.equal(done.status, 3);
+        assert.equal(done.err, 'tab-recap: 3 — mcp: not available\n');
+        assert.equal(existsSync(join(state, 'agent-mcp.mjs')), false);
+        assert.deepEqual(claude.calls, []);
+    });
+});

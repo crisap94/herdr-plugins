@@ -279,6 +279,22 @@ reads `TAB_RECAP_HOOKS` at start, so restart it after changing the key. A sessio
 recap and no engine call, and if the daemon is down the hook does nothing: the agent carries on as if tab-recap were
 not there.
 
+## Let the agent read and propose
+
+A Claude Code agent in a lane can read its own session's recap and propose changes to it: close a fact that is done, or add
+one it holds. It does this through MCP tools (`recap_open`, `recap_search`, `recap_propose_close`, `recap_propose_add`,
+`recap_proposals`). The agent only proposes. The plugin reviews every proposal with a model and applies the accepted ones;
+a rejected one comes back to the agent with the reason. The feature is off by default:
+
+```bash
+# in config.env: TAB_RECAP_AGENT_TOOLS=on, then restart the daemon
+tab-recap mcp install
+```
+
+`tab-recap mcp uninstall` removes the registration and the script. Start a new Claude Code session after the install. The
+agent's own Bash and Read tools can still read the state folder, so add deny rules for it to `~/.claude/settings.json`; the
+rules and the details are in [Agent recap tools](docs/REFERENCE.md#agent-recap-tools).
+
 ## Chapters and how long things are kept
 
 A session breaks when an agent compacts its context (Claude's `compact_boundary`, Codex's `compacted` row,
@@ -397,6 +413,7 @@ variables win over the file, except for the two language keys, where the file (w
 | `TAB_RECAP_KEEP_INPUT_DAYS` | `14` | days the input of each run is kept for the judge (`0` = never keep) |
 | `TAB_RECAP_KEEP_DAYS` | `30` | days a closed tab is kept before the daemon's daily retention pass removes it (`0` = keep everything) |
 | `TAB_RECAP_HOOKS` | `on` | the hook listener: Claude Code and Codex call the daemon at each turn's end (*restart*; see [Hooks](#hooks)) |
+| `TAB_RECAP_AGENT_TOOLS` | `off` | a Claude Code agent can read its session's recap and propose changes through MCP tools; nothing is registered until `tab-recap mcp install` (*restart*; see [Let the agent read and propose](#let-the-agent-read-and-propose)) |
 | `TAB_RECAP_TIMING_EVENTS` | `on` | autocompact decisions are also taken when a piece of work finishes, not only on the timer; `off` keeps the timer only (*restart*) |
 | `TAB_RECAP_SELF_ROLL` | `on` | after a plugin upgrade the daemon restarts itself on the new code once no autocompact is running; `off` keeps the old code (*restart*; see [Self-roll](docs/REFERENCE.md#self-roll)) |
 | `TAB_RECAP_SESSION_SCOPES` | `on` | one recap per agent session, the same open items in every tab that shows it, in the herdr TUI and in herdr-app; `off` (or `TAB_RECAP_SESSION_SHARE=off`) goes back to one recap per tab (*restart*; see [One session, one recap](#one-session-one-recap)) |
