@@ -50,14 +50,14 @@ Every caller calls the same function:
 - the expanded view (curate).
 
 Nothing inserts a row in the `request` table any more. The table, its five `take…` methods and the 1 s `poll` of requests go
-away at the end of the migration (D12, MR 10).
+away at the end of the migration (D12, MR 8).
 
 While the daemon runs, it is also the only writer of `config.env`, the `disabled` switches and `hosts.json`. The one exception
 is bootstrapping. When no daemon runs, a **local command** may write `config.env` (settings), a `disabled` switch (stop,
 start) or `hosts.json` (ensure). No daemon is reading those files at that moment, and the daemon reads them when it starts.
 
 A second exception is temporary. For one release after the thin CLI ships, a new client can meet an older daemon. That client
-runs the command's previous path (D10). That path still writes rows, `config.env` and switches. MR 10 ends it.
+runs the command's previous path (D10). That path still writes rows, `config.env` and switches. MR 8 ends it.
 
 This keeps the layering. Commands live in `src/daemon/` (the composition root) and call application code and ports. Only
 adapters write files.
@@ -70,7 +70,12 @@ adapters write files.
 | Unix socket only | **Best**: fixed path, no token, no discovery. Bun's `fetch` takes a `unix` option | **Impossible**: a mod has no raw sockets and `fetch` over a unix socket is undocumented | **Best** | Already unix (`view.sock`) | Already unix (`hooks.sock`) |
 | Both, one router | Socket | TCP | Socket | Unchanged | Unchanged |
 
-**Decision: both.** One router serves `<state>/api/api.sock` and the existing loopback TCP listener.
+**Decision: both.** One router serves `<state>/api/api.sock` and the loopback TCP listener.
+
+- **The daemon serves the API from its start.** Today the API exists only while the desktop host runs: `serveDesktopWith`
+  starts it when the desktop host connects (`src/adapters/desktop/frontend.ts:110-116`, `src/daemon/hosts.ts:158`). A
+  daemon that serves only the terminal has no API, and each desktop connection gets a new port, token and bus. MR 1 moves
+  the API, its bus and `api.json` up to the daemon.
 
 - **The socket** is created in a `0700` folder with mode `0600`, like `view.sock`. It needs no token: only the user can
   connect. Its path is fixed, so a client needs no discovery and survives a restart without reading anything.
@@ -79,6 +84,8 @@ adapters write files.
 - When the socket path is too long (107 bytes on Linux, as `SOCKET_PATH_MAX` says. macOS allows only 103, see Risks), the
   daemon logs it and serves TCP only. The thin client then falls back to `api.json`.
 - `GET /api/v1/health/` stays open on TCP and answers no secret.
+- Today the token is checked before `Host` (`src/adapters/desktop/api/server.ts:102,106`). The new chain checks `Host`
+  first, so a web page that guesses the port gets `403001` and learns nothing about the token.
 
 ### D3. The view server and the hooks endpoint stay where they are
 
@@ -92,64 +99,71 @@ They keep their sockets and protocols:
 What changes is behind them. A pane's `refresh`, `hide` and `compact` intents call the same daemon commands as the API (D1).
 The hooks receiver writes no request rows today, so it keeps calling what it calls. So there are three sockets and one TCP port, but one code path.
 
-### D4. The resource model
+### D4. The resources, each judged against a client
 
-Names come from `CONTEXT.md`. No identifier uses `summary`, `sidebar`, `panel`, `offset` or `worker`. Accepted work is named
-after what it is (a **compaction**, a **handoff**) and never called a "job", because **Job** already means a model call.
+The first standardization pass gave every noun a full REST shape: lists with paging and filters, item routes and sub-lists
+for lanes and needs. Most of it served no client. So each resource now passes four tests:
 
-The full contract is `api/main.tsp` (TypeSpec). `api/openapi.yaml` is generated from it. This table is the outline.
+1. **A client needs it today.** A named CLI command, popup or mod call.
+2. **It has identity or state of its own.** Otherwise it is an action on another resource, or a field.
+3. **The daemon owns it.** Only the daemon writes it.
+4. **Its noun is in `CONTEXT.md`.** No identifier uses `summary`, `sidebar`, `panel`, `offset` or `worker`. Accepted work is
+   named after what it is (a **compaction**, a **handoff**), never a "job", because **Job** already means a model call.
 
-| Resource | Routes | Notes |
+| Resource | Shape | Verdict and reason |
 | --- | --- | --- |
-| Daemon | `GET /api/v1/health/`, `GET /api/v1/daemon/`, `POST /api/v1/daemon/_/restart/` | `health` is the ping. `daemon` is the status. `restart` reuses the self-roll's successor |
-| Hosts | `GET /api/v1/hosts/`, `GET` and `PATCH /api/v1/hosts/{host}/` | `host` is `terminal` or `desktop`. The body sets `isOn` and the herdr socket that the caller sees |
-| Tabs | `GET /api/v1/tabs/`, `GET /api/v1/tabs/{tab}/`, `POST /api/v1/tabs/{tab}/_/refresh/`, `POST /api/v1/tabs/{tab}/_/lease/`, `POST /api/v1/tabs/{tab}/_/drop-lease/` | The Desktop API's index, document, refresh and open lease, on the standard paths |
-| Columns | `_/hide-column/`, `_/show-column/` and `_/toggle-column/`, on `/api/v1/tabs/{tab}/` and on `/api/v1/tabs/` | **Hidden**, per tab (item actions) and for every tab (collection actions) |
-| Popups | `POST /api/v1/tabs/{tab}/_/open-modal/`, `POST /api/v1/tabs/{tab}/_/open-setup/`, `POST /api/v1/tabs/_/open-setup/` | The daemon opens the expanded view or the setup modal through its fleet, as the pane intents already do |
-| Lanes | `GET /api/v1/tabs/{tab}/lanes/`, `GET /api/v1/tabs/{tab}/closed-lanes/` | Read-only lists |
-| Needs | `GET /api/v1/tabs/{tab}/needs/`, `GET /api/v1/tabs/{tab}/needs/{id}/`, `POST …/needs/{id}/_/answer/`, `POST …/needs/{id}/_/reply/` | `reply` takes its text in the body |
-| Compactions | `GET` and `POST /api/v1/compactions/`, `GET /api/v1/compactions/{id}/`, `POST /api/v1/compactions/_/preview/` | `preview` replaces `compact-message`. It takes the same body as a start and writes nothing |
-| Handoffs | `GET` and `POST /api/v1/handoffs/`, `GET /api/v1/handoffs/{id}/`, `POST /api/v1/handoffs/_/preview/` | `preview` replaces `handoff-message`. It gains `note` and the closed source |
-| Settings | `GET /api/v1/settings/`, `GET` and `PATCH /api/v1/settings/{id}/`, `POST /api/v1/settings/_/save/` | `save` writes several settings in one write, as decided on `track/SW-settings-api` |
-| Autocompact | `GET /api/v1/autocompact-decisions/` | Only if Q7 makes it an operator command |
-| Events | `GET /api/v1/events/` | D7 |
+| Health | singleton `GET` | **Keep.** The mod pings it. `ensure` waits on it. Clients read `features` from it |
+| Daemon | singleton `GET`, `_/restart/` | **Keep.** `status` reads it instead of lock files. The mod's restart button uses the action |
+| Hosts | list, item `GET`, `PATCH` | **Keep.** Two real items with a switch each. `start`, `stop`, `toggle`, `status` and `ensure` need them. The switch is a field, so `PATCH`, not `_/start/` and `_/stop/` |
+| Tabs | list, item `GET`, `_/refresh/`, `_/open-view/` | **Keep.** The mod reads the index and the documents. Refresh and the expanded view are actions on a tab |
+| Open lease | sub-resource `POST`, `DELETE` | **Keep, renamed.** The mod makes and ends a lease, so it is a sub-resource (`/tabs/{tab}/lease/`), not two verbs |
+| Columns | `_/toggle-column/` on a tab and on all tabs | **Keep only the toggle.** The CLI only toggles. Hiding is the tab's field `isColumnHidden`. An explicit set becomes `PATCH /api/v1/tabs/{tab}/` when a client needs it |
+| Needs | `_/answer/`, `_/reply/` | **Keep the two actions. No list, no item route.** A need is a fact inside the tab document, which the mod already reads |
+| Lanes | — | **Cut.** No client lists lanes. The tab document carries them |
+| Closed lanes | `GET /tabs/{tab}/closed-lanes/` | **Keep.** `handoff --list-closed` needs it, and the tab document does not carry closed lanes |
+| Compactions | collection `POST`, item `GET`, `_/preview/` | **Keep.** The CLI, the popup and the mod start compactions. A start answers a list, because the target setting can reach several lanes (`compaction-targets.ts:23-28`). The item `GET` exists because each compaction has a `url`. No list and no `wait` yet |
+| Handoffs | collection `POST`, item `GET` with `wait`, `_/preview/` | **Keep.** `tab-recap handoff` starts one and follows it to its end. `wait` replaces the CLI's 500 ms poll of `handoff_answer` |
+| Settings | singleton `GET`, `PATCH`, `_/open-editor/` | **Keep as one singleton.** The settings are one document that clients read and change together. `PATCH` with the changed ids replaces the first pass's `_/save/`. The setup modal edits settings, so its action lives here, not on tabs |
+| Events | `GET` long-poll | **Keep.** The mod's feed. New topics only where a client reacts: `settings`, `hosts`, `daemon` |
+| Autocompact decisions | — | **Cut.** `tab-recap autocompact` is a developer report on recorded data. It stays local (Q7) |
+| Curations | — | **No route.** Only the daemon starts the curator (D9) |
 
-Curations have no route. Only the daemon starts the curator (D9). Lanes and needs get read-only lists, because the convention
-gives each sub-collection a list. They get no write routes, and sessions get no routes, until a client needs one (open
-question Q6).
+The result is 27 operations. Today's Desktop API has 11. The first pass had 40. Every operation in `api/main.tsp` names its
+client under **Used by**.
 
-### D5. Conventions
+### D5. Conventions, and how the API grows
 
-The conventions follow the Ubidots REST API v2.0. The introduction of `api/main.tsp` gives each rule with an example. In
-short:
+The conventions follow the Ubidots REST API v2.0, but only the parts that cost nothing until they are used. The
+introduction of `api/main.tsp` gives each rule with an example.
+
+**The rules every endpoint follows now:**
 
 - **Paths.** Everything lives under `/api/v1/`. A collection is a plural noun in kebab-case: `/api/v1/compactions/`. An item
-  is `/api/v1/compactions/{id}/`. A sub-collection is `/api/v1/tabs/{tab}/needs/`. An action that is not a field change is a
-  verb after `_/`: `/api/v1/tabs/{tab}/_/refresh/` on an item, `/api/v1/tabs/_/toggle-column/` on a collection. Every path
-  ends with `/`. The daemon also takes a path without it.
-- **Methods.** `GET` reads and changes nothing. `POST` on a collection creates an item (`201`, or `202` when work continues).
-  `PATCH` on an item changes the given fields (`200`). `POST` on `_/{action}/` does the action (`200`, or `202` with the
-  resource that tracks the work). `PUT` and `DELETE` are not used, because no client replaces or removes a resource.
-- **Lists.** Every list answers `{count, next, previous, results}`. The query takes `page` (default 1), `page_size` (default
-  50, maximum 200), `fields`, `omit`, `sort_by` (a `-` before a field sorts it in descending order), `search`, and filters as
-  `{field}` or `{field}__{lookup}`. The lookups are `in`, `contains`, `icontains`, `startswith`, `gt`, `gte`, `lt`, `lte` and
-  `isnull`. Each list names its filters.
+  is `/api/v1/compactions/{id}/`. A sub-resource is `/api/v1/tabs/{tab}/lease/`. A singleton is `/api/v1/settings/`. An
+  action that is not a field change is a verb after `_/`: `/api/v1/tabs/{tab}/_/refresh/`. Every path ends with `/`. The
+  daemon also takes a path without it.
+- **Methods.** `GET` reads and changes nothing. `POST` on a collection starts an item (`202` with it). `PATCH` changes the
+  given fields (`200`). `DELETE` ends a thing that a client made (`204`). `POST` on `_/{verb}/` does the action. `PUT` is
+  not used.
+- **Items.** An item that the API gives out with a `url` answers `GET` at that `url`.
+- **Lists.** A list is always an object, `{"results": [...]}`, never a bare array. That one choice lets paging come later
+  without a break.
 - **Fields.** Field names are camelCase. A boolean starts with `is`. A time is milliseconds since the epoch, in a field that
-  ends with `At`. Every item has `id` and `url`. Ids are the plugin's own: tab and pane ids as herdr gives them, UUIDv7 for
-  compactions and handoffs (as `HandoffId` already is). Free text goes in the body, never in the query string. (Today `reply`
-  puts the operator's text in the URL, where logs can see it.)
+  ends with `At`. Ids are the plugin's own: tab and pane ids as herdr gives them, UUIDv7 for compactions and handoffs (as
+  `HandoffId` already is). Free text goes in the body, never in the query string. (Today `reply` puts the operator's text
+  in the URL, where logs can see it.)
 - **Errors.** Always `{code, error, message, detail?}`. `code` is the status times 1000 plus a case number, for example
   `404003`. `error` is the same case as a stable word, for example `unknown-pane`. The words are today's `ApiFailure` codes,
-  plus `unknown-compaction`, `unknown-handoff`, `unknown-host`, `unknown-setting`, `setup-busy`, `not-a-lane`, `unsupported`
-  (D15), `idempotency-key-reused` and `daemon-stopping`. `message` is for people. For `400001 validation`, `detail` maps each
-  bad field to its messages. Clients branch on `code` or `error`, never on `message`.
+  plus `unknown-compaction`, `unknown-handoff`, `unknown-host`, `setup-busy`, `not-a-lane`, `unsupported` (D15),
+  `idempotency-key-reused` and `daemon-stopping`. `message` is for people. For `400001 validation`, `detail` maps each bad
+  field to its messages. Clients branch on `code` or `error`, never on `message`.
 - **Headers.** `X-Auth-Token` carries the token on TCP. `X-Request-Id` comes back on every answer. The daemon makes one when
-  the client sends none. `Idempotency-Key` goes on a `POST` that starts work. Every answer has `Cache-Control: no-store` and
-  `X-Api-Version: 1`.
+  the client sends none. `Idempotency-Key` goes on a `POST` that starts work or types into a lane. Every answer has
+  `Cache-Control: no-store`.
 - **Middleware.** Every request passes one chain, in this order:
   1. request id.
   2. access log (never a body or a token).
-  3. listener guard (`Host` and token, on TCP only).
+  3. listener guard (`Host`, then the token, on TCP only).
   4. path (the trailing `/` and the old-path aliases).
   5. body (JSON, at most 64 KiB, it parses).
   6. idempotency.
@@ -157,29 +171,40 @@ short:
   8. error mapper (each refusal in the error shape, anything else `500001`, logged with the request id).
 
   The view server and the hooks endpoint keep their own code.
-- **Version and features.** A change inside `/api/v1/` only adds a route, an optional field, a filter or an error code. A
-  breaking change gets `/api/v2/`, served next to `/api/v1/` for at least one release. `GET /api/v1/health/` answers
-  `{isOk, version: 1, plugin, pid, startedAt, seq, features}`. `plugin` is the code version the daemon started with.
-  `features` names each route group the daemon serves (`settings`, `hosts`, `compactions`, `handoffs`, …). A client checks a
-  feature, not a version number.
-- **Old paths.** The Desktop API's `/v1/...` paths, and those of `track/SW-settings-api`, keep their old shapes and their
-  `Authorization: Bearer` token for one release, as aliases of the new handlers. MR 10 removes them. Each operation in
-  `api/main.tsp` names the old path it replaces.
-- **Where it differs from Ubidots.** Times stay milliseconds (Ubidots writes `createdAt` as ISO text), because every store
-  record already uses them. Errors add the `error` word, because today's clients branch on it. The API socket needs no token.
-  Every resource can have `_/` actions, where Ubidots uses `_/` mostly for bulk work.
 - **Words for people.** A response that a CLI prints carries a `text` field, already in the operator's language. The thin
   client prints it and loads no catalog. It keeps a tiny catalog of its own only for "the daemon is not running" and usage
   lines.
+
+**How the API grows.** Inside `/api/v1/` a change only adds an endpoint, an optional field, an optional query parameter, an
+event topic or an error code. `GET /api/v1/health/` answers `{isOk, version: 1, plugin, pid, startedAt, seq, features}`. A
+client checks for a route group in `features`, not for a version number.
+
+| When | Then | First likely case |
+| --- | --- | --- |
+| A client needs a new noun | Add the resource. It must pass the four tests of D4 | A lane's own routes, if the mod gets a lane view (Q6) |
+| A client must set a field, not flip it | `PATCH` on the item | `PATCH /api/v1/tabs/{tab}/` with `isColumnHidden` |
+| A list can pass 200 items | Add `page` and `page_size`, and `count`, `next`, `previous` next to `results`. A call without `page` keeps answering everything | Compactions, if a client lists them |
+| A client must narrow a list | Add a filter as `{field}` or `{field}__{lookup}`. The lookups are `in`, `gte`, `lte`, `contains` and `isnull` | `GET /api/v1/compactions/?tab=` |
+| A client must react without asking again | Add an event topic | `compaction`, when the mod shows stages live |
+| A client follows accepted work to its end | Add `?wait=` to the item `GET` | `GET /api/v1/compactions/{id}/?wait=` for `tab-recap compact --wait` |
+| A shape must break | `/api/v2/`, served next to `/api/v1/` for at least one release | — |
+
+**Where it differs from Ubidots.** Times stay milliseconds (Ubidots writes `createdAt` as ISO text), because every store
+record already uses them. Errors add the `error` word, because today's clients branch on it. The API socket needs no token.
+Paging, filters, `fields`, `omit` and `sort_by` wait until a list needs them.
+
+**Old paths.** The 11 routes of today's Desktop API keep their `/v1/...` paths, their old shapes and their
+`Authorization: Bearer` token as aliases of the new handlers. They stay until every client uses the new paths. MR 8
+removes them.
 
 ### D6. Which calls are synchronous, accepted, or streamed
 
 | Kind | Status | Calls |
 | --- | --- | --- |
-| Synchronous read | `200` | health, daemon, hosts, tabs, tab document, lanes, closed lanes, needs, compactions, handoffs, settings, autocompact decisions, and the compaction and handoff previews (`POST`, they write nothing) |
-| Synchronous write | `200` | open lease, column and columns, needs answer, settings save, host switch |
-| Accepted | `202` with the resource | refresh `{tab, isQueued}`, compactions (the compaction), handoffs (the handoff), needs reply (the need), modal, setup, daemon restart |
-| Wait on a resource | `200` after up to `wait` seconds | `GET /api/v1/compactions/{id}/?wait=` and `GET /api/v1/handoffs/{id}/?wait=` answer as soon as the resource changes, or when `wait` runs out (cap 28 s, like events) |
+| Synchronous read | `200` | health, daemon, hosts, tabs, tab document, closed lanes, compaction, settings, and the compaction and handoff previews (`POST`, they write nothing) |
+| Synchronous write | `200` or `204` | open lease (`200` to hold, `204` to end), column toggles, needs answer, settings change, host change |
+| Accepted | `202` with the resource | refresh `{tab, isQueued}`, compactions (a list), handoffs (the handoff), needs reply (the need), open view, open editor, daemon restart |
+| Wait on a resource | `200` after up to `wait` seconds | `GET /api/v1/handoffs/{id}/?wait=` answers as soon as the handoff changes, or when `wait` runs out (cap 28 s, like events) |
 | Stream | long-poll | `GET /api/v1/events/` |
 
 An accepted resource settles to a terminal state. A compaction moves through the stages the store already records (`briefing`,
@@ -190,20 +215,21 @@ compaction for that lane already runs). A handoff moves `queued → taken → an
 
 ### D7. One event stream
 
-The contract keeps the long-poll that the mod already uses (`GET /api/v1/events/?since=<seq>&wait=<s>`), on the standard list
-path: `GET /api/v1/events/?since=<seq>&wait=<s>` answers `{count, next, previous, results: [{seq, topic, tab, id, at}], epoch,
-isReset}`. `next` is the path for the events after these.
+The contract keeps the long-poll that the mod already uses (`GET /v1/events?since=<seq>&wait=<s>`), on the new path:
+`GET /api/v1/events/?since=<seq>&wait=<s>` answers `{results: [{seq, topic, tab, at}], seq, epoch, isReset}`.
 
-- **Events say what changed. They don't carry the data.** A client re-reads the resource. This keeps events small and the ring
-  cheap, and a client that misses events loses nothing but time.
-- **Topics.** Today's `index`, `tab` and `notice`, plus `compaction` (stage changed, `id` set), `handoff` (state changed),
-  `settings` (saved), `hosts` (a switch or state changed) and `daemon` (stopping, restarting). A lane's status, a need closed
-  and a new story already arrive as `tab`, because the tab document is republished.
-- **Filtering.** An optional `topic__in=compaction,handoff` keeps a CLI waiting on one handoff from waking on every recap.
+- **Events say what changed. They don't carry the data.** A client reads the resource again. This keeps events small and
+  the ring cheap, and a client that misses events loses nothing but time.
+- **Topics.** Today's `index`, `tab` and `notice`, plus `settings` (saved), `hosts` (a switch or state changed) and `daemon`
+  (stopping, restarting). The mod reacts to each of the new three. A lane's status, a need closed, a compaction stage and a
+  new story already arrive as `tab`, because the tab document is published again.
+- **Inside the daemon** the same bus also wakes `GET /api/v1/handoffs/{id}/?wait=`. That needs no public topic.
 - **Resume.** A client keeps the last `seq` and `epoch`. A new `epoch` (a new daemon) or `isReset: true` (the ring lost that
   seq) means: reload everything you show, then continue from the answered `seq`.
-- **Server-Sent Events** (`Accept: text/event-stream`, `id:` = seq, resume with `Last-Event-ID`) would suit the CLI and
-  `curl -N`. It is left out of this change because no client needs it yet and the mod cannot use it (open question Q4).
+- **One bus per daemon.** Today each desktop connection makes its own bus and its own `epoch`
+  (`src/adapters/desktop/frontend.ts:113`). MR 1 makes one bus at the daemon's start.
+- **Server-Sent Events** would suit the CLI and `curl -N`. They wait, because no client needs them and the mod cannot use
+  them (Q4).
 
 ### D8. The thin CLI
 
@@ -237,6 +263,11 @@ Two things caused it: a detour through a shared queue, and a wait that nobody co
   named stage of its resource (`waiting-for-run`), visible in `GET` and in the event stream.
 - Each kind of work has its own queue: curations, compactions (one per lane, as **Joined request** says) and handoffs. One
   kind never waits behind another kind's pacing.
+- **The root of the wait is in the package.** `engine.curate` flushes the tab's held run before the curator runs
+  (`packages/session-ledger/src/facade/create-engine.ts:182-187`). A plain direct call is not enough: the expanded view asks
+  for a curation on every read, every 5 s (`expanded-view.ts:150`). So the `curate` command runs one curation per scope at a
+  time and joins the others. And `Engine.curate` gains an option that says whether to force the held run or to curate on
+  the facts it has. That is a change to the session-ledger contract, in MR 2.
 
 ### D10. The lifecycle as a thin client sees it
 
@@ -290,17 +321,17 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | `T stop` (action) | switch the terminal host off. Stop the daemon unless desktop is served | writes `disabled`, reads `hosts.live.json`, SIGTERM | `PATCH /api/v1/hosts/terminal/`, or local switch when down | `{isOn:false}` → the host, with `daemon` | 200, 400 |
 | `T toggle` (action) | start or stop | as above | `GET /api/v1/hosts/` then `PATCH` | as above | 200 |
 | `T status` (action) | print version, runtime, keys, daemon, hosts, backend, language, paths, rollback | reads lock, pidfile, `hosts.live.json`, `config.env` | local facts + `GET /api/v1/daemon/`, `/api/v1/hosts/`, `/api/v1/settings/` | → `{pid, plugin, startedAt, beatAt, slots, store}` etc. | 200 |
-| `T show` (action, tab) | open the tab's expanded view as a herdr popup | herdr directly (`HerdrFleetPorts.show`) | `POST /api/v1/tabs/{tab}/_/open-modal/` | `{}` → `{tab, isOpened:true}` | 202, 404 unknown-tab, 500 |
+| `T show` (action, tab) | open the tab's expanded view as a herdr popup | herdr directly (`HerdrFleetPorts.show`) | `POST /api/v1/tabs/{tab}/_/open-view/` | `{}` → `{tab, isOpened:true}` | 202, 404 unknown-tab, 500 |
 | `T column` (action, tab) | toggle this tab's column | `request` row, kind visibility | `POST /api/v1/tabs/{tab}/_/toggle-column/` | `{}` → `{tab, isColumnHidden, text}` | 200, 404 |
 | `T columns` (action) | toggle every column | `request` row, target `all` | `POST /api/v1/tabs/_/toggle-column/` | `{}` → `{tab, isColumnHidden, text}` | 200 |
 | `T refresh` (action, tab) | recap this tab now | `request` row, kind refresh | `POST /api/v1/tabs/{tab}/_/refresh/` | `{}` → `{tab, isQueued:true}` | 202, 400 |
 | `T compact [--note]` (action, tab) | ask for a note if the setting says so, then queue a compaction | herdr popup, then `request` row | `POST /api/v1/compactions/`. With no note when the setting asks for one, the daemon opens the compaction popup and answers `{stage:"asking-note"}` | `{tab, pane?, note?}` → the compaction | 202, 400 note-too-long, 404 unknown-pane, 409 not-a-lane |
-| `T configure` (action) | open the setup modal | herdr directly | `POST /api/v1/tabs/_/open-setup/` | `{}` → `{tab, isOpened:true}` | 202, 409 setup-busy |
-| `T backend <id> [model]` | write `TAB_RECAP_BACKEND` (and the model) | writes `config.env` | `POST /api/v1/settings/_/save/`. Local settings module when down | `{values:{harness, "model.<b>"}}` → settings + `saved`, `rejected` | 200, 400 |
+| `T configure` (action) | open the setup modal | herdr directly | `POST /api/v1/settings/_/open-editor/` | `{}` → `{tab, isOpened:true}` | 202, 409 setup-busy |
+| `T backend <id> [model]` | write `TAB_RECAP_BACKEND` (and the model) | writes `config.env` | `PATCH /api/v1/settings/`. Local settings module when down | `{harness, "model.<b>"}` → settings + `saved`, `rejected` | 200, 400 |
 | `T handoff --from --to [--note] [--refresh] [--from-closed --closed-at]` | queue a handoff and wait for its outcome | `request` row, then polls `handoff_answer` | `POST /api/v1/handoffs/`, then `GET /api/v1/handoffs/{id}/?wait=25` until answered or the deadline | `{tab, from, to, note?, isRefreshFirst, closed?}` → the handoff. Then `{state, outcome, reason, text}` | 202, 400, 404 unknown-pane, 409 handoff-refused. Exit codes from `exitCodeOf` unchanged |
 | `T handoff --print` | print the handoff text | reads the store, transcripts, git, herdr tokens in the CLI | `POST /api/v1/handoffs/_/preview/` | → `{tab, from, to, text, info}` | 200, 404, 409 |
-| `T handoff --list-closed` | list closed lanes of a tab | reads the store | `GET /api/v1/tabs/{tab}/closed-lanes/` | → the list envelope | 200 |
-| `T autocompact` | print the decisions listing | reads the store | **Local and read-only** until Q7 has an answer. Then perhaps `GET /api/v1/autocompact-decisions/?page_size=` | → `{style, decisions, costUsd, text}` | 200 |
+| `T handoff --list-closed` | list closed lanes of a tab | reads the store | `GET /api/v1/tabs/{tab}/closed-lanes/` | → `{results}` | 200 |
+| `T autocompact` | print the decisions listing | reads the store | **Local and read-only**: a developer report (Q7) | → `{style, decisions, costUsd, text}` | 200 |
 | `T rollback` | restore the store from a rollback point | reads and writes store files | **Local**: it needs the daemon stopped, and refuses while one runs | — | exit 0/1 |
 | `T hooks install\|uninstall` | write the hook shims into the harness's settings | none | **Local**: it edits Claude's and Codex's settings, not the store (Q3) | — | exit 0/1/2/3 |
 | `T pane [tab] --mode` | exec the relay pane launcher | none (the pane then speaks the view protocol) | **Local**: it is a view client | — | exit |
@@ -312,27 +343,27 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | `D status` | hosts, daemon, state, rollback | reads files | as `T status` | — | 200 |
 | `D refresh <tab>` | recap a tab now | `request` row | `POST /api/v1/tabs/{tab}/_/refresh/` | as `T refresh` | 202 |
 | `D doc <tab>` | print the tab's document | reads the published file, else builds it from the store | `GET /api/v1/tabs/{tab}/` | → the document | 200, 404 unknown-tab |
-| `D settings` | print the settings JSON | reads `config.env` | `GET /api/v1/settings/`. Local when down | → the list envelope of settings | 200 |
-| `D settings set k=v…` | save settings | writes `config.env`, queues rewrites | `POST /api/v1/settings/_/save/`. Local when down | `{values:{…}}` → `{results, saved, rejected, rewrites}` | 200, 400 |
+| `D settings` | print the settings JSON | reads `config.env` | `GET /api/v1/settings/`. Local when down | → `{results, effectiveLocale}` | 200 |
+| `D settings set k=v…` | save settings | writes `config.env`, queues rewrites | `PATCH /api/v1/settings/`. Local when down | `{id: value, …}` → `{results, effectiveLocale, saved, rejected, isRewriting}` | 200, 400 |
 
 #### Panes
 
 | Entry | Does today | Reaches the daemon today | Becomes |
 | --- | --- | --- | --- |
 | `column` pane (`src/pane/launch.mjs`) | draws the column, bar or modal | view protocol on `view.sock` | Unchanged. Its intents call the daemon commands (D3) |
-| `setup` popup (`src/setup/launch.mjs`) | the settings modal | writes `config.env`, opens the store to queue rewrites | `GET /api/v1/settings/` and `POST /api/v1/settings/_/save/` over the socket. The daemon queues the rewrites itself |
+| `setup` popup (`src/setup/launch.mjs`) | the settings modal | writes `config.env`, opens the store to queue rewrites | `GET` and `PATCH /api/v1/settings/` over the socket. The daemon queues the rewrites itself |
 | `compact` popup (`src/compact/launch.mjs`) | asks for a note, then queues | opens the store, `request` row | `POST /api/v1/compactions/` over the socket |
 
 #### The herdr-app mod
 
 | Call | Today | Becomes |
 | --- | --- | --- |
-| health, index, tab document, events | Desktop API on `/v1/...` | The same calls on `/api/v1/...` with `X-Auth-Token` (MR 6). MR 10 removes the old paths |
+| health, index, tab document, events | Desktop API on `/v1/...` | The same calls on `/api/v1/...` with `X-Auth-Token` (MR 7). MR 8 removes the old paths |
 | refresh | `POST …/refresh`, else `exec D refresh` on any failure | `POST /api/v1/tabs/{tab}/_/refresh/`. Fall back to the CLI only when the daemon is down, not on every non-ok answer |
-| open lease | `PUT`/`DELETE …/open`, else `touch`/`rm` the marker | `POST …/_/lease/` and `POST …/_/drop-lease/`. The marker stays as the down-daemon fallback |
+| open lease | `PUT`/`DELETE …/open`, else `touch`/`rm` the marker | `POST` and `DELETE /api/v1/tabs/{tab}/lease/`. The marker stays as the down-daemon fallback |
 | compact, needs reply, needs answer | Desktop API, no fallback | The new paths. `reply` sends its text in the body, plus an `Idempotency-Key`. With an older daemon it uses the old path, with the text in the query |
 | compact-message, handoff-message | Desktop API | `POST /api/v1/compactions/_/preview/` and `POST /api/v1/handoffs/_/preview/` |
-| settings read and save | `exec D settings [set]` | `GET /api/v1/settings/` and `POST /api/v1/settings/_/save/`, CLI on 404 or when down (`track/HOST-settings-states`) |
+| settings read and save | `exec D settings [set]` | `GET` and `PATCH /api/v1/settings/`, CLI on 404 or when down (`track/HOST-settings-states`) |
 | ensure | `exec D ensure` on every start | `GET /api/v1/health/` first. `exec D ensure` only when it fails |
 | restart button | `exec D stop`, `start`, `ensure` | `POST /api/v1/daemon/_/restart/`. The execs only when the daemon is down |
 | `printenv`, `xdg-open`, herdr focus | not the daemon | Unchanged |
@@ -374,7 +405,13 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 - Two calls type into a lane: `compactions` and `needs/…/reply`. The compaction is one of the two operator paths that
   `recap-prompt-boundary` names in `tab-recap/CLAUDE.md`. **The need reply is not**. It already exists in the Desktop API
   (it pastes the operator's text into the pane), but the red-line table does not list it. This change adds no new typing path.
-  MR 4 must name the reply in the `recap-prompt-boundary` and `recap-never-types` rows, so the rule matches the code.
+- **The rule does not see the desktop typing today.** The reply and the desktop compaction type through herdr-core's
+  `terminal.send` and `terminal.keys` (`src/adapters/desktop/constants.ts:16-17`). The rule
+  `rules/recap-prompt-boundary.yml:24` matches only `agent.prompt` and `pane.send_*`. MR 5 widens the rule to the herdr-core
+  methods, before the reply gets its new route. It also names the reply in the `recap-prompt-boundary` and
+  `recap-never-types` rows.
+- **The reply serves desktop tabs only in v1.** It types through the desktop host's fleet (`frontend.ts:99`). A tab that the
+  terminal host owns gets `409008 unsupported`. So the new route adds no terminal typing path in silence.
 
 ### D14. Tests
 
@@ -412,32 +449,34 @@ tab-recap follows any coding agent: `claude`, `codex`, `opencode`, and any kind 
 
 ## Migration
 
-Each step is one merge request that ships alone. Old and new clients work at every step. A new client falls back on `404`. The
-daemon keeps taking request rows until the last client stops writing them.
+Each step is one merge request that ships alone. Old and new clients work at every step. A new client falls back on `404`
+or on a missing feature. The daemon keeps taking request rows until no client writes them.
 
 | MR | What | Label |
 | --- | --- | --- |
-| 1 | The daemon commands. Every in-daemon caller (Desktop API refresh and compact, pane intents, autocompact, the pane-token exchange, the curate path) calls them. The poll still takes rows from outside clients | `changelog::changed` (actions inside the daemon start without the 1 s wait) |
-| 2 | The route table moves to `src/wire/api/` and takes the conventions of D5: the `/api/v1/` paths, the middleware chain, the list envelope, the error shape and `X-Auth-Token`. The Desktop API's `/api/v1/` paths stay as aliases with their old shapes. `api.sock` serves the same router. `health` gains `plugin` and `features`. `api.json` gains `socket` | `changelog::internal` |
-| 3 | The settings branch lands. `saveSettings` becomes a daemon command: no second store connection, the rewrites call `refresh` | `changelog::internal` |
-| 4 | New routes, added only: hosts, daemon, restart, column and columns, modal, setup, compactions (body form and resource), handoffs, closed-lanes, autocompact. Body forms for `reply` and `compact`. `Idempotency-Key` | `changelog::added` |
-| 5 | The thin CLI entry for `tab-recap`, with a fallback to the old path on `404` or a missing feature. Startup measured before and after (a research study) | `changelog::changed` |
-| 6 | `tab-recap-desktop` thin. The mod: restart through the API, `ensure` only when health fails, refresh falls back only when down | `changelog::changed` |
-| 7 | The setup and compaction popups use the socket | `changelog::internal` |
-| 8 | The handoff over the API: the CLI waits on the resource. Events gain `compaction`, `handoff`, `settings`, `hosts`, `daemon` and the `topic` filters | `changelog::changed` |
-| 9 | `ensure`, `start`, `stop`, `toggle`, `status` through the API, with `ensure` waiting for `health` | `changelog::fixed` (a start is reported when the daemon answers) |
-| 10 | No client writes request rows, one release after MR 5–9. The daemon stops polling. The legacy import stops turning old `requests` files into rows (it drops them). A migration drops the `request` table. The `/api/v1/` aliases go. The import rule of D14 lands | `changelog::internal` |
+| 1 | **The API moves up to the daemon.** The Desktop API, its bus and `api.json` start with the daemon, not with the desktop host. One bus and one `epoch` per daemon. The `Host` check comes before the token. Only the 11 `/v1` routes exist | `changelog::fixed` (the API answers with the desktop host off. A desktop reconnect keeps the port and the token) |
+| 2 | **The daemon commands** (D1). Every in-daemon caller calls them: the Desktop API's refresh and compact, the pane intents, autocompact, the pane-token exchange and the expanded view's curation. Refresh goes to the tab's owner. The curate fix of D9, with the session-ledger contract change. The poll still takes rows from outside clients | `changelog::fixed` (the expanded view's story no longer waits behind a deferred run) |
+| 3 | **The router and the conventions.** `src/wire/api/` holds the route table, the types, the parsers, the error cases and the client. `api.sock` and TCP serve one router through the middleware chain. The 11 routes move to `/api/v1/`, and their `/v1` paths stay as aliases. Bodies are read. `health` gains `plugin` and `features`. `api.json` gains `socket` | `changelog::internal` |
+| 4 | **Settings.** `track/SW-settings-api` lands on the router as `GET` and `PATCH /api/v1/settings/` and `_/open-editor/`. Saving is a daemon command with no second store connection. The rewrites call `refresh` | `changelog::added` |
+| 5 | **The new routes.** Daemon, restart (with the successor fix of D10), hosts, the column toggles, the expanded view, compactions, handoffs with `wait`, closed lanes, the reply body and `Idempotency-Key`. The event topics `settings`, `hosts` and `daemon`. The wider typing rule of D13 lands first | `changelog::added` |
+| 6 | **The thin clients.** `tab-recap` and `tab-recap-desktop` go through `api.sock`, with a fallback to the old path for one release. The popups use the socket. `handoff` waits on its resource. `ensure`, `start`, `stop`, `toggle` and `status` go through hosts and daemon, and `ensure` waits for `health`. A research study measures the start-up of a CLI call before and after | `changelog::changed` (a start is reported when the daemon answers) |
+| 7 | **The mod** uses `/api/v1/` with `X-Auth-Token` and restarts through the API. It runs `ensure` only when `health` fails, and falls back on refresh only when the daemon is down | `changelog::changed` |
+| 8 | **No more rows.** One release after MR 6 and MR 7, the daemon stops taking rows. The 1 s timer stays, because it also beats and follows the hosts. The `/v1` aliases and the client fallbacks go. The legacy import drops old `requests` files. The import rule of D14 lands | `changelog::internal` |
+| 9 | **The `request` table goes.** One more release later, so a `rollback` to the release before MR 8 still reads its store | `changelog::internal` |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | A daemon that is down makes most commands useless, where today a row would wait in the table for the next daemon | Commands say "not running" plainly. `refresh` and `column` matter only when a daemon runs. Settings work offline. (Q1) |
-| The plugin is pinned per install, so the CLI and the daemon normally match. A self-roll window can still pair a new CLI with an old daemon, or the reverse | The `404`/feature fallback (D10) for one release. The daemon keeps polling rows until MR 10 |
-| macOS allows 103 bytes in a socket path. `SOCKET_PATH_MAX` is 107 | MR 2 makes the limit per OS through the `Host` port and falls back to TCP |
+| The plugin is pinned per install, so the CLI and the daemon normally match. A self-roll window can still pair a new CLI with an old daemon, or the reverse | The `404`/feature fallback (D10) for one release. The daemon keeps taking rows until MR 8 |
+| macOS allows 103 bytes in a socket path. `SOCKET_PATH_MAX` is 107 | MR 3 passes the limit in from `src/host`, because `process.platform` is banned elsewhere. Past it, the daemon serves TCP only. The same fix covers `view.sock` and `hooks.sock` |
 | A mod `fetch` cannot be cancelled while held, and streaming is untested | Keep long-poll for the mod. SSE only for socket clients, later (Q4) |
 | In-memory idempotency keys are lost on restart | A restart answers accepted compactions and handoffs `interrupted` through the ask ledger, so a client retries knowingly. Keys only protect retries within one daemon's life |
 | More work through one process | The daemon already runs every job. The API adds request handling of milliseconds, and each kind of work keeps its own queue (D9) |
+| The curate fix changes the session-ledger contract | One option on `Engine.curate`, with a golden test that replays the 3.14.1 case first (MR 2) |
+| Compactions start at once instead of on the next tick, so work can change order | The per-lane claim still holds one compaction per lane (MR 2 tests) |
+| The contract in `api/main.tsp` and the code drift apart | A contract test reads `openapi.yaml` and checks that every path, method and error word is in the route table (MR 3) |
 | A thin client and the daemon disagree on the route table | The table lives in one file both import, and the router tests run off it |
 
 ## Decisions the owner must make
@@ -447,21 +486,25 @@ daemon keeps taking request rows until the last client stops writing them.
 | O1 | One transport or two? | **Two listeners, one router** (D2): the mod cannot use a unix socket, and the CLI should not read a token file on every call |
 | O2 | Fold `view.sock` and `hooks.sock` into the API socket? | **No, not now** (D3). Same code path behind them, so there is nothing to gain and installed shims to break |
 | O3 | What does a command do when no daemon runs? | **Fail plainly** for API commands. **Local** only for start, ensure, stop's switch, settings, rollback, hooks, pane and the developer tools |
-| O4 | How long do old and new paths live side by side? | **One release** after the thin CLI ships (MR 10) |
+| O4 | How long do old and new paths live side by side? | **One release** after the thin clients ship (MR 8) |
 | O5 | Who words the output: daemon or CLI? | **The daemon** sends `text` in the operator's language, so the thin CLI loads no catalog |
 | O6 | Should `show` and `configure` go through the daemon? | **Yes**: the daemon already opens both from pane intents, and the CLI then needs no herdr client |
+| O7 | What does a compaction start answer? | **A list**, `202 {results, isAskingNote, text}`, one compaction per lane the ask reaches. Requiring `pane` would break the target setting |
+| O8 | Where does the need reply work in v1? | **Desktop tabs only** (D13). Others get `409008 unsupported` |
+| O9 | May MR 2 change the session-ledger contract for the curate fix? | **Yes** (D9). The fix belongs where the wait starts |
+| O10 | How are the route types made? | **By hand in `src/wire/api/`**, with no dependencies, because `src/wire/` may import only `src/wire/` and Node (`.dependency-cruiser.cjs:54-57`). A contract test checks them against `openapi.yaml`. TypeSpec stays an authoring tool outside the repository |
 
 ## Open questions
 
 - **Q1.** Should `refresh` or `compact` with no daemon start one (as `ensure` does) or just fail? The design says fail.
-- **Q2.** Should `POST /api/v1/daemon/_/restart/` exist at all, or should restart stay a CLI action (it is the one route that ends the
-  server answering it)?
+- **Q2.** Should `POST /api/v1/daemon/_/restart/` exist at all, or should restart stay a CLI action (it is the one route that
+  ends the server answering it)? The design keeps it, and ships it only with the successor fix (MR 5).
 - **Q3.** Should `hooks install` go through the daemon? It writes the harness's settings, not tab-recap's. The design keeps it
   local.
-- **Q4.** SSE for socket clients: wanted in v1, or later?
-- **Q5.** Do the compaction resources need a column in `compaction` records to carry the API's id, or is the ask ledger's id
-  enough? To be settled in MR 4 with the schema owner.
-- **Q6.** Do lanes or session scopes need their own routes (`/api/v1/lanes/{pane}/`, `/api/v1/sessions/{key}/`)? Or are the
-  tab document, the index and the read-only lists of D4 enough for every client today? No current client asks for more.
-- **Q7.** Is `autocompact` (the listing) an operator command or a developer report? Until this is answered it stays local
-  and read-only, like `eval`. If it is an operator command, it moves to `GET /api/v1/autocompact-decisions/`.
+- **Q4.** SSE for socket clients: wanted in v1, or later? The design says later.
+- **Q5.** Answered: the compaction needs no new column. The API's UUIDv7 goes in the request's `answer` field
+  (`ports/requests.ts:23-29`), as the pane-token exchange already does (`compact-requests.ts:117`), and in the ask ledger.
+- **Q6.** Do lanes or session scopes need their own routes (`/api/v1/lanes/{pane}/`, `/api/v1/sessions/{key}/`)? No client
+  asks for them. The tab document carries the lanes. They come through the growth rules of D5 when a client needs them.
+- **Q7.** Is `autocompact` (the listing) an operator command or a developer report? The design treats it as a developer
+  report: it stays local and read-only, like `eval`.

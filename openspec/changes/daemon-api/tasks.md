@@ -10,116 +10,121 @@ loopback TCP.
 
 - [x] 1.1 This change: `proposal.md`, `design.md`, `tasks.md` and `specs/tab-recap/daemon-api/spec.md`. Verify:
       `openspec validate daemon-api --strict` passes.
-- [ ] 1.2 The owner answers the decisions O1–O6 and the open questions Q1–Q7 in `design.md`. Then the author updates the
+- [ ] 1.2 The owner answers the decisions O1–O10 and the open questions Q1–Q7 in `design.md`. Then the author updates the
       design to match. This happens before group 2 starts.
 
-## 2. The daemon commands (MR 1)
+## 2. The API moves up to the daemon (MR 1)
 
-- [ ] 2.1 Add the nouns **Daemon API**, **API socket**, **Daemon command** and **Local command** to `CONTEXT.md`. The
+- [ ] 2.1 Move the Desktop API, its bus and its discovery file from `src/adapters/desktop/` to `src/adapters/api/`. Start
+      them in `src/daemon/run-daemon.ts` with the daemon, and inject the bus into `serveDesktopWith`
+      (`src/adapters/desktop/frontend.ts:110-116`). One bus and one `epoch` for the daemon's life.
+- [ ] 2.2 The guard tests `Host` before the token (`src/adapters/desktop/api/server.ts:102,106`).
+- [ ] 2.3 Verify: the existing `desktop-api-*` tests pass unchanged. New tests: the API answers with the desktop host off.
+      A desktop reconnect keeps the port, the token and the `epoch`.
+- [ ] 2.4 Gates pass.
+
+## 3. The daemon commands (MR 2)
+
+- [ ] 3.1 Add the nouns **Daemon API**, **API socket**, **Daemon command** and **Local command** to `CONTEXT.md`. The
       **Desktop API** row says it is the TCP listener. Verify: the vocabulary step of `gates/run.sh lint` passes.
-- [ ] 2.2 `src/daemon/commands.ts`: `refresh`, `setColumn`, `compact`, `curate`, `handoff`. Each has a sum-typed result.
-      Verify: `test/daemon-commands.test.ts` calls each on fakes.
-- [ ] 2.3 These callers call the commands. They are the Desktop API's refresh and compact, the view pane intents,
-      autocompact, the pane-token compaction exchange and the expanded view's curate call. None of them inserts a request row. Verify: a test
-      per caller shows it reaches the command with no timer tick. The request poll still takes rows from outside clients.
-- [ ] 2.4 Curations get their own queue and never wait on a deferred run. A remaining wait is the stage `waiting-for-run`
-      (design D9). Verify: a test with a hidden lane whose run pacing deferred shows the story written without that run.
-- [ ] 2.5 Gates pass.
+- [ ] 3.2 `src/ports/daemon-commands.ts` holds the interface with sum-typed results. `src/daemon/commands/` holds one file
+      per command. The commands are `refresh`, `toggleColumn`, `compact`, `curate`, `handoff`, `answerNeed`, `replyToNeed`, `saveSettings`,
+      `changeHost`, `restart`. Verify: `test/daemon-commands.test.ts` calls each on fakes.
+- [ ] 3.3 Six callers call the commands. They are the Desktop API's refresh and compact, the view pane intents, autocompact,
+      the pane-token compaction exchange and the expanded view's curation. None of them adds a request row. Refresh goes to
+      the tab's owner. Verify: a test per caller shows it reaches the command with no timer tick. The request poll still
+      takes rows from outside clients.
+- [ ] 3.4 The curate fix (design D9). `curate` runs one curation per scope and joins the others. `Engine.curate` in
+      `packages/session-ledger` gains the option to force the held run or to curate on the facts it has. Verify: a golden
+      test replays the 3.14.1 case (a hidden lane with a deferred run) and fails before the fix. After the fix the story is
+      written.
+- [ ] 3.5 Gates pass, and the session-ledger tests pass.
 
-## 3. The API socket and the shared route table (MR 2)
+## 4. The router and the conventions (MR 3)
 
-- [ ] 3.1 `src/wire/api/`: the route table, request and response types, the error codes, and the client over `fetch` with
-      `unix`, all as `api/main.tsp` gives them. The middleware chain of design D5 wraps every route. The Desktop API's `/api/v1/`
-      paths stay as aliases with their old shapes and `Authorization: Bearer`. The router in
-      `src/adapters/desktop/api/routes.ts` reads its routes from it.
-- [ ] 3.2 The router serves on `<state>/api/api.sock` (0600 in a 0700 folder, claimed like `view.sock`) and on TCP. The
-      socket path limit per OS comes from the `Host` port. Past that limit, the router serves TCP only. `api.json` gains
-      `socket`.
-- [ ] 3.3 `GET /api/v1/health/` answers `plugin` and `features` and keeps `version`. The old `/api/v1/health/` keeps its shape. The **Desktop API** row of `CONTEXT.md` says
-      so. Verify: the mod's health parse in `desktop/mods/tab-recap/api.js` still accepts it (its test).
-- [ ] 3.4 Verify: one table-driven router test runs every route on both listeners. It also covers the list envelope, the
-      error shape, `X-Request-Id` and the trailing-slash rule. A socket call needs no token. A TCP call
-      without it gets `401`.
-- [ ] 3.5 Gates pass.
+- [ ] 4.1 `src/wire/api/`: the route table, the types, the body parsers, the error cases and the client over `fetch` with
+      `unix`, all as `api/main.tsp` gives them. They import only `src/wire/` and Node.
+- [ ] 4.2 `src/adapters/api/`: the two listeners, the middleware chain of design D5, the router and the `/v1` aliases with
+      their old shapes and `Authorization: Bearer`. Bodies are read, at most 64 KiB.
+- [ ] 4.3 `api.sock` in a `0700` folder with mode `0600`. The socket path limit comes in from `src/host`. Past it, the router
+      serves TCP only and `api.json` has no `socket`. The same limit applies to `view.sock` and `hooks.sock`.
+- [ ] 4.4 The 11 routes of today answer on `/api/v1/`. `GET /api/v1/health/` answers `plugin` and `features`. The old
+      `/v1/health` keeps `ok`. The **Desktop API** row of `CONTEXT.md` says so.
+- [ ] 4.5 Verify: one table-driven test runs every route on both listeners. It also covers the error shape, `X-Request-Id`
+      and the trailing-slash rule. A contract test reads `api/openapi.yaml` and finds every path, method and error word in
+      the route table. A replay of the mod's current calls passes on the `/v1` aliases.
+- [ ] 4.6 Gates pass.
 
-## 4. Settings in the daemon (MR 3)
+## 5. Settings (MR 4)
 
-- [ ] 4.1 `track/SW-settings-api` merged. `saveSettings` is a daemon command. It writes through the config adapter and calls
-      `refresh` for the rewrites, with no second store connection. Verify: the settings e2e test passes and asserts that
-      nothing opens a store.
-- [ ] 4.2 Gates pass.
+- [ ] 5.1 `track/SW-settings-api` lands on the router as `GET` and `PATCH /api/v1/settings/` and
+      `POST /api/v1/settings/_/open-editor/`. `saveSettings` writes through the config adapter and calls `refresh` for the
+      rewrites, with no second store connection.
+- [ ] 5.2 Verify: the settings e2e test runs on both listeners and asserts that nothing opens a store. A locked or unknown
+      setting comes back in `rejected`.
+- [ ] 5.3 Gates pass.
 
-## 5. The added routes (MR 4)
+## 6. The new routes (MR 5)
 
-- [ ] 5.1 Hosts, daemon and restart: `GET /api/v1/hosts/`, `PATCH /api/v1/hosts/{host}/`, `GET /api/v1/daemon/`, `POST /api/v1/daemon/_/restart/`
-      (the successor of the self-roll). Its `ensure` now starts the daemon when either host is on. `stop` through the API
-      writes `daemon.stopping` before the daemon exits. Verify: a restart with only the desktop host on leaves a daemon. An
-      `ensure` during a stop does not respawn.
-- [ ] 5.2 Columns, modal and setup: `POST /api/v1/tabs/{tab}/_/hide-column/`, `POST /api/v1/tabs/{tab}/_/show-column/`, `POST /api/v1/tabs/{tab}/_/toggle-column/`, `POST /api/v1/tabs/_/hide-column/`, `POST /api/v1/tabs/_/show-column/`,
-      `POST /api/v1/tabs/_/toggle-column/`, `POST /api/v1/tabs/{tab}/_/open-modal/`, `POST /api/v1/tabs/_/open-setup/`.
-- [ ] 5.3 Compactions and handoffs as resources: `POST /api/v1/compactions/`, `GET /api/v1/compactions/{id}/[?wait=]`,
-      `POST /api/v1/handoffs/`, `GET /api/v1/handoffs/{id}/[?wait=]`, `GET /api/v1/tabs/{tab}/closed-lanes/`, the handoff preview with `note` and
-      the closed source. The read-only lists of lanes and needs. Both resources settle `interrupted` on restart through the ask ledger (Q5 settled here).
-- [ ] 5.4 Body forms for `reply` and `compact`, with the old query forms kept on the `/api/v1/` aliases. `Idempotency-Key` on the three starting
-      `POST`s. The `recap-prompt-boundary` and `recap-never-types` rows of `CLAUDE.md` name the need reply (design D13).
-- [ ] 5.5 `GET /api/v1/autocompact-decisions/` (unless Q7 keeps it local).
-- [ ] 5.6 Verify: router tests for each route and status code in `design.md` D11. A repeated key types once. The mod's
-      current calls, replayed against the router, pass.
-- [ ] 5.7 Gates pass.
+- [ ] 6.1 First, `rules/recap-prompt-boundary.yml` and `recap-never-types` match herdr-core's `terminal.send` and
+      `terminal.keys`. The red-line rows of `CLAUDE.md` name the need reply (design D13). Verify: a bad probe bites.
+- [ ] 6.2 Daemon, hosts and restart. The self-roll successor starts a daemon when either host is on (design D10). A stop
+      through the API writes `daemon.stopping` before the daemon exits. Verify: a restart with only the desktop host on
+      leaves a daemon. An `ensure` during a stop does not start a second daemon.
+- [ ] 6.3 The column toggles and `_/open-view/`.
+- [ ] 6.4 Compactions (a start answers a list), handoffs with `wait`, both previews with their body forms, and closed lanes.
+      The compaction's id goes in the request's `answer` field and the ask ledger (Q5). Both settle `interrupted` on restart.
+- [ ] 6.5 The reply takes its text in the body and serves desktop tabs only. `Idempotency-Key` on the reply and on the two
+      starts.
+- [ ] 6.6 The event topics `settings`, `hosts` and `daemon`.
+- [ ] 6.7 Verify: router tests for each route and status code. A repeated key types once. A handoff wait answers on a state
+      change and on timeout. A compaction start with the target `all` answers one compaction per lane.
+- [ ] 6.8 Gates pass.
 
-## 6. The thin `tab-recap` (MR 5)
+## 7. The thin clients (MR 6)
 
-- [ ] 6.1 A research study that measures the start-up of a CLI call before the change (method: the `research` skill).
-- [ ] 6.2 `bin/tab-recap.mjs` imports a small entry. The entry maps the command word to an API call or a local command. API
-      commands import only `src/wire/api/` and print the answered `text`. A compile-time table declares every word API or
-      local.
-- [ ] 6.3 The fallback: on `404`, a missing feature or an older `plugin`, the command runs its previous path.
-- [ ] 6.4 Verify: thin-client tests with fake I/O against the in-process router, and against a router without each feature.
-      A dependency test shows that API commands do not import `src/adapters/db/`. Repeat the study after the change. Put its
-      numbers in the merge request.
-- [ ] 6.5 Gates pass.
+- [ ] 7.1 A research study that measures the start-up of a CLI call before the change (method: the `research` skill).
+- [ ] 7.2 `bin/tab-recap.mjs` and the `tab-recap-desktop` entry import a small entry. It maps each command word to an API
+      call or a local command. API commands import only `src/wire/api/` and print the answered `text`. A compile-time table
+      declares every word API or local.
+- [ ] 7.3 The fallback: on `404`, a missing feature or an older `plugin`, the command runs its previous path.
+- [ ] 7.4 The setup and compaction popups use the socket. `handoff` posts and waits on its resource. `--print` and
+      `--list-closed` read their routes.
+- [ ] 7.5 `start`, `stop`, `toggle` and `status` go through hosts and daemon. They run local only when no daemon runs.
+      `ensure`, `startup` and `start` wait for `health` (at most 11 s) after a spawn.
+- [ ] 7.6 Verify: thin-client tests with fake I/O against the in-process router, and against a router without each feature.
+      A dependency test shows that API commands do not import `src/adapters/db/`. The handoff exit codes do not change.
+      Repeat the study after the change and put its numbers in the merge request.
+- [ ] 7.7 Gates pass.
 
-## 7. The thin `tab-recap-desktop` and the mod (MR 6)
+## 8. The mod (MR 7)
 
-- [ ] 7.1 `tab-recap-desktop` refresh, doc, settings and status through the API, with the same fallback.
-- [ ] 7.2 The mod restarts through `POST /api/v1/daemon/_/restart/`. It runs `exec ensure` only when health fails. Refresh falls
-      back to the CLI only when the daemon is down. `reply` sends its text in both the body and the query for one release.
-      Verify: the mod's tests with a fake API, including an older API that reads only the query.
-- [ ] 7.3 Gates pass, and the mod's tests pass.
+- [ ] 8.1 `desktop/mods/tab-recap/api.js` calls `/api/v1/` with `X-Auth-Token`. With an older daemon (no `features`), it
+      keeps the `/v1` paths.
+- [ ] 8.2 The mod restarts through `POST /api/v1/daemon/_/restart/`. It runs `exec ensure` only when health fails. Refresh
+      falls back to the CLI only when the daemon is down. Settings go through `GET` and `PATCH /api/v1/settings/`.
+- [ ] 8.3 Verify: the mod's calls replayed against an old router and a new router.
+- [ ] 8.4 Gates pass.
 
-## 8. The popups (MR 7)
+## 9. No more rows (MR 8)
 
-- [ ] 8.1 The setup popup reads and saves through `/api/v1/settings/` on the socket. The compaction popup posts the compaction.
-      Neither opens the store. Verify: their tests against the in-process router.
-- [ ] 8.2 Gates pass.
+- [ ] 9.1 One release after groups 7 and 8, the daemon stops taking request rows. The `take…` calls go. The 1 s timer stays,
+      because it also beats and follows the hosts.
+- [ ] 9.2 The `/v1` aliases and the client fallbacks go. A client that meets an older daemon tells the operator that the
+      daemon must restart.
+- [ ] 9.3 The legacy import drops old `requests` files instead of turning them into rows.
+- [ ] 9.4 A rule forbids `bin/` and the popups to import `src/adapters/db/`, except `rollback` and the offline developer
+      tools. Its bad probe bites.
+- [ ] 9.5 Gates pass.
 
-## 9. Handoffs and events (MR 8)
+## 10. The request table goes (MR 9)
 
-- [ ] 9.1 `tab-recap handoff` posts to the resource and waits on it. `--print` and `--list-closed` read their routes. The
-      exit codes do not change. Verify: the handoff command tests run against the router.
-- [ ] 9.2 Event topics `compaction`, `handoff`, `settings`, `hosts`, `daemon` and the `topic` filters. Verify: a stage change
-      wakes a filtered long-poll. A new epoch tells the client to reload.
-- [ ] 9.3 Gates pass.
-
-## 10. The lifecycle commands (MR 9)
-
-- [ ] 10.1 `start`, `stop`, `toggle` and `status` go through the API. They run local only when no daemon runs. `ensure`,
-      `startup` and `start` wait for `health` (at most 11 s) after a spawn. Verify: tests with a fake spawner and a router
-      that comes up late.
+- [ ] 10.1 One release after group 9, a numbered migration drops the `request` table. `RequestPort` loses the request
+      methods. Verify: the migration test, and a `rollback` to the release before group 9 still reads its store.
 - [ ] 10.2 Gates pass.
 
-## 11. The request table goes (MR 10)
+## 11. Archive
 
-- [ ] 11.1 One release after group 10, make these changes. The daemon stops polling requests. The `take…` methods go. The
-      legacy import drops old `requests` files instead of turning them into rows. A numbered migration drops the `request`
-      table.
-- [ ] 11.2 A rule forbids `bin/` and the popups to import `src/adapters/db/`, except `rollback` and the offline developer
-      tools. Its bad probe bites.
-- [ ] 11.3 Remove the fallbacks of groups 6 and 7. A client that meets an older daemon tells the operator that the daemon must restart.
-- [ ] 11.4 Gates pass.
-
-## 12. Archive
-
-- [ ] 12.1 When every other task box shows `[x]`, run `openspec archive daemon-api` in the same merge request as the last
+- [ ] 11.1 When every other task box shows `[x]`, run `openspec archive daemon-api` in the same merge request as the last
       task. Verify: `openspec validate --specs --strict` passes.
-- [ ] 12.2 Gates pass.
+- [ ] 11.2 Gates pass.
