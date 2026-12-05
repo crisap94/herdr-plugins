@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { instant } from '@stateforge-labs/session-ledger';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
+import type { HeldSession } from '#src/recap/domain/held-sessions.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
 import type { CallerResolution } from '#src/ports/agent-tools.ts';
 import type { PaneSessions } from '#src/ports/pane-sessions.ts';
@@ -36,15 +38,37 @@ test('a session id of another pane, as a nested Claude Code sends it, is a sessi
     assert.equal(shown(callers.resolve(claim(PANE_A, 'a-nested-session'))), 'refused session-mismatch');
 });
 
-test('after the pane switches session the old id still resolves, to the pane\'s current session', () => {
-    const switched = [laneOf(PANE_A, 'w1:t1', 'a-session-0003'), TWO_LANES[1]!];
-    const callers = callersOver(switched, { heldBy: (_view, pane) => (pane === PANE_A ? [sessionId(SESSION_A)] : []) });
+const seen = (session: string, firstSeen: number, lastSeen: number): HeldSession => ({ session: sessionId(session), firstSeen: instant(firstSeen), lastSeen: instant(lastSeen) });
+
+const heldOn = (pane: string, history: readonly HeldSession[]): PaneSessions => ({ heldBy: (_view, which) => (which === pane ? history : []) });
+
+const onPaneA = (current: string, history: readonly HeldSession[]): BoardCallers => callersOver([laneOf(PANE_A, 'w1:t1', current), TWO_LANES[1]!], heldOn(PANE_A, history));
+
+test('after a /clear the session before the current one still resolves, to the pane\'s current session', () => {
+    const callers = onPaneA('a-session-0003', [seen(SESSION_A, 1_000, 2_000), seen('a-session-0003', 3_000, 3_000)]);
     const resolved = callers.resolve(claim(PANE_A, SESSION_A));
     assert.ok(resolved.kind === 'caller', shown(resolved));
     assert.equal(resolved.session, sessionId('a-session-0003'));
     assert.equal(resolved.scope, scopeOfSession('a-session-0003'));
     assert.equal(resolved.sessionCheck, 'matched');
     assert.equal(shown(callers.resolve(claim(PANE_A, 'never-held'))), 'refused session-mismatch');
+});
+
+test('a session two sessions back is refused, the one before the current one is not', () => {
+    const callers = onPaneA('a-session-0004', [seen(SESSION_A, 1_000, 2_000), seen('a-session-0003', 3_000, 4_000), seen('a-session-0004', 5_000, 5_000)]);
+    assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_A))), 'refused session-mismatch');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'a-session-0003'))), 'caller');
+});
+
+test('on a pane whose board alternates between two sessions, as with a nested agent, the older one is refused', () => {
+    const callers = onPaneA('a-session-0003', [seen(SESSION_A, 1_000, 6_000), seen('a-session-0003', 2_000, 7_000)]);
+    assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_A))), 'refused session-mismatch');
+    assert.equal(shown(callers.resolve(claim(PANE_A, 'a-session-0003'))), 'caller');
+});
+
+test('a held session of a pane whose current session has no row is refused', () => {
+    const callers = onPaneA('a-session-0003', [seen(SESSION_A, 1_000, 2_000)]);
+    assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_A))), 'refused session-mismatch');
 });
 
 test('with no session id the caller is resolved unchecked', () => {

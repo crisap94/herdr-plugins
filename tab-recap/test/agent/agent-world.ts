@@ -54,7 +54,6 @@ export interface World {
 export interface WorldParts {
     readonly facts: readonly Fact[];
     readonly lanes?: readonly FollowedSession[];
-    readonly held?: Readonly<Record<string, readonly string[]>>;
     readonly proposals?: (ledger: AgentLedger, submitted: ProposalDraft[]) => Proposals;
 }
 
@@ -80,7 +79,7 @@ export function worldOf(parts: WorldParts): World {
     const recaps = new Map<ScopeId, Recap>([SESSION_A, SESSION_B].map((session) => [scopeOfSession(session), recapOfSession(session)]));
     const book = new MemoryScopeBook();
     book.enable();
-    const held: PaneSessions = { heldBy: (_view, pane): SessionId[] => (parts.held?.[pane] ?? []).map((raw) => sessionId(raw)) };
+    const held: PaneSessions = { heldBy: () => [] };
     const callers = new BoardCallers({ board: (): Board => boardOf(...lanes), targets: book, held });
     const ledger = new StoreAgentLedger({ records: { readRecap: (scope): Recap | null => recaps.get(scope) ?? null }, ledger: memory });
     const submitted: ProposalDraft[] = [];

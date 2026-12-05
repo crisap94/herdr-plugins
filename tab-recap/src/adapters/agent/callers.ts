@@ -3,6 +3,7 @@ import type { AgentCallers, CallerRefusal, CallerResolution } from '#src/ports/a
 import type { PaneSessions } from '#src/ports/pane-sessions.ts';
 import type { ScopeBook } from '#src/ports/session-scopes.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
+import { claimStanding } from '#src/recap/domain/held-sessions.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import { parsePaneId, parseSessionId, type SessionId } from '#src/recap/domain/ids.ts';
 import type { AgentCallerClaim } from '#src/wire/agent/contract.ts';
@@ -63,6 +64,9 @@ export class BoardCallers implements AgentCallers {
     }
 
     private heldClaim(lane: FollowedSession, claimed: SessionId | null): SessionId | null {
-        return claimed !== null && (claimed === lane.session || this.parts.held.heldBy(lane.tab, lane.pane).includes(claimed)) ? claimed : null;
+        if (claimed === null || lane.session === null) {
+            return null;
+        }
+        return claimStanding(this.parts.held.heldBy(lane.tab, lane.pane), lane.session, claimed) === 'refused' ? null : claimed;
     }
 }
