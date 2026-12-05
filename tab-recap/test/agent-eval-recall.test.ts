@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textOf, usdOf, type LegacyWriter, type RecapRequest, type Written } from '@stateforge-labs/session-ledger';
@@ -157,20 +157,69 @@ test('a transcript with no compaction boundary gives no cut and the run says so 
     }
 });
 
-test('--resume continues the newest run folder and asks the models nothing it already holds', async () => {
+interface Resuming {
+    readonly place: Place;
+    readonly options: readonly string[];
+    readonly over: (runtime: ReturnType<typeof answering>) => RecallWorld;
+    readonly printed: Printed;
+}
+
+function resumingOver(): Resuming {
     const place = placeOf();
     const printed: Printed = { lines: [], logs: [] };
-    const first = answering({ codex: (request) => (request.instructions === ITEM_INSTRUCTIONS ? drafts : judgeReply(request.input)), claude: (request) => subjectReply(request.instructions, request.input) });
-    const options = ['--out', place.out, '--root', place.root, '--cuts', '1', '--repeats', '1', '--days', '3650'];
     const over = (runtime: ReturnType<typeof answering>): RecallWorld => ({ ...worldOver(runtime, { home: place.base, state: join(place.base, 'state'), repository: join(place.base, 'repo') }, printed), writerIn: writerOver, enumeratorIn: () => null, repos: NO_REPOS, language: textOf('en') });
+    return { place, printed, over, options: ['--out', place.out, '--root', place.root, '--cuts', '1', '--repeats', '1', '--days', '3650'] };
+}
+
+const firstRuntime = (): ReturnType<typeof answering> => answering({ codex: (request) => (request.instructions === ITEM_INSTRUCTIONS ? drafts : judgeReply(request.input)), claude: (request) => subjectReply(request.instructions, request.input) });
+
+test('--resume with the same parameters continues the newest run folder, asks the models nothing it already holds and keeps the provenance', async () => {
+    const { place, options, over } = resumingOver();
     try {
-        assert.equal(await recallEvalCommand(options, over(first)), 0);
+        assert.equal(await recallEvalCommand(options, over(firstRuntime())), 0);
+        const run = readdirSync(place.out).find((name) => name !== 'scratch');
+        const before = readFileSync(join(place.out, run ?? '', 'run.yaml'), 'utf8');
+        assert.match(before, /params: \{"root":/u);
         const second = answering({});
         assert.equal(await recallEvalCommand([...options, '--resume'], over(second)), 0);
         assert.equal(second.asked.length, 0, 'no item, answer or grade is asked for twice');
         const runs = readdirSync(place.out).filter((name) => name !== 'scratch');
-        assert.equal(runs.length, 1, 'the same run folder');
-        assert.equal(readFileSync(join(place.out, runs[0] ?? '', 'answers.jsonl'), 'utf8').trim().split('\n').length, 9);
+        assert.deepEqual(runs, [run], 'the same run folder');
+        assert.equal(readFileSync(join(place.out, run ?? '', 'answers.jsonl'), 'utf8').trim().split('\n').length, 9);
+        const after = readFileSync(join(place.out, run ?? '', 'run.yaml'), 'utf8');
+        assert.ok(after.startsWith(before), 'the original provenance is not overwritten');
+        assert.match(after.slice(before.length), /^resumed_1: \{"at":"[^"]+","commit":"0123456789abcdef","command":"bun bin\/recall-eval\.ts [^"]*--resume"\}\n$/u);
+    } finally {
+        rmSync(place.base, { recursive: true, force: true });
+    }
+});
+
+test('--resume with another --cuts is refused with exit 2, names the parameter and writes nothing', async () => {
+    const { place, options, over, printed } = resumingOver();
+    try {
+        assert.equal(await recallEvalCommand(options, over(firstRuntime())), 0);
+        const before = [treeOf(place.out).join('|'), readFileSync(join(place.out, readdirSync(place.out).find((name) => name !== 'scratch') ?? '', 'run.yaml'), 'utf8')];
+        const second = answering({});
+        const changed = options.map((each, at) => (options[at - 1] === '--cuts' ? '2' : each));
+        assert.equal(await recallEvalCommand([...changed, '--resume'], over(second)), 2);
+        assert.match(printed.lines.at(-1) ?? '', /the parameter cuts differs: the run has 1, this command has 2/u);
+        assert.equal(second.asked.length, 0);
+        assert.equal(treeOf(place.out).join('|'), before[0], 'no file is added or changed');
+        assert.equal(readFileSync(join(place.out, readdirSync(place.out).find((name) => name !== 'scratch') ?? '', 'run.yaml'), 'utf8'), before[1]);
+    } finally {
+        rmSync(place.base, { recursive: true, force: true });
+    }
+});
+
+test('--resume on a run with no recorded parameters is refused with exit 2', async () => {
+    const { place, options, over, printed } = resumingOver();
+    try {
+        mkdirSync(join(place.out, '20260101000000-s42'), { recursive: true });
+        writeFileSync(join(place.out, '20260101000000-s42', 'run.yaml'), 'id: "20260101000000-s42"\n');
+        const second = answering({});
+        assert.equal(await recallEvalCommand([...options, '--resume'], over(second)), 2);
+        assert.match(printed.lines.at(-1) ?? '', /it recorded no parameters/u);
+        assert.equal(second.asked.length, 0);
     } finally {
         rmSync(place.base, { recursive: true, force: true });
     }

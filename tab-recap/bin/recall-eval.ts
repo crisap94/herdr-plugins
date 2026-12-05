@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { countOf, must, parseDirectory, parsePositiveCount, parseText, textOf, type Fact, type Text } from '@stateforge-labs/session-ledger';
 import { LIBRARY_IDS, LibraryHarnessPort } from '#src/adapters/harness/library.ts';
 import { checkedOut, type RefusedOut } from '#src/adapters/eval/out-dir.ts';
-import { RecallFiles, latestRun, openRun, writeRunFile, yamlOf, RUN_FILES, type RunFolder } from '#src/adapters/eval/run-files.ts';
+import { RecallFiles, appendResume, latestRun, openRun, resumable, writeRunFile, yamlOf, RUN_FILES, type Resumable, type RunFolder, type RunParams } from '#src/adapters/eval/run-files.ts';
 import { cutsIn, hashesOf, pickedCuts } from '#src/adapters/eval/cut-source.ts';
 import { replayOfCut } from '#src/adapters/eval/cut-replay.ts';
 import { Labeller, LABELLER } from '#src/adapters/experiment/labeller.ts';
@@ -55,13 +55,28 @@ function chosenOf(argv: readonly string[], world: RecallWorld): Chosen | number 
     return out.kind === 'refused' ? refusal(world, out) : { options, subject, judge, out, root };
 }
 
+function parametersOf(chosen: Chosen): RunParams {
+    const { options } = chosen;
+    return {
+        root: chosen.root, days: options.days, cuts: options.cuts, questions: options.questions, repeats: options.repeats, subject: `${chosen.subject.model}:${chosen.subject.effort}`,
+        judge: `${chosen.judge.model}:${chosen.judge.effort}`, seed: options.seed, merge_turns: options.mergeTurns, smoke: options.smoke,
+    };
+}
+
+function mixed(world: RecallWorld, folder: RunFolder, verdict: Resumable): number | null {
+    if (verdict.kind === 'same') return null;
+    const why = verdict.kind === 'unrecorded' ? 'it recorded no parameters' : `the parameter ${verdict.param} differs: the run has ${verdict.recorded}, this command has ${verdict.wanted}`;
+    say(world, `tab-recap: 2 - --resume: the newest run ${folder.id} is not this run: ${why}. Repeat its parameters, or run without --resume`);
+    return 2;
+}
+
 function provenance(world: RecallWorld, folder: RunFolder, argv: readonly string[], chosen: Chosen, cuts: readonly Cut[]): void {
     const { options } = chosen;
     const sources = hashesOf(cuts);
     writeRunFile(folder, RUN_FILES.run, yamlOf({
         id: folder.id, kind: 'recall', commit: world.commit, command: `bun bin/recall-eval.ts ${argv.join(' ')}`, started: new Date(world.clock.now()).toISOString(),
         models: { labeller: `${LABELLER.model}:${LABELLER.effort}`, subject: `${chosen.subject.model}:${chosen.subject.effort}`, judge: `${chosen.judge.model}:${chosen.judge.effort}`, writer: world.writerIn(must(parseDirectory(folder.scratch))).backend },
-        seed: options.seed, smoke: options.smoke, cuts: cuts.length, questions: options.questions, repeats: options.repeats, merge_turns: options.mergeTurns, arms: ['A', 'B', 'C'], tool_call_limit: TOOL_CALL_LIMIT, restore_bytes: HOOK_LIMITS.contextBytes,
+        params: parametersOf(chosen), seed: options.seed, smoke: options.smoke, cuts: cuts.length, questions: options.questions, repeats: options.repeats, merge_turns: options.mergeTurns, arms: ['A', 'B', 'C'], tool_call_limit: TOOL_CALL_LIMIT, restore_bytes: HOOK_LIMITS.contextBytes,
         corpus_sha256: createHash('sha256').update(sources.map((each) => each.sha256).join('\n')).digest('hex'), sources,
     }));
 }
@@ -87,13 +102,17 @@ export async function recallEvalCommand(argv: readonly string[], world: RecallWo
     const chosen = chosenOf(argv, world);
     if (typeof chosen === 'number') return chosen;
     const { options } = chosen;
+    const previous = options.resume ? latestRun(chosen.out.out) : null;
+    const refusedResume = previous === null ? null : mixed(world, previous, resumable(previous, parametersOf(chosen)));
+    if (refusedResume !== null) return refusedResume;
     const cuts = pickedCuts(cutsIn(chosen.root, countOf(options.days)), countOf(options.cuts), countOf(options.seed));
     if (cuts.length === 0) {
         say(world, `tab-recap: 3 - no compaction cut in the transcripts of the last ${options.days} days under ${chosen.root}`);
         return 3;
     }
-    const folder = (options.resume ? latestRun(chosen.out.out) : null) ?? openRun(chosen.out.out, stampOf(world, options));
-    provenance(world, folder, argv, chosen, cuts);
+    const folder = previous ?? openRun(chosen.out.out, stampOf(world, options));
+    if (previous === null) provenance(world, folder, argv, chosen, cuts);
+    else appendResume(folder, { at: new Date(world.clock.now()).toISOString(), commit: world.commit, command: `bun bin/recall-eval.ts ${argv.join(' ')}` });
     const labeller = new Labeller(world.runtime, SLOTS, world.log);
     const judge = new Labeller(world.runtime, SLOTS, world.log, chosen.judge);
     const port = new LibraryHarnessPort(world.runtime, LIBRARY_IDS.claude, SUBJECT_TIMEOUT, undefined, world.acknowledgement);

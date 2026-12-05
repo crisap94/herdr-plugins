@@ -37,6 +37,7 @@ function reviewingsOf(world: EvalWorld, options: ReviewOptions): readonly Review
 function provenance(world: EvalWorld, folder: RunFolder, argv: readonly string[], options: ReviewOptions, parts: { readonly sha256: Text; readonly configs: readonly Reviewing[]; readonly cases: number }): void {
     writeRunFile(folder, RUN_FILES.run, yamlOf({
         id: folder.id, kind: 'review', commit: world.commit, command: `bun bin/review-eval.ts ${argv.join(' ')}`, started: new Date(world.clock.now()).toISOString(),
+        params: { corpus_sha256: parts.sha256, models: options.models, efforts: options.efforts, repeats: options.repeats, smoke: options.smoke },
         models: parts.configs.map((each) => each.config.label), repeats: options.repeats, smoke: options.smoke, cases: parts.cases, corpus: options.corpus, corpus_sha256: parts.sha256,
     }));
 }

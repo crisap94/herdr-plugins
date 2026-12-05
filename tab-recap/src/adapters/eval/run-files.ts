@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { must, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, must, parseText, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import { jsonLines } from '#src/adapters/experiment/io.ts';
 import { parseLine, type Row } from '#src/adapters/transcripts/jsonl.ts';
 import { answerFromRow, itemFromRow, scoreFromRow } from '#src/eval/agent/recall-decode.ts';
@@ -44,6 +44,37 @@ export const rowsIn = (path: FsPath): readonly Row[] => jsonLines(textOf(path)).
 export const yamlOf = (row: Row): Text => textOf(`${Object.entries(row).map(([key, value]) => (Array.isArray(value) && value.length > 0 ? `${key}:\n${value.map((item) => `  - ${JSON.stringify(item)}`).join('\n')}` : `${key}: ${JSON.stringify(value)}`)).join('\n')}\n`);
 
 export const writeRunFile = (folder: RunFolder, file: RunFileName, text: Text): void => { writeFileSync(pathIn(folder, file), text); };
+
+const PARAMS_PREFIX = 'params: ';
+
+const RESUME_PREFIX = 'resumed_';
+
+export type RunParams = Row;
+
+export type Resumable =
+    | { readonly kind: 'same' }
+    | { readonly kind: 'unrecorded' }
+    | { readonly kind: 'differs'; readonly param: Text; readonly recorded: Text; readonly wanted: Text };
+
+const runLines = (folder: RunFolder): readonly Text[] => jsonLines(textOf(pathIn(folder, RUN_FILES.run)));
+
+export function recordedParams(folder: RunFolder): RunParams | null {
+    const line = runLines(folder).find((each) => each.startsWith(PARAMS_PREFIX));
+    return line === undefined ? null : parseLine(textOf(line.slice(PARAMS_PREFIX.length)));
+}
+
+export function resumable(folder: RunFolder, wanted: RunParams): Resumable {
+    const recorded = recordedParams(folder);
+    if (recorded === null) return { kind: 'unrecorded' };
+    const param = Object.keys(wanted).find((key) => JSON.stringify(recorded[key]) !== JSON.stringify(wanted[key]));
+    return param === undefined ? { kind: 'same' } : { kind: 'differs', param: textOf(param), recorded: textOf(JSON.stringify(recorded[param] ?? null)), wanted: textOf(JSON.stringify(wanted[param])) };
+}
+
+export function appendResume(folder: RunFolder, row: Row): Count {
+    const number = countOf(runLines(folder).filter((each) => each.startsWith(RESUME_PREFIX)).length + 1);
+    appendFileSync(pathIn(folder, RUN_FILES.run), `${RESUME_PREFIX}${number}: ${JSON.stringify(row)}\n`);
+    return number;
+}
 
 export class RecallFiles implements Journal {
     readonly items: RecallItem[];
