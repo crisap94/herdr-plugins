@@ -1,0 +1,78 @@
+import type { Fact, FactId, Text, Unknown } from '@stateforge-labs/session-ledger';
+import type { ScopeId, SessionId, SessionKey } from '#src/recap/domain/ids.ts';
+import type { AgentCallerClaim } from '#src/wire/agent/contract.ts';
+
+export type CallerRefusal = 'no-pane' | 'not-a-lane' | 'not-followed' | 'session-mismatch' | 'no-session';
+
+export interface AgentCaller {
+    readonly kind: 'caller';
+    readonly view: ScopeId;
+    readonly pane: SessionKey;
+    readonly session: SessionId;
+    readonly scope: ScopeId;
+    readonly key: SessionKey;
+    readonly sessionChecked: boolean;
+}
+
+export type CallerResolution = AgentCaller | { readonly kind: 'refused'; readonly reason: CallerRefusal } | Unknown;
+
+export interface AgentCallers {
+    resolve(claim: AgentCallerClaim): CallerResolution;
+}
+
+export type ProposalVerdict = 'accepted' | 'rejected' | 'asked';
+
+export type ProposalCloseWhy = 'done' | 'answered' | 'wrong' | 'superseded';
+
+export type ProposalSection = 'needs' | 'decisions' | 'next' | 'now' | 'links' | 'done';
+
+export type ProposalDraft =
+    | { readonly kind: 'close'; readonly fact: Text; readonly why: ProposalCloseWhy; readonly argument: Text; readonly replyTo: Text | null }
+    | { readonly kind: 'add'; readonly section: ProposalSection; readonly text: Text; readonly why: Text | null; readonly argument: Text; readonly replyTo: Text | null };
+
+export type ProposalRefusal =
+    | 'no-session'
+    | 'unknown-fact'
+    | 'fact-closed'
+    | 'task-ambiguous'
+    | 'no-task'
+    | 'too-many-pending'
+    | 'rounds'
+    | 'unknown-reply'
+    | 'decision-needs-why'
+    | 'no-recap-yet';
+
+export interface ProposalRecord {
+    readonly id: Text;
+    readonly shortId: Text;
+    readonly draft: ProposalDraft;
+    readonly round: number;
+    readonly verdict: ProposalVerdict | 'pending';
+    readonly reason: Text | null;
+    readonly appliedFact: FactId | null;
+    readonly createdAt: number;
+    readonly decidedAt: number | null;
+}
+
+export type Submitted =
+    | { readonly kind: 'decided'; readonly record: ProposalRecord }
+    | { readonly kind: 'pending'; readonly record: ProposalRecord }
+    | { readonly kind: 'refused'; readonly reason: ProposalRefusal }
+    | Unknown;
+
+export interface Proposals {
+    submit(caller: AgentCaller, draft: ProposalDraft, waitMs: number): Promise<Submitted>;
+    of(caller: AgentCaller): readonly ProposalRecord[];
+    decidedSince(caller: AgentCaller, since: number): readonly ProposalRecord[];
+}
+
+export interface CallerFacts {
+    readonly open: readonly Fact[];
+    readonly closed: readonly Fact[];
+}
+
+export interface AgentLedger {
+    factsOf(caller: AgentCaller): CallerFacts | Unknown;
+    shortIdOf(caller: AgentCaller, fact: FactId): Text;
+    factOf(caller: AgentCaller, shortId: Text): Fact | null;
+}
