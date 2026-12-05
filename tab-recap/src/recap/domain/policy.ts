@@ -42,6 +42,8 @@ export const DEFAULT_POLICY: Policy = {
 
 export const wantsKind = (policy: Policy, agent: Text): Presence => (policy.kinds.includes(ANY_KIND) || policy.kinds.includes(agent) ? 'present' : 'absent');
 
+export const SCREEN_KINDS: readonly Text[] = ['gemini', 'qwen', 'cursor', 'grok', 'kimi', 'amp', 'droid', 'pi', 'antigravity', 'copilot'].map((kind) => textOf(kind));
+
 export function screenKindsOf(setting: Text | undefined): readonly Text[] {
     const names = (setting ?? '').toLowerCase().split(/[\s,]+/).map((name) => name.replace(/[^a-z0-9_-]/g, '')).filter((name) => name !== '');
     return names.includes('all') ? [ANY_KIND] : [...new Set(names)].map(textOf);

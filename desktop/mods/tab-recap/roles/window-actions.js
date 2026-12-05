@@ -138,6 +138,8 @@ export class WindowActions {
     this.leave();
     this.scene = SCENES.settings;
     this.settings.marks.clear();
+    this.settings.open = null;
+    this.settings.others.clear();
     this.ensureFields();
     if (!this.settings.body) { const kept = keptSettings(); if (kept) this.takeBody(kept); }
     cx.notify();
@@ -200,10 +202,25 @@ export class WindowActions {
     this.syncFields();
   }
 
+  pickOpen(id, open, cx) {
+    this.settings.open = open ? id : this.settings.open === id ? null : this.settings.open;
+    cx.notify();
+  }
+
+  other(id, cx) {
+    this.settings.open = null;
+    this.settings.others.add(id);
+    const state = this.fields.get(id);
+    const setting = this.settings.body?.settings.find((s) => s.id === id);
+    if (state && setting) state.set_value(setting.value);
+    try { state?.focus(); } catch { this.handle.focus(); }
+    cx.notify();
+  }
+
   syncFields() {
     for (const s of this.settings.body?.settings ?? []) {
       const state = this.fields.get(s.id);
-      const typed = controlOf(s) === CONTROL.text || controlOf(s) === CONTROL.number;
+      const typed = controlOf(s) === CONTROL.text || controlOf(s) === CONTROL.number || Boolean(s.other);
       if (state && typed && this.activeField !== s.id && state.value() !== s.value) state.set_value(s.value);
     }
   }

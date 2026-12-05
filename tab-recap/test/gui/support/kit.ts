@@ -69,8 +69,11 @@ const whenStep: Step = (self, _data, args) => {
 };
 const idStep: Step = (_self, data, args) => { data.id = typeof args[0] === 'string' ? args[0] : null; };
 
+const openStep: Step = (_self, data, args) => { data.extra.set('open', args[0]); };
+const contentStep: Step = (_self, data, args) => { if (data.kind !== 'Popover' || data.extra.get('open') === true) { adopt(data, args[0]); } };
+
 const STEPS = new Map<string, Step>([
-    ['child', adoptStep], ['children', adoptStep], ['when', whenStep], ['id', idStep],
+    ['child', adoptStep], ['children', adoptStep], ['when', whenStep], ['id', idStep], ['trigger', adoptStep], ['content', contentStep], ['open', openStep],
     ['hover', (_self, data, args): void => { onHover(data, 'hover', args[0]); }],
     ['range_style', (_self, data, args): void => { onHover(data, 'range_style', args[0]); }],
 ]);
@@ -147,6 +150,7 @@ export class FakeState {
 
 export const InputState = FakeState;
 export const TextareaState = FakeState;
+export const Popover = { new: (id: string): El => { const node = el('Popover'); dataOf(node).id = id; return node; } };
 export const Input = { new: (state: FakeState): El => el('Input', { state }) };
 export const Textarea = { new: (state: FakeState): El => el('Textarea', { state }) };
 export const TextView = { markdown: (id: string, text: string): El => el('TextView', { markdownId: id, markdown: text }) };
