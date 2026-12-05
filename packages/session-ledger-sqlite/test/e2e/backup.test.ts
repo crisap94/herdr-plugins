@@ -39,8 +39,16 @@ test('backUp copies the store beside it, once per version', () => {
 
 test('a backup is readable by its owner alone, whatever the umask', () => {
     inFolder((file, db) => {
-        const target = backUp(db, file, 3);
-        assert.equal(statSync(target).mode & 0o777, 0o600);
+        const before = process.umask(0o000);
+        try {
+            const target = backUp(db, file, 3);
+            assert.equal(statSync(target).mode & 0o777, 0o600);
+            const copy = new Database(target, { readonly: true });
+            assert.deepEqual(copy.prepare('SELECT a FROM t').get(), { a: 1 });
+            copy.close();
+        } finally {
+            process.umask(before);
+        }
     });
 });
 

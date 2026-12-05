@@ -103,7 +103,7 @@ test('the low-level opens say what they found: a ready database with its events,
 
 test('an owner store, its write-ahead files and its new folder are readable by their owner alone, whatever the umask', () => {
     inFolder((file) => {
-        const before = process.umask(0o022);
+        const before = process.umask(0o000);
         try {
             const store = ready(file, 1);
             store.writeTransaction(() => handleOf(store).exec("INSERT INTO t1 (note) VALUES ('a')"));

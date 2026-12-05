@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import { backUp, backupPath, backupsOf } from './backup.ts';
@@ -86,13 +86,14 @@ export function openDatabase(path: string, migrations: readonly Migration[]): Op
     const known = latestVersion(migrations);
     if (path !== IN_MEMORY) {
         mkdirSync(dirname(path), { recursive: true, mode: OWNER_ONLY_FOLDER });
+        closeSync(openSync(path, 'a', OWNER_ONLY_FILE));
     }
-    const db = connect(path);
     [path, `${path}-wal`, `${path}-shm`]
         .filter((name) => path !== IN_MEMORY && existsSync(name))
         .forEach((name) => {
             chmodSync(name, OWNER_ONLY_FILE);
         });
+    const db = connect(path);
     const current = versionOf(db);
     if (current > known) {
         closeDatabase(db);

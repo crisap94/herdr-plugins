@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, openSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Database } from 'bun:sqlite';
 
@@ -19,8 +19,9 @@ export function backUp(db: Database, path: string, version: number): string {
     if (!existsSync(target)) {
         const aside = `${target}.${process.pid}.tmp`;
         rmSync(aside, { force: true });
-        db.prepare('VACUUM INTO ?').run(aside);
+        closeSync(openSync(aside, 'wx', 0o600));
         chmodSync(aside, 0o600);
+        db.prepare('VACUUM INTO ?').run(aside);
         renameSync(aside, target);
     }
     for (const old of backupsOf(path).slice(KEEP)) {
