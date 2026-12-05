@@ -29,13 +29,16 @@ loopback TCP.
 ## 3. The API socket and the shared route table (MR 2)
 
 - [ ] 3.1 `src/wire/api/`: the route table, request and response types, the error codes, and the client over `fetch` with
-      `unix`. The router in `src/adapters/desktop/api/routes.ts` reads its routes from it.
+      `unix`, all as `api/main.tsp` gives them. The middleware chain of design D5 wraps every route. The Desktop API's `/api/v1/`
+      paths stay as aliases with their old shapes and `Authorization: Bearer`. The router in
+      `src/adapters/desktop/api/routes.ts` reads its routes from it.
 - [ ] 3.2 The router serves on `<state>/api/api.sock` (0600 in a 0700 folder, claimed like `view.sock`) and on TCP. The
       socket path limit per OS comes from the `Host` port. Past that limit, the router serves TCP only. `api.json` gains
       `socket`.
-- [ ] 3.3 `GET /v1/health` gains `plugin` and `features` and keeps `version`. The **Desktop API** row of `CONTEXT.md` says
+- [ ] 3.3 `GET /api/v1/health/` answers `plugin` and `features` and keeps `version`. The old `/api/v1/health/` keeps its shape. The **Desktop API** row of `CONTEXT.md` says
       so. Verify: the mod's health parse in `desktop/mods/tab-recap/api.js` still accepts it (its test).
-- [ ] 3.4 Verify: one table-driven router test runs every route on both listeners. A socket call needs no token. A TCP call
+- [ ] 3.4 Verify: one table-driven router test runs every route on both listeners. It also covers the list envelope, the
+      error shape, `X-Request-Id` and the trailing-slash rule. A socket call needs no token. A TCP call
       without it gets `401`.
 - [ ] 3.5 Gates pass.
 
@@ -48,18 +51,18 @@ loopback TCP.
 
 ## 5. The added routes (MR 4)
 
-- [ ] 5.1 Hosts, daemon and restart: `GET /v1/hosts`, `PUT /v1/hosts/{host}`, `GET /v1/daemon`, `POST /v1/daemon/restart`
+- [ ] 5.1 Hosts, daemon and restart: `GET /api/v1/hosts/`, `PATCH /api/v1/hosts/{host}/`, `GET /api/v1/daemon/`, `POST /api/v1/daemon/_/restart/`
       (the successor of the self-roll). Its `ensure` now starts the daemon when either host is on. `stop` through the API
       writes `daemon.stopping` before the daemon exits. Verify: a restart with only the desktop host on leaves a daemon. An
       `ensure` during a stop does not respawn.
-- [ ] 5.2 Columns, modal and setup: `PUT /v1/tabs/{tab}/column`, `POST /v1/tabs/{tab}/column/toggle`, `PUT /v1/columns`,
-      `POST /v1/columns/toggle`, `POST /v1/tabs/{tab}/modal`, `POST /v1/setup`.
-- [ ] 5.3 Compactions and handoffs as resources: `POST /v1/tabs/{tab}/compactions`, `GET /v1/compactions/{id}[?wait=]`,
-      `POST /v1/handoffs`, `GET /v1/handoffs/{id}[?wait=]`, `GET /v1/tabs/{tab}/closed-lanes`, `handoff-message` with `note` and
-      the closed source. Both resources settle `interrupted` on restart through the ask ledger (Q5 settled here).
-- [ ] 5.4 Body forms for `reply` and `compact`, with the old query forms kept. `Idempotency-Key` on the three starting
+- [ ] 5.2 Columns, modal and setup: `POST /api/v1/tabs/{tab}/_/hide-column/`, `POST /api/v1/tabs/{tab}/_/show-column/`, `POST /api/v1/tabs/{tab}/_/toggle-column/`, `POST /api/v1/tabs/_/hide-column/`, `POST /api/v1/tabs/_/show-column/`,
+      `POST /api/v1/tabs/_/toggle-column/`, `POST /api/v1/tabs/{tab}/_/open-modal/`, `POST /api/v1/tabs/_/open-setup/`.
+- [ ] 5.3 Compactions and handoffs as resources: `POST /api/v1/compactions/`, `GET /api/v1/compactions/{id}/[?wait=]`,
+      `POST /api/v1/handoffs/`, `GET /api/v1/handoffs/{id}/[?wait=]`, `GET /api/v1/tabs/{tab}/closed-lanes/`, the handoff preview with `note` and
+      the closed source. The read-only lists of lanes and needs. Both resources settle `interrupted` on restart through the ask ledger (Q5 settled here).
+- [ ] 5.4 Body forms for `reply` and `compact`, with the old query forms kept on the `/api/v1/` aliases. `Idempotency-Key` on the three starting
       `POST`s. The `recap-prompt-boundary` and `recap-never-types` rows of `CLAUDE.md` name the need reply (design D13).
-- [ ] 5.5 `GET /v1/autocompact` (unless Q7 keeps it local).
+- [ ] 5.5 `GET /api/v1/autocompact-decisions/` (unless Q7 keeps it local).
 - [ ] 5.6 Verify: router tests for each route and status code in `design.md` D11. A repeated key types once. The mod's
       current calls, replayed against the router, pass.
 - [ ] 5.7 Gates pass.
@@ -79,14 +82,14 @@ loopback TCP.
 ## 7. The thin `tab-recap-desktop` and the mod (MR 6)
 
 - [ ] 7.1 `tab-recap-desktop` refresh, doc, settings and status through the API, with the same fallback.
-- [ ] 7.2 The mod restarts through `POST /v1/daemon/restart`. It runs `exec ensure` only when health fails. Refresh falls
+- [ ] 7.2 The mod restarts through `POST /api/v1/daemon/_/restart/`. It runs `exec ensure` only when health fails. Refresh falls
       back to the CLI only when the daemon is down. `reply` sends its text in both the body and the query for one release.
       Verify: the mod's tests with a fake API, including an older API that reads only the query.
 - [ ] 7.3 Gates pass, and the mod's tests pass.
 
 ## 8. The popups (MR 7)
 
-- [ ] 8.1 The setup popup reads and saves through `/v1/settings` on the socket. The compaction popup posts the compaction.
+- [ ] 8.1 The setup popup reads and saves through `/api/v1/settings/` on the socket. The compaction popup posts the compaction.
       Neither opens the store. Verify: their tests against the in-process router.
 - [ ] 8.2 Gates pass.
 
@@ -94,7 +97,7 @@ loopback TCP.
 
 - [ ] 9.1 `tab-recap handoff` posts to the resource and waits on it. `--print` and `--list-closed` read their routes. The
       exit codes do not change. Verify: the handoff command tests run against the router.
-- [ ] 9.2 Event topics `compaction`, `handoff`, `settings`, `hosts`, `daemon` and the `topics` filter. Verify: a stage change
+- [ ] 9.2 Event topics `compaction`, `handoff`, `settings`, `hosts`, `daemon` and the `topic` filters. Verify: a stage change
       wakes a filtered long-poll. A new epoch tells the client to reload.
 - [ ] 9.3 Gates pass.
 

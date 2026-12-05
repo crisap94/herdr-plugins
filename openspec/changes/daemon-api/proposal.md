@@ -24,11 +24,13 @@ This change is a design. It writes no code. It proposes:
 - **One API, served by the daemon only.** The daemon becomes the only process that runs tab-recap's logic. It also becomes
   the only writer of its store and `config.env`. Every CLI command, plugin action and event, popup pane, the herdr-app mod
   and the agent hooks become thin clients.
-- **One resource model under `/v1`:** the daemon and its recap hosts, tabs, lanes, needs, compactions, handoffs, curations,
-  settings and one event stream. It has one JSON error shape and idempotency keys for writes. It clearly separates three
+- **One resource model under `/api/v1/`:** the daemon and its recap hosts, tabs, lanes, needs, compactions, handoffs,
+  curations, settings and one event stream. Its conventions follow the Ubidots REST API. It has one path pattern, one list
+  envelope with paging and filters, one JSON error shape, one middleware chain and idempotency keys for writes. It clearly
+  separates three
   kinds of call: synchronous calls, accepted jobs (`202` with a job resource) and streams.
 - **Two listeners, one router.** The first is a unix socket for local tools (CLI, panes, hooks). It has no token, and the
-  socket's file mode is the guard. The second is the existing loopback TCP listener with bearer token and `api.json`
+  socket's file mode is the guard. The second is the existing loopback TCP listener with its token (now in `X-Auth-Token`) and `api.json`
   discovery. The herdr-app mod uses it because the mod can only `fetch` HTTP.
 - **A command layer inside the daemon.** API handlers, view-pane intents and the daemon's own timers call the same typed
   commands. The `request` table and its polling go away. So does every in-process detour through it.
@@ -53,7 +55,7 @@ The inventory of every command, action, event, pane, mod call and hook, with the
 - Remote access. Both listeners stay local to the machine and the user.
 - The offline developer tools (`eval`, `replay`, the `autocompact-*` reports, the protocol checks). They work on recorded data
   and keep their read-only store access.
-- The settings routes themselves. `GET` and `PUT /v1/settings` are decided on `track/SW-settings-api`. This change includes
+- The settings routes themselves. `GET /api/v1/settings/` and `POST /api/v1/settings/_/save/` are decided on `track/SW-settings-api`. This change includes
   them as is.
 
 ## Changelog label

@@ -16,7 +16,7 @@ switch or `hosts.json`, and nothing else.
 #### Scenario: Saving a setting with the daemon running
 
 - **WHEN** `tab-recap-desktop settings set locale=es` runs while a daemon answers on the API socket
-- **THEN** the command SHALL send `PUT /v1/settings` and SHALL NOT open `config.env` itself
+- **THEN** the command SHALL send `POST /api/v1/settings/_/save/` and SHALL NOT open `config.env` itself
 
 #### Scenario: Saving a setting with no daemon
 
@@ -43,7 +43,7 @@ the `request` table for the daemon to poll back.
 
 #### Scenario: A pane's refresh and the API's refresh
 
-- **WHEN** a column pane sends the `refresh` intent, and separately a client sends `POST /v1/tabs/{tab}/refresh`
+- **WHEN** a column pane sends the `refresh` intent, and separately a client sends `POST /api/v1/tabs/{tab}/_/refresh/`
 - **THEN** both SHALL reach the same `refresh` command, and neither SHALL wait for a timer tick
 
 #### Scenario: Curating when the expanded view opens
@@ -55,25 +55,25 @@ the `request` table for the daemon to poll back.
 ### Requirement: Two listeners serve one router
 
 The daemon SHALL serve the same routes on two listeners. The first is a unix socket at `<state>/api/api.sock` (mode `0600`,
-in a `0700` folder, no token). The second is a loopback TCP listener (bearer token, `Host` check, discovery in `api.json`).
-`GET /v1/health` SHALL need no token on
+in a `0700` folder, no token). The second is a loopback TCP listener (token in `X-Auth-Token`, `Host` check, discovery in `api.json`).
+`GET /api/v1/health/` SHALL need no token on
 either listener and SHALL answer no secret. When the socket path is longer than the platform allows, the daemon SHALL serve TCP
 only, and `api.json` SHALL say so.
 
 #### Scenario: The CLI on the socket
 
-- **WHEN** the CLI calls `GET /v1/daemon` over the API socket with no `Authorization` header
+- **WHEN** the CLI calls `GET /api/v1/daemon/` over the API socket with no `X-Auth-Token` header
 - **THEN** the daemon SHALL answer `200`
 
 #### Scenario: A TCP call without the token
 
-- **WHEN** a client calls `GET /v1/index` over TCP without the bearer token
-- **THEN** the daemon SHALL answer `401` with `{"error":"unauthorized"}`
+- **WHEN** a client calls `GET /api/v1/tabs/` over TCP without the token
+- **THEN** the daemon SHALL answer `401` with `code` `401001` and `error` `unauthorized`
 
 ### Requirement: Routes are versioned and only grow inside a version
 
-Every route SHALL live under `/v1`. Inside `/v1` a change SHALL only add a route, an optional field or an error code.
-`GET /v1/health` SHALL answer `version` (the API version), `plugin` (the code version the daemon started with), `pid`,
+Every route SHALL live under `/api/v1/`. Inside `/api/v1/` a change SHALL only add a route, an optional field or an error code.
+`GET /api/v1/health/` SHALL answer `isOk`, `version` (the API version), `plugin` (the code version the daemon started with), `pid`,
 `startedAt`, `seq` and `features` (the route groups it serves).
 
 #### Scenario: A client checks a feature
@@ -83,31 +83,82 @@ Every route SHALL live under `/v1`. Inside `/v1` a change SHALL only add a route
 
 ### Requirement: The API names no harness
 
-No `/v1` route, field name or error code SHALL name a harness or an agent kind. Lanes SHALL be addressed by tab and pane, and
+No `/api/v1/` route, field name or error code SHALL name a harness or an agent kind. Lanes SHALL be addressed by tab and pane, and
 a kind or harness SHALL appear only as a field value. When a lane's kind cannot do what a route asks, the daemon SHALL answer
-`409` with `{"error":"unsupported"}` and the registry capability's reason as `detail`. Harness-specific hook payloads SHALL be
-taken only by the hooks endpoint, never by a `/v1` route.
+`409` with `code` `409008`, `error` `unsupported` and the registry capability's reason as `detail`. Harness-specific hook payloads SHALL be
+taken only by the hooks endpoint, never by a `/api/v1/` route.
 
 #### Scenario: Compacting a lane whose kind is not compactable
 
-- **WHEN** a client sends `POST /v1/tabs/{tab}/compactions` for a lane whose registered kind is not compactable
-- **THEN** the daemon SHALL answer `409` with `{"error":"unsupported"}` and SHALL NOT type into the lane
+- **WHEN** a client sends `POST /api/v1/compactions/` for a lane whose registered kind is not compactable
+- **THEN** the daemon SHALL answer `409` with `error` `unsupported` and SHALL NOT type into the lane
 
 #### Scenario: A kind the operator added
 
-- **WHEN** a client sends `POST /v1/tabs/{tab}/refresh` for a tab whose only lane is a kind added with
+- **WHEN** a client sends `POST /api/v1/tabs/{tab}/_/refresh/` for a tab whose only lane is a kind added with
   `TAB_RECAP_SCREEN_AGENTS`
 - **THEN** the daemon SHALL accept it through the same route as for any other kind
 
 ### Requirement: Errors have one shape
 
-Every error response SHALL be a JSON object `{"error": <code>}` with an optional `detail` for people, and a status that fits the
-code. Clients SHALL branch on `error` only.
+Every error response SHALL be a JSON object `{code, error, message, detail?}` with a status that fits it. `code` SHALL be the
+HTTP status times 1000 plus a case number. `error` SHALL name the same case as a stable word. `message` SHALL be text for
+people. For `400001`, `detail` SHALL map each bad field to a list of messages. Clients SHALL branch on `code` or `error`, and
+SHALL NOT branch on `message`.
 
 #### Scenario: An unknown route
 
 - **WHEN** a client calls a path the daemon does not serve
-- **THEN** the daemon SHALL answer `404` with `{"error":"not-found"}`
+- **THEN** the daemon SHALL answer `404` with `code` `404001` and `error` `not-found`
+
+#### Scenario: A body with a bad field
+
+- **WHEN** a client sends `POST /api/v1/compactions/` with a `note` longer than 280 characters
+- **THEN** the daemon SHALL answer `400` with `code` `400001`, `error` `validation` and `detail.note` as a list of messages
+
+### Requirement: Paths and methods follow one pattern
+
+A collection SHALL be `/api/v1/{collection}/`, an item `/api/v1/{collection}/{id}/`, and a sub-collection
+`/api/v1/{collection}/{id}/{sub}/`. An action that is not a field change SHALL be a `POST` to `_/{action}/` after an item or a
+collection. `GET` SHALL change nothing. `PATCH` SHALL change only the given fields. `PUT` and `DELETE` SHALL NOT be used.
+Every path SHALL end with `/`, and the daemon SHALL also take it without.
+
+#### Scenario: A path without the trailing slash
+
+- **WHEN** a client calls `GET /api/v1/daemon`
+- **THEN** the daemon SHALL answer the same as for `GET /api/v1/daemon/`
+
+### Requirement: Fields follow one naming rule
+
+Field names SHALL be camelCase. A boolean SHALL start with `is`. A time SHALL be milliseconds since the epoch, in a field that
+ends with `At`. Every item SHALL have `id` and `url`, and `url` SHALL be the item's own path.
+
+#### Scenario: A compaction item
+
+- **WHEN** a client reads `GET /api/v1/compactions/{id}/`
+- **THEN** the answer SHALL carry `id`, `url`, `createdAt` and `updatedAt` as milliseconds, and no snake_case field
+
+### Requirement: Lists have one shape
+
+Every list SHALL answer `{count, next, previous, results}`, where `next` and `previous` are paths or `null`. Every list SHALL
+take `page` (default 1), `page_size` (default 50, at most 200), `fields`, `omit` and `sort_by`. A filter SHALL be written as
+`{field}` or `{field}__{lookup}`, and an `in` lookup SHALL take a comma list.
+
+#### Scenario: A filtered page
+
+- **WHEN** a client calls `GET /api/v1/compactions/?stage__in=queued,briefing&page_size=2` and three compactions match
+- **THEN** the daemon SHALL answer `count` `3`, two `results`, a `next` path and `previous` `null`
+
+### Requirement: Every request passes one middleware chain
+
+Every request on either listener SHALL pass these steps in this order: request id, access log, listener guard, path, body,
+idempotency, handler, error mapper. The access log SHALL NOT record a body or a token. Every answer SHALL carry
+`X-Request-Id`. The daemon SHALL make one when the client sends none.
+
+#### Scenario: A failure is traced
+
+- **WHEN** a handler throws an error that is not a refusal
+- **THEN** the daemon SHALL answer `500` with `code` `500001` and an `X-Request-Id`, and SHALL log the error with that id
 
 ### Requirement: Accepted work is a resource that settles
 
@@ -117,17 +168,17 @@ and each SHALL reach a terminal state. A daemon restart SHALL settle an unfinish
 #### Scenario: A restart during a compaction
 
 - **WHEN** the daemon restarts while a compaction it accepted is running
-- **THEN** `GET /v1/compactions/{id}` on the new daemon SHALL answer the state `interrupted`
+- **THEN** `GET /api/v1/compactions/{id}/` on the new daemon SHALL answer the state `interrupted`
 
 ### Requirement: A client waits on a resource, not on the store
 
-`GET /v1/compactions/{id}` and `GET /v1/handoffs/{id}` SHALL answer the current state. With `wait=<s>` they SHALL answer as soon
+`GET /api/v1/compactions/{id}/` and `GET /api/v1/handoffs/{id}/` SHALL answer the current state. With `wait=<s>` they SHALL answer as soon
 as the state changes, or when the wait (at most 28 s) runs out.
 
 #### Scenario: A handoff from the CLI
 
 - **WHEN** `tab-recap handoff --from p1 --to p2` runs
-- **THEN** the CLI SHALL send `POST /v1/handoffs`, then wait on `GET /v1/handoffs/{id}?wait=` until the state is `answered` or
+- **THEN** the CLI SHALL send `POST /api/v1/handoffs/`, then wait on `GET /api/v1/handoffs/{id}/?wait=` until the state is `answered` or
   its deadline passes, and SHALL NOT read the store
 
 ### Requirement: Retried starts do nothing twice
@@ -142,15 +193,15 @@ within 10 minutes SHALL get the first response and SHALL start nothing.
 
 ### Requirement: One event stream, resumable by sequence
 
-`GET /v1/events?since=<seq>&wait=<s>` SHALL answer `{seq, epoch, reset, events}`, each event `{seq, topic, tab, id, at}` naming
+`GET /api/v1/events/?since=<seq>&wait=<s>` SHALL answer `{count, next, previous, results, epoch, isReset}`, each event in `results` `{seq, topic, tab, id, at}` naming
 what changed without its data. The topics SHALL include `index`, `tab`, `compaction`, `handoff`, `settings`, `hosts` and
-`daemon`, and an optional `topics` parameter SHALL filter them. A new `epoch` or `reset: true` SHALL mean the client reloads
+`daemon`, and the optional `topic` and `topic__in` filters SHALL select them. A new `epoch` or `isReset: true` SHALL mean the client reloads
 what it shows.
 
 #### Scenario: A compaction's stage changes
 
 - **WHEN** a compaction moves from `queued` to `briefing`
-- **THEN** a waiting `GET /v1/events?topics=compaction` SHALL answer an event with topic `compaction` and the compaction's id
+- **THEN** a waiting `GET /api/v1/events/?topic=compaction` SHALL answer an event with topic `compaction` and the compaction's id
 
 #### Scenario: A new daemon replaces the old daemon
 
@@ -173,7 +224,7 @@ or as local, and a check at compile time SHALL enforce this.
 #### Scenario: Refresh from the CLI
 
 - **WHEN** `tab-recap refresh` runs in a tab with a daemon running
-- **THEN** it SHALL send `POST /v1/tabs/{tab}/refresh` over the API socket and SHALL NOT import the store adapters
+- **THEN** it SHALL send `POST /api/v1/tabs/{tab}/_/refresh/` over the API socket and SHALL NOT import the store adapters
 
 ### Requirement: An older daemon is met with a fallback, then a restart
 
@@ -184,15 +235,15 @@ daemon.
 
 #### Scenario: A new CLI and an old daemon during a self-roll
 
-- **WHEN** a new CLI asks `POST /v1/tabs/{tab}/column/toggle` of a daemon that does not serve it
+- **WHEN** a new CLI asks `POST /api/v1/tabs/{tab}/_/toggle-column/` of a daemon that does not serve it
 - **THEN** the CLI SHALL fall back to its previous path and the column SHALL toggle
 
 ### Requirement: Ensure reports a start only when the daemon answers
 
-`ensure`, `startup` and `start` SHALL first ask `GET /v1/health` and `GET /v1/hosts`. When they spawn or replace a daemon, they
-SHALL wait until `GET /v1/health` answers, for at most 11 seconds, before they report the daemon started.
+`ensure`, `startup` and `start` SHALL first ask `GET /api/v1/health/` and `GET /api/v1/hosts/`. When they spawn or replace a daemon, they
+SHALL wait until `GET /api/v1/health/` answers, for at most 11 seconds, before they report the daemon started.
 
 #### Scenario: A cold start
 
 - **WHEN** `tab-recap startup` runs with no daemon
-- **THEN** it SHALL start one and exit `0` only after `GET /v1/health` answers on the API socket
+- **THEN** it SHALL start one and exit `0` only after `GET /api/v1/health/` answers on the API socket
