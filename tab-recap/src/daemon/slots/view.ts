@@ -33,11 +33,13 @@ const systemGlow = (): GlowSpawn => async (args, input) => {
 
 const launcherFor = async (context: ViewContext): Promise<LaunchPort> => {
     const processes = await import('node:child_process');
-    const command = await import('#src/column/command.ts');
+    const host = await import('#src/host/install.mjs');
     const intents = await import('../view/intents.ts');
     const slots = await import('../slots.ts');
+    const text = await import('@stateforge-labs/session-ledger');
     return (launch): void => {
-        const child = processes.spawn(process.execPath, [command.COMMAND_LAUNCHER, launch.kind], { detached: true, stdio: 'ignore', env: { ...process.env, ...intents.launchEnv(launch) } });
+        const line = host.ownLine(host.installOf(), 'command', [text.textOf(launch.kind)]);
+        const child = processes.spawn(line.command, [...line.args], { detached: true, stdio: 'ignore', env: { ...process.env, ...intents.launchEnv(launch) } });
         child.on('error', (error: Error) => {
             context.log(slots.parseLine(`view launch: ${error.message}`));
         });

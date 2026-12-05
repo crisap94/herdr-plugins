@@ -172,7 +172,7 @@ describe('the commands the manifest launches, run as the manifest says', () => {
     test('the commands that do not start anything run to their own answer: status says itself, the tab commands say no tab', { timeout: 30_000 }, async () => {
         const expected: Readonly<Record<string, number>> = { status: 0, refresh: 3, column: 3, compact: 3, show: 3 };
         const ran: string[] = [];
-        for (const command of commands.filter((one) => one[1] === 'bin/tab-recap.mjs' && expected[one[2] ?? ''] !== undefined)) {
+        for (const command of commands.filter((one) => one[1] === 'bin/run.ts' && expected[one[2] ?? ''] !== undefined)) {
             const result = await world.run(command.slice(2));
             assert.equal(result.code, expected[command[2] ?? ''], `${command.join(' ')}: ${result.stderr}`);
             ran.push(command[2] ?? '');

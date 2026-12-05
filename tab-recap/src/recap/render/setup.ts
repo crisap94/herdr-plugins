@@ -1,7 +1,9 @@
 import { must } from '@stateforge-labs/session-ledger';
 import type { Catalog } from '#src/i18n/messages.ts';
 import { DECIDER_BY_OPTIONS, EFFORT_CHOICES, fieldOf, FIELDS, HARNESS_CHOICES, JOB_BY_OPTIONS, JOB_FIELDS, LOCALE_CHOICES, MODE_CHOICES, modelTarget, ROWS, rowOf, STYLE_CHOICES, SWITCH_CHOICES, MISSED_CHOICES } from '#src/recap/application/setup-keys.ts';
-import type { FieldId, RowId, Setup } from '#src/recap/application/setup-keys.ts';
+import type { FieldId, PickEntry, PickList, RowId, Setup } from '#src/recap/application/setup-keys.ts';
+import { pickListOf } from '#src/recap/application/setup-keys.ts';
+import { labelOf as optionLabelOf, partsOf } from '#src/recap/application/setting-options.ts';
 import type { DeciderSetting } from '#src/recap/domain/job.ts';
 import { COMPACT_NOTE_CHOICES } from '#src/recap/domain/compact-note.ts';
 import { AUTO_ORDER, hasAvailabilityMark, JOB_HARNESSES, MODEL_DEFAULTS } from '@stateforge-labs/session-ledger';
@@ -94,7 +96,7 @@ const VALUES: Readonly<Record<RowId, ValueOf>> = {
     gitNote: (state, catalog) => catalog.setup.gitNoteChoices[state.draft.gitNote],
     telemetryTags: (state, catalog) => catalog.setup.telemetryTagsChoices[state.draft.telemetryTags],
     herdrEvents: (state, catalog) => catalog.setup.herdrEventsChoices[state.draft.herdrEvents],
-    compactTarget: (state) => must(parseText(state.draft.compactTarget)),
+    compactTarget: (state, catalog) => targetText(state, catalog),
     compactNote: (state, catalog) => catalog.setup.compactNoteChoices[state.draft.compactNote],
     compactHint: (state, catalog) => hintText(must(parseText(state.draft.compactHint)), catalog),
     contextWindow: (state, catalog) => (state.draft.contextWindow === '' ? catalog.setup.contextWindowDetected : must(parseText(state.draft.contextWindow))),
@@ -126,6 +128,35 @@ function harnessChoices(state: Setup, catalog: SetupCatalog, width: Count, style
     });
     const legend = must(parseText(`${catalog.setup.legend.current} ✓ · ${catalog.setup.legend.available} ● · ${catalog.setup.legend.missing} ○`));
     return [...lines, ...hanging(INDENT, legend, width).map((line) => paint(style.dim, line))];
+}
+
+function entryText(list: PickList, entry: PickEntry, picked: readonly Text[], catalog: SetupCatalog): Text {
+    if (entry.kind === 'other') {
+        return catalog.setup.options.other;
+    }
+    if (entry.kind === 'hand') {
+        return catalog.setup.options.custom(entry.value);
+    }
+    const label = optionLabelOf(list.choices, entry.value);
+    const named = label === entry.value || entry.value === '' ? label : must(parseText(`${entry.value} — ${label}`));
+    if (list.choices.kind !== 'multi') {
+        return named;
+    }
+    return must(parseText(`${picked.includes(entry.value) ? '[x]' : '[ ]'} ${named}`));
+}
+
+function pickRows(state: Setup, catalog: SetupCatalog, width: Count, style: Style): Text[] {
+    const { editing } = state;
+    const list = editing?.kind === 'pick' ? pickListOf(state, fieldOf(state), catalog) : null;
+    if (editing?.kind !== 'pick' || list === null) {
+        return [];
+    }
+    return list.entries.flatMap((entry, at) => hanging(must(parseText(`    ${at === editing.at ? '▸' : ' '} `)), entryText(list, entry, editing.picked, catalog), width).map((line) => (at === editing.at ? paint(style.bold, line) : line)));
+}
+
+function targetText(state: Setup, catalog: SetupCatalog): Text {
+    const list = pickListOf({ ...state, editing: null }, 'compactTarget', catalog);
+    return must(parseText(partsOf(state.draft.compactTarget).map((part) => (list === null ? part : optionLabelOf(list.choices, part))).join(', ')));
 }
 
 function pickList(state: Setup, labels: readonly Text[], width: Count, style: Style): Text[] {
@@ -172,7 +203,7 @@ function choicesUnder(row: RowId, state: Setup, catalog: SetupCatalog, width: Co
     };
     const field = fieldOf(state);
     const drawn = row === 'recapJob' && (field === 'harness' || !choosing) ? harnessChoices(state, catalog, width, style) : [];
-    return [...drawn, ...(choosing ? (lists[field]?.() ?? []) : [])];
+    return [...drawn, ...(choosing ? (lists[field]?.() ?? []) : []), ...pickRows(state, catalog, width, style)];
 }
 
 function rowLines(row: RowId, state: Setup, catalog: SetupCatalog, width: Count, style: Style): Text[] {
@@ -238,6 +269,7 @@ export function setupLines(state: Setup, catalog: SetupCatalog, width: Count, st
 }
 
 export function setupFooterLine(state: Setup, catalog: SetupCatalog, width: Count, style: Style = coloured): Text {
-    const hints = state.editing === null ? catalog.setup.keys : catalog.setup.editKeys;
+    const multi = state.editing?.kind === 'pick' && pickListOf(state, fieldOf(state), catalog)?.choices.kind === 'multi';
+    const hints = state.editing === null ? catalog.setup.keys : [...(multi ? [catalog.setup.options.pickKeys] : []), ...catalog.setup.editKeys];
     return paint(style.gray, hints.find((hint) => visibleLength(hint) <= width) ?? EMPTY);
 }

@@ -3,6 +3,7 @@ import { instant, must, parseDirectory, textOf, type Directory, type Instant } f
 import { NOT_SCOPED, scopedLine, type ScopedLine, type SpawnLine } from '#src/adapters/os/scope-spawn.ts';
 import type { StarterEnv } from '#src/adapters/os/hosts-file.ts';
 import type { SpawnOptions } from 'node:child_process';
+import type { LaunchLine } from '#src/host/install.mjs';
 
 export interface Spawned {
     readonly pid?: number | undefined;
@@ -19,7 +20,7 @@ export interface DaemonLaunch {
         readonly scope: ScopeLine;
         readonly now: () => number;
     };
-    readonly launcher: string;
+    readonly line: LaunchLine;
     readonly root: string;
     readonly env: StarterEnv;
     readonly plugin: string;
@@ -28,7 +29,7 @@ export interface DaemonLaunch {
 
 export function spawnScoped(launch: DaemonLaunch): Spawned {
     const { deps, root } = launch;
-    const scoped = deps.scope({ command: textOf(process.execPath), args: [textOf(launch.launcher)] }, must(parseDirectory(root)), launch.env, instant(deps.now()));
+    const scoped = deps.scope({ command: textOf(launch.line.command), args: launch.line.args }, must(parseDirectory(root)), launch.env, instant(deps.now()));
     if (scoped.scoping === 'unscoped') {
         writeSync(launch.log, `${new Date(deps.now()).toISOString()} ${NOT_SCOPED}\n`);
     }

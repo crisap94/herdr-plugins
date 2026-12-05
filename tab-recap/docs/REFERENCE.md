@@ -310,6 +310,11 @@ whatever order the hook and the confirmation arrive in. A Claude compaction, whi
 get the session's open facts from the hook instead. With `TAB_RECAP_HOOKS_RESTORE=off` the hook returns nothing and the
 typed restore is always sent.
 
+**The restore fits what the agent shows whole.** The open facts the hook returns are fitted to 9 000 bytes, below the 10 000
+characters Claude Code keeps whole (a longer context reaches the model only as a short preview). When they do not fit, the
+oldest Now and Next notes go first, then the oldest Done, Links and closed notes, then the oldest needs, decisions and rules;
+the goal always stays, and a last line counts what was left out. A handoff keeps its own 16 KiB budget and never drops a need.
+
 **One compaction per lane.** A lane has one compaction at a time, whatever asked for it (you, autocompact, or
 another tool's `compact-req-<tool>` token). A request for a lane that is already queued or compacting joins that
 compaction and starts no second one. The operator's toast says so (`already compacting: this request joins that
@@ -605,6 +610,22 @@ tab-recap-desktop settings         # the options of `tab-recap configure` as JSO
 tab-recap-desktop settings set <id>=<value> ...   # save them through the same writer as the configure pane
 ```
 
+Each setting has a `kind`: `choice`, `multi`, `number` or `text`. A `choice` setting takes one value from `options`, and a
+`multi` setting takes a comma list of values from `options`. `labels` gives the name of a special value in the language in effect
+(for example `''` is "codex default"). `other: true` means that the setting also takes a free value (`recapLanguage` takes any
+language name, `contextWindow` takes any size). `compactHint` takes 10 to 95 or `off`, and `autocompactAt` takes 10 to 95. A save
+refuses a value that is not one of these with `why: invalid` and writes nothing. Thus a typing error never gets to `config.env`.
+When you set a value by hand in `config.env` and it is not in `options`, the list still sends it as `value`. A save of the same
+value is not an error. A job model (`compactModel`, `judgeModel`, `curateModel`, `decideModel`) gets the list of its job backend.
+`recap` uses the backend of the recap writer, and `auto`, `off`, `custom` and `jev` have no list. When a job backend changes, its
+model goes back to the default.
+
+The model lists come from three sources. Claude gets the Claude Code aliases `haiku`, `sonnet`, `opus` and `fable`. Codex gets the
+models that `~/.codex/models_cache.json` lists (`$CODEX_HOME` moves it, `TAB_RECAP_CODEX_MODELS` names another file). The read
+keeps only the slug and the display name of each listed model. opencode gets the output of `opencode models`. The daemon runs it
+in the background one minute after it starts and then every 6 hours. It keeps the list in `opencode-models.json` in the state
+folder, so the command reads it without the daemon. When a source is missing or cannot be read, the settings use a fixed list.
+
 Stopping one side leaves the daemon running for the other: the plugin's stop closes the columns and herdr-app keeps its recaps, and
 the mod's stop leaves the columns serving. The daemon exits only when both switches are off (e2e-96 `both switches off makes the
 daemon exit`; e2e-96 `the plugin's stop leaves the GUI serving` and `the mod's stop leaves the column serving`). `tab-recap start`
@@ -716,7 +737,7 @@ If `prefix+r` does nothing, run `tab-recap.status` first: it prints the Bun that
 
 - **No key is bound out of the box.** Add the bindings above to your config; on macOS it is `~/.config/herdr/config.toml` too (not `~/Library/Application Support`), or `$HERDR_CONFIG_PATH`. Then `herdr server reload-config`; `prefix+?` lists the active keys.
 - **The default prefix is `ctrl+b`**: press it, release, then `r`. A custom `[keys] prefix` changes that.
-- **Bun ≥ 1.4.4 must be on the PATH of herdr's *server,** not just of your shell. Homebrew (`/opt/homebrew/bin`), `~/.bun/bin` and mise shims are often only on an interactive shell's PATH, so an action fails with `bun: not found` or runs an older Bun (it cannot run `.ts`). Fix: install Bun (`brew install oven-sh/bun/bun`, `mise use -g bun`, or `curl -fsSL https://bun.sh/install | bash`), `herdr server stop`, open a new terminal where `bun --version` is ≥ 1.4.4, and start `herdr` from it. If herdr is started from a launcher: `launchctl setenv PATH "/opt/homebrew/bin:$PATH"` and restart it.
+- **Bun ≥ 1.4.4 must be on the PATH of herdr's *server,** not just of your shell. Homebrew (`/opt/homebrew/bin`), `~/.bun/bin` and mise shims are often only on an interactive shell's PATH, so an action fails with `bun: not found` or runs an older Bun (it cannot run `.ts`). The compiled binary needs no Bun on the PATH to run, only the install, the update and the source fallback do. Fix: install Bun (`brew install oven-sh/bun/bun`, `mise use -g bun`, or `curl -fsSL https://bun.sh/install | bash`), `herdr server stop`, open a new terminal where `bun --version` is ≥ 1.4.4, and start `herdr` from it. If herdr is started from a launcher: `launchctl setenv PATH "/opt/homebrew/bin:$PATH"` and restart it.
   With a Bun too old, the plugin says so instead of failing silently: the column, the settings and the compaction popup show the version found, the one required, the path of the `bun` used and the steps **for your OS** (macOS: Homebrew and `launchctl`; Linux: the curl installer or mise); a command prints them and exits 1; the daemon writes one dated line to `daemon.log`. `tab-recap.status` reports it and goes on. A Bun too old to run `.ts` prints the same message in English.
 - **Prefer `ctrl+alt` over plain `alt`:** macOS composes `alt+key` into special characters; `key = "ctrl+alt+r"` is safe and needs no prefix.
 
@@ -948,5 +969,27 @@ runs` prove the first two steps; e2e-96 `a merge fallback followed by rollback l
 ## Develop
 
 See [`CLAUDE.md`](../CLAUDE.md) (layers and red lines) and [`CONTEXT.md`](../CONTEXT.md) (vocabulary).
+
+### Compiled binary and source
+
+The manifest starts `bun bin/run.ts <word>` (or `bun bin/run.ts launch column|setup|compact`) for every command, event, action and pane, and
+`bin/run.ts` is the one place that picks how to run it:
+
+| Condition | `bin/run.ts` runs |
+| --- | --- |
+| `dist/tab-recap` is executable, `dist/tab-recap.stamp` names the manifest's `version`, no file of `src/`, `bin/`, `package.json`, `herdr-plugin.toml`, `../bun.lock` or `../packages/*/src` is newer than the binary, and `TAB_RECAP_FROM_SOURCE` is unset or empty | the binary, `dist/tab-recap <word>`, spawned with the terminal inherited; its exit code and any fatal signal are passed through, and a `SIGTERM` or `SIGHUP` sent to the launcher is forwarded |
+| anything else | the launcher of the word (`bin/tab-recap.mjs`) or of the launch kind (`src/<column\|setup\|compact\|daemon>/launch.mjs`), imported in the same process with `process.argv` as `bun <launcher> <rest>` had it |
+
+`bun bin/build.ts` compiles `bin/compiled.ts` into `dist/tab-recap` and writes `dist/tab-recap.stamp` (`version=`, `bun=`,
+`fingerprint=`); it is idempotent over unchanged inputs and exits 1 on a failure. The install runs `bun bin/build.ts --soft`, which
+reports a failure on stderr, removes the stamp and exits 0 so the install never fails on it (herdr's handling of a failed build step is unverified, so the step never fails). On a Bun older than `MIN_BUN` it compiles nothing, removes the binary and the stamp, says why and exits 0. `dist/` is git-ignored.
+
+A linked checkout needs nothing: the first edit under `src/` makes the binary older than the code and every start runs the source until
+`bun bin/build.ts` is run again. `mtime` is what is compared, so a copy that keeps old times (`cp -p`, `rsync -t`) can hide an edit: use
+`TAB_RECAP_FROM_SOURCE=1` then. A process started by the compiled binary starts its children as that binary
+(`<binary> launch daemon <root>/src/daemon/launch.mjs`: the last word is ignored, and it keeps the daemon's command line one that versions before the binary still recognise after a downgrade); one started from source starts them as the Bun that ran it and the launcher. A process that hands over to
+another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run.ts` on the Bun that ran it (`bun` from `PATH` when it is compiled).
+`src/host/install.mjs` is the one lookup of the mode, the plugin root and these lines; the Bun version check lives in the launchers, and the binary is
+only built by a supported Bun. Measure a start with `bun bin/build.ts` and then `time bun bin/run.ts status`, against `TAB_RECAP_FROM_SOURCE=1 time bun bin/run.ts status` and `time dist/tab-recap status`. Every command of the manifest is a Bun file; the one `sh -c` line left is the daemon's self-roll waiter, which main already had.
 
 The code carries no comments. The lint gate fails on any comment that is not a directive pragma (`recap-no-comments`): names, types and tests carry the meaning, and the rationale lives in [`CONTEXT.md`](../CONTEXT.md) or the OpenSpec design of the change that made the decision.

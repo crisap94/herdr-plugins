@@ -1,12 +1,12 @@
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { runCli } from '#test/support/cli-in-process.ts';
-import { COMMAND_SLOTS, COMMAND_TABLE, listedWords, slotDefault, slottedCommand } from '../bin/command-table.ts';
+import { SLOT_TABLE } from '#src/daemon/slot-table.ts';
+import { COMMAND_SLOTS, COMMAND_TABLE, listedWords, SLOT_LOADERS, slotDefault, slottedCommand } from '../bin/command-table.ts';
 
 const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact';
 
@@ -50,23 +50,27 @@ test('a word is listed while its key is on, hidden while it is off, and follows 
     assert.deepEqual(await listedWords(keys({ TAB_RECAP_HOOKS: 'yes' }), defaults(['hooks'])), ['hooks']);
 });
 
-test('a slot file decides its default by its defaultOn export; a missing or broken slot file counts as off', async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'tab-recap-slots-'));
-    try {
-        writeFileSync(join(folder, 'hooks.ts'), 'export const defaultOn = "on";\n');
-        writeFileSync(join(folder, 'view.ts'), 'export const defaultOn = "off";\n');
-        writeFileSync(join(folder, 'roll.ts'), 'export const defaultOn = "true";\n');
-        writeFileSync(join(folder, 'timing.ts'), 'export const defaultOn = ;\n');
-        const base = pathToFileURL(`${folder}/`);
-        assert.equal(await slotDefault('hooks', base), true);
-        assert.equal(await slotDefault('view', base), false);
-        assert.equal(await slotDefault('roll', base), false);
-        assert.equal(await slotDefault('timing', base), false);
-        assert.equal(await slotDefault('telemetry', base), false);
-        assert.equal(await slotDefault('no-such-slot'), false);
-    } finally {
-        rmSync(folder, { recursive: true, force: true });
-    }
+test('a slot decides its default by its defaultOn export; an unknown or broken slot counts as off', async () => {
+    const loaders = {
+        hooks: (): Promise<unknown> => Promise.resolve({ defaultOn: 'on' }),
+        view: (): Promise<unknown> => Promise.resolve({ defaultOn: 'off' }),
+        roll: (): Promise<unknown> => Promise.resolve({ defaultOn: 'true' }),
+        timing: (): Promise<unknown> => Promise.reject(new Error('a broken slot')),
+        bare: (): Promise<unknown> => Promise.resolve(null),
+    };
+    assert.equal(await slotDefault('hooks', loaders), true);
+    assert.equal(await slotDefault('view', loaders), false);
+    assert.equal(await slotDefault('roll', loaders), false);
+    assert.equal(await slotDefault('timing', loaders), false);
+    assert.equal(await slotDefault('bare', loaders), false);
+    assert.equal(await slotDefault('telemetry', loaders), false);
+    assert.equal(await slotDefault('toString', loaders), false);
+});
+
+test('the slot loaders name every slot of the daemon, and the words\' slots are among them', async () => {
+    assert.deepEqual(Object.keys(SLOT_LOADERS).toSorted(), SLOT_TABLE.map((entry) => entry.name).toSorted());
+    for (const { slot } of Object.values(COMMAND_SLOTS)) assert.ok(Object.hasOwn(SLOT_LOADERS, slot), slot);
+    for (const entry of SLOT_TABLE) assert.equal(await slotDefault(entry.name), entry.defaultOn === 'on', entry.name);
 });
 
 test('with every slot key off the usage text lists the built-in words only, as before', async () => {

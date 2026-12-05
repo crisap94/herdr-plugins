@@ -9,6 +9,7 @@ import { MIGRATIONS } from '#src/adapters/db/schema/index.ts';
 import { DESKTOP_ONE, DESKTOP_TWO, storeAt } from '#test/unify/prompt-world.ts';
 import { missingRows, sameRows, type Dump } from '#test/unify/store-dump.ts';
 import { ensureDaemon, type EnsureOptions } from '../../../bin/ensure-daemon.ts';
+import { lineOf } from '#test/support/launch-line.ts';
 import {
     OLD_OPEN, REWRITTEN, SESSION, TERMINAL_TAB, WITHIN, liveState, lockPid, modeOf, nap, pidIn, raw, readText, rows, shaOf, switchWorld, until, type SwitchWorld,
 } from '../support/switch-world.ts';
@@ -205,7 +206,7 @@ describe('a takeover that outlasts 45 s continues on the next ensure', () => {
         const kills: string[] = [];
         let clock = Date.now();
         const options: EnsureOptions = {
-            root: at.root, launcher: LAUNCHER, mode: 'replace', host: 'desktop', env: { ...at.env, TAB_RECAP_STATE: at.root, TAB_RECAP_GUI_DIR: at.desktop }, markerRoots: [at.desktop],
+            root: at.root, line: lineOf(process.execPath, [LAUNCHER]), mode: 'replace', host: 'desktop', env: { ...at.env, TAB_RECAP_STATE: at.root, TAB_RECAP_GUI_DIR: at.desktop }, markerRoots: [at.desktop],
             wedged: 'quiet', makeRoot: true, markers: 'check', messages: en.cli,
         };
         const first = await ensureDaemon({

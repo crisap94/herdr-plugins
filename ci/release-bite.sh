@@ -65,7 +65,7 @@ printf '{"name":"demo","version":"1.1.0"}\n' > "$plugin/package.json"
 printf 'id = "demo"\nversion = "1.2.0"\n' > "$plugin/herdr-plugin.toml"
 expect fail "a manifest that disagrees with the rest" version
 
-mr() { CI_MERGE_REQUEST_LABELS="$1" CI_MERGE_REQUEST_DESCRIPTION="$2" bash "$HERE/check-mr.sh"; }
+mr() { CHANGED_FILES="${CHANGED_FILES-}" CI_MERGE_REQUEST_LABELS="$1" CI_MERGE_REQUEST_DESCRIPTION="$2" bash "$HERE/check-mr.sh"; }
 good=$'## What changes for the user\n\nA key hides the column.\n\n## Why\n\n<!-- why -->\nPhones are small.\n\n## Checklist\n\n- [ ] gates'
 expect pass "one kind label and both sections" mr "bug,changelog::added" "$good"
 expect pass "a kind plus breaking" mr "changelog::fixed,changelog::breaking" "$good"

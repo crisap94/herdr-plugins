@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -34,6 +34,21 @@ test('backUp copies the store beside it, once per version', () => {
         writeFileSync(target, 'kept');
         backUp(db, file, 2);
         assert.equal(readFileSync(target, 'utf8'), 'kept');
+    });
+});
+
+test('a backup is readable by its owner alone, whatever the umask', () => {
+    inFolder((file, db) => {
+        const before = process.umask(0o000);
+        try {
+            const target = backUp(db, file, 3);
+            assert.equal(statSync(target).mode & 0o777, 0o600);
+            const copy = new Database(target, { readonly: true });
+            assert.deepEqual(copy.prepare('SELECT a FROM t').get(), { a: 1 });
+            copy.close();
+        } finally {
+            process.umask(before);
+        }
     });
 });
 

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bunHost } from '../src/host/bun-host.mjs';
+import { LAUNCHERS as LAUNCH_FILES } from '../src/host/install.mjs';
 import type { Host } from '../src/host/bun-host.mjs';
 import { launched, stayingPane } from '#test/support/launch-host.ts';
 
@@ -75,19 +76,38 @@ test('a launcher on this Bun\'s own host loads its entry', async () => {
     assert.deepEqual([done.status, done.out, done.err], [0, 'entry ran\n', '']);
 });
 
-test('every bun command of the manifest is a launcher', () => {
+const KINDS = ['daemon', 'column', 'setup', 'compact'];
+
+test('every start command of the manifest is the run script: a word, or `launch` and a kind', () => {
     const manifest = readFileSync(join(ROOT, 'herdr-plugin.toml'), 'utf8');
-    const commands = [...manifest.matchAll(/^command = \["bun", "([^"]+\.mjs)"/gm)].map((found) => found[1]);
-    assert.ok(commands.length >= 14, 'the actions, the startup, the event and the panes');
-    for (const file of commands) {
-        assert.ok([...LAUNCHERS, 'src/pane/launch.mjs'].includes(file ?? ''), `${file} is a launcher`);
+    const starts = [...manifest.matchAll(/^command = (\["bun", "bin\/run\.ts"[^\]]*\])$/gm)].map((found) => JSON.parse(found[1] ?? '[]') as string[]);
+    assert.ok(starts.length >= 14, 'the actions, the startup, the event and the panes');
+    for (const command of starts) {
+        assert.deepEqual(command.slice(0, 2), ['bun', 'bin/run.ts'], command.join(' '));
     }
-    assert.deepEqual(new Set(commands.filter((file) => file !== 'bin/tab-recap.mjs')), new Set(['src/pane/launch.mjs', 'src/setup/launch.mjs', 'src/compact/launch.mjs']));
+    const launches = starts.filter((command) => command[2] === 'launch');
+    assert.deepEqual(launches.map((command) => command.slice(3)), [['column'], ['setup'], ['compact']]);
+    for (const [, , , kind] of launches) {
+        assert.ok(KINDS.includes(kind ?? ''), `${kind} is a launch kind`);
+    }
     assert.doesNotMatch(manifest, /platforms = .*windows/, 'Windows is not declared');
 });
 
-test('the daemon is started through its launcher', () => {
-    assert.match(readFileSync(join(ROOT, 'bin', 'cli-actions.ts'), 'utf8'), /launcher: join\(root, 'src', 'daemon', 'launch\.mjs'\)/);
-    assert.match(readFileSync(join(ROOT, 'bin', 'ensure-scope.ts'), 'utf8'), /deps\.scope\(\{ command: textOf\(process\.execPath\), args: \[textOf\(launch\.launcher\)\] \}/);
+test('the manifest builds twice: the install, then the soft compile that never fails the install', () => {
+    const manifest = readFileSync(join(ROOT, 'herdr-plugin.toml'), 'utf8');
+    const builds = [...manifest.matchAll(/^\[\[build\]\]\ncommand = (.+)$/gm)].map((found) => found[1]);
+    assert.deepEqual(builds, ['["bun", "install", "--frozen-lockfile", "--production"]', '["bun", "bin/build.ts", "--soft"]']);
+});
+
+test('every launch kind has the launcher the run script falls back to', () => {
+    assert.deepEqual(Object.keys(LAUNCH_FILES), KINDS);
+    for (const launcher of Object.values(LAUNCH_FILES)) {
+        assert.ok(existsSync(join(ROOT, launcher)), launcher);
+    }
+});
+
+test('the daemon is started through the line of its install, and the package script runs it from source', () => {
+    assert.match(readFileSync(join(ROOT, 'bin', 'cli-actions.ts'), 'utf8'), /line: ownLine\(install, 'daemon'\)/);
+    assert.match(readFileSync(join(ROOT, 'bin', 'ensure-scope.ts'), 'utf8'), /deps\.scope\(\{ command: textOf\(launch\.line\.command\)/);
     assert.match(readFileSync(join(ROOT, 'package.json'), 'utf8'), /bun src\/daemon\/launch\.mjs/);
 });

@@ -8,6 +8,19 @@ All notable changes are documented here. The format follows
 
 ### [Unreleased]
 
+### [3.16.2] — 2026-12-05
+
+#### Fixed
+
+- tab-recap: after a compaction a long session's agent gets its newest notes back whole (!607)
+
+### [3.16.1] — 2026-12-05
+
+#### Changed
+
+- tab-recap: commands, columns and the daemon start from a Bun binary compiled at install, and from source when it is stale (!609)
+- tab-recap: settings offer fixed choices for models, agents and languages, and refuse a typo before it is saved (!610)
+
 ### [3.16.0] — 2026-12-05
 
 #### Added
@@ -587,7 +600,9 @@ First public release.
 - A pane is taken for a recap column only if its title is exactly `tab-recap` or `tab-recap:bar`, it hosts no agent and, when herdr reports one, its label is the manifest's. Before, any pane whose title merely *started with* `tab-recap` (for example an agent session named `tab-recap-harness-config`) was adopted as a column and closed with the columns when the daemon stopped.
 - A recap never closes, resizes or moves a pane that hosts an agent: enforced where the board adopts columns, in the close-column intents, and at the herdr edge, which checks the pane in a fresh snapshot before `pane.close`, `pane.resize` and `pane.swap` and refuses (with a log line) if it hosts an agent.
 
-[Unreleased]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.16.0...HEAD
+[Unreleased]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.16.2...HEAD
+[3.16.2]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.16.1...tab-recap-v3.16.2
+[3.16.1]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.16.0...tab-recap-v3.16.1
 [3.16.0]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.15.0...tab-recap-v3.16.0
 [3.15.0]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.14.1...tab-recap-v3.15.0
 [3.14.1]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.14.0...tab-recap-v3.14.1

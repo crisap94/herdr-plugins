@@ -1,9 +1,9 @@
 import { div } from "gpui-kit";
-import { Input, h_flex, v_flex } from "gpui-base";
+import { Input, Popover, h_flex, v_flex } from "gpui-base";
 import { CONTROL, FIELD_STATE, ICON, SETTINGS_FAIL, SETTINGS_PLACEHOLDER, SETTINGS_STATE, SPIN_MS, TINT } from "../constants.js";
 import { SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
-import { controlOf, isShort, flipped, hintOf, isSwitchOn, labelOf, layoutOf, optionLabel } from "../settings-model.js";
+import { controlOf, isCustom, isShort, flipped, hintOf, isSwitchOn, labelOf, layoutOf, optionLabel, picksOf, shownValue, toggledPick } from "../settings-model.js";
 import { btn } from "../ui/button.js";
 import { card } from "../ui/card.js";
 import { icon } from "../ui/icon.js";
@@ -27,10 +27,51 @@ function select(c, s) {
   })));
 }
 
-function entry(c, s, width) {
+function multi(c, s) {
+  const { t } = c;
+  const picked = picksOf(s);
+  const customs = picked.filter((value) => !s.options.includes(value));
+  const tip = s.locked ? TEXT.lockedBy(s.env) : undefined;
+  return h_flex().flex_wrap().justify_end().gap(SIZE.headGap)
+    .children(s.options.map((value) => btn(t, optionLabel(TEXT, s, value), { id: `set-${s.id}-${value}`, pressed: picked.includes(value), disabled: s.locked, tip, onClick: (_e, cx) => c.onSave(s.id, toggledPick(s, value), cx) })))
+    .children(customs.map((value) => btn(t, TEXT.customValue(value), { id: `set-${s.id}-custom-${value}`, pressed: true, disabled: true, tip: tip ?? TEXT.customValue(value) })));
+}
+
+function choiceRow(t, id, on, label, onClick) {
+  return h_flex().id(id).h(SIZE.ctl).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).text_size(SIZE.text).whitespace_nowrap()
+    .bg(on ? t.selected : t.raised).text_color(t.fg).cursor_pointer().hover((e) => e.bg(t.hover)).on_mouse_down("left", stop).on_click(onClick)
+    .child(div().flex_1().truncate().child(label));
+}
+
+function dropdown(c, s) {
+  const { t } = c;
+  const open = c.settings.open === s.id && !s.locked;
+  const trigger = h_flex().id(`set-${s.id}`).flex_none().h(SIZE.ctl).w(SIZE.fieldW).px(SIZE.chipPad).gap(SIZE.headGap).items_center().rounded(SIZE.radiusSm).border(SIZE.border)
+    .border_color(open ? t.accent : t.border).bg(t.bg).text_size(SIZE.text).on_mouse_down("left", stop)
+    .child(div().flex_1().truncate().text_color(isCustom(s) ? t.muted : t.fg).child(shownValue(TEXT, s)))
+    .child(icon("chevron", SIZE.icon, t.dim));
+  if (s.locked) return div().id(`set-${s.id}-tip`).flex_none().tooltip(TEXT.lockedBy(s.env)).child(trigger.opacity(SIZE.faint));
+  const pick = (value) => (_e, cx) => { c.onPickOpen(s.id, false, cx); if (value !== s.value) c.onSave(s.id, value, cx); };
+  const rows = [
+    ...(isCustom(s) ? [choiceRow(t, `pick-${s.id}-custom`, true, TEXT.customValue(s.value), (_e, cx) => c.onPickOpen(s.id, false, cx))] : []),
+    ...s.options.map((value) => choiceRow(t, `pick-${s.id}=${value}`, value === s.value, optionLabel(TEXT, s, value), pick(value))),
+    ...(s.other ? [choiceRow(t, `pick-${s.id}-other`, false, TEXT.otherChoice, (_e, cx) => c.onOther(s.id, cx))] : []),
+  ];
+  return Popover.new(`pick-${s.id}`).open(open).anchor("top_right").on_open_change((next, cx) => c.onPickOpen(s.id, next, cx))
+    .trigger(trigger)
+    .content(v_flex().id(`pick-${s.id}-list`).min_w(SIZE.fieldW).p(SIZE.tiny2).gap(SIZE.tiny2).rounded(SIZE.radiusSm).border(SIZE.border).border_color(t.border).bg(t.raised).children(rows));
+}
+
+function picker(c, s) {
+  const typing = s.other && c.settings.others.has(s.id);
+  const box = dropdown(c, s);
+  return typing ? v_flex().items_end().gap(SIZE.tiny2).child(box).child(entry(c, s, isShort(s) ? SIZE.numberW : SIZE.fieldW, `other-${s.id}`)) : box;
+}
+
+function entry(c, s, width, id = `set-${s.id}`) {
   const { t } = c;
   const state = c.fields.get(s.id);
-  const box = h_flex().id(`set-${s.id}`).flex_none().h(SIZE.ctl).w(width).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border)
+  const box = h_flex().id(id).flex_none().h(SIZE.ctl).w(width).px(SIZE.chipPad).items_center().rounded(SIZE.radiusSm).border(SIZE.border)
     .border_color(c.activeField === s.id ? t.accent : t.border).bg(t.bg).on_mouse_down("left", stop);
   if (!state) return box.child(div().text_size(SIZE.text).text_color(t.muted).truncate().child(s.value));
   const shown = box.child(Input.new(state).flex_1().h_full().text_size(SIZE.text).text_color(t.fg));
@@ -41,6 +82,8 @@ function control(c, s) {
   const kind = controlOf(s);
   if (kind === CONTROL.toggle) return toggle(c, s);
   if (kind === CONTROL.select) return select(c, s);
+  if (kind === CONTROL.dropdown) return picker(c, s);
+  if (kind === CONTROL.multi) return multi(c, s);
   return entry(c, s, kind === CONTROL.number && isShort(s) ? SIZE.numberW : SIZE.fieldW);
 }
 

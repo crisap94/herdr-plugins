@@ -1,13 +1,13 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { instant, must, parseDirectory, parseText } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
 import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
 
 export { MERGE_BLOCKED };
+import { installOf, type LaunchLine } from '#src/host/install.mjs';
 import { spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
@@ -24,7 +24,7 @@ export const STARTING_STALE_MS = 10_000;
 export const STARTING_WAIT_MS = STARTING_STALE_MS + 1_000;
 const STARTING_POLL_MS = 100;
 const WEDGED_MS = 180_000;
-const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
+const PLUGIN = installOf().root;
 
 export type Ensured = 'running' | 'started' | 'stopping' | 'failed';
 
@@ -44,7 +44,7 @@ export interface EnsureDeps {
 
 export interface EnsureOptions {
     readonly root: string;
-    readonly launcher: string;
+    readonly line: LaunchLine;
     readonly mode: 'keep' | 'replace';
     readonly env: Readonly<Record<string, string | undefined>>;
     readonly markerRoots: readonly string[];
@@ -268,7 +268,7 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
-        const child = spawnScoped({ deps: run.deps, launcher: run.options.launcher, root, env: run.options.env, plugin: PLUGIN, log: out });
+        const child = spawnScoped({ deps: run.deps, line: run.options.line, root, env: run.options.env, plugin: PLUGIN, log: out });
         child.unref();
         run.say(run.t.daemonStarted(must(parseText(String(child.pid ?? '?'))), must(parseText(logPath))));
         return 'started';

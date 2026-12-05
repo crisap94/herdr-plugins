@@ -17,6 +17,7 @@ export interface GroupsFit {
 export interface GroupsShown {
     readonly groups: readonly HandoffGroup[];
     readonly omitted: OmittedCounts;
+    readonly trimmed: Count;
 }
 
 export type GroupsText = (shown: GroupsShown) => FittedHandoff;
@@ -55,20 +56,22 @@ const oldestIn = (groups: readonly HandoffGroup[], pool: readonly HandoffGroupId
         .flatMap((group) => group.entries.map((entry): Victim => ({ group: group.id, entry })))
         .reduce<Victim | null>((oldest, candidate) => (oldest === null ? candidate : olderOf(oldest, candidate)), null);
 
-const victimOf = (groups: readonly HandoffGroup[]): Victim | null => oldestIn(groups, FIRST_TO_GO) ?? oldestIn(groups, SECOND_TO_GO);
+const victimOf = (groups: readonly HandoffGroup[], lastToGo: readonly HandoffGroupId[]): Victim | null => oldestIn(groups, FIRST_TO_GO) ?? oldestIn(groups, SECOND_TO_GO) ?? oldestIn(groups, lastToGo);
+
+const trimmedOf = (dropped: Dropped, lastToGo: readonly HandoffGroupId[]): Count => countOf(lastToGo.filter((id) => !FIRST_TO_GO.includes(id) && !SECOND_TO_GO.includes(id)).reduce((sum, id) => sum + (dropped[id] ?? 0), 0));
 
 const without = (groups: readonly HandoffGroup[], victim: Victim): readonly HandoffGroup[] =>
     groups.map((group) => (group.id === victim.group ? { ...group, entries: group.entries.filter((entry) => entry !== victim.entry) } : group));
 
-export function fitGroups(fit: GroupsFit, budget: ByteBudget, textOf: GroupsText): FittedHandoff {
+export function fitGroups(fit: GroupsFit, budget: ByteBudget, textOf: GroupsText, lastToGo: readonly HandoffGroupId[] = []): FittedHandoff {
     let groups = fit.groups;
     const dropped: Dropped = {};
     for (;;) {
-        const shown = textOf({ groups, omitted: omittedOf(fit, dropped) });
+        const shown = textOf({ groups, omitted: omittedOf(fit, dropped), trimmed: trimmedOf(dropped, lastToGo) });
         if (shown.kind === 'text' && fits(budget, byteLength(shown.text))) {
             return shown;
         }
-        const victim = victimOf(groups);
+        const victim = victimOf(groups, lastToGo);
         if (victim === null) {
             return { kind: 'too-large' };
         }

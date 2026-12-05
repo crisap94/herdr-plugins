@@ -10,6 +10,7 @@ import { parsePid } from '#src/recap/domain/pid.ts';
 import { EVENT_STOP_MS, FLUSH_STOP_MS } from '#src/daemon/timing.ts';
 import { SHUTDOWN_MS } from '#src/daemon/shutdown.ts';
 import { ensureDaemon, TAKEOVER_WAIT_MS, type EnsureDeps, type EnsureOptions } from '../../bin/ensure-daemon.ts';
+import { lineOf } from '#test/support/launch-line.ts';
 
 const OLD = 4242;
 const NEW = 5151;
@@ -61,7 +62,7 @@ function world(name: string, exitsAt: number, oldRoot?: string): World {
 }
 
 const options = (w: World, markerRoots: readonly string[] = []): EnsureOptions => ({
-    root: w.root, launcher: '/x/tab-recap/src/daemon/launch.mjs', mode: 'replace', env: w.env, markerRoots, wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps,
+    root: w.root, line: lineOf(process.execPath, ['/x/tab-recap/src/daemon/launch.mjs']), mode: 'replace', env: w.env, markerRoots, wedged: 'announce', makeRoot: false, markers: 'check', messages: en.cli, deps: w.deps,
 });
 
 const running = (pid: number): string => `tab-recap: ${en.cli.daemonRunning(must(parsePid(pid)))}`;

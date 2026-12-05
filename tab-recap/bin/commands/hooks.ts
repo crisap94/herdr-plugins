@@ -1,3 +1,4 @@
+import { defaultOn } from '#src/daemon/slots/hooks.ts';
 import { harnessSettings, installHooks, retireSharedShim, systemInstallIo, uninstallHooks, type InstallResult } from '#src/adapters/hooks/install.ts';
 import type { HarnessSettings } from '#src/adapters/hooks/settings.ts';
 import { settingGetter, stateDirectory } from '#src/daemon/config.ts';
@@ -8,7 +9,6 @@ import { parseText } from '@stateforge-labs/session-ledger';
 
 const WORD = 'hooks';
 const SWITCH = 'TAB_RECAP_HOOKS';
-const SLOT_FILE = new URL('../../src/daemon/slots/hooks.ts', import.meta.url);
 const OK = 0;
 const REFUSED = 1;
 const USAGE = 2;
@@ -20,15 +20,10 @@ const ACTIONS: Readonly<Record<string, (settings: HarnessSettings) => InstallRes
     uninstall: (settings) => uninstallHooks(must(parseFsPath(stateDirectory())), settings),
 };
 
-async function switchedOn(): Promise<boolean> {
+function switchedOn(): boolean {
     const value = settingGetter()(SWITCH);
     if (value === 'on' || value === 'off') return value === 'on';
-    try {
-        const loaded: unknown = await import(SLOT_FILE.href);
-        return typeof loaded === 'object' && loaded !== null && 'defaultOn' in loaded && loaded.defaultOn === 'on';
-    } catch {
-        return false;
-    }
+    return defaultOn === 'on';
 }
 
 function usage(): number {
@@ -51,8 +46,8 @@ function chosenSettings(rest: readonly string[]): readonly HarnessSettings[] | n
     return flag === HARNESS_FLAG && name !== undefined && extra.length === 0 ? harnessSettings(must(parseText(name))) : null;
 }
 
-export async function run(args: readonly string[]): Promise<number> {
-    if (!(await switchedOn())) {
+export function run(args: readonly string[]): number {
+    if (!switchedOn()) {
         console.error(`tab-recap: 3 — ${WORD}: not available`);
         return NOT_COVERED;
     }

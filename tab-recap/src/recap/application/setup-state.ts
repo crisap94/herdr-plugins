@@ -21,6 +21,7 @@ import { countOf, type Count } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
 import type { Usd } from '@stateforge-labs/session-ledger';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import type { ModelLists } from '#src/ports/model-lists.ts';
 
 export type RowId = 'recapJob' | 'compactJob' | 'judgeJob' | 'curatorJob' | 'locale' | 'recapLanguage' | 'screenAgents' | 'gitNote' | 'telemetryTags' | 'compactTarget' | 'compactNote' | 'compactHint' | 'contextWindow' | 'autocompact' | 'autocompactAt' | 'autocompactStyle' | 'autocompactMissed' | 'autocompactJob' | 'herdrEvents';
 export const ROWS: readonly RowId[] = ['recapJob', 'compactJob', 'locale', 'recapLanguage', 'screenAgents', 'gitNote', 'compactTarget', 'compactNote', 'compactHint', 'contextWindow', 'judgeJob', 'curatorJob', 'autocompact', 'autocompactAt', 'autocompactStyle', 'autocompactMissed', 'autocompactJob', 'herdrEvents', 'telemetryTags'];
@@ -85,7 +86,9 @@ interface TextEdit { readonly kind: 'text'; readonly buffer: Text }
 
 interface ChoiceEdit { readonly kind: 'choice'; readonly at: Count }
 
-export type Editing = TextEdit | ChoiceEdit;
+interface PickEdit { readonly kind: 'pick'; readonly at: Count; readonly picked: readonly Text[] }
+
+export type Editing = TextEdit | ChoiceEdit | PickEdit;
 
 interface FailedNote { readonly failed: Text }
 
@@ -95,6 +98,7 @@ export interface Setup {
     readonly draft: Draft;
     readonly stored: Draft;
     readonly locks: Locks;
+    readonly lists: ModelLists;
     readonly available: readonly HarnessKind[] | null;
     readonly row: Count;
     readonly part: Count;
@@ -174,8 +178,8 @@ export function draftFrom(config: Pick<Draft, 'backend' | 'models'>, raw: RawSet
     return { ...config, telemetryTags, herdrEvents: herdrEventsFrom(raw.herdrEvents), compactNote: compactNoteOf(raw.compactNote), locale, recapLanguage: recapLanguageSettingOf(raw), screenAgents: screenSetting(raw.screenAgents), gitNote, effort: effortOf(raw.effort), compactTarget: targetSetting(raw.compactTarget), compactHint: hintSetting(raw.compactHint), contextWindow: windowSetting(raw.contextWindow), compact: compactSettingOf((key) => { const value = new Map(Object.entries({ TAB_RECAP_COMPACT_BY: raw.compactBy, TAB_RECAP_COMPACT_MODEL: raw.compactModel, TAB_RECAP_COMPACT_EFFORT: raw.compactEffort })).get(key); return value; }), judge: judgeSettingOf((key) => { const value = new Map(Object.entries({ TAB_RECAP_JUDGE_BY: raw.judgeBy, TAB_RECAP_JUDGE_MODEL: raw.judgeModel, TAB_RECAP_JUDGE_EFFORT: raw.judgeEffort })).get(key); return value; }), curate: curateSettingOf((key) => { const value = new Map(Object.entries({ TAB_RECAP_CURATE_BY: raw.curateBy, TAB_RECAP_CURATE_MODEL: raw.curateModel, TAB_RECAP_CURATE_EFFORT: raw.curateEffort })).get(key); return value; }), autocompact: parseWatchMode(raw.autocompact), autocompactAt: textOf(String(parseAutocompactPercent(raw.autocompactAt, MINIMUM_DEFAULT))), autocompactStyle: styleOf(raw.autocompactStyle), autocompactMissed: parseMissedFacts(raw.autocompactMissed), decide: deciderSettingOf((key) => { const value = new Map(Object.entries({ TAB_RECAP_AUTOCOMPACT_BY: raw.decideBy, TAB_RECAP_AUTOCOMPACT_MODEL: raw.decideModel, TAB_RECAP_AUTOCOMPACT_EFFORT: raw.decideEffort })).get(key); return value; }) };
 }
 
-export function initial(draft: Draft, locks: Locks): Setup {
-    return { draft, stored: draft, locks, available: null, row: countOf(0), part: countOf(0), editing: null, test: { kind: 'idle' }, note: null, asked: 'not-asked' };
+export function initial(draft: Draft, locks: Locks, lists: ModelLists = {}): Setup {
+    return { draft, stored: draft, locks, lists, available: null, row: countOf(0), part: countOf(0), editing: null, test: { kind: 'idle' }, note: null, asked: 'not-asked' };
 }
 
 export const rowOf = (state: Setup): RowId => ROWS[state.row] ?? 'recapJob';

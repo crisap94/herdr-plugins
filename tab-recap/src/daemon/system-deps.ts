@@ -4,6 +4,7 @@ import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { lazyRuntime } from '#src/adapters/harness/library.ts';
 import { AUTO_PATH_KINDS, PathHarnessDirectory } from '#src/adapters/harness/on-path.ts';
 import { readHostSockets } from '#src/adapters/os/hosts-file.ts';
+import { OpencodeModelLister } from '#src/adapters/capability/model-lists.ts';
 import { blockingPause, SYSTEM_PROCESS_TABLE } from '#src/adapters/os/process-table.ts';
 import { DETACHED_TIMERS, SYSTEM_CLOCK, SYSTEM_TIMERS, type Cancel, type Timers } from '#src/ports/timers.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -61,5 +62,6 @@ export function systemDeps(): DaemonDeps {
         harnesses: new PathHarnessDirectory(AUTO_PATH_KINDS),
         repos: new GitWorkplaces(SYSTEM_CLOCK),
         sockets: applyHostSockets,
+        models: new OpencodeModelLister(home),
     };
 }

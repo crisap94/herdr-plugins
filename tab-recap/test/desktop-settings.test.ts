@@ -33,23 +33,24 @@ test('choices list the values the terminal choice list cycles through, the curre
     assert.deepEqual(byId('gitNote')?.options, ['on', 'off']);
 });
 
-test('numbers and texts carry the value the terminal shows, and a model is its own text field', () => {
+test('numbers carry the value the terminal shows, the language is a choice with other, and a model is its own choice', () => {
     assert.equal(byId('compactHint')?.kind, 'number');
-    assert.equal(byId('recapLanguage')?.kind, 'text');
+    assert.deepEqual([byId('recapLanguage')?.kind, byId('recapLanguage')?.other], ['choice', 'yes']);
+    assert.equal(byId('model.codex')?.kind, 'choice');
     assert.equal(byId('model.codex')?.value, 'gpt-6-luna');
     assert.equal(byId('model.codex')?.env, 'TAB_RECAP_MODEL_CODEX');
 });
 
 test('applying a value goes through the terminal keep functions and the same change set', () => {
-    const applied = apply(draft, {}, new Map([[textOf('locale'), textOf('es')], [textOf('compactHint'), textOf('55')], [textOf('model.codex'), textOf(' gpt-7 ')]]));
+    const applied = apply(draft, {}, new Map([[textOf('locale'), textOf('es')], [textOf('compactHint'), textOf('55')], [textOf('model.codex'), textOf('gpt-6-sol')]]));
     assert.deepEqual(applied.rejected, []);
     const written = changes({ ...initial(draft, {}), draft: applied.draft });
-    assert.deepEqual([...written].toSorted((a, b) => a[0].localeCompare(b[0])), [['TAB_RECAP_COMPACT_HINT', '55'], ['TAB_RECAP_LOCALE', 'es'], ['TAB_RECAP_MODEL_CODEX', 'gpt-7']]);
+    assert.deepEqual([...written].toSorted((a, b) => a[0].localeCompare(b[0])), [['TAB_RECAP_COMPACT_HINT', '55'], ['TAB_RECAP_LOCALE', 'es'], ['TAB_RECAP_MODEL_CODEX', 'gpt-6-sol']]);
 });
 
 test('an unknown field, a value outside the choices and a locked field are rejected, the rest still applies', () => {
     const applied = apply(draft, { gitNote: environmentName(textOf('TAB_RECAP_GIT_NOTE')) }, new Map([[textOf('nope'), textOf('x')], [textOf('locale'), textOf('fr')], [textOf('gitNote'), textOf('off')], [textOf('effort'), textOf('high')]]));
-    assert.deepEqual(applied.rejected.map((each) => [each.id, each.why]), [['nope', 'unknown'], ['locale', 'unknown'], ['gitNote', 'locked']]);
+    assert.deepEqual(applied.rejected.map((each) => [each.id, each.why]), [['nope', 'unknown'], ['locale', 'invalid'], ['gitNote', 'locked']]);
     assert.equal(applied.draft.effort, 'high');
     assert.equal(applied.draft.gitNote, 'on');
 });
@@ -106,6 +107,16 @@ test('settings set with a bad word or an unknown field fails and writes nothing'
         assert.equal((await desktop(['settings', 'set'], home)).status, 2);
         assert.equal((await desktop(['settings', 'set', 'novalue'], home)).status, 2);
         assert.equal((await desktop(['settings', 'set', 'nope=1'], home)).status, 1);
+        assert.throws(() => readFileSync(join(home, 'config.env'), 'utf8'));
+    });
+});
+
+test('settings set refuses a misspelled model, says why and writes nothing', async () => {
+    await inFolder(async (home) => {
+        const done = await desktop(['settings', 'set', 'model.claude=sonet'], home);
+        assert.equal(done.status, 1);
+        const body = JSON.parse(done.out) as { rejected: { id: string; why: string }[]; saved: string[] };
+        assert.deepEqual([body.rejected, body.saved], [[{ id: 'model.claude', why: 'invalid' }], []]);
         assert.throws(() => readFileSync(join(home, 'config.env'), 'utf8'));
     });
 });

@@ -8,6 +8,7 @@ import { LegacyStoreFiles } from '#src/adapters/db/import/legacy-files.ts';
 import { shaOf, takeRollbackPoint } from '#src/adapters/db/merge/rollback-point.ts';
 import { mergeStore, type Merged } from '#src/adapters/db/merge/store-merge.ts';
 import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
+import { keepFolderOwnerOnly } from '#src/adapters/os/owner-only.ts';
 import { fsPathOf, parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
 import type { DesktopEndpoint, Hosts, HostWiring } from './hosts.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
@@ -40,6 +41,7 @@ async function refuse(notifier: NotifierPort, log: (line: Line) => void, why: Li
 }
 
 export async function openStateAt(root: Directory, notifier: NotifierPort, log: (line: Line) => void): Promise<Store | null> {
+    keepFolderOwnerOnly(root);
     const version = codeVersion();
     const say = parseLineSink.bind(undefined, log);
     const point = takeRollbackPoint(root);

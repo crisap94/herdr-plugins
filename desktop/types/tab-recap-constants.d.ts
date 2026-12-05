@@ -6,7 +6,9 @@ export declare const SETTINGS_STATE: { readonly loading: string; readonly refres
 export declare const SETTINGS_FAIL: { readonly down: string; readonly command: string; };
 export declare const FIELD_STATE: { readonly saving: string; readonly saved: string; readonly error: string; readonly rejected: string; };
 export declare const SETTINGS_PLACEHOLDER: { readonly groups: readonly number[]; };
-export declare const CONTROL: { readonly toggle: string; readonly select: string; readonly number: string; readonly text: string; };
+export declare const CONTROL: { readonly toggle: string; readonly select: string; readonly dropdown: string; readonly multi: string; readonly number: string; readonly text: string; };
+export declare const SHORT_CHOICES: number;
+export declare const ALONE_PICKS: readonly string[];
 export declare const SWITCH_VALUES: readonly string[];
 export declare const MODEL_PREFIX: "model.";
 export declare const AUTO_LOCALE: "auto";
