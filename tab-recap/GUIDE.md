@@ -45,6 +45,12 @@ herdr plugin action invoke tab-recap.start
 `start` turns it on, and it stays on across herdr restarts. Working from a checkout? Use
 `herdr plugin link ./tab-recap` instead of `install`.
 
+The install compiles the plugin into one binary (`dist/tab-recap`, about 115 MB) so that every command and column starts
+about three times faster (a `status` took 100 ms instead of 340 ms on a busy machine). If the compile fails or the binary is out of date, the plugin runs from its source with Bun, a little slower
+and otherwise the same. `status` shows which one runs: its `bun` line names the binary's path when the plugin is compiled.
+To rebuild by hand, run `bun bin/build.ts` in the plugin's folder; to run the source whatever the binary says, set
+`TAB_RECAP_FROM_SOURCE=1` in the environment of herdr's server.
+
 One daemon serves the herdr TUI and, if you use it, herdr-app (the desktop app, through its mod), from one store. `start` and `stop`
 switch the herdr TUI side only; `tab-recap-desktop start` and `stop` switch the herdr-app side. Stopping one leaves the daemon
 running for the other, and it exits when both are off. A session that both programs show is summarised once, and each tab shows the
@@ -421,6 +427,9 @@ daemon log is `daemon.log` in that state folder (by default
 - **The column keeps closing**: if you close it, the daemon reopens it, but at most 3 times in 2
   minutes. After that it leaves you alone for 10 minutes. To turn it off for good, run
   `tab-recap.stop`.
+- **Commands start slowly (about 0.3 s or more)**: the plugin is running from its source, not from the compiled binary. Run `bun bin/build.ts` in the
+  plugin's folder and look for a build error on stderr; `status` names the binary on its `bun` line once it runs compiled. A binary
+  older than the code, a different plugin version or `TAB_RECAP_FROM_SOURCE` in herdr's environment all make `bin/run` use the source.
 - **Turn it off**: `herdr plugin action invoke tab-recap.stop` closes every column and stays off
   until you run `tab-recap.start` again. herdr-app keeps its recaps; to turn that side off too, run `tab-recap-desktop stop`.
 - **See what runs**: `herdr plugin action invoke tab-recap.status` (or `tab-recap-desktop status`) prints the daemon, one line for

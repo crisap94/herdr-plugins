@@ -732,7 +732,7 @@ If `prefix+r` does nothing, run `tab-recap.status` first: it prints the Bun that
 
 - **No key is bound out of the box.** Add the bindings above to your config; on macOS it is `~/.config/herdr/config.toml` too (not `~/Library/Application Support`), or `$HERDR_CONFIG_PATH`. Then `herdr server reload-config`; `prefix+?` lists the active keys.
 - **The default prefix is `ctrl+b`**: press it, release, then `r`. A custom `[keys] prefix` changes that.
-- **Bun ≥ 1.4.4 must be on the PATH of herdr's *server,** not just of your shell. Homebrew (`/opt/homebrew/bin`), `~/.bun/bin` and mise shims are often only on an interactive shell's PATH, so an action fails with `bun: not found` or runs an older Bun (it cannot run `.ts`). Fix: install Bun (`brew install oven-sh/bun/bun`, `mise use -g bun`, or `curl -fsSL https://bun.sh/install | bash`), `herdr server stop`, open a new terminal where `bun --version` is ≥ 1.4.4, and start `herdr` from it. If herdr is started from a launcher: `launchctl setenv PATH "/opt/homebrew/bin:$PATH"` and restart it.
+- **Bun ≥ 1.4.4 must be on the PATH of herdr's *server,** not just of your shell. Homebrew (`/opt/homebrew/bin`), `~/.bun/bin` and mise shims are often only on an interactive shell's PATH, so an action fails with `bun: not found` or runs an older Bun (it cannot run `.ts`). The compiled binary needs no Bun on the PATH to run, only the install, the update and the source fallback do. Fix: install Bun (`brew install oven-sh/bun/bun`, `mise use -g bun`, or `curl -fsSL https://bun.sh/install | bash`), `herdr server stop`, open a new terminal where `bun --version` is ≥ 1.4.4, and start `herdr` from it. If herdr is started from a launcher: `launchctl setenv PATH "/opt/homebrew/bin:$PATH"` and restart it.
   With a Bun too old, the plugin says so instead of failing silently: the column, the settings and the compaction popup show the version found, the one required, the path of the `bun` used and the steps **for your OS** (macOS: Homebrew and `launchctl`; Linux: the curl installer or mise); a command prints them and exits 1; the daemon writes one dated line to `daemon.log`. `tab-recap.status` reports it and goes on. A Bun too old to run `.ts` prints the same message in English.
 - **Prefer `ctrl+alt` over plain `alt`:** macOS composes `alt+key` into special characters; `key = "ctrl+alt+r"` is safe and needs no prefix.
 
@@ -964,5 +964,27 @@ runs` prove the first two steps; e2e-96 `a merge fallback followed by rollback l
 ## Develop
 
 See [`CLAUDE.md`](../CLAUDE.md) (layers and red lines) and [`CONTEXT.md`](../CONTEXT.md) (vocabulary).
+
+### Compiled binary and source
+
+The manifest starts `sh bin/run <word>` (or `sh bin/run launch column|setup|compact`) for every command, event, action and pane, and
+`bin/run` is the one place that picks how to run it:
+
+| Condition | `bin/run` runs |
+| --- | --- |
+| `dist/tab-recap` is executable, `dist/tab-recap.stamp` names the manifest's `version`, no file of `src/`, `bin/`, `package.json`, `herdr-plugin.toml`, `../bun.lock` or `../packages/*/src` is newer than the binary, and `TAB_RECAP_FROM_SOURCE` is unset or empty | the binary, `dist/tab-recap <word>` |
+| anything else | `bun bin/tab-recap.mjs <word>`, or `bun src/<column\|setup\|compact\|daemon>/launch.mjs` for a launch kind |
+
+`bun bin/build.ts` compiles `bin/compiled.ts` into `dist/tab-recap` and writes `dist/tab-recap.stamp` (`version=`, `bun=`,
+`fingerprint=`); it is idempotent over unchanged inputs and exits 1 on a failure. The install runs `bun bin/build.ts --soft`, which
+reports a failure on stderr, removes the stamp and exits 0 so the install never fails on it. `dist/` is git-ignored.
+
+A linked checkout needs nothing: the first edit under `src/` makes the binary older than the code and every start runs the source until
+`bun bin/build.ts` is run again. `mtime` is what is compared, so a copy that keeps old times (`cp -p`, `rsync -t`) can hide an edit: use
+`TAB_RECAP_FROM_SOURCE=1` then. A process started by the compiled binary starts its children as that binary
+(`<binary> launch daemon`); one started from source starts them as the Bun that ran it and the launcher. A process that hands over to
+another install (the column's in-place re-exec after an update, the daemon's self-roll) starts that install's `bin/run`.
+`src/host/install.mjs` is the one lookup of the mode, the plugin root and these lines; the Bun version check lives in the launchers and is
+not run by the binary. Measure a start with `bun bin/build.ts` and then `time sh bin/run status`, against `TAB_RECAP_FROM_SOURCE=1 time sh bin/run status`.
 
 The code carries no comments. The lint gate fails on any comment that is not a directive pragma (`recap-no-comments`): names, types and tests carry the meaning, and the rationale lives in [`CONTEXT.md`](../CONTEXT.md) or the OpenSpec design of the change that made the decision.
