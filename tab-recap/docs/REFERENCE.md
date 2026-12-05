@@ -266,8 +266,11 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
 - **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
   stdio; it uses only Bun's own APIs and no package. It answers `initialize` and `ping` itself and forwards `tools/list` and `tools/call` to the daemon on the hook
   socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
-  carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
-  controls only the tool arguments. The daemon checks both against its own board. A session id that is not the lane's current
+  carries on. It sends the pane (`HERDR_PANE_ID`), the herdr-core terminal (`HC_TERMINAL_ID`, set in herdr-app panes) and
+  the session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model controls only the tool arguments. The daemon finds
+  the lane on its own board by the pane id, else by the terminal id (herdr-app's board knows a pane by its terminal id), and
+  checks the session against that lane. A relay rendered before the terminal id existed sends none; run
+  `tab-recap mcp install` again after an upgrade so the relay sends it. A session id that is not the lane's current
   session is accepted only when it is the session the pane held just before the current one and the board has not reported it
   again since the current session first appeared (after `/clear`, for example). An older id, or an id of a pane whose board
   goes back and forth between two sessions (a nested agent), is refused `session-mismatch`.

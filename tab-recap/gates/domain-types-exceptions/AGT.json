@@ -23,6 +23,13 @@
   {
     "class": "contract",
     "file": "src/wire/agent/contract.ts",
+    "symbol": "AgentCallerClaim",
+    "field": "terminal",
+    "reason": "terminal of AgentCallerClaim is a plain field of the agent wire contract, the herdr-core terminal id (HC_TERMINAL_ID) read from the agent relay's environment at the hook socket edge and parsed by the caller resolution, as pane is (FND)"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/agent/contract.ts",
     "symbol": "<anonymous>",
     "field": "tool",
     "reason": "agent relay wire contract: the tool name of a call is whatever the model typed, checked against AGENT_TOOL_NAMES by the dispatcher"

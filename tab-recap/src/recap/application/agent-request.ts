@@ -13,8 +13,8 @@ type Sent = string | null | undefined;
 const isSent = (raw: unknown): raw is Sent => raw === null || raw === undefined || typeof raw === 'string';
 
 const claimOf = (raw: ToolArgs): AgentCallerClaim | null => {
-    const { harness, pane, session } = raw;
-    return typeof harness === 'string' && isSent(pane) && isSent(session) ? { harness, pane: pane ?? null, session: session ?? null } : null;
+    const { harness, pane, session, terminal } = raw;
+    return typeof harness === 'string' && isSent(pane) && isSent(session) && isSent(terminal) ? { harness, pane: pane ?? null, session: session ?? null, terminal: terminal ?? null } : null;
 };
 
 export interface Decoded {

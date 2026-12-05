@@ -78,6 +78,28 @@ test('with no session id the caller is resolved unchecked', () => {
     assert.equal(resolved.scope, scopeOfSession(SESSION_A));
 });
 
+const DESKTOP_LANES = [laneOf('t3p', 'w1:t1', SESSION_A), laneOf('t3q', 'w2:t2', SESSION_B)];
+
+const desktopClaim = (pane: string | null, terminal: string | null, session: string | null): ReturnType<typeof claim> => ({ ...claim(pane, session), terminal });
+
+test('under herdr-app the board knows the pane by its herdr-core terminal id: the claim\'s terminal id finds the lane', () => {
+    const resolved = callersOver(DESKTOP_LANES).resolve(desktopClaim('w2F:p1', 't3p', SESSION_A));
+    assert.ok(resolved.kind === 'caller');
+    assert.equal(resolved.scope, scopeOfSession(SESSION_A));
+});
+
+test('a terminal id of another lane with this session id is a session mismatch, and no ids at all are no pane', () => {
+    const callers = callersOver(DESKTOP_LANES);
+    assert.equal(shown(callers.resolve(desktopClaim('w2F:p1', 't3q', SESSION_A))), 'refused session-mismatch');
+    assert.equal(shown(callers.resolve(desktopClaim('w2F:p1', 't9z', SESSION_A))), 'refused not-a-lane');
+    assert.equal(shown(callers.resolve(desktopClaim(null, '', SESSION_A))), 'refused no-pane');
+});
+
+test('a claim without a terminal id, as an older relay sends it, resolves by the pane id as before', () => {
+    assert.equal(callersOver(TWO_LANES).resolve(claim(PANE_A, SESSION_A)).kind, 'caller');
+    assert.equal(shown(callersOver(DESKTOP_LANES).resolve(claim('w2F:p1', SESSION_A))), 'refused not-a-lane');
+});
+
 test('a claim that names no lane is refused', () => {
     const callers = callersOver([...TWO_LANES, laneOf('w3:p3', 'w3:t3', 'c-session-0004', 'codex'), laneOf('w4:p4', 'w4:t4', null)]);
     assert.equal(shown(callers.resolve(claim(null, SESSION_A))), 'refused no-pane');

@@ -54,11 +54,12 @@ export class BoardCallers implements AgentCallers {
     }
 
     private laneOf(claim: AgentCallerClaim): Found {
-        if (claim.pane === null || claim.pane.trim() === '') {
+        const sent = [claim.pane, claim.terminal ?? null].filter((each): each is string => each !== null && each.trim() !== '');
+        if (sent.length === 0) {
             return 'no-pane';
         }
-        const pane = parsePaneId(claim.pane);
-        const lane = pane.kind === 'ok' ? this.parts.board().lanes.get(pane.value) : undefined;
+        const lanes = this.parts.board().lanes;
+        const lane = sent.map((each) => parsePaneId(each)).flatMap((pane) => (pane.kind === 'ok' ? [lanes.get(pane.value)] : [])).find((each) => each !== undefined);
         const harness = parseHarnessKind(claim.harness);
         return lane === undefined || harness.kind !== 'ok' || lane.agent !== harness.value || harness.value !== 'claude' ? 'not-a-lane' : lane;
     }

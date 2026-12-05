@@ -4,6 +4,7 @@ export interface AgentCallerClaim {
     readonly harness: string;
     readonly pane: string | null;
     readonly session: string | null;
+    readonly terminal?: string | null;
 }
 
 export type AgentRequest =
@@ -24,7 +25,7 @@ export const AGENT_TOOL_NAMES = ['recap_open', 'recap_search', 'recap_propose_cl
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
-export const AGENT_ENV = { pane: 'HERDR_PANE_ID', session: 'CLAUDE_CODE_SESSION_ID' } as const;
+export const AGENT_ENV = { pane: 'HERDR_PANE_ID', session: 'CLAUDE_CODE_SESSION_ID', terminal: 'HC_TERMINAL_ID' } as const;
 
 export const AGENT_LIMITS: {
     readonly verdictWaitMs: 45_000;
