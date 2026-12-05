@@ -18,6 +18,7 @@ import type { GlowSpawn } from './view/glow-cache.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import type { Launch } from './view/launch.ts';
 import type { ActiveInstalls } from '#src/ports/active-install.ts';
+import type { Proposals } from '#src/ports/agent-tools.ts';
 import { brand, type Brand } from '@stateforge-labs/session-ledger';
 
 export type SlotName = 'hooks' | 'view' | 'roll' | 'timing' | 'agent';
@@ -66,6 +67,7 @@ export interface SlotContext {
     readonly glow?: GlowSpawn;
     readonly launch?: LaunchPort;
     readonly installs?: ActiveInstalls;
+    readonly proposals?: Proposals | null;
 }
 
 export interface Running {

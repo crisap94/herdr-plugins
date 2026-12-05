@@ -151,7 +151,7 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     }
     return (async (): Promise<ExitCode> => {
         await wired.backends.refresh();
-        const started = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));
+        const started = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, proposals: wired.proposals, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));
         if (halted() === 'present') {
             await started.stop();
             return 0;

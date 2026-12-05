@@ -28,7 +28,7 @@ import { hostInformerOf, type Box } from './dispatch-parts.ts';
 import { SettleHub } from '#src/recap/application/settle-hub.ts';
 import { laneTurns, parseStatusPush } from './lane-turns.ts';
 import type { Informer } from '#src/recap/application/informer.ts';
-import type { Board } from '#src/recap/domain/board.ts';
+import { enabledOf, type Board } from '#src/recap/domain/board.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
@@ -36,12 +36,12 @@ import type { TabRecaps } from '#src/engine/tab-recaps.ts';
 import { wireEngine } from './engine-wire.ts';
 import type { Viewers } from './view/viewers.ts';
 import { onBeatOf } from './follow-board.ts';
-import { taps, type Line, type StatusEvent, type Taps } from './slots.ts';
+import { parseSwitch, taps, type Line, type StatusEvent, type Taps } from './slots.ts';
 import { Backends } from './backends.ts';
 import { candidatesOf, wireAutocompact } from './autocompact.ts';
 import { wireCompaction } from './compaction.ts';
 import { createPreCompacts, type PreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
-import type { Config, SettingReader } from './config.ts';
+import { settingGetOf, type Config, type SettingReader } from './config.ts';
 import { capabilityOf, type LaneTokenFacts } from '#src/recap/domain/lane-tokens.ts';
 import { curationOf } from './curate.ts';
 import { InputRetention } from '#src/recap/application/input-retention.ts';
@@ -86,7 +86,6 @@ export interface DaemonDeps {
     readonly repos: Workplaces;
     readonly sockets: (root: Directory) => HostSockets;
     readonly models?: ModelLister;
-    readonly agentTools?: Presence;
 }
 
 export interface Shared {
@@ -159,7 +158,8 @@ export function wire(wiring: Wiring): Shared {
     const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board } = basicsOf(wiring);
     const curation = curationOf({ store, curator: () => backends.curator(), transcripts, clock, log });
     const shared: Pick<Box, 'autocompact'> = { autocompact: null };
-    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log });
+    const agentTools: Presence = parseSwitch(settingGetOf(config)('TAB_RECAP_AGENT_TOOLS')) === 'on' ? 'present' : 'absent';
+    const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log, agentTools: () => enabledOf(agentTools === 'present') });
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
@@ -178,7 +178,7 @@ export function wire(wiring: Wiring): Shared {
     const recent = new LaneRecent(transcripts, session);
     const claims = new LaneClaims();
     const proposals = wireProposals({
-        store, reviewer: () => backends.reviewer(), board, recent, clock, timers: deps.timers, on: () => deps.agentTools ?? 'absent', log,
+        store, reviewer: () => backends.reviewer(), board, recent, clock, timers: deps.timers, on: () => agentTools, log,
         republish: (tab) => { const view = store.views.readTab(tab); if (view !== null) { store.views.writeTab(view); } },
     });
     const autocompact = (shared.autocompact = wireAutocompact({ store: scoped, transcripts, contexts, recent, recaps, informer, decider: () => backends.decider(), log, events, claims }));

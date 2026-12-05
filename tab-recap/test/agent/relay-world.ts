@@ -15,7 +15,7 @@ export interface Posted {
 
 export type Daemon = 'down' | 'hang' | 'html' | 'status-500' | ((posted: Posted) => object);
 
-interface RelayModule {
+export interface RelayModule {
     readonly runRelay: (options: { stdin: AsyncIterable<string | Uint8Array>; write: (text: string) => void; env: Record<string, string>; socketPath: string }) => Promise<void>;
 }
 
@@ -63,7 +63,7 @@ function listening(daemon: Exclude<Daemon, 'down'>, socketPath: string, posted: 
     return new Promise((resolve) => { server.listen(socketPath, () => { resolve(server); }); });
 }
 
-async function loadRelay(folder: string, socketPath: string, timeoutMs: number | null): Promise<RelayModule> {
+export async function loadRelay(folder: string, socketPath: string, timeoutMs: number | null): Promise<RelayModule> {
     const rendered: string = renderRelayScript(fsPathOf(socketPath));
     const text = timeoutMs === null ? rendered : rendered.replace('"timeoutMs":60000', `"timeoutMs":${timeoutMs}`);
     const file = join(folder, 'agent-mcp.mjs');
@@ -91,7 +91,7 @@ export async function relayWorld(daemon: Daemon, options: { readonly timeoutMs?:
     };
 }
 
-async function talkWith(relay: RelayModule, socketPath: string, chunks: readonly (string | Uint8Array)[], env: Record<string, string>): Promise<readonly Record<string, unknown>[]> {
+export async function talkWith(relay: RelayModule, socketPath: string, chunks: readonly (string | Uint8Array)[], env: Record<string, string>): Promise<readonly Record<string, unknown>[]> {
     const written: string[] = [];
     const stdin = (async function* (): AsyncGenerator<string | Uint8Array> { yield* chunks; })();
     await relay.runRelay({ stdin, write: (chunk) => { written.push(chunk); }, env, socketPath });
