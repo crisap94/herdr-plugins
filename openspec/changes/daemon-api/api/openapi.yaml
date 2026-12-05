@@ -50,6 +50,18 @@ info:
     `400001 validation`, `detail` maps each bad field to a list of messages. A client branches on `code` or `error`, never on
     `message`.
 
+    The codes that no operation lists, because any request can get them:
+
+    | Code | Error | When |
+    | --- | --- | --- |
+    | `401001` | `unauthorized` | TCP without a good `X-Auth-Token`. |
+    | `403001` | `bad-host` | TCP with a `Host` that is not the loopback address and port. |
+    | `404001` | `not-found` | No route has this path. |
+    | `405001` | `method-not-allowed` | The route has no handler for this method. |
+    | `413001` | `payload-too-large` | The body is over 64 KiB. |
+    | `415001` | `unsupported-media-type` | The body is not JSON. |
+    | `500001` | `internal` | Anything that is not a refusal. The daemon logs it with the request id. |
+
     ## Headers
 
     | Header | Direction | Meaning |
@@ -136,13 +148,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CompactionStart'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -181,13 +193,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CompactionPreview'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -230,7 +242,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Compaction'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -279,7 +291,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Daemon'
         '503':
-          description: 503001 unavailable, 503002 daemon-stopping.
+          description: 503001 unavailable, 503002 daemon-stopping, 503003 source-unavailable (a handoff preview cannot read its source lane).
           content:
             application/json:
               schema:
@@ -317,7 +329,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/EventList'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
@@ -345,13 +357,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Handoff'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -390,13 +402,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/HandoffPreview'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -441,7 +453,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Handoff'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -526,7 +538,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Host'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -562,13 +574,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Host'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -604,7 +616,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Settings'
         '503':
-          description: 503001 unavailable, 503002 daemon-stopping.
+          description: 503001 unavailable, 503002 daemon-stopping, 503003 source-unavailable (a handoff preview cannot read its source lane).
           content:
             application/json:
               schema:
@@ -633,13 +645,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/SettingsSaved'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '503':
-          description: 503001 unavailable, 503002 daemon-stopping.
+          description: 503001 unavailable, 503002 daemon-stopping, 503003 source-unavailable (a handoff preview cannot read its source lane).
           content:
             application/json:
               schema:
@@ -766,7 +778,7 @@ paths:
                 type: object
                 additionalProperties: {}
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -798,7 +810,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Opened'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -840,7 +852,7 @@ paths:
                   - tab
                   - isQueued
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -872,7 +884,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ColumnState'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -912,7 +924,7 @@ paths:
                       $ref: '#/components/schemas/ClosedLane'
                 description: Every list. More fields come only next to `results` (see "How the API grows").
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -1003,7 +1015,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NeedState'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -1049,13 +1061,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/NeedState'
         '400':
-          description: 400001 validation (with `detail`), 400002 bad-request.
+          description: 400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
+          description: 404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.
           content:
             application/json:
               schema:
@@ -1333,11 +1345,18 @@ components:
               enum:
                 - 'on'
                 - 'off'
+            agent:
+              type: string
+              enum:
+                - 'on'
+                - 'off'
+              description: The agent tools (`TAB_RECAP_AGENT_TOOLS`).
           required:
             - hooks
             - view
             - roll
             - timing
+            - agent
     DaemonEvent:
       type: object
       required:

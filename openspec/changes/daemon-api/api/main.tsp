@@ -52,6 +52,18 @@ using OpenAPI;
  * `400001 validation`, `detail` maps each bad field to a list of messages. A client branches on `code` or `error`, never on
  * `message`.
  *
+ * The codes that no operation lists, because any request can get them:
+ *
+ * | Code | Error | When |
+ * | --- | --- | --- |
+ * | `401001` | `unauthorized` | TCP without a good `X-Auth-Token`. |
+ * | `403001` | `bad-host` | TCP with a `Host` that is not the loopback address and port. |
+ * | `404001` | `not-found` | No route has this path. |
+ * | `405001` | `method-not-allowed` | The route has no handler for this method. |
+ * | `413001` | `payload-too-large` | The body is over 64 KiB. |
+ * | `415001` | `unsupported-media-type` | The body is not JSON. |
+ * | `500001` | `internal` | Anything that is not a refusal. The daemon logs it with the request id. |
+ *
  * ## Headers
  *
  * | Header | Direction | Meaning |
@@ -144,12 +156,12 @@ model ApiError {
   detail?: Record<string[]> | string;
 }
 
-@doc("400001 validation (with `detail`), 400002 bad-request.")
+@doc("400001 validation (with `detail`), 400002 bad-request, 400003 note-too-long, 400004 reply-too-long, 400005 empty-reply.")
 model BadRequest {
   @statusCode status: 400;
   @body body: ApiError;
 }
-@doc("404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.")
+@doc("404001 not-found (no route has this path), 404002 unknown-tab, 404003 unknown-pane, 404004 unknown-need, 404005 unknown-compaction, 404006 unknown-handoff, 404007 unknown-host.")
 model NotFound {
   @statusCode status: 404;
   @body body: ApiError;
@@ -164,7 +176,7 @@ model TooMany {
   @statusCode status: 429;
   @body body: ApiError;
 }
-@doc("503001 unavailable, 503002 daemon-stopping.")
+@doc("503001 unavailable, 503002 daemon-stopping, 503003 source-unavailable (a handoff preview cannot read its source lane).")
 model Unavailable {
   @statusCode status: 503;
   @body body: ApiError;
@@ -228,6 +240,9 @@ model Daemon {
     view: "on" | "off";
     roll: "on" | "off";
     timing: "on" | "off";
+
+    /** The agent tools (`TAB_RECAP_AGENT_TOOLS`). */
+    agent: "on" | "off";
   };
 }
 

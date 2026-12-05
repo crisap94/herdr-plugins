@@ -711,13 +711,12 @@ mounts interim handlers for those three, with today's behavior. API-5c owns thei
 
 ## Not settled
 
-- **Error codes.** No document numbers `note-too-long`, `reply-too-long`, `empty-reply`, `method-not-allowed` and
-  `source-unavailable`. This plan gives them 400003, 400004, 400005, 405001 and 503003. The docs merge request must check
-  them. The words for 404001, 413001 and 415001 (`not-found`, `payload-too-large`, `unsupported-media-type`) come from
-  today's `ApiFailure` and need the same check.
+- **Error codes.** Settled in `api/main.tsp`. New: 400003 `note-too-long`, 400004 `reply-too-long`, 400005 `empty-reply`,
+  405001 `method-not-allowed` and 503003 `source-unavailable`. The codes any request can get (401001, 403001, 404001,
+  405001, 413001, 415001, 500001) are in one table in the introduction. Their words are today's `ApiFailure` words, plus
+  `unsupported-media-type`.
 - **Command names.** The plan uses the names of task 3.2 (`toggleColumn`, `changeHost`). Design D1 now uses them too.
-- **The `agent` slot.** The queue adds the `agent` slot. `main.tsp` lists only hooks, view, roll and timing in `Daemon.slots`.
-  The plan adds `agent`.
+- **The `agent` slot.** Settled: `Daemon.slots` in `api/main.tsp` has `agent`.
 - **Changelog labels.** The plan gives the label of the migration row to the package that makes the change the row
   describes. The helper packages (API-0, API-2a, API-3a, API-R, API-6s, API-6v) get `changelog::internal`.
 - **Branch prefix.** `track/API-` is not a known track. Add `API` to `ci/check-track.ts` and `ci/tracks.json` (an FND
