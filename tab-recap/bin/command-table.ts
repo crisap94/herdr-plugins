@@ -20,6 +20,7 @@ export const SLOT_LOADERS: Readonly<Record<string, SlotLoader>> = {
     view: () => import('#src/daemon/slots/view.ts'),
     roll: () => import('#src/daemon/slots/roll.ts'),
     timing: () => import('#src/daemon/slots/timing.ts'),
+    agent: () => import('#src/daemon/slots/agent.ts'),
 };
 
 export async function slotDefault(slot: string, loaders: Readonly<Record<string, SlotLoader>> = SLOT_LOADERS): Promise<boolean> {
