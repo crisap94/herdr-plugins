@@ -21,10 +21,10 @@ Paths are under `tab-recap/` unless they start with `packages/`. No test makes a
 - [x] 2.2 `src/daemon/state.ts` `openStateAt` sets the state folder to 0700. Verify: `test/db/daemon-state.test.ts` — a 0755 folder
       becomes 0700 and the store and its write-ahead files are 0600.
 - [x] 2.3 `README.md` and `docs/REFERENCE.md`: the restore's 9 000-byte fit and what it drops last; the store's modes.
-- [ ] 2.4 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass; `bun test` in `packages/session-ledger-sqlite` and the
+- [x] 2.4 Gates: `bash gates/run.sh lint` and `bash gates/run.sh test` pass; `bun test` in `packages/session-ledger-sqlite` and the
       `claude-code/` checks pass.
 
 ## 3. Archive
 
-- [ ] 3.1 Once every other task is checked, run `openspec archive hook-restore-fit` in the same merge request as the last task, and
+- [x] 3.1 Once every other task is checked, run `openspec archive hook-restore-fit` in the same merge request as the last task, and
       `openspec validate --specs --strict`.
