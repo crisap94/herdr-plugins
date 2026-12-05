@@ -1,11 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { must, parseNonEmptyText, parseRestoreText, textOf, usdOf, instant, countOf, duration, type Fact, type Instant, type Operation, type Text } from '@stateforge-labs/session-ledger';
-import { fakeOutput } from '@stateforge-labs/harness-adapters/testing';
-import { ReviewedProposals } from '#src/adapters/agent/proposals.ts';
-import { StoreCallerSource } from '#src/adapters/agent/caller-source.ts';
-import { HarnessReviewer } from '#src/adapters/job/proposal-reviewer.ts';
+import { must, parseNonEmptyText, parseRestoreText, textOf, usdOf, instant, countOf, type Fact, type Instant, type Operation } from '@stateforge-labs/session-ledger';
 import { startHookEndpoint, type HookEndpoint } from '#src/adapters/hooks/endpoint.ts';
 import { createPreCompacts } from '#src/adapters/hooks/pre-compacts.ts';
 import { feedModeOf, promptFeedOf } from '#src/adapters/hooks/prompt-feed.ts';
@@ -14,10 +10,7 @@ import { createTurnEnds } from '#src/adapters/hooks/turn-ends.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { SlotContext, Switch } from '#src/daemon/slots.ts';
 import { sessionScopeOf } from '#src/ports/session-scopes.ts';
-import type { AgentCaller, ProposalDraft, ProposalRecord, ProposalVerdict, Proposals, Submitted } from '#src/ports/agent-tools.ts';
-import { ProposalReview } from '#src/recap/application/proposal-review.ts';
-import { shortIdsOf } from '#src/recap/domain/short-ids.ts';
-import { AGENT_LIMITS } from '#src/wire/agent/contract.ts';
+import type { AgentCaller, ProposalDraft, ProposalRecord, ProposalVerdict, Proposals } from '#src/ports/agent-tools.ts';
 import { AnsweredByHand } from '#src/recap/application/need-answer.ts';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import { parseSessionId, type ScopeId } from '#src/recap/domain/ids.ts';
@@ -27,8 +20,7 @@ import { cursor, memoryStore, recordOps } from '#test/db/support.ts';
 import { oneTask } from '#test/support.ts';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { seenLane } from '#test/support/seen.ts';
-import { choice, fakeRuntime, libraryHarness } from '#test/fakes/harness-runtime.ts';
-import { ManualTime } from '#test/support/manual-time.ts';
+import { realReview, type Reviewed } from './feed-review.ts';
 import { postHook } from '#test/contracts/wire/fakes/fake-harness.ts';
 
 export const TAB = tabId('w1:t1');
@@ -48,11 +40,6 @@ export interface ProposalSeed {
     readonly appliedFact?: Fact['id'];
 }
 
-export interface Reviewed {
-    shortOf(session: string, fact: Fact): Text;
-    propose(session: string, draft: ProposalDraft): Promise<Submitted>;
-}
-
 export interface FeedWorld {
     readonly store: Store;
     now(): number;
@@ -65,7 +52,7 @@ export interface FeedWorld {
     factsOf(session: string): readonly Fact[];
     operatorAnswers(session: string, fact: Fact): void;
     decide(seed: ProposalSeed): void;
-    reviewed(answers: readonly string[]): Reviewed;
+    reviewed(said: readonly string[]): Reviewed;
     close(): Promise<void>;
 }
 
@@ -96,6 +83,10 @@ export async function feedWorld(): Promise<FeedWorld> {
     let tools: Switch = 'unset';
     const decided: ProposalRecord[] = [];
     const real: { proposals: Proposals | null } = { proposals: null };
+    const factsIn = (session: string): readonly Fact[] => {
+        const found = store.ledger.allOf({ scope: scopeOf(session), key: textOf('t1') });
+        return Array.isArray(found) ? found : [];
+    };
     const answers = (): AnsweredByHand => new AnsweredByHand({ ledger: store.ledger, stories: store.stories, now: clock.now });
     const context = { store, clock, proposals: { decidedSince: (caller: AgentCaller, since: Instant): readonly ProposalRecord[] => real.proposals?.decidedSince(caller, since) ?? decided.filter((one) => (one.decidedAt ?? 0) > since) }, setting: () => 'on' satisfies Switch } as unknown as SlotContext;
     const receiver = createReceiver({
@@ -140,10 +131,7 @@ export async function feedWorld(): Promise<FeedWorld> {
         writerRun: (session, ops) => {
             recordOps(store, { scope: scopeOf(session), at: instant(at), cause: 'requested', backend: textOf('fake'), language: textOf('en'), costUsd: usdOf(0), error: null, sessions: [cursor(session)], tasks: oneTask('', null, [session]), ops: [{ task: textOf('t1'), ops }] });
         },
-        factsOf: (session) => {
-            const found = store.ledger.allOf({ scope: scopeOf(session), key: textOf('t1') });
-            return Array.isArray(found) ? found : [];
-        },
+        factsOf: factsIn,
         operatorAnswers: (session, fact) => {
             const done = answers().answer(scopeOf(session), must(parseNonEmptyText(String(fact.id))));
             if (done.kind !== 'answered') {
@@ -153,29 +141,10 @@ export async function feedWorld(): Promise<FeedWorld> {
         decide: (seed) => {
             decided.push({ id: textOf(`prop-${seed.short}`), shortId: textOf(`#${seed.short}`), draft: seed.draft, round: countOf(1), verdict: seed.verdict, reason: seed.reason === null ? null : textOf(seed.reason), appliedFact: seed.appliedFact ?? null, createdAt: instant(at - 5_000), decidedAt: instant(at) });
         },
-        reviewed: (answers) => {
-            const reviewer = new HarnessReviewer(libraryHarness(fakeRuntime({ scripts: { codex: answers.map((text) => fakeOutput({ text })) } }), 'codex', 1_000), choice('gpt-test', 'medium'));
-            const source = new StoreCallerSource({ records: store.records, ledger: store.ledger, now: clock.now });
-            const review = new ProposalReview({
-                rows: store.proposals, source, reviewer: () => reviewer, recent: () => Promise.resolve([]), stories: store.stories, additions: store.additions,
-                republish: () => undefined, now: clock.now, language: () => textOf('en'), zone: () => textOf('UTC'), log: () => undefined,
-            });
-            const limits = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
-            const proposals = new ReviewedProposals({ rows: store.proposals, source, limits, now: clock.now, review, reviewer: () => reviewer, timers: new ManualTime(instant(at)).timers });
-            real.proposals = proposals;
-            const factsIn = (session: string): readonly Fact[] => {
-                const found = store.ledger.allOf({ scope: scopeOf(session), key: textOf('t1') });
-                return Array.isArray(found) ? found : [];
-            };
-            const callerOf = (session: string): AgentCaller => {
-                const lane = current ?? laneOf(session);
-                const target = store.scopes.targetOf(TAB, lane);
-                return { kind: 'caller', view: TAB, pane: PANE, session: must(parseSessionId(session)), scope: target.scope, key: target.key, sessionCheck: 'matched' };
-            };
-            return {
-                shortOf: (session, fact) => shortIdsOf(factsIn(session).map((one) => one.id), countOf(AGENT_LIMITS.shortIdHex)).of(fact.id),
-                propose: (session, draft) => proposals.submit(callerOf(session), draft, duration(AGENT_LIMITS.verdictWaitMs)),
-            };
+        reviewed: (said): Reviewed => {
+            const made = realReview({ store, clock, view: TAB, pane: PANE, laneOf: (session) => current ?? laneOf(session), factsOf: factsIn }, said);
+            real.proposals = made.proposals;
+            return made.reviewed;
         },
         close: async () => {
             await endpoint.stop();

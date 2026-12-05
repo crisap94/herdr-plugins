@@ -1,4 +1,4 @@
-import { countOf, instant, isUnknown, textOf, WRITER_CLOSES, type Clock, type Fact, type Instant, type Section, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, instant, isUnknown, WRITER_CLOSES, type Clock, type Fact, type Instant, type Section, type Text } from '@stateforge-labs/session-ledger';
 import type { AgentCaller, ProposalRecord, Proposals } from '#src/ports/agent-tools.ts';
 import type { FeedCursors, FeedFacts, FeedRestore } from '#src/ports/change-feed.ts';
 import type { SessionId } from '#src/recap/domain/ids.ts';
