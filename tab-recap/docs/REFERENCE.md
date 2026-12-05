@@ -379,10 +379,15 @@ session's last answered prompt, as context the agent sees with its prompt, and w
 
 ## Self-roll
 
-With `TAB_RECAP_SELF_ROLL=on` (the default), the daemon notices a plugin upgrade and restarts itself on the new code. It
-reads the version in the installed `herdr-plugin.toml`. When that version differs from the one the daemon started on and
-stays the same for two checks in a row, the daemon starts a successor on the new code and then stops. The successor
-starts once the old daemon has exited, so a restart happens once per upgrade, not in a loop.
+With `TAB_RECAP_SELF_ROLL=on` (the default), the daemon notices a plugin upgrade. It restarts itself on the new code. It
+asks the herdr server for the active install of the plugin. If no herdr server answers (for example, when only herdr-app
+runs), it reads `plugins.json`. This file is in the folder of the herdr configuration file (`HERDR_CONFIG_PATH`, default
+`~/.config/herdr`). The daemon uses the enabled entry of the plugin. If neither gives an install, it reads the version in its
+own `herdr-plugin.toml`.
+
+The version must differ from the one the daemon started on. It must also stay the same for two checks in a row. Then the
+daemon starts a successor from the root of the active install and stops. The successor starts after the old daemon exits,
+so a restart happens once per upgrade, not in a loop.
 
 - **Idle first.** A restart waits while an autocompact is running, and the next check after it ends rolls the daemon.
 - **No restart without an upgrade.** Nothing rolls while the installed version equals the running one.
