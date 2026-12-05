@@ -2,26 +2,30 @@
 
 ## Context
 
-Paths are under `tab-recap/` unless they say otherwise. Every row was checked in the code on `main` at 25f7cb81.
+Paths are under `tab-recap/` unless they say otherwise. Every row was checked in the code on `main` at 25f7cb81. The settings rows were checked again at 481e7774 (release
+3.16.3). Rows marked *queue* describe `join/agent-recap-tools` and `join/change-feed`, which are not on `main` yet.
 
 | Fact | Where |
 | --- | --- |
-| Two CLIs. `tab-recap`: show, compact, handoff, configure, start, startup, ensure, stop, toggle, status, column, columns, refresh, backend, rollback, plus `eval`, `autocompact`, and the slotted `hooks` and `pane`. `tab-recap-desktop`: ensure, start, stop, status, refresh, doc, `settings [set k=v…]` | `bin/run-command.ts`, `bin/command-table.ts`, `bin/run-desktop.ts` |
+| Two CLIs. `tab-recap`: show, compact, handoff, configure, start, startup, ensure, stop, toggle, status, column, columns, refresh, backend, rollback, plus `eval`, `autocompact`, the slotted `hooks` and `pane`, and (*queue*) `mcp install|uninstall`. `tab-recap-desktop`: ensure, start, stop, status, refresh, doc, `settings [set k=v…]` | `bin/run-command.ts`, `bin/command-table.ts`, `bin/run-desktop.ts` |
 | A CLI call loads the whole tree before it decides anything (the launcher imports `bin/tab-recap.ts`, which imports every command) | `bin/tab-recap.mjs`, `bin/run-command.ts` imports |
 | Five request kinds go through the `request` table: refresh, visibility, compact, curate, handoff. The daemon takes them on a 1 s timer | `src/adapters/db/requests.ts`, `src/daemon/run-daemon.ts` `poll`, `src/daemon/timing.ts` (`REQUEST_POLL_MS = 1000`) |
 | Writers of request rows outside the daemon: the CLI (refresh, column, columns, compact, handoff), `tab-recap-desktop refresh`, the settings popup (rewrites after a language change), the compaction popup. The one-time legacy import also turns old `requests` files into rows | `bin/run-command.ts`, `bin/cli-actions.ts`, `bin/compact.ts`, `src/recap/application/handoff-request.ts`, `bin/run-desktop.ts`, `src/setup/run-setup.ts`, `src/compact/run-compact.ts`, `src/adapters/db/import/import-rows.ts` |
 | Writers of request rows **inside** the daemon. The same daemon then polls these rows back. The writers are: the Desktop API's refresh and compact, the view pane's compact intent, autocompact, the pane-token compaction exchange, the expanded view's curate | `src/adapters/desktop/api/routes.ts`, `src/adapters/desktop/engine.ts`, `src/daemon/slots/view.ts`, `src/daemon/autocompact.ts`, `src/recap/application/compact-requests.ts`, `src/recap/application/expanded-view.ts` |
-| `config.env` is written by `backend`, `settings set`, the settings popup, and (on `track/SW-settings-api`) by the daemon's `PUT /v1/settings`, which also opens a second store connection to queue the rewrites | `bin/run-command.ts`, `bin/desktop-settings.ts`, `src/setup/run-setup.ts`, branch diff |
+| `config.env` is written by `backend`, `settings set`, the settings popup, and by the daemon's `PUT /v1/settings` (on `main` since 3.15.0), which also opens a second store connection to queue the rewrites | `bin/run-command.ts`, `bin/desktop-settings.ts`, `src/setup/run-setup.ts`, `src/daemon/desktop-settings.ts` |
+| Settings as the daemon answers them: `{locale: {setting, effective}, settings: [...]}`. Each item is `{id, env, kind, value, options, locked, labels?, other?}`, and `kind` is `choice`, `multi`, `number` or `text`. A save adds `saved` (as `config.env` names) and `rejected`, whose `why` is `unknown`, `locked` or `invalid` (a value that is not one of the choices). The list holds only the setup modal's keys. So a save refuses `TAB_RECAP_AGENT_TOOLS`, `TAB_RECAP_REVIEW_*` and `TAB_RECAP_HOOKS_FEED` (*queue*) as `unknown`. `TAB_RECAP_AGENT_TOOLS` is read only at the daemon's start | `src/daemon/desktop-settings.ts`, `src/daemon/desktop-settings-model.ts`, `src/recap/application/setting-options.ts`, `config.example.env` on `join/change-feed` |
 | The handoff CLI queues a row, then polls the `handoff_answer` table every 500 ms for up to `HANDOFF_WAIT_MS` | `src/recap/application/handoff-request.ts`, `handoff-limits.ts` |
 | Direct reads by clients. Daemon files: `daemon.lock`, `daemon.pid`, `daemon.beat`, `daemon.starting`, `daemon.stopping` (`stop` writes it before its SIGTERM, so an `ensure` does not respawn a daemon that is shutting down). Other files: `disabled` (both hosts), `hosts.json`, `hosts.live.json`, `merge-blocked`, rollback points, the published `index.json` and `<tab>.json`, `api.json` | `bin/commands/status.ts`, `bin/ensure-daemon.ts`, `bin/desktop-daemon.ts`, `bin/desktop-document.ts`, `desktop/mods/tab-recap/` |
 | The **Desktop API**: `node:http` on `127.0.0.1`, ephemeral port, 32-byte bearer token, `Host` check, 64 KiB body cap, discovery in `api.json` (0600). Errors are `{error, detail?}` | `src/adapters/desktop/api/server.ts`, `discovery.ts`, `reply.ts`, `src/adapters/desktop/constants.ts` |
 | Its events: an in-memory ring of 500 `{seq, topic, tab, at}`, topics `index`, `tab`, `notice` (no producer for `notice`). Long-poll `GET /v1/events?since=&wait=` (default 25 s, cap 28 s). A lost seq or a new daemon answers `reset` | `src/adapters/desktop/bus.ts`, `api/events.ts` |
 | The view server: newline-delimited JSON on `<state>/view/view.sock`. A pane sends `hello`, `resize`, `key`, `tap`, `intent` (refresh, hide, show-modal, compact, configure), `ping`. The daemon pushes `frame`s | `src/daemon/view/server.ts`, `intents.ts`, `src/wire/view/protocol.ts` |
-| The hooks endpoint: HTTP over `<state>/hooks/hooks.sock`, served by `@stateforge-labs/harness-hooks`. The plugin's own route is `POST /pre-compact/claude`. Stop and SessionStart go through the package's routes. Shims are `curl --unix-socket`, 5 s, fail-open. **There is no `/hook/claude` route** (the brief's name was wrong) | `src/adapters/hooks/endpoint.ts`, `src/wire/hooks/contract.ts`, `src/adapters/hooks/pre-compact-script.ts` |
+| The hooks endpoint: HTTP over `<state>/hooks/hooks.sock`, served by `@stateforge-labs/harness-hooks`. The plugin's own route is `POST /pre-compact/claude`. Stop and SessionStart go through the package's routes. Shims are `curl --unix-socket`, 5 s, fail-open. **There is no `/hook/claude` route** (the brief's name was wrong). *Queue*: Claude's `UserPromptSubmit` joins the hook events, and its answer carries the change feed | `src/adapters/hooks/endpoint.ts`, `src/wire/hooks/contract.ts`, `src/adapters/hooks/pre-compact-script.ts` |
+| *Queue*: the **agent tools**. `POST /agent/mcp` on `hooks.sock`. A relay that `tab-recap mcp install` registers in Claude's MCP settings sends `{kind: "list" or "call", caller, tool, args}` and gets `{kind: "tools" or "result"}`. The caller claim comes from the relay's environment (`HERDR_PANE_ID`, `CLAUDE_CODE_SESSION_ID`), never from a tool argument. A proposal call holds the request for up to 45 s (`AGENT_LIMITS.verdictWaitMs`) while the review runs | `src/adapters/hooks/agent-route.ts`, `src/wire/agent/contract.ts`, `src/adapters/agent/relay-script.ts` on `join/agent-recap-tools` |
+| *Queue*: **proposals** are rows in the `proposals` table (schema 024), with the verdict `pending`, `accepted`, `rejected` or `asked`. The review job judges each one, and only an accepted proposal changes the ledger. A failed review and a daemon start remove pending rows | `src/adapters/db/proposals.ts`, `src/recap/application/proposal-review.ts`, `src/daemon/proposals.ts` on `join/agent-recap-tools` |
 | `ensure` returns `started` as soon as it spawns the daemon, before the daemon listens. A replace takes up to 45 s. A daemon whose beat is 3 min old is killed | `bin/ensure-daemon.ts` |
 | Self-roll is a full restart: a waiter runs `ensure` after the old daemon exits. The TCP port and token change, the bus resets, view panes get `bye` | `src/daemon/slots/roll.ts`, `src/daemon/view/roll.ts` |
 | One daemon serves both recap hosts. Each host has its own `disabled` switch. The daemon exits when both are off | `src/daemon/state.ts` `followHosts`, `bin/cli-actions.ts` `stop`, `bin/desktop-daemon.ts` |
-| The mod: `fetch` to the Desktop API with a health check before every call (pid and `startedAt` must match `api.json`). It runs `exec` for `tab-recap-desktop ensure`, `stop`/`start` (restart), `settings`, `settings set`, `refresh` (fallback), and `touch`/`rm` of the `open.<tab>` marker (fallback). A mod has no raw sockets. Nobody ever tested whether its `fetch` can stream a response | `desktop/mods/tab-recap/api.js`, `commands.js`, `settings.js`. Study `docs/research/studies/2026-11-08-desktop-transport-cli-vs-socket` |
+| The mod: `fetch` to the Desktop API with a health check before every call (pid and `startedAt` must match `api.json`). It runs `exec` for `tab-recap-desktop ensure`, `stop`/`start` (restart), `settings` and `settings set` (only when `/v1/settings` answers `404` or the daemon is down), `refresh` (fallback), and `touch`/`rm` of the `open.<tab>` marker (fallback). A mod has no raw sockets. Nobody ever tested whether its `fetch` can stream a response | `desktop/mods/tab-recap/api.js`, `commands.js`, `settings.js`. Study `docs/research/studies/2026-11-08-desktop-transport-cli-vs-socket` |
 
 Prior art (outside research, summarised). Docker and Podman serve one HTTP API over a unix socket. File mode guards the socket. The
 version is in the path, and a ping serves discovery. Tailscale uses a unix socket where it can and loopback TCP with a token where
@@ -84,6 +88,11 @@ adapters write files.
 - When the socket path is too long (107 bytes on Linux, as `SOCKET_PATH_MAX` says. macOS allows only 103, see Risks), the
   daemon logs it and serves TCP only. The thin client then falls back to `api.json`.
 - `GET /api/v1/health/` stays open on TCP and answers no secret.
+- **Held requests.** A listener that holds a request sets its idle timeout above the longest wait it allows. That is the
+  28 s cap of events and handoff waits, plus a margin. Bun closes a request that sends nothing after 10 s unless it is told otherwise.
+  The agent route on the queue shows the cost. Its 45 s verdict wait has no idle timeout set. So the agent can read "not
+  running" while its proposal is still in review, and it asks again. A router test holds a request for the full cap on both
+  listeners.
 - Today the token is checked before `Host` (`src/adapters/desktop/api/server.ts:102,106`). The new chain checks `Host`
   first, so a web page that guesses the port gets `403001` and learns nothing about the token.
 
@@ -95,9 +104,13 @@ They keep their sockets and protocols:
   thin client.
 - **The hooks shims** are installed in the person's Claude and Codex settings with the path of `hooks.sock` in them. Their
   route names belong to the external `harness-hooks` package. Moving them would break installed shims for no gain.
+- **The agent tools** (*queue*) answer `POST /agent/mcp` on `hooks.sock`. The relay is installed in Claude's MCP settings
+  with that path, as the shims are. It speaks MCP's shape (a tool list, a tool call, a text answer), and its caller is a
+  harness session. So it is a harness edge (D15), not an API client, and it stays on `hooks.sock`.
 
 What changes is behind them. A pane's `refresh`, `hide` and `compact` intents call the same daemon commands as the API (D1).
-The hooks receiver writes no request rows today, so it keeps calling what it calls. So there are three sockets and one TCP port, but one code path.
+The hooks receiver writes no request rows today, so it keeps calling what it calls. The agent tools call daemon commands too.
+No agent call writes the ledger: a close or an add becomes a proposal, and only the review job applies an accepted one. So there are three sockets and one TCP port, but one code path.
 
 ### D4. The resources, each judged against a client
 
@@ -123,12 +136,13 @@ for lanes and needs. Most of it served no client. So each resource now passes fo
 | Closed lanes | `GET /tabs/{tab}/closed-lanes/` | **Keep.** `handoff --list-closed` needs it, and the tab document does not carry closed lanes |
 | Compactions | collection `POST`, item `GET`, `_/preview/` | **Keep.** The CLI, the popup and the mod start compactions. A start answers a list, because the target setting can reach several lanes (`compaction-targets.ts:23-28`). The item `GET` exists because each compaction has a `url`. No list and no `wait` yet |
 | Handoffs | collection `POST`, item `GET` with `wait`, `_/preview/` | **Keep.** `tab-recap handoff` starts one and follows it to its end. `wait` replaces the CLI's 500 ms poll of `handoff_answer` |
-| Settings | singleton `GET`, `PATCH`, `_/open-editor/` | **Keep as one singleton.** The settings are one document that clients read and change together. `PATCH` with the changed ids replaces the first pass's `_/save/`. The setup modal edits settings, so its action lives here, not on tabs |
+| Settings | singleton `GET`, `PATCH`, `_/open-editor/` | **Keep as one singleton, with every setting.** The settings are one document that clients read and change together. `PATCH` with the changed ids replaces the first pass's `_/save/`. The document lists every setting that the daemon reads, not only the setup modal's, so a client can change `TAB_RECAP_AGENT_TOOLS` too. Each item says when a change takes effect (`appliesOn`), and a save says when a restart is needed (`isRestartNeeded`). The setup modal edits settings, so its action lives here, not on tabs |
 | Events | `GET` long-poll | **Keep.** The mod's feed. New topics only where a client reacts: `settings`, `hosts`, `daemon` |
 | Autocompact decisions | — | **Cut.** `tab-recap autocompact` is a developer report on recorded data. It stays local (Q7) |
 | Curations | — | **No route.** Only the daemon starts the curator (D9) |
+| Proposals (*queue*) | — | **No route yet.** A proposal passes tests 2 to 4: it has its own verdict, only the daemon writes it, and `CONTEXT.md` names it. It fails test 1: its only client is the agent, which reaches it through `/agent/mcp` (D3). The growth table of D5 gives its first route |
 
-The result is 27 operations. Today's Desktop API has 11. The first pass had 40. Every operation in `api/main.tsp` names its
+The result is 27 operations. Today's Desktop API has 12 routes. The first pass had 40. Every operation in `api/main.tsp` names its
 client under **Used by**.
 
 ### D5. Conventions, and how the API grows
@@ -187,13 +201,14 @@ client checks for a route group in `features`, not for a version number.
 | A client must narrow a list | Add a filter as `{field}` or `{field}__{lookup}`. The lookups are `in`, `gte`, `lte`, `contains` and `isnull` | `GET /api/v1/compactions/?tab=` |
 | A client must react without asking again | Add an event topic | `compaction`, when the mod shows stages live |
 | A client follows accepted work to its end | Add `?wait=` to the item `GET` | `GET /api/v1/compactions/{id}/?wait=` for `tab-recap compact --wait` |
+| A client shows the agent's proposals | `GET /api/v1/tabs/{tab}/proposals/` answers `{results}` with `{id, shortId, kind, verdict, reason, round, createdAt, decidedAt, url}`, plus a `proposal` event topic. A lost proposal must have a final verdict first (D6) | The desktop shows the pending and the decided proposals on a tab card |
 | A shape must break | `/api/v2/`, served next to `/api/v1/` for at least one release | — |
 
 **Where it differs from Ubidots.** Times stay milliseconds (Ubidots writes `createdAt` as ISO text), because every store
 record already uses them. Errors add the `error` word, because today's clients branch on it. The API socket needs no token.
 Paging, filters, `fields`, `omit` and `sort_by` wait until a list needs them.
 
-**Old paths.** The 11 routes of today's Desktop API keep their `/v1/...` paths, their old shapes and their
+**Old paths.** Today's Desktop API has 12 routes. The twelfth is `GET` and `PUT /v1/settings`, on `main` since 3.15.0. The 12 routes keep their `/v1/...` paths, their old shapes and their
 `Authorization: Bearer` token as aliases of the new handlers. They stay until every client uses the new paths. MR 8
 removes them.
 
@@ -213,6 +228,10 @@ compaction for that lane already runs). A handoff moves `queued → taken → an
 `handoff_answer` table holds today. The existing ask ledger (`ask` table) records both. A restart answers them
 `interrupted` the way `restartAnswers` does now. A client then does not wait on an id that the new daemon does not know.
 
+**Accepted work is never removed.** It ends in a terminal state that a client can read, also when the work fails or the
+daemon restarts. The agent proposals on the queue break this rule. A failed review and a daemon start remove the pending
+row, so the agent cannot tell a lost proposal from one still in review. A proposal route (D5) needs a final `lost` verdict first.
+
 ### D7. One event stream
 
 The contract keeps the long-poll that the mod already uses (`GET /v1/events?since=<seq>&wait=<s>`), on the new path:
@@ -226,6 +245,9 @@ The contract keeps the long-poll that the mod already uses (`GET /v1/events?sinc
 - **Inside the daemon** the same bus also wakes `GET /api/v1/handoffs/{id}/?wait=`. That needs no public topic.
 - **Resume.** A client keeps the last `seq` and `epoch`. A new `epoch` (a new daemon) or `isReset: true` (the ring lost that
   seq) means: reload everything you show, then continue from the answered `seq`.
+- **The cursor is a `seq`, not a time.** The answer's `seq` is the last event that it holds, so a client never skips what it
+  was not shown. The change feed on the queue shows the risk of a time cursor. It moves to "now" before it answers. So it
+  loses the items that it cuts for size, and a run that commits late.
 - **One bus per daemon.** Today each desktop connection makes its own bus and its own `epoch`
   (`src/adapters/desktop/frontend.ts:113`). MR 1 makes one bus at the daemon's start.
 - **Server-Sent Events** would suit the CLI and `curl -N`. They wait, because no client needs them and the mod cannot use
@@ -334,6 +356,7 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | `T autocompact` | print the decisions listing | reads the store | **Local and read-only**: a developer report (Q7) | → `{style, decisions, costUsd, text}` | 200 |
 | `T rollback` | restore the store from a rollback point | reads and writes store files | **Local**: it needs the daemon stopped, and refuses while one runs | — | exit 0/1 |
 | `T hooks install\|uninstall` | write the hook shims into the harness's settings | none | **Local**: it edits Claude's and Codex's settings, not the store (Q3) | — | exit 0/1/2/3 |
+| `T mcp install\|uninstall` (*queue*) | register the agent-tools relay in Claude's MCP settings | none | **Local**, as `hooks install`: it edits Claude's settings, not the store. It refuses with exit 3 while `TAB_RECAP_AGENT_TOOLS` is off | — | exit 0/1/3 |
 | `T pane [tab] --mode` | exec the relay pane launcher | none (the pane then speaks the view protocol) | **Local**: it is a view client | — | exit |
 | `T eval` | judge recorded recaps | read-only store | **Local**: offline developer tool | — | — |
 | `bin/replay.ts`, `bin/autocompact-*.ts`, `bin/check-protocol-names.ts`, `bin/protocol-manifest.ts` | replay, reports, protocol checks | read-only store or none | **Local**: offline developer tools on recorded data | — | — |
@@ -363,7 +386,7 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | open lease | `PUT`/`DELETE …/open`, else `touch`/`rm` the marker | `POST` and `DELETE /api/v1/tabs/{tab}/lease/`. The marker stays as the down-daemon fallback |
 | compact, needs reply, needs answer | Desktop API, no fallback | The new paths. `reply` sends its text in the body, plus an `Idempotency-Key`. With an older daemon it uses the old path, with the text in the query |
 | compact-message, handoff-message | Desktop API | `POST /api/v1/compactions/_/preview/` and `POST /api/v1/handoffs/_/preview/` |
-| settings read and save | `exec D settings [set]` | `GET` and `PATCH /api/v1/settings/`, CLI on 404 or when down (`track/HOST-settings-states`) |
+| settings read and save | `GET` and `PUT /v1/settings`. `exec D settings [set]` on `404` or when down | `GET` and `PATCH /api/v1/settings/`, with the same fallback |
 | ensure | `exec D ensure` on every start | `GET /api/v1/health/` first. `exec D ensure` only when it fails |
 | restart button | `exec D stop`, `start`, `ensure` | `POST /api/v1/daemon/_/restart/`. The execs only when the daemon is down |
 | `printenv`, `xdg-open`, herdr focus | not the daemon | Unchanged |
@@ -377,7 +400,7 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | Autocompact | inserts a row with origin `auto` | calls `compact` |
 | Pane-token compaction exchange | inserts a row with origin `request` | calls `compact` |
 | Expanded view (curate) | inserts a `curate` row | calls `curate` (D9) |
-| Settings save (settings branch) | writes `config.env`, opens a second store connection | calls `saveSettings`, which writes through the config adapter and calls `refresh` for the rewrites |
+| Settings save (`PUT /v1/settings`) | writes `config.env`, opens a second store connection | calls `saveSettings`, which writes through the config adapter and calls `refresh` for the rewrites |
 
 #### Hooks
 
@@ -385,6 +408,8 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | --- | --- | --- |
 | `POST /pre-compact/claude` on `hooks.sock` | the receiver answers `block` when tab-recap compacts the lane itself | Unchanged socket and route. The receiver reads through the same commands |
 | Stop, SessionStart (harness-hooks routes) | the receiver records turn ends and rebinds | Unchanged socket and routes. Turn ends reach the fold as today |
+| `UserPromptSubmit` (*queue*, Claude only) | the receiver answers the change feed as context | Unchanged route. The feed reads the facts through the same commands |
+| `POST /agent/mcp` (*queue*) | the agent tools: read the caller's facts, file a proposal, list proposals | Unchanged socket and route (D3). The handlers call daemon commands |
 
 ### D12. What goes away, and what it buys
 
@@ -443,9 +468,11 @@ tab-recap follows any coding agent: `claude`, `codex`, `opencode`, and any kind 
 - **Harness differences stay in adapters.** How a compaction reaches the agent (one prompt for codex and opencode, a typed
   line for claude) is decided behind the `compact` command, as today. `compact-message` answers the guidance for the lane's
   kind, and says which kind in a field.
-- **Hook ingress is the one harness-shaped edge, and it stays off `/api/v1/`.** Each harness sends its own hook payload
-  (`/pre-compact/claude` and the `harness-hooks` routes on `hooks.sock`). That endpoint is an adapter. It turns each payload
-  into a neutral event before the receiver sees it. A new harness gets a new hook adapter, never a new `/api/v1/` route.
+- **Hook ingress and the agent tools are the harness-shaped edges, and they stay off `/api/v1/`.** Each harness sends its
+  own hook payload (`/pre-compact/claude` and the `harness-hooks` routes on `hooks.sock`). That endpoint is an adapter. It
+  turns each payload into a neutral event before the receiver sees it. The agent tools (*queue*) speak MCP and read their
+  caller from a harness's environment (`CLAUDE_CODE_SESSION_ID`), so they are an adapter too. A new harness gets a new hook
+  adapter or a relay of its own, never a new `/api/v1/` route.
 
 ## Migration
 
@@ -454,10 +481,10 @@ or on a missing feature. The daemon keeps taking request rows until no client wr
 
 | MR | What | Label |
 | --- | --- | --- |
-| 1 | **The API moves up to the daemon.** The Desktop API, its bus and `api.json` start with the daemon, not with the desktop host. One bus and one `epoch` per daemon. The `Host` check comes before the token. Only the 11 `/v1` routes exist | `changelog::fixed` (the API answers with the desktop host off. A desktop reconnect keeps the port and the token) |
+| 1 | **The API moves up to the daemon.** The Desktop API, its bus and `api.json` start with the daemon, not with the desktop host. One bus and one `epoch` per daemon. The `Host` check comes before the token. Only the 12 `/v1` routes exist | `changelog::fixed` (the API answers with the desktop host off. A desktop reconnect keeps the port and the token) |
 | 2 | **The daemon commands** (D1). Every in-daemon caller calls them: the Desktop API's refresh and compact, the pane intents, autocompact, the pane-token exchange and the expanded view's curation. Refresh goes to the tab's owner. The curate fix of D9, with the session-ledger contract change. The poll still takes rows from outside clients | `changelog::fixed` (the expanded view's story no longer waits behind a deferred run) |
-| 3 | **The router and the conventions.** `src/wire/api/` holds the route table, the types, the parsers, the error cases and the client. `api.sock` and TCP serve one router through the middleware chain. The 11 routes move to `/api/v1/`, and their `/v1` paths stay as aliases. Bodies are read. `health` gains `plugin` and `features`. `api.json` gains `socket` | `changelog::internal` |
-| 4 | **Settings.** `track/SW-settings-api` lands on the router as `GET` and `PATCH /api/v1/settings/` and `_/open-editor/`. Saving is a daemon command with no second store connection. The rewrites call `refresh` | `changelog::added` |
+| 3 | **The router and the conventions.** `src/wire/api/` holds the route table, the types, the parsers, the error cases and the client. `api.sock` and TCP serve one router through the middleware chain. Each listener's idle timeout is above the longest wait (D2). The 12 routes move to `/api/v1/`, and their `/v1` paths stay as aliases. Bodies are read. `health` gains `plugin` and `features`. `api.json` gains `socket` | `changelog::internal` |
+| 4 | **Settings.** `GET` and `PUT /v1/settings` (on `main`) move to `GET` and `PATCH /api/v1/settings/`, and `_/open-editor/` is added. The document lists every setting the daemon reads, each with `appliesOn`, and a save answers `isRestartNeeded`. Saving is a daemon command with no second store connection. The rewrites call `refresh` | `changelog::added` |
 | 5 | **The new routes.** Daemon, restart (with the successor fix of D10), hosts, the column toggles, the expanded view, compactions, handoffs with `wait`, closed lanes, the reply body and `Idempotency-Key`. The event topics `settings`, `hosts` and `daemon`. The wider typing rule of D13 lands first | `changelog::added` |
 | 6 | **The thin clients.** `tab-recap` and `tab-recap-desktop` go through `api.sock`, with a fallback to the old path for one release. The popups use the socket. `handoff` waits on its resource. `ensure`, `start`, `stop`, `toggle` and `status` go through hosts and daemon, and `ensure` waits for `health`. A research study measures the start-up of a CLI call before and after | `changelog::changed` (a start is reported when the daemon answers) |
 | 7 | **The mod** uses `/api/v1/` with `X-Auth-Token` and restarts through the API. It runs `ensure` only when `health` fails, and falls back on refresh only when the daemon is down | `changelog::changed` |
@@ -471,6 +498,7 @@ or on a missing feature. The daemon keeps taking request rows until no client wr
 | A daemon that is down makes most commands useless, where today a row would wait in the table for the next daemon | Commands say "not running" plainly. `refresh` and `column` matter only when a daemon runs. Settings work offline. (Q1) |
 | The plugin is pinned per install, so the CLI and the daemon normally match. A self-roll window can still pair a new CLI with an old daemon, or the reverse | The `404`/feature fallback (D10) for one release. The daemon keeps taking rows until MR 8 |
 | macOS allows 103 bytes in a socket path. `SOCKET_PATH_MAX` is 107 | MR 3 passes the limit in from `src/host`, because `process.platform` is banned elsewhere. Past it, the daemon serves TCP only. The same fix covers `view.sock` and `hooks.sock` |
+| A listener closes a held request before its wait ends (Bun's 10 s idle default) | The idle-timeout rule of D2, and a router test that holds a request for the full cap on both listeners (MR 3) |
 | A mod `fetch` cannot be cancelled while held, and streaming is untested | Keep long-poll for the mod. SSE only for socket clients, later (Q4) |
 | In-memory idempotency keys are lost on restart | A restart answers accepted compactions and handoffs `interrupted` through the ask ledger, so a client retries knowingly. Keys only protect retries within one daemon's life |
 | More work through one process | The daemon already runs every job. The API adds request handling of milliseconds, and each kind of work keeps its own queue (D9) |
@@ -493,6 +521,8 @@ or on a missing feature. The daemon keeps taking request rows until no client wr
 | O8 | Where does the need reply work in v1? | **Desktop tabs only** (D13). Others get `409008 unsupported` |
 | O9 | May MR 2 change the session-ledger contract for the curate fix? | **Yes** (D9). The fix belongs where the wait starts |
 | O10 | How are the route types made? | **By hand in `src/wire/api/`**, with no dependencies, because `src/wire/` may import only `src/wire/` and Node (`.dependency-cruiser.cjs:54-57`). A contract test checks them against `openapi.yaml`. TypeSpec stays an authoring tool outside the repository |
+| O11 | Where do the agent tools live? | **On `hooks.sock`, beside the hook routes** (D3, D15). They are a harness edge, not an API client. Proposals get an `/api/v1/` route only when the desktop shows them (D5) |
+| O12 | Which settings does the settings document hold? | **Every setting the daemon reads**, each with `appliesOn` (D4). Today a save refuses the agent-tools, review and feed keys as `unknown` |
 
 ## Open questions
 

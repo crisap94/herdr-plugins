@@ -58,8 +58,10 @@ The inventory of every command, action, event, pane, mod call and hook, with the
 - Remote access. Both listeners stay local to the machine and the user.
 - The offline developer tools (`eval`, `replay`, the `autocompact-*` reports, the protocol checks). They work on recorded data
   and keep their read-only store access.
-- How settings are checked and stored. That is decided on `track/SW-settings-api`. This change only moves its two routes
-  to `GET` and `PATCH /api/v1/settings/`.
+- How settings are checked and stored. That is on `main` since 3.15.0 (`GET` and `PUT /v1/settings`). This change moves
+  the two routes to `GET` and `PATCH /api/v1/settings/`, lists every setting, and says which ones need a restart.
+- The agent tools and the change feed (`join/agent-recap-tools`, `join/change-feed`). They stay on `hooks.sock` as harness
+  edges. Their proposals get an `/api/v1/` route only when a client shows them.
 
 ## Changelog label
 

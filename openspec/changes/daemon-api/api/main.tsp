@@ -72,6 +72,12 @@ using OpenAPI;
  * 7. **Handler.** Check the body (`400001` with `detail`), then call one daemon command.
  * 8. **Error mapper.** Each refusal gets the error shape. Anything else gets `500001` and is logged with the request id.
  *
+ * ## Held requests
+ *
+ * A request with `?wait=` (events, a handoff) is held for at most 28 s. Each listener sets its idle timeout above that, so the
+ * listener never closes a held request first. Bun closes a request that sends nothing after 10 s unless it is told otherwise.
+ * When that happens, the client reads "not running" while the work goes on, and it asks again.
+ *
  * ## How the API grows
  *
  * Inside `/api/v1/` a change only adds: an endpoint, an optional field, an optional query parameter, an event topic or an
@@ -86,11 +92,15 @@ using OpenAPI;
  * - **A new event topic** is added when a client must react to a change without asking again.
  * - **Waiting** with `?wait=<s>` is for an accepted item that a client follows to its end.
  * - **A breaking change** gets `/api/v2/`, served next to `/api/v1/` for at least one release.
+ * - **The next resource in line** is the agent's proposals: `GET /api/v1/tabs/{tab}/proposals/` and a `proposal` topic, when
+ *   the desktop shows them. Until then the agent reaches its proposals only through `POST /agent/mcp` on `hooks.sock`. That
+ *   route is a harness edge, like the hook routes, and is not part of this API.
  *
  * ## Old paths
  *
- * The 11 routes of today's Desktop API stay on their `/v1/...` paths with their old shapes and `Authorization: Bearer` until
- * the mod and the CLIs use the new paths (MR 8 removes them). Each operation names the old path it replaces.
+ * The 12 routes of today's Desktop API stay on their `/v1/...` paths with their old shapes and `Authorization: Bearer` until
+ * the mod and the CLIs use the new paths (MR 8 removes them). The twelfth is `GET` and `PUT /v1/settings`, on `main` since
+ * 3.15.0. Each operation names the old path it replaces.
  *
  * Each operation says **Today** (served now, unchanged), **Changed** (served now, moves or grows, with its merge request) or
  * **New** (with its merge request).
@@ -406,14 +416,31 @@ model Setting {
   /** The `config.env` name, for example `TAB_RECAP_LOCALE`. */
   env: string;
 
-  kind: "choice" | "text" | "number";
+  /** `multi` holds a comma list of `options`. */
+  kind: "choice" | "multi" | "text" | "number";
+
   value: string;
   options: string[];
 
+  /** Words to show for some options, in the operator's language. Left out when no option has one. */
+  labels?: Record<string>;
+
+  /** `true` when a `choice` also takes a value that is not in `options`, for example a model name. */
+  isOtherAllowed?: boolean;
+
   /** A setting set in the environment cannot change here. */
   isLocked: boolean;
+
+  /**
+   * When a change takes effect. `restart`: the daemon reads it only at its start, for example `TAB_RECAP_AGENT_TOOLS`.
+   */
+  appliesOn: "now" | "restart";
 }
 
+/**
+ * Every setting that the daemon reads, not only the ones that the setup modal shows. Today's list holds only the setup
+ * modal's keys, so a save refuses `TAB_RECAP_AGENT_TOOLS`, `TAB_RECAP_REVIEW_*` and `TAB_RECAP_HOOKS_FEED` as `unknown`.
+ */
 model Settings {
   ...ListOf<Setting>;
 
@@ -423,14 +450,21 @@ model Settings {
 
 model SettingsSaved {
   ...Settings;
+  /** The ids of the settings that changed. Today's route answers `config.env` names here. */
   saved: string[];
+
   rejected: {
     id: string;
-    why: "unknown" | "locked";
+
+    /** `invalid`: the value is not one of `options`, and the setting takes no other value. */
+    why: "unknown" | "locked" | "invalid";
   }[];
 
   /** `true` when a changed language makes the daemon recap the open tabs again. */
   isRewriting: boolean;
+
+  /** `true` when a saved setting has `appliesOn: "restart"`. `POST /api/v1/daemon/_/restart/` applies it. */
+  isRestartNeeded: boolean;
 }
 
 union EventTopic {
@@ -793,7 +827,9 @@ namespace SettingRoutes {
   /**
    * Every setting, and the language in use.
    *
-   * **New (MR 4).** It replaces `GET /v1/settings` of the unmerged `track/SW-settings-api`.
+   * **Changed (MR 4).** Today: `GET /v1/settings` (on `main` since 3.15.0) answers
+   * `{locale: {setting, effective}, settings: [...]}`. The new route answers `results` and `effectiveLocale`, lists every
+   * setting, and adds `appliesOn` to each one.
    *
    * **Used by:** the mod, the setup popup, `tab-recap-desktop settings`, `tab-recap status`. With no daemon, the CLI reads
    * the settings locally.
@@ -807,8 +843,9 @@ namespace SettingRoutes {
    * Changes the settings that the body names, in one write: `{"locale": "es", "harness": "codex"}`. A setting that is
    * unknown or locked comes back in `rejected`. That is not an HTTP error.
    *
-   * **New (MR 4).** It replaces `PUT /v1/settings` of `track/SW-settings-api`. It is a daemon command with no second store
-   * connection.
+   * **Changed (MR 4).** Today: `PUT /v1/settings` with `{"set": {...}}`. It opens a second store connection to queue the
+   * rewrites. The new route takes the changed ids as the body, is a daemon command with no second store connection, and
+   * adds `isRestartNeeded`.
    *
    * **Used by:** the mod, the setup popup, `tab-recap-desktop settings set k=v…`, `tab-recap backend <id> [model]`.
    */

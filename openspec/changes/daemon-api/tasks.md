@@ -10,7 +10,7 @@ loopback TCP.
 
 - [x] 1.1 This change: `proposal.md`, `design.md`, `tasks.md` and `specs/tab-recap/daemon-api/spec.md`. Verify:
       `openspec validate daemon-api --strict` passes.
-- [ ] 1.2 The owner answers the decisions O1–O10 and the open questions Q1–Q7 in `design.md`. Then the author updates the
+- [ ] 1.2 The owner answers the decisions O1–O12 and the open questions Q1–Q7 in `design.md`. Then the author updates the
       design to match. This happens before group 2 starts.
 
 ## 2. The API moves up to the daemon (MR 1)
@@ -48,7 +48,9 @@ loopback TCP.
       their old shapes and `Authorization: Bearer`. Bodies are read, at most 64 KiB.
 - [ ] 4.3 `api.sock` in a `0700` folder with mode `0600`. The socket path limit comes in from `src/host`. Past it, the router
       serves TCP only and `api.json` has no `socket`. The same limit applies to `view.sock` and `hooks.sock`.
-- [ ] 4.4 The 11 routes of today answer on `/api/v1/`. `GET /api/v1/health/` answers `plugin` and `features`. The old
+- [ ] 4.3a Each listener sets its idle timeout above the longest wait it allows (28 s plus a margin). Verify: a router test
+      holds `GET /api/v1/events/?wait=28` open on both listeners until the wait runs out.
+- [ ] 4.4 The 12 routes of today answer on `/api/v1/`. `GET /api/v1/health/` answers `plugin` and `features`. The old
       `/v1/health` keeps `ok`. The **Desktop API** row of `CONTEXT.md` says so.
 - [ ] 4.5 Verify: one table-driven test runs every route on both listeners. It also covers the error shape, `X-Request-Id`
       and the trailing-slash rule. A contract test reads `api/openapi.yaml` and finds every path, method and error word in
@@ -57,12 +59,14 @@ loopback TCP.
 
 ## 5. Settings (MR 4)
 
-- [ ] 5.1 `track/SW-settings-api` lands on the router as `GET` and `PATCH /api/v1/settings/` and
-      `POST /api/v1/settings/_/open-editor/`. `saveSettings` writes through the config adapter and calls `refresh` for the
-      rewrites, with no second store connection.
-- [ ] 5.2 Verify: the settings e2e test runs on both listeners and asserts that nothing opens a store. A locked or unknown
-      setting comes back in `rejected`.
-- [ ] 5.3 Gates pass.
+- [ ] 5.1 `GET` and `PUT /v1/settings` (on `main`) move to `GET` and `PATCH /api/v1/settings/`, and
+      `POST /api/v1/settings/_/open-editor/` is added. `saveSettings` writes through the config adapter and calls `refresh`
+      for the rewrites, with no second store connection.
+- [ ] 5.2 The document lists every setting that the daemon reads, with `appliesOn`, as well as the setup modal's keys. A save
+      answers `saved` as setting ids, `rejected` with `invalid`, and `isRestartNeeded`.
+- [ ] 5.3 Verify: the settings e2e test runs on both listeners and asserts that nothing opens a store. A locked, unknown or
+      invalid setting comes back in `rejected`. A save of `TAB_RECAP_AGENT_TOOLS` answers `isRestartNeeded: true`.
+- [ ] 5.4 Gates pass.
 
 ## 6. The new routes (MR 5)
 

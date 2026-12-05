@@ -23,6 +23,23 @@ switch or `hosts.json`, and nothing else.
 - **WHEN** the same command runs and no daemon answers
 - **THEN** the command SHALL save through the local settings module and print the same JSON
 
+### Requirement: The settings document holds every setting
+
+`GET /api/v1/settings/` SHALL list every setting that the daemon reads, not only the ones the setup modal shows. Each setting
+SHALL say when a change takes effect, as `appliesOn` `now` or `restart`. A save SHALL answer `isRestartNeeded: true` when it
+changed a setting that applies on restart. A value outside a setting's choices SHALL come back in `rejected` with `why`
+`invalid`.
+
+#### Scenario: Turning the agent tools on
+
+- **WHEN** a client sends `PATCH /api/v1/settings/` with `TAB_RECAP_AGENT_TOOLS` set to `on`
+- **THEN** the daemon SHALL save it, list it in `saved`, and answer `isRestartNeeded: true`
+
+#### Scenario: A model that is not in the list
+
+- **WHEN** a client saves a value for a `choice` setting that is not in its `options` and does not allow another value
+- **THEN** the daemon SHALL leave `config.env` as it is and answer the setting in `rejected` with `why` `invalid`
+
 ### Requirement: One command layer serves every caller
 
 Each action the daemon performs for a client SHALL be one daemon command. The actions are:
@@ -69,6 +86,11 @@ either listener and SHALL answer no secret.
 - **WHEN** the path of `api.sock` is longer than the platform allows
 - **THEN** the daemon SHALL serve TCP only, and `api.json` SHALL have no `socket` field
 
+#### Scenario: A wait longer than the idle default
+
+- **WHEN** a client sends `GET /api/v1/events/?wait=28` on either listener and nothing happens for 28 s
+- **THEN** the listener SHALL keep the request open, and the daemon SHALL answer it when the wait runs out
+
 #### Scenario: A TCP call without the token
 
 - **WHEN** a client calls `GET /api/v1/tabs/` over TCP without the token
@@ -102,6 +124,16 @@ taken only by the hooks endpoint, never by a `/api/v1/` route.
 - **WHEN** a client sends `POST /api/v1/tabs/{tab}/_/refresh/` for a tab whose only lane is a kind added with
   `TAB_RECAP_SCREEN_AGENTS`
 - **THEN** the daemon SHALL accept it through the same route as for any other kind
+
+### Requirement: The agent tools stay on the hooks endpoint
+
+The agent tools SHALL be served by `POST /agent/mcp` on `hooks.sock`, beside the hook routes, because they speak MCP and read
+their caller from a harness's environment. No `/api/v1/` route SHALL take an agent tool call.
+
+#### Scenario: The agent tools
+
+- **WHEN** a Claude agent calls a recap tool through the relay
+- **THEN** the relay SHALL reach `POST /agent/mcp` on `hooks.sock`, and no `/api/v1/` route SHALL take the call
 
 ### Requirement: Errors have one shape
 
@@ -179,6 +211,7 @@ idempotency, handler, error mapper. The access log SHALL NOT record a body or a 
 
 A request that starts work the daemon finishes later SHALL answer `202`. A compaction and a handoff SHALL answer with an id,
 and each SHALL reach a terminal state. A daemon restart SHALL settle an unfinished one as `interrupted` through the ask ledger.
+The daemon SHALL NOT remove accepted work before it reaches a terminal state that a client can read.
 
 #### Scenario: A compaction start that reaches two lanes
 
