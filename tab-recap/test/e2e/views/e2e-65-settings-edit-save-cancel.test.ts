@@ -61,21 +61,22 @@ test('the Models group has a heading and one row per job: harness · model · ef
 });
 
 test('typing q, s or t while editing a text row is text, not a command: nothing closes, saves or tests, and Esc leaves the file as it was', { timeout: 30_000 }, async () => {
-    await typed(pane, ['l', '\r', 'q', 's', 't']);
-    await pane.painted((screen) => screen.text.includes('[gpt-6-lunaqst█]'), 'the keys went into the text');
+    await typed(pane, ['j', 'j', 'j', '\r', 'k', '\r', '\u0015', 'q', 's', 't']);
+    await pane.painted((screen) => /Recap language\s+qst█/.test(screen.text), 'the keys went into the text');
     assert.equal(configText(world), START, 'nothing was written');
     await pane.press(ESC);
-    await pane.painted((screen) => /Recap writer\s+codex · \[gpt-6-luna\] · medium/.test(screen.text), 'Esc cancelled the edit');
+    await pane.painted((screen) => /Recap language\s+same as interface \(English\)/.test(screen.text), 'Esc cancelled the edit');
     assert.equal(configText(world), START);
+    await typed(pane, ['k', 'k', 'k']);
 });
 
 test('edit a model and save: config.env holds exactly the changed row and keeps every comment and other line', { timeout: 30_000 }, async () => {
-    await typed(pane, ['\r', '\u0015', 'g', 'p', 't', '-', '7', '\r']);
-    await pane.painted((screen) => /Recap writer\s+codex · \[gpt-7\] · medium/.test(screen.text), 'the model reads gpt-7');
+    await typed(pane, ['l', '\r', 'k', '\r']);
+    await pane.painted((screen) => /Recap writer\s+codex · \[gpt-6-sol\] · medium/.test(screen.text), 'the model reads gpt-6-sol');
     assert.equal(configText(world), START, 'nothing is written before s');
     await pane.press('s');
     await pane.painted((screen) => screen.text.includes('saved — applies to the next recap'), 'the save is acknowledged');
-    assert.equal(configText(world), '# my notes\nTAB_RECAP_BACKEND=codex\n\nTAB_RECAP_MODEL_CODEX=gpt-7\n# keep me\nTAB_RECAP_GLOW=450\n');
+    assert.equal(configText(world), '# my notes\nTAB_RECAP_BACKEND=codex\n\nTAB_RECAP_MODEL_CODEX=gpt-6-sol\n# keep me\nTAB_RECAP_GLOW=450\n');
 });
 
 test('s with nothing changed says there is nothing to save and writes nothing', { timeout: 30_000 }, async () => {
@@ -143,7 +144,7 @@ test('an unsafe value typed into the recap language is cleaned, and control keys
         prepareStateStore(unsafe);
         const settings = await opened(unsafe, 100);
         try {
-            await typed(settings, ['j', 'j', 'j', '\r', '\u0015']);
+            await typed(settings, ['j', 'j', 'j', '\r', 'k', '\r', '\u0015']);
             await typed(settings, [...Array.from('Zz=1;$(rm)'), '\u0007', '\n', `${ESC}[Z`, ...Array.from(' TAB_RECAP_GLOW=9')]);
             await settings.painted((screen) => screen.text.includes('Zz=1;$(rm) TAB_RECAP_GLOW=9█'), 'the control keys were not typed');
             await settings.press('\r');
@@ -201,7 +202,7 @@ test('a language change is saved under its key and asks for every recap to be re
         const settings = await opened(language, 100);
         try {
             assert.match(text(settings), /Recap language\s+same as interface \(English\)/);
-            await typed(settings, ['j', 'j', 'j', '\r', '\u0015', 'e', 's', '\r']);
+            await typed(settings, ['j', 'j', 'j', '\r', 'j', 'j', '\r']);
             await settings.painted((screen) => /Recap language\s+Spanish/.test(screen.text), 'the language reads Spanish');
             await settings.press('s');
             await settings.painted((screen) => screen.text.includes("every tab's recap is being rewritten"), 'a rewrite is asked');
@@ -218,7 +219,7 @@ test('the row groups are painted in English: git note, compaction rows, judge, a
         try {
             const shown = text(settings);
             assert.match(shown, /Git note\s+on — branch/);
-            assert.match(shown, /Compact\s+focused/);
+            assert.match(shown, /Compact\s+the agent you are in/);
             assert.match(shown, /Compact hint\s+40%/);
             assert.match(shown, /Context window\s+found at runtime/);
             assert.match(shown, /Recap judge\s+as the recap writer · the recap writer's model · medium/);

@@ -1,4 +1,5 @@
 import { duration, instant, must, textOf } from '@stateforge-labs/session-ledger';
+import { modelListFileIn, startModelRefresh } from './model-lists.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { stageHosts, storeHostOf, type Hosts } from './hosts.ts';
@@ -145,6 +146,9 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     restarted(daemon, wired);
     cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, stop); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
+    if (deps.models !== undefined) {
+        cancels.push(startModelRefresh(deps.timers, deps.models, modelListFileIn(fsPathOf(at.root)), log));
+    }
     return (async (): Promise<ExitCode> => {
         await wired.backends.refresh();
         const started = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));

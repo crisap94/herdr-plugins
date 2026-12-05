@@ -605,6 +605,22 @@ tab-recap-desktop settings         # the options of `tab-recap configure` as JSO
 tab-recap-desktop settings set <id>=<value> ...   # save them through the same writer as the configure pane
 ```
 
+Each setting has a `kind`: `choice`, `multi`, `number` or `text`. A `choice` setting takes one value from `options`, and a
+`multi` setting takes a comma list of values from `options`. `labels` gives the name of a special value in the language in effect
+(for example `''` is "codex default"). `other: true` means that the setting also takes a free value (`recapLanguage` takes any
+language name, `contextWindow` takes any size). `compactHint` takes 10 to 95 or `off`, and `autocompactAt` takes 10 to 95. A save
+refuses a value that is not one of these with `why: invalid` and writes nothing. Thus a typing error never gets to `config.env`.
+When you set a value by hand in `config.env` and it is not in `options`, the list still sends it as `value`. A save of the same
+value is not an error. A job model (`compactModel`, `judgeModel`, `curateModel`, `decideModel`) gets the list of its job backend.
+`recap` uses the backend of the recap writer, and `auto`, `off`, `custom` and `jev` have no list. When a job backend changes, its
+model goes back to the default.
+
+The model lists come from three sources. Claude gets the Claude Code aliases `haiku`, `sonnet`, `opus` and `fable`. Codex gets the
+models that `~/.codex/models_cache.json` lists (`$CODEX_HOME` moves it, `TAB_RECAP_CODEX_MODELS` names another file). The read
+keeps only the slug and the display name of each listed model. opencode gets the output of `opencode models`. The daemon runs it
+in the background one minute after it starts and then every 6 hours. It keeps the list in `opencode-models.json` in the state
+folder, so the command reads it without the daemon. When a source is missing or cannot be read, the settings use a fixed list.
+
 Stopping one side leaves the daemon running for the other: the plugin's stop closes the columns and herdr-app keeps its recaps, and
 the mod's stop leaves the columns serving. The daemon exits only when both switches are off (e2e-96 `both switches off makes the
 daemon exit`; e2e-96 `the plugin's stop leaves the GUI serving` and `the mod's stop leaves the column serving`). `tab-recap start`

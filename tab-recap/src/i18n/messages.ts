@@ -1,4 +1,5 @@
 import type { ClosedWhy, Count, Locale, MissedFacts, Text, UncheckedReason } from '@stateforge-labs/session-ledger';
+import type { OptionWords } from './option-words.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import type { DeciderBy } from '#src/recap/domain/job.ts';
@@ -69,6 +70,8 @@ export interface SetupTestMessages {
     readonly failed: (why: Text) => Text;
 }
 
+export type { OptionWords } from './option-words.ts';
+
 export interface SetupMessages {
     readonly title: Text;
     readonly rows: Readonly<Record<'recapJob' | 'compactJob' | 'judgeJob' | 'curatorJob' | 'locale' | 'recapLanguage' | 'screenAgents' | 'gitNote' | 'telemetryTags' | 'compactTarget' | 'compactNote' | 'compactHint' | 'contextWindow' | 'autocompact' | 'autocompactAt' | 'autocompactStyle' | 'autocompactMissed' | 'autocompactJob' | 'herdrEvents', Text>>;
@@ -116,6 +119,7 @@ export interface SetupMessages {
     readonly screenAll: Text;
     readonly languageNames: LanguageNamesMessages;
     readonly sameAsInterface: (language: Text) => Text;
+    readonly options: OptionWords;
     readonly editHint: Text;
     readonly unsaved: Text;
     readonly saved: Text;

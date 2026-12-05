@@ -90,23 +90,23 @@ test('a select saves the picked option', async () => {
     assert.deepEqual(sets(), [['effort=high']]);
 });
 
-test('a text field saves when it is submitted, a number field when it loses focus', async () => {
+test('a number field saves when it is submitted or when it loses focus', async () => {
     const view = await opened();
-    const language = inputState(view.render(), 'set-recapLanguage');
-    language.set_value('es');
-    language.fire('submit', view.cx);
+    const from = inputState(view.render(), 'set-autocompactAt');
+    from.set_value('70');
+    from.fire('submit', view.cx);
     await settle();
     const hint = inputState(view.render(), 'set-compactHint');
     hint.set_value('55');
     hint.fire('blur', view.cx);
     await settle();
-    assert.deepEqual(sets(), [['recapLanguage=es'], ['compactHint=55']]);
+    assert.deepEqual(sets(), [['autocompactAt=70'], ['compactHint=55']]);
     assert.equal(inputState(view.render(), 'set-compactHint').value(), '55');
 });
 
 test('a field left as it was saves nothing', async () => {
     const view = await opened();
-    inputState(view.render(), 'set-recapLanguage').fire('blur', view.cx);
+    inputState(view.render(), 'set-compactHint').fire('blur', view.cx);
     await settle();
     assert.deepEqual(sets(), []);
 });
@@ -188,14 +188,14 @@ test('a number the daemon does not take is said so, and the field goes back to w
 
 test('a failed save puts the stored value back in the field', async () => {
     const view = await opened();
-    const stored = inputState(view.render(), 'set-recapLanguage').value();
+    const stored = inputState(view.render(), 'set-compactHint').value();
     failing = true;
-    const language = inputState(view.render(), 'set-recapLanguage');
-    language.set_value('es');
-    language.fire('blur', view.cx);
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.set_value('50');
+    hint.fire('blur', view.cx);
     await settle();
     assert.match(text(view.render()), /Could not save/);
-    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), stored);
 });
 
 type Reply = { code: number; stdout: string; stderr: string };
@@ -244,9 +244,9 @@ test('a later save keeps its message for its own full time', async () => {
     assert.doesNotMatch(text(view.render()), /Saved/);
 });
 
-test('a target such as claude,codex gets a wide box, a plain number a narrow one', async () => {
+test('a dropdown gets a wide box, a plain number a narrow one', async () => {
     const view = await opened();
-    assert.ok(hasWidth(view, 'set-compactTarget', 220));
+    assert.ok(hasWidth(view, 'set-contextWindow', 220));
     assert.ok(hasWidth(view, 'set-compactHint', 100));
 });
 
@@ -341,11 +341,11 @@ test('the last good body shows at once on the next open, usable, then the fresh 
     assert.ok(!hasId(tree, 'settings-placeholder-0-0'));
     assert.match(text(byId(tree, 'settings-status')), /Refreshing/);
     assert.ok(!hasId(tree, 'settings-failed'));
-    draft = { ...draft, recapLanguage: textOf('fr') };
+    draft = { ...draft, compactHint: textOf('33') };
     world.execReply = answered;
     slow.box.resolve?.({ code: 0, stdout: body(), stderr: '' });
     await settle();
-    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), 'fr');
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), '33');
     assert.doesNotMatch(text(byId(view.render(), 'settings-status')), /Refreshing/);
 });
 
@@ -440,15 +440,15 @@ test('a rejected value shows the reason on its row and the stored value comes ba
         if (argv[1] !== 'set') {
             return answered(command, argv);
         }
-        return { code: 0, stdout: JSON.stringify({ ...JSON.parse(body()) as object, saved: [], rejected: [{ id: 'recapLanguage', why: 'locked' }] }), stderr: '' };
+        return { code: 0, stdout: JSON.stringify({ ...JSON.parse(body()) as object, saved: [], rejected: [{ id: 'compactHint', why: 'locked' }] }), stderr: '' };
     };
-    const stored = inputState(view.render(), 'set-recapLanguage').value();
-    const language = inputState(view.render(), 'set-recapLanguage');
-    language.set_value('es');
-    language.fire('blur', view.cx);
+    const stored = inputState(view.render(), 'set-compactHint').value();
+    const hint = inputState(view.render(), 'set-compactHint');
+    hint.set_value('50');
+    hint.fire('blur', view.cx);
     await settle();
-    assert.match(text(byId(view.render(), 'status-recapLanguage')), /Set by the environment/);
-    assert.equal(inputState(view.render(), 'set-recapLanguage').value(), stored);
+    assert.match(text(byId(view.render(), 'status-compactHint')), /Set by the environment/);
+    assert.equal(inputState(view.render(), 'set-compactHint').value(), stored);
     assert.match(text(byId(view.render(), 'settings-status')), /Not a valid value/);
 });
 
@@ -470,4 +470,99 @@ test('a read that answers after a save does not put the old value back', async (
     click(byId(view.render(), 'set-gitNote'), view.cx);
     await settle();
     assert.deepEqual(sets().at(-1), ['gitNote=on'], 'the toggle still shows the saved value, so the next click turns it back on');
+});
+
+const openPick = (view: Mounted, id: string): void => {
+    const node = byId(view.render(), `pick-${id}`);
+    const handler = dataOf(node).handlers.get('on_open_change');
+    assert.ok(handler, `the ${id} picker opens`);
+    handler(true, view.cx);
+};
+
+test('a model is a dropdown of the models its agent offers, the empty value named, and a pick saves it', async () => {
+    const view = await opened();
+    assert.equal(dataOf(byId(view.render(), 'pick-model.codex')).kind, 'Popover');
+    assert.ok(!hasId(view.render(), 'pick-model.codex=gpt-6-sol'));
+    openPick(view, 'model.codex');
+    const list = byId(view.render(), 'pick-model.codex-list');
+    assert.match(text(list), /codex default/);
+    assert.ok(hasId(list, 'pick-model.codex=gpt-6-sol'));
+    assert.ok(hasId(byId(view.render(), 'pick-model.claude'), 'set-model.claude'));
+    click(byId(view.render(), 'pick-model.codex=gpt-6-sol'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['model.codex=gpt-6-sol']]);
+    assert.ok(!hasId(view.render(), 'pick-model.codex-list'));
+    assert.match(text(byId(view.render(), 'set-model.codex')), /gpt-6-sol/);
+});
+
+test('the job backends are dropdowns, and the job model list follows the backend picked', async () => {
+    const view = await opened();
+    openPick(view, 'compactModel');
+    assert.match(text(byId(view.render(), 'pick-compactModel-list')), /recap writer/);
+    assert.ok(hasId(view.render(), 'pick-compactModel=gpt-6-luna'));
+    openPick(view, 'compactBy');
+    click(byId(view.render(), 'pick-compactBy=claude'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['compactBy=claude']]);
+    openPick(view, 'compactModel');
+    assert.ok(hasId(view.render(), 'pick-compactModel=sonnet'));
+    assert.ok(!hasId(view.render(), 'pick-compactModel=gpt-6-luna'));
+});
+
+test('a backend with no model list offers only its own choice', async () => {
+    draft = { ...draft, judge: { ...draft.judge, by: 'off' } };
+    const view = await opened();
+    openPick(view, 'judgeModel');
+    assert.match(text(byId(view.render(), 'pick-judgeModel-list')), /picks its own model/);
+    assert.equal(idsOf(byId(view.render(), 'pick-judgeModel-list'), 'pick-judgeModel=').length, 1);
+});
+
+test('the compact target and the screen agents are chips that pick several kinds, and all stands alone', async () => {
+    const view = await opened();
+    assert.match(text(byId(view.render(), 'setting-compactTarget')), /The agent you are in/);
+    click(byId(view.render(), 'set-compactTarget-claude'), view.cx);
+    await settle();
+    click(byId(view.render(), 'set-compactTarget-codex'), view.cx);
+    await settle();
+    click(byId(view.render(), 'set-compactTarget-all'), view.cx);
+    await settle();
+    click(byId(view.render(), 'set-screenAgents-gemini'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['compactTarget=claude'], ['compactTarget=claude,codex'], ['compactTarget=all'], ['screenAgents=gemini']]);
+    assert.ok(callsOf(byId(view.render(), 'set-screenAgents-gemini'), 'bg').length > 0);
+});
+
+test('a value set by hand outside the offered ones shows as Custom and stays until another is picked', async () => {
+    draft = { ...draft, models: { ...draft.models, codex: textOf('gpt-old') }, screenAgents: textOf('gemini,mystery') };
+    const view = await opened();
+    assert.match(text(byId(view.render(), 'set-model.codex')), /Custom: gpt-old/);
+    openPick(view, 'model.codex');
+    assert.ok(hasId(view.render(), 'pick-model.codex-custom'));
+    click(byId(view.render(), 'pick-model.codex-custom'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), []);
+    assert.match(text(byId(view.render(), 'setting-screenAgents')), /Custom: mystery/);
+});
+
+test('Other… opens a free field for the recap language, and the typed name saves', async () => {
+    const view = await opened();
+    assert.match(text(byId(view.render(), 'set-recapLanguage')), /same as interface/);
+    openPick(view, 'recapLanguage');
+    assert.match(text(byId(view.render(), 'pick-recapLanguage-list')), /French/);
+    click(byId(view.render(), 'pick-recapLanguage-other'), view.cx);
+    const typed = inputState(view.render(), 'other-recapLanguage');
+    typed.set_value('Basque');
+    typed.fire('submit', view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['recapLanguage=Basque']]);
+    assert.match(text(byId(view.render(), 'set-recapLanguage')), /Custom: Basque/);
+});
+
+test('the context window offers sizes, found at runtime first', async () => {
+    const view = await opened();
+    assert.match(text(byId(view.render(), 'set-contextWindow')), /found at runtime/);
+    openPick(view, 'contextWindow');
+    click(byId(view.render(), 'pick-contextWindow=400000'), view.cx);
+    await settle();
+    assert.deepEqual(sets(), [['contextWindow=400000']]);
 });

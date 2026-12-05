@@ -196,19 +196,19 @@ const written = async (world: Parameters<typeof configText>[0], expected: string
     assert.equal(configText(world), expected);
 };
 
-test('the Screen agents row of the settings keeps one clean list: names in lower case, no empty one, and all alone when it is among them', { timeout: 60_000 }, async () => {
+test('the Screen agents row of the settings picks kinds from the list, and all stands alone when it is picked', { timeout: 60_000 }, async () => {
     await withWorld({ now: NOW, version: VERSION, agents: ['claude', 'codex'] }, async (editing) => {
         seedConfig(editing, '# mine\n');
         prepareStateStore(editing);
         const settings = await editing.settings({ cols: 100, rows: 60, env: {} });
         try {
             await settings.painted((screen) => /● claude/.test(screen.text), 'the settings found the agents');
-            for (const key of ['j', 'j', 'j', 'j', '\r', '\u0015', ...Array.from('Gemini,,Qwen'), '\r', 's']) {
+            for (const key of ['j', 'j', 'j', 'j', '\r', 'j', ' ', 'j', ' ', '\r', 's']) {
                 await settings.press(key);
             }
-            await settings.painted((screen) => /Screen agents\s+gemini,qwen/.test(screen.text), 'the list reads gemini,qwen');
-            await written(editing, '# mine\nTAB_RECAP_SCREEN_AGENTS=gemini,qwen\n');
-            for (const key of ['\r', '\u0015', ...Array.from('gemini, ALL'), '\r', 's']) {
+            await settings.painted((screen) => /Screen agents\s+pi,gemini/.test(screen.text), 'the list reads pi,gemini');
+            await written(editing, '# mine\nTAB_RECAP_SCREEN_AGENTS=pi,gemini\n');
+            for (const key of ['\r', ' ', '\r', 's']) {
                 await settings.press(key);
             }
             await settings.painted((screen) => /Screen agents\s+every agent herdr recognises/.test(screen.text), 'the list reads every agent herdr recognises');

@@ -7,9 +7,13 @@ import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { entriesOf } from '#src/recap/application/setup-changes.ts';
 import { CHOICES, TEXTS } from '#src/recap/application/setup-fields.ts';
 import { draftFrom, FIELDS } from '#src/recap/application/setup-state.ts';
+import { choicesOf, fitOf, modelHarnessOf, recapModelChoices } from '#src/recap/application/setting-options.ts';
+import { FALLBACK_LISTS } from '#src/adapters/capability/model-lists.ts';
+import type { Choices, Labels, ModelLists, OptionCatalog } from '#src/recap/application/setting-options.ts';
+import { catalogFor } from '#src/i18n/index.ts';
 import type { Draft, FieldId, Locks } from '#src/recap/application/setup-state.ts';
 
-export type SettingKind = 'choice' | 'text' | 'number';
+export type SettingKind = 'choice' | 'text' | 'number' | 'multi';
 
 export interface SettingView {
     readonly id: Text;
@@ -18,11 +22,13 @@ export interface SettingView {
     readonly value: Text;
     readonly options: readonly Text[];
     readonly locked: Flag;
+    readonly labels: Labels;
+    readonly other: Flag;
 }
 
 export interface Rejected {
     readonly id: Text;
-    readonly why: 'unknown' | 'locked';
+    readonly why: 'unknown' | 'locked' | 'invalid';
 }
 
 export interface Applied {
@@ -30,7 +36,8 @@ export interface Applied {
     readonly rejected: readonly Rejected[];
 }
 
-const NUMBER_FIELDS: ReadonlySet<FieldId> = new Set<FieldId>(['compactTarget', 'compactHint', 'contextWindow', 'autocompactAt']);
+const NUMBER_FIELDS: ReadonlySet<FieldId> = new Set<FieldId>(['compactHint', 'autocompactAt']);
+const ENGLISH: OptionCatalog = catalogFor('en');
 const MODEL_PREFIX = 'model.';
 
 const lockedBy = (lock: EnvironmentName | undefined): Flag => (lock === undefined ? NO : YES);
@@ -80,24 +87,52 @@ function kindOf(field: FieldId, chosen: Flag): SettingKind {
     return NUMBER_FIELDS.has(field) ? 'number' : 'text';
 }
 
-function viewOf(draft: Draft, locks: Locks, id: Text): SettingView | undefined {
+const otherOf = (choices: Choices | null): Flag => (choices !== null && choices.kind === 'choice' && choices.free !== null ? YES : NO);
+
+const fixedChoices = (draft: Draft, field: FieldId): readonly Text[] | null => {
+    const choice = CHOICES[field];
+    return choice === undefined ? null : Array.from({ length: choice.size }, (_, at) => entryOf(choice.keep(draft, countOf(at)), field)?.[2] ?? textOf(''));
+};
+
+function choicesFor(draft: Draft, id: Text, lists: ModelLists, catalog: OptionCatalog): Choices | null {
     const backend = backendOfModel(id);
     if (backend !== undefined) {
-        const entry = entryOf(draft, 'model', modelKey(backend));
-        return entry === undefined ? undefined : { id, env: entry[1], kind: 'text', value: entry[2], options: [], locked: lockedBy(locks.model) };
+        return recapModelChoices(modelHarnessOf(backend), lists, catalog);
     }
     const field = FIELDS.find((each) => each === id);
-    const entry = field === undefined ? undefined : entryOf(draft, field);
-    if (field === undefined || entry === undefined) {
-        return undefined;
-    }
-    const choice = CHOICES[field];
-    const options = choice === undefined ? [] : Array.from({ length: choice.size }, (_, at) => entryOf(choice.keep(draft, countOf(at)), field)?.[2] ?? textOf(''));
-    const kind = kindOf(field, choice === undefined ? NO : YES);
-    return { id, env: entry[1], kind, value: entry[2], options, locked: lockedBy(locks[field]) };
+    return field === undefined ? null : choicesOf(draft, field, lists, catalog);
 }
 
-export const settingsOf = (draft: Draft, locks: Locks): readonly SettingView[] => settingIds.flatMap((id) => viewOf(draft, locks, id) ?? []);
+interface Located {
+    readonly field: FieldId;
+    readonly key: EnvironmentName | undefined;
+}
+
+function located(id: Text): Located | undefined {
+    const backend = backendOfModel(id);
+    if (backend !== undefined) {
+        return { field: 'model', key: modelKey(backend) };
+    }
+    const field = FIELDS.find((each) => each === id);
+    return field === undefined ? undefined : { field, key: undefined };
+}
+
+const kindFor = (field: FieldId, choices: Choices | null, fixed: readonly Text[] | null): SettingKind =>
+    (choices === null || choices.kind === 'text' ? kindOf(field, fixed === null ? NO : YES) : choices.kind);
+
+function viewOf(draft: Draft, locks: Locks, id: Text, lists: ModelLists, catalog: OptionCatalog): SettingView | undefined {
+    const at = located(id);
+    const entry = at === undefined ? undefined : entryOf(draft, at.field, at.key);
+    if (at === undefined || entry === undefined) {
+        return undefined;
+    }
+    const choices = choicesFor(draft, id, lists, catalog);
+    const fixed = fixedChoices(draft, at.field);
+    return { id, env: entry[1], kind: kindFor(at.field, choices, fixed), value: entry[2], options: choices?.options ?? fixed ?? [], locked: lockedBy(locks[at.field]), labels: choices?.labels ?? new Map(), other: otherOf(choices) };
+}
+
+export const settingsOf = (draft: Draft, locks: Locks, lists: ModelLists = FALLBACK_LISTS, catalog: OptionCatalog = ENGLISH): readonly SettingView[] =>
+    settingIds.flatMap((id) => viewOf(draft, locks, id, lists, catalog) ?? []);
 
 function withValue(draft: Draft, id: Text, value: Text): Draft | undefined {
     const backend = backendOfModel(id);
@@ -116,14 +151,34 @@ function withValue(draft: Draft, id: Text, value: Text): Draft | undefined {
     return TEXTS[field]?.keep(draft, textOf(value));
 }
 
-export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<Text, Text>): Applied {
+type Verdict = Rejected['why'] | 'kept';
+
+function verdictOf(draft: Draft, locks: Locks, id: Text, value: Text, lists: ModelLists): Verdict {
+    const at = located(id);
+    if (at === undefined) {
+        return 'unknown';
+    }
+    if (locks[at.field] !== undefined) {
+        return 'locked';
+    }
+    const current = entryOf(draft, at.field, at.key)?.[2] ?? textOf('');
+    const choices = choicesFor(draft, id, lists, ENGLISH);
+    return choices === null || fitOf(choices, value, current) === 'fits' ? 'kept' : 'invalid';
+}
+
+const isModel = (id: Text): Flag => (backendOfModel(id) !== undefined || id.endsWith('Model') ? YES : NO);
+
+export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<Text, Text>, lists: ModelLists = FALLBACK_LISTS): Applied {
     let next = draft;
     const rejected: Rejected[] = [];
-    for (const [id, value] of assignments) {
-        const field = backendOfModel(id) === undefined ? FIELDS.find((each) => each === id) : 'model';
-        const changed = field === undefined || locks[field] !== undefined ? undefined : withValue(next, id, value);
-        if (changed === undefined) {
-            rejected.push({ id, why: field !== undefined && locks[field] !== undefined ? 'locked' : 'unknown' });
+    const ordered = [...[...assignments].filter(([id]) => isModel(id) === NO), ...[...assignments].filter(([id]) => isModel(id) === YES)];
+    for (const [id, value] of ordered) {
+        const verdict = verdictOf(next, locks, id, value, lists);
+        const changed = verdict === 'kept' ? withValue(next, id, value) : undefined;
+        if (verdict !== 'kept') {
+            rejected.push({ id, why: verdict });
+        } else if (changed === undefined) {
+            rejected.push({ id, why: 'invalid' });
         } else {
             next = changed;
         }
@@ -131,5 +186,9 @@ export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<Text,
     return { draft: next, rejected };
 }
 
-export const settingsJson = (draft: Draft, locks: Locks): Text =>
-    textOf(JSON.stringify(settingsOf(draft, locks).map((view) => ({ id: view.id, env: view.env, kind: view.kind, value: view.value, options: view.options, locked: view.locked === YES }))));
+export const settingsJson = (draft: Draft, locks: Locks, lists: ModelLists = FALLBACK_LISTS, catalog: OptionCatalog = ENGLISH): Text =>
+    textOf(JSON.stringify(settingsOf(draft, locks, lists, catalog).map((view) => Object.assign(
+        { id: view.id, env: view.env, kind: view.kind, value: view.value, options: view.options, locked: view.locked === YES },
+        view.labels.size === 0 ? {} : { labels: Object.fromEntries(view.labels) },
+        view.other === YES ? { other: true } : {},
+    ))));

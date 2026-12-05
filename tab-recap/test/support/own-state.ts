@@ -53,3 +53,7 @@ export function ownSwappedEnvironment(env: NodeJS.ProcessEnv): void {
 }
 
 keepOffOwnersState(process.env, homedir());
+
+if (unset(process.env['TAB_RECAP_CODEX_MODELS'])) {
+    process.env['TAB_RECAP_CODEX_MODELS'] = join(fresh('codex'), 'models_cache.json');
+}

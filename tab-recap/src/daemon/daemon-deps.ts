@@ -7,6 +7,7 @@ import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
 import type { Fleet } from '#src/ports/fleet.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import type { HarnessDirectory } from '#src/ports/harnesses.ts';
+import type { ModelLister } from '#src/ports/model-lists.ts';
 import { SYSTEM_CLOCK, type Timers } from '#src/ports/timers.ts';
 import type { HostRouter } from './host-router.ts';
 import type { HostSockets } from './host-sockets.ts';
@@ -82,6 +83,7 @@ export interface DaemonDeps {
     readonly harnesses: HarnessDirectory;
     readonly repos: Workplaces;
     readonly sockets: (root: Directory) => HostSockets;
+    readonly models?: ModelLister;
 }
 
 export interface Shared {
