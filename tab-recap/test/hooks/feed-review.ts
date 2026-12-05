@@ -1,4 +1,4 @@
-import { countOf, duration, instant, must, textOf, type Clock, type Entry, type Fact, type Instant, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, duration, instant, must, textOf, type Clock, type Fact, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import { fakeOutput } from '@stateforge-labs/harness-adapters/testing';
 import { ReviewedProposals } from '#src/adapters/agent/proposals.ts';
 import { StoreCallerSource } from '#src/adapters/agent/caller-source.ts';
@@ -6,6 +6,7 @@ import { HarnessReviewer } from '#src/adapters/job/proposal-reviewer.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { AgentCaller, ProposalDraft, Submitted } from '#src/ports/agent-tools.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
+import type { Evidence } from '#src/recap/application/proposal-review-input.ts';
 import { ProposalReview } from '#src/recap/application/proposal-review.ts';
 import { parseSessionId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
@@ -33,7 +34,7 @@ export interface RealReview {
     readonly reviewed: Reviewed;
 }
 
-const LIMITS = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
+const LIMITS = { pendingPerSession: countOf(AGENT_LIMITS.pendingPerSession), roundsPerProposal: countOf(AGENT_LIMITS.roundsPerProposal), reviewsPerHour: countOf(AGENT_LIMITS.reviewsPerHour), argumentChars: countOf(AGENT_LIMITS.argumentChars) };
 
 export function realReview(place: ReviewPlace, said: readonly string[]): RealReview {
     const { store, clock } = place;
@@ -42,7 +43,7 @@ export function realReview(place: ReviewPlace, said: readonly string[]): RealRev
     const reviewers = (): Reviewers => reviewer;
     const source = new StoreCallerSource({ records: store.records, ledger: store.ledger, now });
     const review = new ProposalReview({
-        rows: store.proposals, source, reviewer: reviewers, recent: (): Promise<readonly Entry[]> => Promise.resolve([]), stories: store.stories, additions: store.additions,
+        rows: store.proposals, source, reviewer: reviewers, recent: (): Promise<Evidence> => Promise.resolve({ kind: 'turns', entries: [] }), stories: store.stories, additions: store.additions,
         republish: (): void => undefined, now, language: (): Text => textOf('en'), zone: (): Text => textOf('UTC'), log: (): void => undefined,
     });
     const proposals = new ReviewedProposals({ rows: store.proposals, source, limits: LIMITS, now, review, reviewer: reviewers, timers: new ManualTime(now()).timers });
