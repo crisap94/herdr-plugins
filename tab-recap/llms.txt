@@ -78,7 +78,7 @@ Check: the output is `tab-recap: mcp install: done (STATE/agent-mcp.mjs)`. Exit 
 1. Start a new Claude Code session inside a herdr tab. Or, in a running session, run `/reload-plugins`. If the tools do not appear, restart Claude Code.
 2. In that session, ask the agent: "Call the recap_open tool and show the answer."
 
-Check: the answer starts with `Open notes of this conversation.` Each note starts with a short id like `#a1b2c3`. A new session can answer `tab-recap has no open notes for this conversation yet.` Wait for the end of one turn and ask again.
+Check: the answer starts with `Open notes of this conversation.` Each note starts with a short id like `#a1b2c3`. A new session can answer "tab-recap has no open notes for this conversation yet." Wait for the end of one turn and ask again.
 
 ### Step 10. Optional: add deny rules
 
@@ -113,8 +113,8 @@ Check: run `tab-recap-desktop status`. Expect `desktop` with `connected`. The ag
 - `mcp install` exits 3: set `TAB_RECAP_AGENT_TOOLS=on` and repeat steps 5 and 8.
 - `claude mcp list` shows no `tab-recap`: run `tab-recap mcp install` again. It repairs a registration with another path.
 - `✘ Failed to connect`: run `bun STATE/agent-mcp.mjs` once and read the error. Check that `bun` is on the PATH of Claude Code.
-- A tool answers `tab-recap is not reachable`: the daemon is off or the key is off. Repeat steps 5 and 6.
-- A tool answers `tab-recap follows no Claude Code lane that runs this conversation`: start Claude Code inside a herdr tab with a column.
+- A tool answers "tab-recap is not reachable": the daemon is off or the key is off. Repeat steps 5 and 6.
+- A tool answers "tab-recap follows no Claude Code lane that runs this conversation": start Claude Code inside a herdr tab with a column.
 - The daemon log is `daemon.log` in STATE.
 
 ## Undo

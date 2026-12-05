@@ -282,7 +282,7 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
 - **Load and check.** Claude Code reads its MCP servers when a session starts, so start a new session. In a running session, run
   `/reload-plugins` and, if the tools are still missing, restart Claude Code. `claude mcp list` then shows
   `tab-recap: bun <state folder>/agent-mcp.mjs - ✔ Connected`. In a lane, ask the agent to call `recap_open`: the answer starts
-  with `Open notes of this conversation.`, or says `tab-recap has no open notes for this conversation yet.` when the session has
+  with `Open notes of this conversation.`, or says "tab-recap has no open notes for this conversation yet." when the session has
   no notes. A refusal text tells why the caller was not found (`not-a-lane`, `session-mismatch` and the others below).
 - **herdr-app.** The tools work the same in herdr-app and in the herdr terminal UI. The daemon finds the lane from the
   session id and not from the pane. herdr-app needs nothing more for them. The mod starts the one daemon with

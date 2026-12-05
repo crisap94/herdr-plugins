@@ -309,7 +309,7 @@ proposal returns to the agent with its reason. The feature is off by default.
 4. Start a new Claude Code session. In a running session, run `/reload-plugins`. If the tools do not appear, restart Claude Code.
 5. Run `claude mcp list`. It shows `tab-recap … ✔ Connected`.
 6. In a lane, ask the agent to call `recap_open`. The answer lists the open notes. A new session can have none. The answer is then
-   `tab-recap has no open notes for this conversation yet.` Wait for one turn and ask again.
+   "tab-recap has no open notes for this conversation yet." Wait for one turn and ask again.
 
 `tab-recap mcp uninstall` removes the registration and the script. It works when the key is `off` also. To fix a registration
 that points to another path, run `tab-recap mcp install` again.
