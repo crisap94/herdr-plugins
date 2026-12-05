@@ -107,17 +107,34 @@ be embedded in the compiled binary and SHALL be read from the source tree in the
 - **THEN** the skill `troubleshoot` SHALL quote its first words.
   Test: `test/agent/skills.test.ts`, "troubleshoot quotes the start of every refusal text".
 
-### Requirement: Only a resolved caller gets the skills
+### Requirement: Every caller gets the skills while the tools are on
 
-The daemon SHALL use the caller resolution of the tools. A caller that tab-recap refuses SHALL get an empty `skills` list with
-`cacheScope: "private"` and a short `ttlMs`, and the error -32602 for `skills/get` and `resources/read`. No tool schema SHALL have a field
-that names the session, the pane, the tab, the task or the caller.
+While `TAB_RECAP_AGENT_TOOLS` is on, the daemon SHALL serve the skills to every caller, with no caller resolution. The text is general
+how-to and holds no data of a session. Every result SHALL have `cacheScope: "public"` and `ttlMs` 300 000. `resources/list` SHALL answer
+a complete list of the skill files and SHALL never be an error. With no skill catalog, the daemon SHALL answer an empty complete list.
+Claude Code reads `skills/list` once at connect time, before herdr follows the new lane.
 
-#### Scenario: A refused caller
+#### Scenario: A caller that is no lane
 
-- **WHEN** a caller with no pane and no session, or with an unknown conversation, asks `skills/list`
-- **THEN** the list SHALL be empty and `skills/get` SHALL answer -32602.
-  Test: `test/agent/skills.test.ts`, "a caller that tab-recap refuses".
+- **WHEN** a caller with no pane and no session, or with an unknown conversation, asks `skills/list`, `skills/get`, `resources/read` and `resources/list`
+- **THEN** the daemon SHALL answer the four skills, the text and the four resources.
+  Test: `test/agent/skills.test.ts`, "an unresolved caller (no lane, no pane, no session) still gets the four skills".
+
+#### Scenario: A lane that is not followed yet
+
+- **WHEN** a relay asks `skills/list` for a pane and a session that no lane holds
+- **THEN** the daemon SHALL answer the four skills.
+  Test: `test/agent/agent-skills-e2e.test.ts`, "the daemon serves the four skills".
+
+#### Scenario: The tools are off
+
+- **WHEN** the daemon has no skill catalog
+- **THEN** `skills/list` and `resources/list` SHALL answer an empty complete list, not an error.
+  Test: `test/agent/skills.test.ts`, "with the agent tools off the daemon has no skill catalog".
+
+### Requirement: The tool schemas have no identity field
+
+No tool schema SHALL have a field that names the session, the pane, the tab, the task or the caller.
 
 #### Scenario: No identity field
 
