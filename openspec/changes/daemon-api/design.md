@@ -43,8 +43,8 @@ does or says.
 
 ### D1. The daemon is the only writer, behind one command layer
 
-Inside the daemon, one module holds the **daemon commands**: `refresh`, `setColumn`, `compact`, `curate`, `handoff`,
-`answerNeed`, `replyToNeed`, `saveSettings`, `switchHost`, `restart`. Each is a typed function with a sum-typed result.
+Inside the daemon, one module holds the **daemon commands**: `refresh`, `toggleColumn`, `compact`, `curate`, `handoff`,
+`answerNeed`, `replyToNeed`, `saveSettings`, `changeHost`, `restart`. Each is a typed function with a sum-typed result.
 
 Every caller calls the same function:
 
@@ -396,7 +396,7 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | Caller | Today | Becomes |
 | --- | --- | --- |
 | Desktop API refresh and compact | insert a row, polled back | call `refresh` and `compact` |
-| View pane intents `refresh`, `hide`, `compact` | observe. Compact inserts a row | call `refresh`, `setColumn`, `compact` |
+| View pane intents `refresh`, `hide`, `compact` | observe. Compact inserts a row | call `refresh`, `toggleColumn`, `compact` |
 | Autocompact | inserts a row with origin `auto` | calls `compact` |
 | Pane-token compaction exchange | inserts a row with origin `request` | calls `compact` |
 | Expanded view (curate) | inserts a `curate` row | calls `curate` (D9) |

@@ -1,0 +1,2456 @@
+{
+  "base": "main after the queue (join/agent-recap-tools, join/change-feed), MR !616 (merged at 0def5426) and the docs-only merge request of openspec/changes/daemon-api",
+  "maxBuilders": 3,
+  "bootstrap": [
+    "API-0a",
+    "API-0b",
+    "API-0c",
+    "API-0d"
+  ],
+  "bootstrapOrder": "API-0a and API-0b merge before API-0c and API-0d start. All four merge before wave 1.",
+  "order": [
+    [
+      "API-0a",
+      "API-0b"
+    ],
+    [
+      "API-0c",
+      "API-0d"
+    ],
+    [
+      "API-2a",
+      "API-1",
+      "API-3a",
+      "API-R",
+      "API-6s"
+    ],
+    [
+      "API-3",
+      "API-2b",
+      "API-6e"
+    ],
+    [
+      "API-5c",
+      "API-5a",
+      "API-4",
+      "API-5b"
+    ],
+    [
+      "API-6b",
+      "API-6a",
+      "API-7"
+    ],
+    [
+      "API-6v"
+    ],
+    [
+      "API-8"
+    ],
+    [
+      "API-9"
+    ]
+  ],
+  "waveNames": [
+    "B1 bootstrap",
+    "B2 bootstrap",
+    "wave 1",
+    "wave 2",
+    "wave 3",
+    "wave 4",
+    "wave 5",
+    "wave 6 (after release R1)",
+    "wave 7 (after release R2)"
+  ],
+  "releaseGates": [
+    {
+      "name": "R1",
+      "after": [
+        "API-6v",
+        "API-7"
+      ],
+      "before": [
+        "API-8"
+      ],
+      "what": "one tab-recap release that ships MR 6 and MR 7"
+    },
+    {
+      "name": "R2",
+      "after": [
+        "API-8"
+      ],
+      "before": [
+        "API-9"
+      ],
+      "what": "one tab-recap release that ships MR 8"
+    }
+  ],
+  "scheduling": [
+    "Waves are barriers. The workflow runs the waves of order one after another, and the packages inside a wave in the listed order, at most maxBuilders at once.",
+    "Each builder runs in its own git worktree (isolation: worktree) on its own branch, and runs bun install --frozen-lockfile first. Without it gates/run.sh stops with NOT COVERED.",
+    "Builders commit on their own branch and never push.",
+    "The step between waves is a human gate: the coordinator pushes each branch and opens its merge request, and the owner reviews and merges it. A package starts only when every id in its dependsOn is merged on main.",
+    "A package with landsAfter may build at once, but it merges only after those ids merge. It then rebases on main and runs its gates again.",
+    "Gates run one at a time behind TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock, shared by every worktree.",
+    "R1 and R2 (releaseGates) are human release steps."
+  ],
+  "gates": {
+    "setup": "bun install --frozen-lockfile",
+    "plugin": "cd tab-recap && TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint && TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh test",
+    "domainTypes": "part of lint: bash gates/domain-types.sh; findings: bun gates/bin/check-domain-types.ts --json (from tab-recap/)",
+    "migrations": "part of lint: tab-recap/gates/migrations/check-migrations.sh",
+    "sessionLedger": "cd packages/session-ledger && bash gates/run.sh lint && bash gates/run.sh test",
+    "openspec": "openspec validate daemon-api --strict"
+  },
+  "commitStyle": "Commit on your own branch, never push. Imperative, scoped, one logical change per commit: `tab-recap: <what the operator now sees>`, or `tab-recap: no user-visible change; <what changed>` for internal work (CONTRIBUTING.md \"Commits\", git log on main).",
+  "reviews": {
+    "reviewerModel": "sonnet",
+    "judgeModel": "opus",
+    "judgeWhen": "needsOpusJudge.value is true: stored rows, the live daemon start, stop or restart, or a typing path"
+  },
+  "paths": "Paths are relative to tab-recap/ unless they start with desktop/, packages/, docs/, ci/ or openspec/. Placeholders in angle brackets are new files the builder names.",
+  "seamsDoc": "openspec/changes/daemon-api/packages.md section \"Seams: exact signatures\"",
+  "packages": [
+    {
+      "id": "API-0a",
+      "title": "Seams: move the API to src/adapters/api, add the daemon bus port and the four nouns",
+      "mr": "seam (before MR 1)",
+      "wave": 0,
+      "waveName": "B1 bootstrap",
+      "dependsOn": [],
+      "landsAfter": [],
+      "branch": "track/API-0a-api-folder",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "3.1"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/adapters/api/{actions,call,discovery,events,known,reply,routes,server,settings,start,tab,bus}.ts (moved)",
+          "src/adapters/api/constants.ts",
+          "src/ports/daemon-events.ts"
+        ],
+        "modify": [
+          "src/adapters/desktop/frontend.ts",
+          "src/adapters/desktop/publisher.ts",
+          "src/adapters/desktop/constants.ts",
+          "src/daemon/desktop-settings.ts",
+          "test/desktop-api-support.ts",
+          "test/desktop-api-hardening.test.ts",
+          "test/desktop-api-wiring.test.ts",
+          "test/host/desktop-contract.test.ts",
+          "test/e2e/daemon/e2e-106-mod-finds-the-gui-tree.test.ts",
+          "CONTEXT.md"
+        ],
+        "delete": [
+          "src/adapters/desktop/api/",
+          "src/adapters/desktop/bus.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/wire/**",
+        "src/daemon/run-daemon.ts",
+        "desktop/mods/**",
+        "packages/**"
+      ],
+      "seamsUsed": [],
+      "seamsProvided": [
+        "S1 DaemonEvents (src/ports/daemon-events.ts)",
+        "DaemonBus (src/adapters/api/bus.ts)",
+        "CONTEXT.md nouns"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S1\" and \"File ownership\"",
+          "openspec/changes/daemon-api/design.md D2, D7 and the Migration table",
+          "tasks.md 3.1",
+          "src/adapters/desktop/api/*.ts",
+          "src/adapters/desktop/bus.ts",
+          "src/adapters/desktop/constants.ts",
+          "CONTEXT.md rows Desktop API, Mod"
+        ],
+        "seams": [],
+        "fixtures": [
+          "test/desktop-api-support.ts"
+        ]
+      },
+      "outputs": [
+        "src/ports/daemon-events.ts: EventTopic, DaemonEvent, EventRead, DaemonEvents",
+        "src/adapters/api/bus.ts: class DaemonBus implements DaemonEvents",
+        "src/adapters/api/constants.ts: API_FILE, API_VERSION, API_NO_INDEX, API_POLL_CAP_S, API_POLL_DEFAULT_S, API_ENV, API_OFF, API_FROM_PARAM, API_NOTE_PARAM, API_PANE_PARAM, API_TEXT_PARAM, API_TO_PARAM, API_BODY_CAP, API_HEALTH_PATH, API_HOST, API_LOCALHOST, API_TOKEN_BYTES, BUS_RING (INDEX_FILE stays in src/adapters/desktop/constants.ts)",
+        "DaemonBus.changed and DaemonBus.waitFor (internal wake, no producer)",
+        "CONTEXT.md: Daemon API, API socket, Daemon command, Local command"
+      ],
+      "handoff": "The API code lives under src/adapters/api/ and behaves as before. DaemonBus implements DaemonEvents with 6 topics, and only index, tab and notice have producers. The vocabulary step knows the four nouns.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Pure rename and a type-only port. No stored rows, no lifecycle, no typing path."
+      },
+      "size": {
+        "class": "M",
+        "files": 18,
+        "lines": 180
+      },
+      "brief": "Goal: a pure rename with no behavior change, plus a type-only port and four nouns. Read design.md D2 and D7 and packages.md S1. (1) Move every file of src/adapters/desktop/api/ and src/adapters/desktop/bus.ts to src/adapters/api/ with git mv. Move exactly these constants from src/adapters/desktop/constants.ts to src/adapters/api/constants.ts: API_FILE, API_VERSION, API_NO_INDEX, API_POLL_CAP_S, API_POLL_DEFAULT_S, API_ENV, API_OFF, the five API_*_PARAM names, API_BODY_CAP, API_HEALTH_PATH, API_HOST, API_LOCALHOST, API_TOKEN_BYTES and BUS_RING. INDEX_FILE stays. Fix every import, test/e2e/daemon/e2e-106-mod-finds-the-gui-tree.test.ts included. (2) Rename class DesktopBus to DaemonBus. Widen its topic type to the 6 topics of S1 and make it implement DaemonEvents from the new src/ports/daemon-events.ts, exactly as S1 writes it, with changed and waitFor as an internal wake that adds nothing to the ring. Add no producer. (3) In CONTEXT.md add the nouns Daemon API, API socket, Daemon command and Local command (design D1, D2, D10). Make the Desktop API row say that it is the TCP listener of the Daemon API. Do not change routes, status codes, shapes, the token, api.json or the start of the API. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "All existing test/desktop-api-*.test.ts and test/host/desktop-contract.test.ts pass with only import changes",
+        "No file under src/adapters/desktop/api/ remains",
+        "The vocabulary step of bash gates/run.sh lint passes with the four nouns",
+        "A test in test/desktop-api-wiring.test.ts or a new test: waitFor answers yes on changed and no on timeout and on abort",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass",
+        "openspec validate daemon-api --strict passes"
+      ],
+      "reviewFocus": [
+        "git diff -M shows renames, not rewrites",
+        "No behavior change: same routes, codes, headers, token check order",
+        "DaemonEvents matches packages.md S1 character for character",
+        "CONTEXT.md rows follow the file style and add no banned synonym"
+      ]
+    },
+    {
+      "id": "API-0b",
+      "title": "Seams: the wire contract, the daemon command port and its fake",
+      "mr": "seam (before MR 1)",
+      "wave": 0,
+      "waveName": "B1 bootstrap",
+      "dependsOn": [],
+      "landsAfter": [],
+      "branch": "track/API-0b-wire-contract",
+      "changelogLabel": "changelog::internal",
+      "tasks": [],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/wire/api/{index,features,types,settings,errors,routes,ids,fallback,client-types}.ts",
+          "src/wire/api/words/{index,tabs,lifecycle,work,local}.ts",
+          "src/ports/daemon-commands.ts",
+          "test/fakes/daemon-commands.ts",
+          "schema/daemon-api.v1.openapi.yaml",
+          "gates/domain-types-exceptions/API.json",
+          "test/wire-api-contract.test.ts",
+          "test/wire-api-fallback.test.ts"
+        ],
+        "modify": [
+          "openspec/changes/daemon-api/api/main.tsp",
+          "openspec/changes/daemon-api/api/openapi.yaml"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/**",
+        "src/daemon/**",
+        "bin/**",
+        "CONTEXT.md",
+        "src/recap/domain/ids.ts"
+      ],
+      "seamsUsed": [],
+      "seamsProvided": [
+        "S2 wire contract (src/wire/api/)",
+        "S3 DaemonApiPort (src/ports/daemon-commands.ts)",
+        "S4 fakeDaemonCommands (test/fakes/daemon-commands.ts)",
+        "gates/domain-types-exceptions/API.json"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S2\", \"S3\", \"S4\" and \"Not settled\"",
+          "openspec/changes/daemon-api/api/main.tsp (all 27 operations and all models)",
+          "openspec/changes/daemon-api/design.md D4, D5, D8, D10, D15",
+          "bin/command-table.ts and bin/run-command.ts (the command words)",
+          "tab-recap/config.example.env (setting keys)",
+          "src/recap/domain/ids.ts (CompactionId and parseCompactionId already exist, re-exported from session-ledger)",
+          "src/recap/domain/gui-tab-parts.ts (Flag)",
+          "src/recap/domain/pid.ts",
+          "gates/domain-types-exceptions/FND.json (entry shape)",
+          "gates/config.json"
+        ],
+        "seams": [],
+        "fixtures": []
+      },
+      "outputs": [
+        "src/wire/api/index.ts re-exports: FEATURES, Feature, API_PREFIX, API_SOCKET_DIR, API_SOCKET_FILE, HOLD_CAP_SECONDS, IDLE_TIMEOUT_SECONDS, BODY_CAP_BYTES, IDEMPOTENCY_TTL_MS, every *Json type, ErrorWord, ERROR_ROWS, errorRow, errorJson, OperationId, CommandName, RouteRow, ROUTES (27 rows), LEGACY_ROUTES (14 rows), RESTART_ENVS, appliesOnOf, isUuid7, fallbackReason, Endpoint, Discovery, ApiAnswer, CallOptions, ApiClient, ClientFactory, TERMINAL_WORDS, DESKTOP_WORDS",
+        "src/ports/daemon-commands.ts: DaemonCommands, DaemonReads, DaemonApiPort, CommandResult, Answer and every view type",
+        "test/fakes/daemon-commands.ts: fakeDaemonCommands, FAKE_TAB, FAKE_PANE, FAKE_COMPACTION_ID, FAKE_HANDOFF_ID",
+        "gates/domain-types-exceptions/API.json: one contract entry per plain field of src/wire/api/"
+      ],
+      "handoff": "Every later package imports the contract from src/wire/api/index.ts and the port from src/ports/daemon-commands.ts. The route table, error table and word table are complete. All words are legacy.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Types, tables and a pure function. Nothing runs them yet."
+      },
+      "size": {
+        "class": "L",
+        "files": 19,
+        "lines": 850
+      },
+      "brief": "Goal: write the contract that every later package imports. Write the files exactly as packages.md S2, S3 and S4 give them. Read api/main.tsp for each field. ROUTES has 27 rows in main.tsp order, with path templates as written there. LEGACY_ROUTES has the 14 method and path pairs of today's /v1 routes (see src/adapters/desktop/api/routes.ts). ERROR_ROWS follows the table in packages.md. Add the rows that main.tsp does not number to the error docs of api/main.tsp and api/openapi.yaml, and add the agent slot to Daemon.slots there. Copy api/openapi.yaml to schema/daemon-api.v1.openapi.yaml. RESTART_ENVS: check each key of config.example.env against the code that reads it. A key that the daemon reads only at start applies on restart. Implement fallbackReason as S2 says. The port uses only house value types (Flag, Pid, Text, Instant and the existing CompactionId), so it needs no exception. The wire keeps JSON types: write one {class: contract, file, symbol, field, reason} entry per plain field in the new gates/domain-types-exceptions/API.json, in the shape of FND.json. isUuid7 is plain wire code. The fake answers ok for every member by default. src/wire/ imports nothing outside src/wire/. Write no client, router or handler. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/wire-api-contract.test.ts: every path, method and error word in schema/daemon-api.v1.openapi.yaml is in ROUTES or ERROR_ROWS, and the reverse",
+        "test/wire-api-fallback.test.ts: each FallbackReason and the null cases",
+        "A type-level check in test/wire-api-contract.test.ts: keyof DaemonApiPort equals CommandName",
+        "The wire-self-contained rule of gates/graph.sh passes",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass",
+        "openspec validate daemon-api --strict passes"
+      ],
+      "reviewFocus": [
+        "Every field of every model matches api/main.tsp (names, optionality, unions)",
+        "ERROR_ROWS codes are status*1000+n and unique",
+        "isIdempotent, isHeld, isOpen flags are on the right rows",
+        "The words table holds every word of bin/command-table.ts and run-desktop.ts, including mcp",
+        "RESTART_ENVS is backed by the code that reads each key",
+        "API.json has one entry per plain wire field and nothing else"
+      ]
+    },
+    {
+      "id": "API-0c",
+      "title": "Seams: one stub per daemon command, CommandDeps and Wired",
+      "mr": "seam (before MR 1)",
+      "wave": 1,
+      "waveName": "B2 bootstrap",
+      "dependsOn": [
+        "API-0a",
+        "API-0b"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-0c-command-stubs",
+      "changelogLabel": "changelog::internal",
+      "tasks": [],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/daemon/wired.ts",
+          "src/daemon/commands/{deps,index}.ts",
+          "src/daemon/commands/{refresh,toggle-column,compact,curate,handoff,answer-need,reply-to-need,save-settings,change-host,restart,open-view,open-settings-editor,read-daemon,read-hosts,read-settings,read-compaction,read-handoff,closed-lanes,preview-compaction,preview-handoff}.ts",
+          "test/daemon-command-stubs.test.ts"
+        ],
+        "modify": [
+          "src/daemon/run-daemon.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/**",
+        "src/wire/**",
+        "src/ports/**",
+        "bin/**",
+        "test/support/**"
+      ],
+      "seamsUsed": [
+        "S1 DaemonEvents",
+        "S3 DaemonApiPort"
+      ],
+      "seamsProvided": [
+        "S5 command stubs, CommandDeps, Wired, DaemonCore"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md section \"S5\"",
+          "src/daemon/run-daemon.ts",
+          "src/daemon/daemon-deps.ts",
+          "src/ports/daemon-commands.ts (S3)",
+          "src/ports/daemon-events.ts (S1)",
+          "src/adapters/api/bus.ts"
+        ],
+        "seams": [
+          "S1 DaemonEvents from src/ports/daemon-events.ts",
+          "S3 DaemonApiPort from src/ports/daemon-commands.ts"
+        ],
+        "fixtures": [
+          "test/support/daemon-harness.ts"
+        ]
+      },
+      "outputs": [
+        "src/daemon/wired.ts: Wired (with daemonBus and commands), DaemonCore",
+        "src/daemon/commands/deps.ts: CommandDeps, CommandMaker, unwired",
+        "src/daemon/commands/index.ts: daemonCommands(deps): DaemonApiPort",
+        "20 maker files, one per DaemonApiPort member"
+      ],
+      "handoff": "Wired holds one DaemonBus (daemonBus) and one DaemonApiPort (commands) for the daemon life. Every member answers unknown. Later packages fill one maker file each and never edit index.ts (API-5b excepted).",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Edits the daemon start wiring in run-daemon.ts."
+      },
+      "size": {
+        "class": "M",
+        "files": 24,
+        "lines": 320
+      },
+      "brief": "Goal: give each daemon command its own file before anyone writes one. Read packages.md S5 and src/daemon/run-daemon.ts. Move the interfaces Wired and Daemon out of run-daemon.ts into src/daemon/wired.ts. Rename Daemon to DaemonCore. Add daemonBus: DaemonEvents and commands: DaemonApiPort to Wired. Write src/daemon/commands/deps.ts and index.ts as S5 gives them. Write the 20 maker files of the S5 table. Each maker returns a member that answers unwired(). In run-daemon.ts, at start, build one DaemonBus and one daemonCommands({ wired, daemon, bus, newId, now, log }) and put both in Wired. Give newId as a NonEmptyText wrapper of Bun.randomUUIDv7() unless a rule refuses Bun globals there, then put it in an adapter. Break the cycle between Wired and commands with a holder. Do not hand the bus or the commands to any API, view or timer code. Wired already has a field named events, so do not reuse that name. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/daemon-command-stubs.test.ts: daemonCommands gives every key of DaemonApiPort, each answers kind unknown",
+        "test/daemon-slots.test.ts and every daemon harness test pass unchanged",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No behavior change: the bus and the commands have no reader yet",
+        "run-daemon.ts stays under 250 lines",
+        "The maker file names match the S5 table exactly",
+        "CommandDeps matches S5"
+      ]
+    },
+    {
+      "id": "API-0d",
+      "title": "Seams: route groups, the error mapper, apiWorld() and FakeApi on the new paths",
+      "mr": "seam (before MR 1)",
+      "wave": 1,
+      "waveName": "B2 bootstrap",
+      "dependsOn": [
+        "API-0a",
+        "API-0b"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-0d-route-groups",
+      "changelogLabel": "changelog::internal",
+      "tasks": [],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/adapters/api/routes/{types,index,health,daemon,hosts,tabs,lease,columns,needs,compactions,handoffs,settings,events}.ts",
+          "src/adapters/api/errors.ts",
+          "test/support/api-world.ts",
+          "test/api-world.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/routes.ts",
+          "src/adapters/api/call.ts",
+          "test/gui/support/fake-api.ts",
+          "test/gui/support/api.ts"
+        ],
+        "delete": []
+      },
+      "mustNotTouch": [
+        "src/daemon/**",
+        "src/wire/**",
+        "src/ports/**",
+        "desktop/mods/**",
+        "bin/**"
+      ],
+      "seamsUsed": [
+        "S1 DaemonEvents",
+        "S2 wire contract",
+        "S3 DaemonApiPort",
+        "S4 fakeDaemonCommands"
+      ],
+      "seamsProvided": [
+        "S6 GroupRoutes, ROUTE_GROUPS, servedFeatures, answerOf, errorReply, ApiContext.commands",
+        "S7 apiWorld(), FakeApi mode new"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S6\" and \"S7\"",
+          "src/adapters/api/routes.ts",
+          "src/adapters/api/call.ts",
+          "src/adapters/api/server.ts",
+          "test/desktop-api-support.ts",
+          "test/gui/support/fake-api.ts",
+          "test/gui/support/api.ts",
+          "desktop/mods/tab-recap/api.js (the calls FakeApi must answer)"
+        ],
+        "seams": [
+          "S1 from src/ports/daemon-events.ts",
+          "S2 from src/wire/api/index.ts",
+          "S3 from src/ports/daemon-commands.ts",
+          "S4 from test/fakes/daemon-commands.ts"
+        ],
+        "fixtures": [
+          "test/desktop-api-support.ts",
+          "test/fakes/daemon-commands.ts"
+        ]
+      },
+      "outputs": [
+        "src/adapters/api/routes/types.ts: RouteRequest, RouteAnswer, RouteHandler, LegacyRoute, GroupRoutes",
+        "src/adapters/api/routes/index.ts: ROUTE_GROUPS, servedFeatures",
+        "src/adapters/api/routes/<group>.ts: <group>Routes for 11 groups",
+        "src/adapters/api/errors.ts: answerOf, errorReply",
+        "ApiContext.commands?: DaemonApiPort",
+        "test/support/api-world.ts: apiWorld, ApiWorld, WorldOptions, WorldReply, Listener",
+        "FakeApi option mode: old | new"
+      ],
+      "handoff": "Each route group has its own file with empty handlers and today's legacy rows. A route package adds handlers only in its group file. Tests start the API with apiWorld() and the fake commands.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Moves route rows into group files with the same dispatch. Test support only otherwise."
+      },
+      "size": {
+        "class": "M",
+        "files": 19,
+        "lines": 560
+      },
+      "brief": "Goal: give each route group its own file, one error mapper and one test harness, with no behavior change. Read packages.md S6 and S7. Write src/adapters/api/routes/types.ts and index.ts as S6 gives them, with house value types (Text, NonEmptyText) and no raw string. Write the 11 group files. Move each of today's 12 routes from routes.ts into the legacy list of its group (S6 says which). Every handlers record is empty. Make dispatch walk the legacy lists of ROUTE_GROUPS, so each route answers as before. servedFeatures lists a group only when its handlers cover every ROUTES row of that feature. Write src/adapters/api/errors.ts (answerOf: refused gives its word, unknown gives unavailable). Add commands?: DaemonApiPort to ApiContext. Write test/support/api-world.ts on top of test/desktop-api-support.ts, with fakeDaemonCommands. socket is null and listeners is [tcp] until API-3. Add mode old or new to FakeApi. old is today. new answers /api/v1/ paths with X-Auth-Token and health with isOk and features. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "Every test/desktop-api-*.test.ts passes unchanged",
+        "test/api-world.test.ts: apiWorld answers GET /v1/health on tcp, groups filtering hides a legacy route (404), answerOf maps refused and unknown",
+        "test/gui/**/*.test.ts pass with FakeApi in mode old",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Route order and regexes are the same as before (no route shadows another)",
+        "servedFeatures follows the all-rows rule",
+        "FakeApi mode old is byte-for-byte today's answers",
+        "No production import of test code"
+      ]
+    },
+    {
+      "id": "API-1",
+      "title": "The API moves up to the daemon",
+      "mr": "MR 1",
+      "wave": 2,
+      "waveName": "wave 1",
+      "dependsOn": [
+        "API-0a",
+        "API-0b",
+        "API-0c",
+        "API-0d"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-1-api-in-daemon",
+      "changelogLabel": "changelog::fixed",
+      "tasks": [
+        "2.1",
+        "2.2",
+        "2.3",
+        "2.4"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/daemon/daemon-api.ts",
+          "test/daemon-api-lifecycle.test.ts"
+        ],
+        "modify": [
+          "src/daemon/run-daemon.ts",
+          "src/daemon/hosts.ts",
+          "src/adapters/desktop/frontend.ts",
+          "src/adapters/api/server.ts",
+          "src/adapters/api/start.ts",
+          "src/adapters/api/call.ts",
+          "src/adapters/api/discovery.ts",
+          "test/desktop-api-hardening.test.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/api/routes/**",
+        "src/daemon/commands/**",
+        "src/wire/**",
+        "src/ports/**",
+        "src/daemon/view/**",
+        "src/daemon/autocompact.ts"
+      ],
+      "seamsUsed": [
+        "S1 DaemonEvents",
+        "S5 Wired.daemonBus and Wired.commands",
+        "S6 ApiContext.commands"
+      ],
+      "seamsProvided": [
+        "One DaemonBus and one API per daemon life",
+        "ApiContext.engine bound late (desktop host)",
+        "startDaemonApi in src/daemon/daemon-api.ts"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S1\", \"S5\", \"S6\", \"Risks to parallel work\"",
+          "openspec/changes/daemon-api/design.md D2 (first bullet and the Host check), D7 (one bus), the Migration row MR 1",
+          "openspec/changes/daemon-api/tasks.md group 2",
+          "src/adapters/desktop/frontend.ts:95-135",
+          "src/daemon/hosts.ts:140-170",
+          "src/adapters/api/server.ts:95-110",
+          "src/adapters/api/start.ts",
+          "src/daemon/run-daemon.ts"
+        ],
+        "seams": [
+          "S1 DaemonEvents (src/ports/daemon-events.ts)",
+          "S5 Wired (src/daemon/wired.ts)",
+          "S6 ApiContext (src/adapters/api/call.ts)"
+        ],
+        "fixtures": [
+          "test/support/daemon-harness.ts",
+          "test/support/api-world.ts",
+          "test/desktop-api-support.ts"
+        ]
+      },
+      "outputs": [
+        "src/daemon/daemon-api.ts: startDaemonApi(wired, log) returns a handle with close()",
+        "serveDesktopWith takes the daemon bus and an engine binder and starts no API",
+        "ApiContext.commands is set from Wired.commands",
+        "Host check before token in server.ts"
+      ],
+      "handoff": "The API, its bus and api.json live for the daemon life. A desktop reconnect keeps port, token and epoch. Engine routes answer 503 unavailable while the desktop host is off. Only the 12 /v1 routes exist.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Changes what the live daemon starts and stops at start-up and on desktop connect."
+      },
+      "size": {
+        "class": "M",
+        "files": 10,
+        "lines": 300
+      },
+      "brief": "Goal: MR 1 of design.md. The daemon serves the Desktop API from its start, not from the desktop host. Read design D2 and D7 and tasks group 2. Write src/daemon/daemon-api.ts: startDaemonApi builds the API with Wired.daemonBus, the leases, Wired.commands (as ApiContext.commands) and a late engine slot. Call it from run-daemon.ts at start and close it at shutdown. Change serveDesktopWith (src/adapters/desktop/frontend.ts:110-116) to take the daemon bus and to bind its DesktopEngine into the API's engine slot on connect and clear it on disconnect. It no longer starts an API. Thread the bus through src/daemon/hosts.ts. Routes that need the engine answer 503 unavailable while it is absent. In server.ts check Host before the token (lines 102 and 106). Keep TAB_RECAP_API=off. Do not add routes, change shapes or touch route group files. API-2a builds in parallel and lands after you: it changes the engineFor call site in frontend.ts (line 100, requests: store.requests) and the caller lines in run-daemon.ts, so keep your edits there small and away from those lines. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "All existing test/desktop-api-*.test.ts pass unchanged except the Host-before-token order in test/desktop-api-hardening.test.ts",
+        "test/daemon-api-lifecycle.test.ts: the API answers health and index with the desktop host off; a desktop disconnect and reconnect keeps port, token and epoch; a wrong Host with a wrong token answers 403 bad-host",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "One bus and one epoch per daemon life, no bus per connection left",
+        "api.json written once at start, removed at stop",
+        "No API when TAB_RECAP_API=off",
+        "The engine slot cannot leak a closed fleet",
+        "Shutdown closes the listener before the store"
+      ]
+    },
+    {
+      "id": "API-2a",
+      "title": "The daemon commands and their six callers",
+      "mr": "MR 2",
+      "wave": 2,
+      "waveName": "wave 1",
+      "dependsOn": [
+        "API-0a",
+        "API-0b",
+        "API-0c",
+        "API-0d"
+      ],
+      "landsAfter": [
+        "API-1"
+      ],
+      "branch": "track/API-2a-daemon-commands",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "3.2",
+        "3.3",
+        "3.5"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/daemon-commands.test.ts",
+          "test/daemon-command-callers.test.ts"
+        ],
+        "modify": [
+          "src/daemon/commands/{refresh,toggle-column,compact,curate,handoff,answer-need,reply-to-need,save-settings,change-host,restart}.ts",
+          "src/adapters/api/routes/tabs.ts (legacy refresh only)",
+          "src/adapters/api/routes/compactions.ts (legacy compact only)",
+          "src/adapters/desktop/engine.ts",
+          "src/adapters/desktop/frontend.ts (the engineFor call site at line 100 only, after API-1 merges)",
+          "src/daemon/view/intents.ts",
+          "src/daemon/slots/view.ts",
+          "src/daemon/autocompact.ts",
+          "src/recap/application/compact-requests.ts",
+          "src/recap/application/expanded-view.ts",
+          "src/daemon/run-daemon.ts (call sites only, after API-1 merges)"
+        ]
+      },
+      "mustNotTouch": [
+        "src/daemon/commands/index.ts",
+        "src/daemon/commands/deps.ts",
+        "src/ports/daemon-commands.ts",
+        "src/wire/**",
+        "packages/**",
+        "src/adapters/api/server.ts",
+        "src/adapters/desktop/frontend.ts (all but the engineFor call site)",
+        "src/daemon/hosts.ts"
+      ],
+      "seamsUsed": [
+        "S3 DaemonApiPort",
+        "S5 makers and CommandDeps",
+        "S6 legacy routes in tabs.ts and compactions.ts"
+      ],
+      "seamsProvided": [
+        "Ten filled command makers",
+        "Six in-daemon callers on the port"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S3\", \"S5\", \"File ownership\"",
+          "openspec/changes/daemon-api/design.md D1, D9 (first two bullets), D11 \"Inside the daemon\"",
+          "openspec/changes/daemon-api/tasks.md group 3",
+          "src/daemon/run-daemon.ts poll()",
+          "src/adapters/desktop/engine.ts",
+          "src/daemon/view/intents.ts",
+          "src/daemon/autocompact.ts",
+          "src/recap/application/compact-requests.ts",
+          "src/recap/application/expanded-view.ts",
+          "src/daemon/compaction.ts",
+          "src/daemon/curate.ts",
+          "src/daemon/handoff.ts",
+          "src/daemon/desktop-settings.ts",
+          "src/daemon/slots/roll.ts",
+          "src/ports/requests.ts"
+        ],
+        "seams": [
+          "S3 DaemonApiPort (src/ports/daemon-commands.ts)",
+          "S5 CommandMaker, CommandDeps (src/daemon/commands/deps.ts)"
+        ],
+        "fixtures": [
+          "test/support/daemon-harness.ts",
+          "test/fakes/requests.ts",
+          "test/fakes/compaction-fleet.ts",
+          "test/fakes/ask-ledger.ts"
+        ]
+      },
+      "outputs": [
+        "makeRefresh, makeToggleColumn, makeCompact, makeCurate, makeHandoff, makeAnswerNeed, makeReplyToNeed, makeSaveSettings, makeChangeHost, makeRestart answer real results",
+        "Refresh goes to the tab owner host (tab_host)",
+        "compact mints one CompactionId per lane through CommandDeps.newId and passes it in CompactAsk.answer"
+      ],
+      "handoff": "Inside the daemon nothing adds a request row. The poll still takes rows from outside clients. save-settings, change-host and restart wrap today's behavior; API-4 and API-5a replace them. curate calls engine.curate directly; API-2b adds the join.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "The compact command is the operator compaction typing path, and compactions now start without the request row."
+      },
+      "size": {
+        "class": "L",
+        "files": 16,
+        "lines": 700
+      },
+      "brief": "Goal: MR 2 of design.md without the curate fix. Read design D1 and D11 \"Inside the daemon\", and tasks 3.2 and 3.3. Fill the ten makers of src/daemon/commands/ listed in packages.md S5 for API-2a. Each calls application code and ports directly and returns the S3 result. No command writes a request row. refresh goes to the host that owns the tab, as router.pushTo does in poll(). compact mints one CompactionId per lane through deps.newId and passes it as CompactAsk.answer. save-settings, change-host and restart wrap what the daemon does today. Then move the six callers to the port: the legacy refresh and compact routes, the view pane intents refresh, hide and compact, autocompact, the pane-token compaction exchange, and the expanded view curate. Application code gets a narrow Pick of DaemonCommands, not Wired. Keep the per-lane compaction claim. The desktop engine compacts through requests.requestCompact (engine.ts:24,58), fed by the engineFor call site in src/adapters/desktop/frontend.ts:100 (requests: store.requests). Give it the compact command there instead. You build beside API-1, which owns run-daemon.ts and frontend.ts. Land after it, rebase, and touch only those call sites. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/daemon-commands.test.ts: calls each of the ten commands on fakes and checks each result kind",
+        "test/daemon-command-callers.test.ts: each of the six callers reaches its command with no timer tick and adds no request row",
+        "A request row written from outside is still taken by the poll",
+        "A second compaction for a lane joins, not starts",
+        "The desktop compact route reaches the compact command and adds no row",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass, and from packages/session-ledger/ bash gates/run.sh test passes"
+      ],
+      "reviewFocus": [
+        "No in-daemon path inserts into the request table",
+        "Refresh routes to the owner host",
+        "The per-lane compaction claim still holds",
+        "Application code imports no daemon module",
+        "Compact still reaches the agent only through adapters/herdr/agents.ts"
+      ]
+    },
+    {
+      "id": "API-3a",
+      "title": "The wire client, the body parsers and the contract test",
+      "mr": "MR 3",
+      "wave": 2,
+      "waveName": "wave 1",
+      "dependsOn": [
+        "API-0a",
+        "API-0b",
+        "API-0c",
+        "API-0d"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-3a-wire-client",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "4.1"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/wire/api/{client,parse,match}.ts",
+          "test/wire-api-client.test.ts",
+          "test/wire-api-parse.test.ts"
+        ],
+        "modify": [
+          "src/wire/api/index.ts",
+          "gates/domain-types-exceptions/API.json (append)"
+        ]
+      },
+      "mustNotTouch": [
+        "src/wire/api/{routes,errors,types,features,fallback,client-types}.ts",
+        "src/wire/api/words/**",
+        "src/adapters/**",
+        "bin/**"
+      ],
+      "seamsUsed": [
+        "S2 wire contract",
+        "S2 ClientFactory fetcher parameter"
+      ],
+      "seamsProvided": [
+        "createClient: ClientFactory",
+        "parseBody per operation",
+        "matchRoute and pathOf"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md section \"S2\"",
+          "openspec/changes/daemon-api/design.md D5 (paths, errors, headers), D8, D10",
+          "openspec/changes/daemon-api/api/main.tsp",
+          "src/wire/api/*.ts",
+          "src/wire/paths.ts"
+        ],
+        "seams": [
+          "S2 from src/wire/api/index.ts"
+        ],
+        "fixtures": [
+          "an in-process Bun.serve on loopback tcp and on a temporary unix socket",
+          "the fetcher parameter of ClientFactory"
+        ]
+      },
+      "outputs": [
+        "src/wire/api/client.ts: createClient(endpoint, fetcher?) implements ApiClient over fetch with unix for socket endpoints, X-Auth-Token for tcp",
+        "src/wire/api/parse.ts: parseBody(id, raw) returns {kind: ok, value} or {kind: invalid, detail: Record<field, messages>}",
+        "src/wire/api/match.ts: matchRoute(method, pathname) and pathOf(id, params) with the trailing-slash rule"
+      ],
+      "handoff": "The thin CLI and the router share one route table, one matcher and one set of parsers. The client maps connection failures to down (no-daemon, starting, dropped).",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Pure client and parsers in src/wire. Nothing in the daemon changes."
+      },
+      "size": {
+        "class": "M",
+        "files": 6,
+        "lines": 520
+      },
+      "brief": "Goal: task 4.1. Write the client, the body parsers and the path matcher in src/wire/api/, importing only src/wire/ and node modules. Read design D5, D8 and D10 and packages.md S2. createClient implements ApiClient from client-types.ts over fetch. A socket endpoint uses the unix option of Bun fetch. A tcp endpoint sends X-Auth-Token. It reads X-Request-Id back. ENOENT and ECONNREFUSED give down no-daemon, a dropped connection gives down dropped. parseBody checks each request body of main.tsp (CompactionAsk, HandoffAsk, HandoffPreviewAsk, HostChange, ReplyAsk, settings patch, open-editor ask) and gives the 400001 detail map. matchRoute matches ROUTES with and without the trailing slash and tells method-not-allowed apart from not-found. Keep the client near a hundred lines. apiWorld serves no /api/v1/ answer before API-3, so test with an in-process Bun.serve on tcp and on a temporary unix socket, or with a fake fetcher. Add an API.json entry for each new plain field. Do not touch the files of API-0b. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/wire-api-client.test.ts: against an in-process Bun.serve on tcp and on a temporary unix socket, and with a fake fetcher: ok, refused and each down case",
+        "test/wire-api-parse.test.ts: every body of main.tsp, good and bad, with the detail map",
+        "matchRoute covers all 27 ROUTES rows with and without trailing slash",
+        "The wire-self-contained rule passes",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No import outside src/wire/ and node",
+        "Free text never goes in the query string",
+        "The token is never logged or put in an error",
+        "Parsers reject unknown fields only where main.tsp is closed"
+      ]
+    },
+    {
+      "id": "API-R",
+      "title": "The typing rules see herdr-core terminal.send and terminal.keys",
+      "mr": "MR 5 (first step)",
+      "wave": 2,
+      "waveName": "wave 1",
+      "dependsOn": [
+        "API-0a",
+        "API-0b",
+        "API-0c",
+        "API-0d"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-R-typing-rule",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "6.1"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "rules/probes/recap-prompt-boundary/<new bad probe for terminal.send and terminal.keys>"
+        ],
+        "modify": [
+          "rules/recap-prompt-boundary.yml",
+          "rules/recap-never-types.yml",
+          "CLAUDE.md"
+        ]
+      },
+      "mustNotTouch": [
+        "src/**",
+        "bin/**",
+        "test/**"
+      ],
+      "seamsUsed": [],
+      "seamsProvided": [
+        "A typing rule that matches agent.prompt, pane.send_*, terminal.send and terminal.keys"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D13",
+          "tab-recap/CLAUDE.md \"Red lines\"",
+          "rules/recap-prompt-boundary.yml",
+          "rules/recap-never-types.yml",
+          "rules/probes/recap-prompt-boundary/",
+          "src/adapters/desktop/constants.ts:16-17"
+        ],
+        "seams": [],
+        "fixtures": [
+          "the rule probes under rules/probes/"
+        ]
+      },
+      "outputs": [
+        "rules/recap-prompt-boundary.yml matches terminal.send and terminal.keys",
+        "The red-line rows name the need reply"
+      ],
+      "handoff": "The desktop typing is now inside the rule. API-5c can add the reply route with its text in the body.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "It changes the red-line rules for typing into a lane."
+      },
+      "size": {
+        "class": "S",
+        "files": 4,
+        "lines": 60
+      },
+      "brief": "Goal: task 6.1 and design D13. Widen rules/recap-prompt-boundary.yml so its regex also matches the herdr-core methods terminal.send and terminal.keys. Today src/adapters/desktop/constants.ts names them as HC_KEYS_METHOD and HC_SEND_METHOD (lines 16-17). Allow exactly that one module that must name them, the way the rule allows src/adapters/herdr/agents.ts, and no other. Update rules/recap-never-types.yml in the same way if it lists method names. Add a bad probe that names terminal.send outside the allowed module, and check that the gate bites on it. In CLAUDE.md, make the recap-prompt-boundary and recap-never-types rows name the third operator path: the desktop need reply (POST /api/v1/tabs/{tab}/needs/{id}/_/reply/, desktop tabs only). Change no source code. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "The new bad probe fails the rule step of bash gates/run.sh lint without its ignore, and passes with the good probes",
+        "The current tree passes",
+        "CLAUDE.md red-line rows name the need reply",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "The allowed list is one file, not a folder",
+        "The probe bites",
+        "The CLAUDE.md wording matches design D13"
+      ]
+    },
+    {
+      "id": "API-6s",
+      "title": "Research: start-up of a CLI call before the change",
+      "mr": "MR 6 (study)",
+      "wave": 2,
+      "waveName": "wave 1",
+      "dependsOn": [
+        "API-0a",
+        "API-0b",
+        "API-0c",
+        "API-0d"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-6s-cli-startup-study",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "7.1"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "docs/research/studies/<date>-cli-startup/**"
+        ],
+        "modify": [
+          "docs/research/index.md",
+          "docs/research/findings.md"
+        ]
+      },
+      "mustNotTouch": [
+        "tab-recap/src/**",
+        "tab-recap/bin/**",
+        "tab-recap/test/**"
+      ],
+      "seamsUsed": [],
+      "seamsProvided": [
+        "Baseline start-up numbers per command word"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D8 and D12 (the 190 ms figure)",
+          "openspec/changes/daemon-api/tasks.md 7.1 and 7.6",
+          "docs/research/index.md",
+          "docs/research/studies/2026-11-08-desktop-transport-cli-vs-socket/",
+          "bin/tab-recap.mjs",
+          "bin/run.ts"
+        ],
+        "seams": [],
+        "fixtures": []
+      },
+      "outputs": [
+        "A study card with the method, the machine, the commands, and the median and p95 start-up time per word for the compiled binary and the source path",
+        "The script that measures it, kept in the study folder so API-6v can rerun it"
+      ],
+      "handoff": "API-6v reruns the same script after MR 6 and adds the after numbers to the same study.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Documentation only."
+      },
+      "size": {
+        "class": "S",
+        "files": 4,
+        "lines": 200
+      },
+      "brief": "Goal: task 7.1. Use the research skill (load it first) to run and document a study of the start-up time of a tab-recap CLI call before the thin client. Measure time to exit for words that do not need a daemon (for example a usage error, status with no daemon, and refresh with no daemon) for both bin/run.ts paths: the compiled binary and the source path. Use Bun or hyperfine if present. Take at least 30 runs per word and report median and p95. Keep the measuring script in the study folder so API-6v can run it again unchanged. Do not start a real daemon. Write the card, the index row and the findings row as the research skill says. This work is in docs/research/ at the repository root, not in tab-recap/. Change no code. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "The study card exists with method, numbers and a rerun command",
+        "docs/research/index.md has the row",
+        "No file under tab-recap/ changes",
+        "python3 -I ~/.claude/skills/asd-ste100/scripts/ste-lint.py on the card has no hard finding"
+      ],
+      "reviewFocus": [
+        "The method can be repeated by API-6v",
+        "No daemon was started",
+        "Numbers name the machine and the Bun version"
+      ]
+    },
+    {
+      "id": "API-3",
+      "title": "The router, both listeners and the conventions",
+      "mr": "MR 3",
+      "wave": 3,
+      "waveName": "wave 2",
+      "dependsOn": [
+        "API-1",
+        "API-2a",
+        "API-3a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-3-router",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "4.2",
+        "4.3",
+        "4.3a",
+        "4.4",
+        "4.5",
+        "4.6"
+      ],
+      "operations": [
+        "health",
+        "tabs.list",
+        "tabs.get",
+        "tabs.refresh",
+        "lease.hold",
+        "lease.end",
+        "needs.answer",
+        "events.list"
+      ],
+      "interimOperations": [
+        "needs.reply",
+        "compactions.preview",
+        "handoffs.preview"
+      ],
+      "owns": {
+        "create": [
+          "src/adapters/api/router.ts",
+          "src/adapters/api/listeners.ts",
+          "src/adapters/api/middleware/{request-id,access-log,guard,path,body,idempotency,errors}.ts",
+          "test/api-router.test.ts",
+          "test/api-held.test.ts",
+          "test/api-mod-replay.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/server.ts",
+          "src/adapters/api/start.ts",
+          "src/adapters/api/discovery.ts",
+          "src/adapters/api/call.ts",
+          "src/adapters/api/routes/{health,tabs,lease,needs,compactions,handoffs,settings,events,index}.ts",
+          "src/host/{bun-host.mjs,bun-host.d.mts}",
+          "src/wire/paths.ts",
+          "src/wire/socket-claim.ts",
+          "src/daemon/view/server.ts",
+          "src/adapters/hooks/start.ts",
+          "src/daemon/daemon-api.ts",
+          "test/support/api-world.ts",
+          "CONTEXT.md",
+          "gates/domain-types-exceptions/API.json (append)"
+        ]
+      },
+      "mustNotTouch": [
+        "src/daemon/commands/**",
+        "src/ports/**",
+        "src/wire/api/{routes,errors,types,features,words/*}.ts",
+        "bin/**",
+        "desktop/mods/**",
+        "src/adapters/api/routes/{daemon,hosts,columns}.ts"
+      ],
+      "seamsUsed": [
+        "S1",
+        "S2",
+        "S6",
+        "S7",
+        "API-3a matchRoute, parseBody"
+      ],
+      "seamsProvided": [
+        "Router with the middleware chain of D5 on api.sock and TCP",
+        "Handlers for 8 operations and interim handlers for 3",
+        "/v1 aliases with old shapes and Authorization: Bearer",
+        "health with plugin and features",
+        "api.json socket field",
+        "apiWorld on both listeners"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S2\", \"S6\", \"S7\", \"Who implements each of the 27 operations\"",
+          "openspec/changes/daemon-api/design.md D2, D5 (all), D6, D7, D13 first bullet",
+          "openspec/changes/daemon-api/api/main.tsp intro (middleware chain, held requests) and the operations of Tags Daemon (health), Tabs, Needs, Events",
+          "openspec/changes/daemon-api/tasks.md group 4",
+          "src/adapters/api/*.ts",
+          "src/wire/paths.ts",
+          "src/wire/socket-claim.ts",
+          "src/host/bun-host.mjs",
+          "src/daemon/view/server.ts",
+          "src/adapters/hooks/start.ts",
+          "desktop/mods/tab-recap/api.js"
+        ],
+        "seams": [
+          "S1 DaemonEvents",
+          "S2 ROUTES, LEGACY_ROUTES, ERROR_ROWS, FEATURES, HOLD_CAP_SECONDS, IDLE_TIMEOUT_SECONDS, BODY_CAP_BYTES",
+          "S6 GroupRoutes, answerOf, errorReply",
+          "matchRoute, parseBody from src/wire/api/"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/fakes/daemon-commands.ts",
+          "test/desktop-api-support.ts"
+        ]
+      },
+      "outputs": [
+        "src/adapters/api/router.ts and listeners.ts: one router on <state>/api/api.sock (0700 folder, 0600 socket) and loopback TCP",
+        "middleware/idempotency.ts as a pass-through step (API-5c fills it)",
+        "8 operation handlers and 3 interim handlers in their group files",
+        "servedFeatures in health",
+        "apiWorld().listeners = [tcp, socket]"
+      ],
+      "handoff": "Every later route package adds handlers in its own group file and gets the chain, the errors, X-Request-Id and the aliases for free. features lists a group once all its rows have handlers.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Replaces the live daemon's listeners, adds a unix socket with file modes, and changes the guard."
+      },
+      "size": {
+        "class": "L",
+        "files": 28,
+        "lines": 1100
+      },
+      "brief": "Goal: MR 3 of design.md, tasks 4.2 to 4.6. Read design D2, D5, D6 and D7 and the main.tsp introduction. Replace the single server with one router served on two listeners: <state>/api/api.sock (folder 0700, socket 0600, no token) and the loopback TCP listener (Host check, then X-Auth-Token, ephemeral port, api.json with a socket field). Build the middleware chain of D5 in the given order as files under src/adapters/api/middleware/. Leave idempotency as a pass-through step. Read bodies up to 64 KiB. Set each listener idle timeout to IDLE_TIMEOUT_SECONDS. Pass the socket path limit in from src/host (103 on macOS, 107 on Linux). Past it serve TCP only, leave socket out of api.json, and apply the same limit to view.sock and hooks.sock. Add handlers for the 8 operations packages.md gives API-3, plus interim handlers for needs.reply, compactions.preview and handoffs.preview with today's behavior. Serve each LEGACY_ROUTES row as an alias with its old shape and Authorization: Bearer. health answers plugin and features. Update the Desktop API row of CONTEXT.md. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/api-router.test.ts: one table runs every served route on both listeners, the error shape, X-Request-Id, Cache-Control no-store, the trailing-slash rule, 401001, 403001 before the token, 413001, 415001, 400002",
+        "test/api-held.test.ts: GET /api/v1/events/?wait=28 stays open on both listeners until the wait ends",
+        "test/api-mod-replay.test.ts: every call of desktop/mods/tab-recap/api.js, query forms included, passes on the /v1 aliases",
+        "test/wire-api-contract.test.ts still passes",
+        "Socket mode 0600 in a 0700 folder; a too-long path gives TCP only and no socket in api.json",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Chain order exactly as D5",
+        "No token or body in the access log",
+        "health answers no secret on TCP",
+        "The socket is removed on stop and a stale one is replaced safely",
+        "process.platform stays in src/host",
+        "Old /v1 shapes byte-compatible for the mod"
+      ]
+    },
+    {
+      "id": "API-2b",
+      "title": "The curate fix: one curation per scope, and Engine.curate can force the held run",
+      "mr": "MR 2",
+      "wave": 3,
+      "waveName": "wave 2",
+      "dependsOn": [
+        "API-2a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-2b-curate-fix",
+      "changelogLabel": "changelog::fixed",
+      "tasks": [
+        "3.4"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/curate-hidden-lane.test.ts",
+          "packages/session-ledger/test/<curate option test>"
+        ],
+        "modify": [
+          "src/daemon/commands/curate.ts",
+          "src/daemon/curate.ts",
+          "packages/session-ledger/src/facade/create-engine.ts",
+          "packages/session-ledger/src/<Engine contract file that declares curate>"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/api/**",
+        "src/wire/**",
+        "src/ports/daemon-commands.ts",
+        "src/recap/application/expanded-view.ts",
+        "src/daemon/commands/index.ts"
+      ],
+      "seamsUsed": [
+        "S3 curate(tab, mode) and CurateMode",
+        "S5 makeCurate"
+      ],
+      "seamsProvided": [
+        "curate joins per scope",
+        "Engine.curate option force-held-run or facts-on-hand"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D9 (all) and the Risks row on the curate fix",
+          "openspec/changes/daemon-api/tasks.md 3.4",
+          "packages/session-ledger/src/facade/create-engine.ts:170-200",
+          "src/daemon/commands/curate.ts",
+          "src/daemon/curate.ts",
+          "src/recap/application/expanded-view.ts:140-162",
+          "test/fixtures/engine-golden-*.txt (read only, locked)"
+        ],
+        "seams": [
+          "S3 CurateMode, CurateView (src/ports/daemon-commands.ts)",
+          "S5 CommandMaker (src/daemon/commands/deps.ts)"
+        ],
+        "fixtures": [
+          "test/support/daemon-harness.ts",
+          "test/fakes/memory-ledger.ts",
+          "test/fakes/memory-stories.ts"
+        ]
+      },
+      "outputs": [
+        "makeCurate runs one curation per scope at a time and answers joined for the others",
+        "Engine.curate(scope, { held: force | as-facts }) in session-ledger"
+      ],
+      "handoff": "The expanded view story no longer waits behind a deferred run. The 3.14.1 replay is a golden test.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Changes the session-ledger contract and when stories are written to the store."
+      },
+      "size": {
+        "class": "M",
+        "files": 6,
+        "lines": 300
+      },
+      "brief": "Goal: task 3.4, the curate fix of design D9. First write test/curate-hidden-lane.test.ts that replays the 3.14.1 case: a hidden lane, pacing defers its recap run, the expanded view asks for a curation every 5 s. Show that it fails on main. Then add an option to Engine.curate in packages/session-ledger (create-engine.ts:182-187 flushes the held run today): force the held run, or curate on the facts it has. Keep the old call working with the old behavior. In src/daemon/commands/curate.ts run at most one curation per scope at a time and answer outcome joined to the others, and pass the CurateMode through. The expanded view keeps calling curate as API-2a wired it. Any wait that remains must be visible in a log line. The golden fixtures under test/fixtures/engine-golden-*.txt are locked: do not change them. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/curate-hidden-lane.test.ts fails before the fix and passes after",
+        "A second curate for the same scope answers joined and starts no second run",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "From packages/session-ledger/: bash gates/run.sh lint and bash gates/run.sh test pass",
+        "bash gates/run.sh lint and bash gates/run.sh test pass in tab-recap/"
+      ],
+      "reviewFocus": [
+        "The session-ledger change is additive and the default keeps old behavior",
+        "No hidden wait remains",
+        "Join map entries are removed on success and failure",
+        "Golden fixtures untouched"
+      ]
+    },
+    {
+      "id": "API-6e",
+      "title": "The thin entry, the command-word table and the fallback",
+      "mr": "MR 6",
+      "wave": 3,
+      "waveName": "wave 2",
+      "dependsOn": [
+        "API-3a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-6e-thin-entry",
+      "changelogLabel": "changelog::changed",
+      "tasks": [
+        "7.2",
+        "7.3"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "bin/entry.ts",
+          "bin/api/{connect,fallback,tabs,lifecycle,work}.ts",
+          "test/thin-entry.test.ts",
+          "test/thin-fallback.test.ts"
+        ],
+        "modify": [
+          "bin/tab-recap.ts",
+          "bin/tab-recap-desktop.ts",
+          "src/wire/api/words/local.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "bin/tab-recap.mjs",
+        "bin/tab-recap-desktop.mjs",
+        "bin/dispatch.ts",
+        "bin/run-command.ts",
+        "bin/run-desktop.ts",
+        "bin/command-table.ts",
+        "bin/cli-actions.ts",
+        "src/adapters/**",
+        "src/daemon/**",
+        "src/wire/api/words/{tabs,lifecycle,work,index}.ts"
+      ],
+      "seamsUsed": [
+        "S2 words, fallbackReason, client types",
+        "createClient from src/wire/api/client.ts"
+      ],
+      "seamsProvided": [
+        "bin/entry.ts runEntry(cli, argv, io)",
+        "bin/api/connect.ts connect(io): endpoint from api.sock or api.json",
+        "bin/api/fallback.ts withFallback(feature, apiPath, legacyPath)",
+        "bin/api/{tabs,lifecycle,work}.ts group modules that run the legacy path for every word"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/packages.md sections \"S2\" (words, fallback, client types)",
+          "openspec/changes/daemon-api/design.md D8 and D10",
+          "openspec/changes/daemon-api/tasks.md 7.2 and 7.3",
+          "bin/tab-recap.mjs",
+          "bin/tab-recap-desktop.mjs (2-line launchers)",
+          "bin/tab-recap.ts",
+          "bin/tab-recap-desktop.ts",
+          "bin/dispatch.ts",
+          "bin/compiled.ts",
+          "bin/build.ts",
+          "bin/inputs.ts",
+          "bin/run-command.ts",
+          "bin/run-desktop.ts",
+          "bin/command-table.ts",
+          "src/wire/api/client.ts"
+        ],
+        "seams": [
+          "TERMINAL_WORDS, DESKTOP_WORDS, fallbackReason, ApiClient from src/wire/api/index.ts"
+        ],
+        "fixtures": [
+          "an in-process Bun.serve on tcp and on a temporary unix socket, or a fake fetcher",
+          "test/support/cli-in-process.ts",
+          "test/support/captured.ts"
+        ]
+      },
+      "outputs": [
+        "bin/entry.ts: runEntry looks at argv[0], reads TERMINAL_WORDS or DESKTOP_WORDS, imports the group module lazily",
+        "bin/api/connect.ts: connect(io) gives an ApiClient over api.sock, else api.json",
+        "bin/api/fallback.ts: withFallback runs the API path and, on a FallbackReason, the legacy path",
+        "The local words are marked local"
+      ],
+      "handoff": "API-6a and API-6b each fill their own bin/api/<group>.ts and flip their words in their own words file. The entry and fallback need no edit.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Every word still runs its legacy path. Only the dispatch changes."
+      },
+      "size": {
+        "class": "M",
+        "files": 11,
+        "lines": 450
+      },
+      "brief": "Goal: tasks 7.2 and 7.3, the frame of the thin client (design D8 and D10). The .mjs launchers stay as they are. The real entries bin/tab-recap.ts and bin/tab-recap-desktop.ts import bin/entry.ts. bin/dispatch.ts imports bin/tab-recap.ts for the compiled binary, so check that bin/build.ts and bin/inputs.ts still bundle the new entry and its lazy modules. runEntry looks at the word first and reads TERMINAL_WORDS or DESKTOP_WORDS from src/wire/api/. A local word imports its code lazily, as bin/command-table.ts does for hooks and pane. A legacy word imports today's full tree and runs it unchanged. An api word imports only src/wire/api/, bin/api/connect.ts and its group module. Write connect.ts (api.sock first, api.json when no socket), fallback.ts (withFallback uses fallbackReason: not-found, missing-feature or older-plugin runs the previous path; no daemon prints not running and exits 1, except for words that are local when down), and the three group modules with every word on its legacy path. Mark rollback, eval, autocompact, hooks, pane and mcp local in words/local.ts. Keep every output and exit code the same. Test the fallback with an in-process Bun.serve or a fake fetcher, not apiWorld, which serves no /api/v1/ answer yet. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/thin-entry.test.ts: each word reaches the right path with fake I/O; a legacy word gives today's output",
+        "test/thin-fallback.test.ts: against an in-process Bun.serve (old health, missing feature, 404, older plugin), each FallbackReason runs the legacy path; with no daemon an api word prints not running and exits 1",
+        "test/command-table.test.ts and test/launchers.test.ts pass",
+        "The compiled build path (bin/build.ts, bin/inputs.ts) still includes bin/entry.ts and bin/api/*.ts",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "The api path imports nothing from src/adapters/db/ or the full tree",
+        "Exit codes 0, 1, 2, 3 unchanged",
+        "No catalog loaded on the api path except the tiny not-running text",
+        "The launcher host check runs first"
+      ]
+    },
+    {
+      "id": "API-4",
+      "title": "Settings on /api/v1/settings/ with every setting and appliesOn",
+      "mr": "MR 4",
+      "wave": 4,
+      "waveName": "wave 3",
+      "dependsOn": [
+        "API-3",
+        "API-2a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-4-settings",
+      "changelogLabel": "changelog::added",
+      "tasks": [
+        "5.1",
+        "5.2",
+        "5.3",
+        "5.4"
+      ],
+      "operations": [
+        "settings.get",
+        "settings.update",
+        "settings.openEditor"
+      ],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/api-settings.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/routes/settings.ts",
+          "src/daemon/commands/{save-settings,open-settings-editor,read-settings}.ts",
+          "src/daemon/desktop-settings.ts",
+          "src/daemon/desktop-settings-model.ts",
+          "src/recap/application/setting-options.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/api/routes/{daemon,hosts,tabs,columns,needs,compactions,handoffs,events,lease,health}.ts",
+        "src/adapters/api/{router,listeners}.ts",
+        "src/adapters/api/middleware/**",
+        "src/daemon/commands/index.ts",
+        "src/daemon/state.ts",
+        "src/setup/**",
+        "bin/**",
+        "desktop/mods/**"
+      ],
+      "seamsUsed": [
+        "S2 SettingJson, SettingsSavedJson, RESTART_ENVS, appliesOnOf",
+        "S3 saveSettings, settings, openSettingsEditor",
+        "S5 makers",
+        "S6 settings group",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "GET and PATCH /api/v1/settings/",
+        "POST /api/v1/settings/_/open-editor/",
+        "settings group in features"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D4 Settings row, D11 rows backend, D settings, configure",
+          "openspec/changes/daemon-api/api/main.tsp Tag Settings (3 operations) and models Setting, Settings, SettingsSaved",
+          "openspec/changes/daemon-api/tasks.md group 5",
+          "src/daemon/desktop-settings.ts",
+          "src/daemon/desktop-settings-model.ts",
+          "src/recap/application/setting-options.ts",
+          "tab-recap/config.example.env",
+          "src/adapters/api/routes/settings.ts"
+        ],
+        "seams": [
+          "S2",
+          "S3",
+          "S5",
+          "S6"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/fakes/daemon-commands.ts",
+          "test/fakes/settings-readers.ts",
+          "test/desktop-settings.test.ts"
+        ]
+      },
+      "outputs": [
+        "settings group handlers for settings.get, settings.update, settings.openEditor",
+        "makeSaveSettings writes through the config adapter, no second store connection, calls refresh for rewrites",
+        "makeSettings lists every setting the daemon reads with appliesOn",
+        "makeOpenSettingsEditor opens the setup popup, setup-busy when one is open"
+      ],
+      "handoff": "Clients read and save every setting on /api/v1/. A save answers saved as ids, rejected with why, isRewriting and isRestartNeeded. The /v1/settings alias keeps the old shape. API-5b adds the settings event through announce.ts.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Writes config.env and queues rewrites in the live daemon."
+      },
+      "size": {
+        "class": "M",
+        "files": 8,
+        "lines": 450
+      },
+      "brief": "Goal: MR 4 of design.md, tasks 5.1 to 5.4. Read design D4 (Settings row) and main.tsp Tag Settings. Fill makeSettings, makeSaveSettings and makeOpenSettingsEditor in src/daemon/commands/, and add handlers for settings.get, settings.update (PATCH with a map of ids to values) and settings.openEditor in src/adapters/api/routes/settings.ts. The document lists every setting the daemon reads, not only the setup modal keys, each with appliesOn from appliesOnOf. A save writes through the config adapter and calls refresh for rewrites, with no second store connection. It answers saved as setting ids, rejected with unknown, locked or invalid, isRewriting and isRestartNeeded. Keep the /v1/settings alias with its old shape and its old refusals. Open-editor opens the setup popup through the existing herdr path and answers setup-busy while one is open. Do not publish events: API-5b does that. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/api-settings.test.ts on both listeners: GET lists every key of config.example.env that the daemon reads, with appliesOn; PATCH saves; locked, unknown and invalid come back in rejected; TAB_RECAP_AGENT_TOOLS gives isRestartNeeded true; no store is opened during a save",
+        "The /v1/settings alias still passes test/desktop-settings.test.ts",
+        "health features lists settings",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No second store connection",
+        "Locked keys never written",
+        "appliesOn matches the code that reads the key",
+        "The old alias shape is unchanged"
+      ]
+    },
+    {
+      "id": "API-5a",
+      "title": "Daemon, hosts and restart, with the successor fix",
+      "mr": "MR 5",
+      "wave": 4,
+      "waveName": "wave 3",
+      "dependsOn": [
+        "API-3",
+        "API-2a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-5a-daemon-hosts",
+      "changelogLabel": "changelog::added",
+      "tasks": [
+        "6.2"
+      ],
+      "operations": [
+        "daemon.get",
+        "daemon.restart",
+        "hosts.list",
+        "hosts.get",
+        "hosts.update"
+      ],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/api-daemon-hosts.test.ts",
+          "test/roll-successor.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/routes/{daemon,hosts}.ts",
+          "src/daemon/commands/{change-host,restart,read-daemon,read-hosts}.ts",
+          "src/daemon/slots/roll.ts",
+          "src/daemon/daemon-stop.ts",
+          "src/daemon/shutdown.ts",
+          "src/daemon/hosts.ts",
+          "src/adapters/os/hosts-file.ts",
+          "bin/ensure-daemon.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/daemon/state.ts",
+        "src/daemon/commands/index.ts",
+        "src/adapters/api/routes/{settings,tabs,columns,needs,compactions,handoffs,events,lease,health}.ts",
+        "src/adapters/api/middleware/**",
+        "bin/cli-actions.ts",
+        "bin/desktop-daemon.ts",
+        "desktop/mods/**"
+      ],
+      "seamsUsed": [
+        "S2 DaemonJson, HostJson, HostChangeJson",
+        "S3 daemon, hosts, changeHost, restart",
+        "S5 makers",
+        "S6 daemon and hosts groups",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "GET /api/v1/daemon/, POST /api/v1/daemon/_/restart/",
+        "GET /api/v1/hosts/, GET and PATCH /api/v1/hosts/{host}/",
+        "A successor that starts a daemon when either host is on",
+        "daemon.stopping written by the daemon before it exits"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D10 (all), D11 rows start, stop, toggle, status, ensure",
+          "openspec/changes/daemon-api/api/main.tsp Tags Daemon (get, restart) and Hosts, models Daemon, Host, HostChange",
+          "openspec/changes/daemon-api/tasks.md 6.2",
+          "src/daemon/slots/roll.ts",
+          "src/daemon/view/roll.ts",
+          "src/daemon/state.ts (followHosts, read only)",
+          "src/daemon/daemon-stop.ts",
+          "src/daemon/shutdown.ts",
+          "bin/ensure-daemon.ts",
+          "bin/cli-actions.ts (stop, read only)"
+        ],
+        "seams": [
+          "S2",
+          "S3",
+          "S5",
+          "S6"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/support/daemon-harness.ts",
+          "test/support/fake-process-table.ts",
+          "test/fakes/daemon-commands.ts"
+        ]
+      },
+      "outputs": [
+        "daemon and hosts group handlers",
+        "makeChangeHost writes the switch, closes that host columns, answers daemon serving-other or stopping, writes daemon.stopping before exit",
+        "makeRestart answers 202 then runs the self-roll successor",
+        "An ensure mode that starts the daemon when either host is on, used by the roll waiter"
+      ],
+      "handoff": "Clients start, stop, toggle and restart through hosts and daemon. API-6a uses them for start, stop, toggle, status and ensure. API-7 uses restart. API-5b adds the hosts and daemon events.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Changes how the live daemon stops, restarts and is respawned."
+      },
+      "size": {
+        "class": "M",
+        "files": 11,
+        "lines": 550
+      },
+      "brief": "Goal: task 6.2 and design D10. Fill makeDaemon, makeHosts, makeChangeHost and makeRestart, and add handlers for daemon.get, daemon.restart, hosts.list, hosts.get and hosts.update in their group files. PATCH hosts with isOn false writes that host switch, closes its columns, and the daemon exits only when both hosts are off. Before it exits it writes daemon.stopping itself, so an ensure fired by pane.agent_detected does not respawn it. The answer says daemon serving-other or stopping. socket in the PATCH replaces the hosts.json write of a running daemon: change the herdr socket at run time through src/daemon/hosts.ts and src/adapters/os/hosts-file.ts. Restart answers 202 before the daemon goes and uses the self-roll successor. Fix the successor first: the roll waiter (src/daemon/slots/roll.ts) must run an ensure that starts the daemon when either host is on. Add that mode to bin/ensure-daemon.ts. Call exports of src/daemon/state.ts, but do not edit it. A stopping daemon answers 503 daemon-stopping. Do not publish events: API-5b does that. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/api-daemon-hosts.test.ts on both listeners: each route and status code, unknown host 404007, stop of one host answers serving-other, stop of the last answers stopping and daemon.stopping exists before exit",
+        "test/roll-successor.test.ts: a restart with only the desktop host on leaves a daemon; an ensure during a stop starts no second daemon",
+        "health features lists daemon and hosts",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No window where two daemons run",
+        "daemon.stopping written before the exit, removed on the next start",
+        "The successor fix works for desktop-only use",
+        "A restart answer is flushed before the listener closes"
+      ]
+    },
+    {
+      "id": "API-5b",
+      "title": "Column toggles, the expanded view, and the settings, hosts and daemon event topics",
+      "mr": "MR 5",
+      "wave": 4,
+      "waveName": "wave 3",
+      "dependsOn": [
+        "API-3",
+        "API-2a"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-5b-columns-events",
+      "changelogLabel": "changelog::added",
+      "tasks": [
+        "6.3",
+        "6.6"
+      ],
+      "operations": [
+        "tabs.openView",
+        "columns.toggle",
+        "columns.toggleAll"
+      ],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/daemon/commands/announce.ts",
+          "src/daemon/host-events.ts",
+          "test/api-columns.test.ts",
+          "test/api-event-topics.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/routes/{columns,tabs}.ts",
+          "src/daemon/commands/{open-view,index}.ts",
+          "src/daemon/state.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/daemon/commands/{save-settings,change-host,restart,toggle-column}.ts",
+        "src/adapters/api/routes/{settings,daemon,hosts,needs,compactions,handoffs,events}.ts",
+        "src/adapters/api/middleware/**",
+        "bin/**",
+        "desktop/mods/**"
+      ],
+      "seamsUsed": [
+        "S1 DaemonEvents.publish",
+        "S2 ColumnStateJson, OpenedJson",
+        "S3 toggleColumn, openView, saveSettings, changeHost, restart",
+        "S5 makers and index",
+        "S6 tabs and columns groups",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "POST /api/v1/tabs/{tab}/_/toggle-column/, POST /api/v1/tabs/_/toggle-column/",
+        "POST /api/v1/tabs/{tab}/_/open-view/",
+        "Event topics settings, hosts, daemon"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D4 rows Tabs and Columns, D7 Topics, D11 rows show, column, columns",
+          "openspec/changes/daemon-api/api/main.tsp Tag Tabs (openView), Tag Columns, union EventTopic",
+          "openspec/changes/daemon-api/tasks.md 6.3 and 6.6",
+          "src/daemon/state.ts (followHosts, LiveFile)",
+          "src/daemon/commands/index.ts",
+          "src/daemon/commands/toggle-column.ts",
+          "src/adapters/api/routes/tabs.ts"
+        ],
+        "seams": [
+          "S1",
+          "S2",
+          "S3",
+          "S5",
+          "S6"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/fakes/daemon-commands.ts",
+          "test/support/daemon-harness.ts"
+        ]
+      },
+      "outputs": [
+        "columns group handlers and the tabs.openView handler",
+        "makeOpenView opens the expanded view as a herdr popup for the tab",
+        "announce.ts: announcing(commands, bus) publishes settings after a saved saveSettings, hosts after a changeHost, daemon after restart or a stopping answer",
+        "state.ts publishes hosts when a host state changes"
+      ],
+      "handoff": "The mod can react to settings, hosts and daemon events. The tabs and columns groups are complete in features.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Column visibility and events only. No stored rows beyond today, no lifecycle, no typing."
+      },
+      "size": {
+        "class": "M",
+        "files": 8,
+        "lines": 400
+      },
+      "brief": "Goal: tasks 6.3 and 6.6. Add handlers for columns.toggle, columns.toggleAll and tabs.openView. toggle and toggleAll call the toggleColumn command (API-2a filled it) and answer tab, isColumnHidden and text. Fill makeOpenView: open the tab's expanded view as a herdr popup, as the show command and the pane intent do today. Answer 202 with tab and isOpened, or 404 unknown-tab. Write src/daemon/commands/announce.ts: announcing(commands, bus) returns a DaemonApiPort that publishes settings after a saveSettings that saved something, hosts after a changeHost, and daemon after a restart or a changeHost that answers stopping. Wrap the commands with it in src/daemon/commands/index.ts. Publish hosts when followHosts sees a host state change. src/daemon/state.ts has 250 non-blank lines, so put the check in the new src/daemon/host-events.ts and add only one call in state.ts. Do not edit the save-settings, change-host or restart makers. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/api-columns.test.ts on both listeners: toggle one, toggle all, unknown tab, open-view 202 and 404",
+        "test/api-event-topics.test.ts: a save, a host change and a restart each put their topic in GET /api/v1/events/; a failed save puts nothing",
+        "health features lists tabs and columns",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Events carry no data, only topic and tab",
+        "No event on a refused command",
+        "The decorator keeps every other member unchanged",
+        "state.ts stays under the line limit"
+      ]
+    },
+    {
+      "id": "API-5c",
+      "title": "Compactions, handoffs with wait, closed lanes, previews, the reply body and Idempotency-Key",
+      "mr": "MR 5",
+      "wave": 4,
+      "waveName": "wave 3",
+      "dependsOn": [
+        "API-3",
+        "API-2a",
+        "API-R"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-5c-work-routes",
+      "changelogLabel": "changelog::added",
+      "tasks": [
+        "6.4",
+        "6.5",
+        "6.7",
+        "6.8"
+      ],
+      "operations": [
+        "needs.reply",
+        "compactions.create",
+        "compactions.get",
+        "compactions.preview",
+        "handoffs.create",
+        "handoffs.get",
+        "handoffs.preview",
+        "handoffs.closedLanes"
+      ],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/api-compactions.test.ts",
+          "test/api-handoffs.test.ts",
+          "test/api-reply.test.ts",
+          "test/api-idempotency.test.ts"
+        ],
+        "modify": [
+          "src/adapters/api/routes/{needs,compactions,handoffs}.ts",
+          "src/adapters/api/middleware/idempotency.ts",
+          "src/daemon/commands/{compact,handoff,reply-to-need,read-compaction,read-handoff,closed-lanes,preview-compaction,preview-handoff}.ts",
+          "src/daemon/handoff.ts",
+          "the ask-ledger adapter under src/adapters/db/ (compaction interrupted on restart)"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/api/routes/{settings,daemon,hosts,tabs,columns,events,lease,health}.ts",
+        "src/adapters/api/{router,listeners}.ts",
+        "src/adapters/api/middleware/{request-id,access-log,guard,path,body,errors}.ts",
+        "src/daemon/commands/index.ts",
+        "src/daemon/state.ts",
+        "rules/**",
+        "bin/**",
+        "desktop/mods/**",
+        "src/adapters/db/schema/**"
+      ],
+      "seamsUsed": [
+        "S1 DaemonEvents (internal wake for handoff wait)",
+        "S2 Compaction*, Handoff*, ClosedLane*, ReplyAskJson, IDEMPOTENCY_TTL_MS, HOLD_CAP_SECONDS",
+        "S3 compact, handoff, replyToNeed, compaction, handoffById, closedLanes, previewCompaction, previewHandoff",
+        "S5 makers",
+        "S6 needs, compactions, handoffs groups",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "8 operations",
+        "Idempotency-Key on compactions.create, handoffs.create, needs.reply",
+        "compactions and handoffs settle interrupted on restart"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D4 rows Needs, Closed lanes, Compactions, Handoffs; D5 Headers; D6 (all); D13; D15; D11 rows compact, handoff, handoff --print, --list-closed; Q5",
+          "openspec/changes/daemon-api/api/main.tsp Tags Needs (reply), Compactions, Handoffs and their models",
+          "openspec/changes/daemon-api/tasks.md 6.4, 6.5, 6.7",
+          "src/daemon/handoff.ts",
+          "src/recap/application/handoff-request.ts",
+          "src/daemon/compaction.ts",
+          "src/ports/ask-ledger.ts",
+          "src/ports/requests.ts:23-29",
+          "src/recap/application/compact-requests.ts:117",
+          "src/adapters/desktop/engine.ts",
+          "src/adapters/desktop/frontend.ts:99"
+        ],
+        "seams": [
+          "S1",
+          "S2",
+          "S3",
+          "S5",
+          "S6"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/fakes/daemon-commands.ts",
+          "test/fakes/ask-ledger.ts",
+          "test/fakes/handoff-answers.ts",
+          "test/fakes/handoff-flow-harness.ts",
+          "test/fakes/compaction-fleet.ts"
+        ]
+      },
+      "outputs": [
+        "needs, compactions and handoffs group handlers for 8 operations",
+        "middleware/idempotency.ts keyed by method, path and key for IDEMPOTENCY_TTL_MS, 409009 on a reused key with another body",
+        "Compaction ids in CompactAsk.answer and the ask ledger; interrupted on restart",
+        "Handoff wait wakes on the internal bus or times out at the asked wait, at most 28 s"
+      ],
+      "handoff": "The thin CLI can start and follow compactions and handoffs and list closed lanes. The mod can reply with the text in the body. features lists needs, compactions and handoffs.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Two typing paths (compaction, need reply), the ask ledger rows, and idempotency of typing."
+      },
+      "size": {
+        "class": "L",
+        "files": 18,
+        "lines": 1200
+      },
+      "brief": "Goal: tasks 6.4, 6.5 and 6.7, design D6. Replace the interim handlers of needs.reply, compactions.preview and handoffs.preview and add compactions.create, compactions.get, handoffs.create, handoffs.get and handoffs.closedLanes. A compaction start answers a list, one compaction per lane that the target setting reaches, with isAskingNote and text. With no note when the setting asks for one, open the compaction popup and answer isAskingNote true. The compaction id goes in CompactAsk.answer and the ask ledger (Q5). Compactions and handoffs settle interrupted on restart. handoffs.get with wait uses DaemonEvents.waitFor(handoff, id, hold, gone), and each handoff state change calls changed(handoff, id). No public topic. The reply takes pane and text in the body and serves only tabs that the desktop host owns. Others get 409008 unsupported. Fill middleware/idempotency.ts for the rows with isIdempotent. A repeat answers the first answer and types nothing. A non-compactable lane gets 409008 with the capability reason. Keep the /v1 aliases with their old shapes. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/api-compactions.test.ts: target all gives one compaction per lane; get by id; unknown 404005; asking-note; unsupported kind 409008; interrupted after restart",
+        "test/api-handoffs.test.ts: create, wait answers on a state change and on timeout, preview with note and closed, closed lanes list, interrupted after restart, exit codes of exitCodeOf unchanged through the shapes",
+        "test/api-reply.test.ts: body text, terminal tab 409008, text never in the query",
+        "test/api-idempotency.test.ts: a repeated key types once; same key with another body gives 409009",
+        "Every route and status code of these 8 operations on both listeners",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Typing happens only through adapters/herdr/agents.ts and the desktop typing module that API-R allows",
+        "A retry never types twice",
+        "Ids are UUIDv7 and stored where Q5 says",
+        "The wait releases on client abort",
+        "No schema migration"
+      ]
+    },
+    {
+      "id": "API-6a",
+      "title": "Thin client: lifecycle and tab words through the API",
+      "mr": "MR 6",
+      "wave": 5,
+      "waveName": "wave 4",
+      "dependsOn": [
+        "API-6e",
+        "API-5a",
+        "API-5b",
+        "API-4"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-6a-thin-lifecycle",
+      "changelogLabel": "changelog::changed",
+      "tasks": [
+        "7.5"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/thin-lifecycle.test.ts",
+          "test/thin-tabs.test.ts"
+        ],
+        "modify": [
+          "bin/api/{lifecycle,tabs}.ts",
+          "src/wire/api/words/{lifecycle,tabs}.ts",
+          "bin/cli-actions.ts",
+          "bin/ensure-daemon.ts",
+          "bin/desktop-daemon.ts",
+          "bin/commands/status.ts",
+          "bin/desktop-document.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "bin/entry.ts",
+        "bin/api/{connect,fallback,work}.ts",
+        "src/wire/api/words/{work,local,index}.ts",
+        "src/adapters/**",
+        "src/daemon/**",
+        "src/setup/**",
+        "src/compact/**"
+      ],
+      "seamsUsed": [
+        "bin/api/connect.ts, bin/api/fallback.ts (API-6e)",
+        "S2 words",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "start, startup, ensure, stop, toggle, status, show, column, columns, refresh, configure, doc as api or local words"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D10 (the ensure, startup, start, stop, toggle, status list), D11 rows of these words",
+          "openspec/changes/daemon-api/tasks.md 7.5",
+          "bin/cli-actions.ts",
+          "bin/ensure-daemon.ts",
+          "bin/desktop-daemon.ts",
+          "bin/commands/status.ts",
+          "bin/desktop-document.ts",
+          "bin/api/lifecycle.ts",
+          "bin/api/tabs.ts",
+          "bin/api/fallback.ts"
+        ],
+        "seams": [
+          "withFallback, connect from bin/api/",
+          "TERMINAL_WORDS, DESKTOP_WORDS from src/wire/api/"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/support/fake-process-table.ts",
+          "test/support/captured.ts"
+        ]
+      },
+      "outputs": [
+        "bin/api/lifecycle.ts and bin/api/tabs.ts call the routes",
+        "words/lifecycle.ts and words/tabs.ts mark the words api or local"
+      ],
+      "handoff": "Lifecycle and tab words run through the API with a fallback for one release. ensure waits for health.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "ensure, start and stop decide when the live daemon is spawned or stopped."
+      },
+      "size": {
+        "class": "M",
+        "files": 11,
+        "lines": 550
+      },
+      "brief": "Goal: task 7.5 and the tab words of 7.2. Fill bin/api/lifecycle.ts and bin/api/tabs.ts and flip their words in src/wire/api/words/lifecycle.ts and tabs.ts. start sends PATCH /api/v1/hosts/{host}/ with isOn true when a daemon runs, else writes the switch and runs ensure. stop sends isOn false, and with no daemon writes the switch locally. toggle reads GET /api/v1/hosts/ and sends the opposite. status prints local facts and, when the daemon answers, daemon, hosts and settings. It no longer reads lock files or hosts.live.json. ensure and startup stay local: health and hosts first, then ensureDaemon when needed, then wait for health up to 11 s. With a running daemon, the herdr socket goes in the hosts PATCH. show, column, columns, refresh, configure and doc call their routes and print text. Every api word uses withFallback. Keep every output line and exit code. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/thin-lifecycle.test.ts with fake I/O against apiWorld: start, stop (serving-other and stopping), toggle, status with and without a daemon, ensure waits for health, fallback on an older router",
+        "test/thin-tabs.test.ts: each tab word prints the answered text, 404 unknown-tab, fallback on an older router",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No second daemon on ensure during a stop",
+        "Local paths only when no daemon runs",
+        "status reads no lock file when the daemon answers",
+        "Exit codes unchanged"
+      ]
+    },
+    {
+      "id": "API-6b",
+      "title": "Thin client: compact, handoff, settings, backend and the popups through the API",
+      "mr": "MR 6",
+      "wave": 5,
+      "waveName": "wave 4",
+      "dependsOn": [
+        "API-6e",
+        "API-5c",
+        "API-4"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-6b-thin-work",
+      "changelogLabel": "changelog::changed",
+      "tasks": [
+        "7.4"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/thin-work.test.ts",
+          "test/thin-popups.test.ts"
+        ],
+        "modify": [
+          "bin/api/work.ts",
+          "src/wire/api/words/work.ts",
+          "bin/compact.ts",
+          "bin/handoff.ts",
+          "bin/handoff-closed.ts",
+          "bin/set-backend.ts",
+          "bin/desktop-settings.ts",
+          "src/setup/run-setup.ts",
+          "src/compact/run-compact.ts",
+          "src/recap/application/handoff-request.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "bin/entry.ts",
+        "bin/api/{connect,fallback,lifecycle,tabs}.ts",
+        "src/wire/api/words/{lifecycle,tabs,local,index}.ts",
+        "src/adapters/**",
+        "src/daemon/**",
+        "bin/cli-actions.ts"
+      ],
+      "seamsUsed": [
+        "bin/api/connect.ts, bin/api/fallback.ts (API-6e)",
+        "createClient from src/wire/api/client.ts",
+        "S2 words and JSON types",
+        "S7 apiWorld"
+      ],
+      "seamsProvided": [
+        "compact, handoff (--print, --list-closed), backend, settings as api words",
+        "setup and compaction popups on api.sock"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D10, D11 rows compact, configure, backend, handoff, handoff --print, handoff --list-closed, D settings, D settings set, and the Panes table",
+          "openspec/changes/daemon-api/tasks.md 7.4",
+          "bin/compact.ts",
+          "bin/handoff.ts",
+          "bin/handoff-closed.ts",
+          "bin/set-backend.ts",
+          "bin/desktop-settings.ts",
+          "src/setup/run-setup.ts",
+          "src/compact/run-compact.ts",
+          "src/recap/application/handoff-request.ts",
+          "src/recap/application/handoff-limits.ts"
+        ],
+        "seams": [
+          "withFallback, connect",
+          "ApiClient",
+          "HandoffJson, CompactionStartJson, SettingsSavedJson"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/support/captured.ts",
+          "test/fakes/handoff-answers.ts"
+        ]
+      },
+      "outputs": [
+        "bin/api/work.ts calls compactions, handoffs, closed-lanes and settings routes",
+        "The setup popup uses GET and PATCH /api/v1/settings/ over api.sock; the compaction popup uses POST /api/v1/compactions/"
+      ],
+      "handoff": "The work words and both popups go through the API with a fallback for one release. handoff follows its resource with wait=25 until answered or the deadline.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "The compaction and handoff typing paths are now started by the thin client and the popup."
+      },
+      "size": {
+        "class": "L",
+        "files": 12,
+        "lines": 650
+      },
+      "brief": "Goal: task 7.4. Fill bin/api/work.ts and flip compact, handoff, backend and settings in src/wire/api/words/work.ts. compact posts /api/v1/compactions/ and prints text. handoff posts /api/v1/handoffs/, then calls GET /api/v1/handoffs/{id}/?wait=25 until the state is answered or interrupted or HANDOFF_WAIT_MS passes, and keeps the exit codes of exitCodeOf. --print posts /api/v1/handoffs/_/preview/. --list-closed reads /api/v1/tabs/{tab}/closed-lanes/. backend and tab-recap-desktop settings [set] use GET and PATCH /api/v1/settings/, and the local settings module when no daemon runs. Move the setup popup (src/setup/run-setup.ts) and the compaction popup (src/compact/run-compact.ts) to api.sock: they open no store and write no request row when the daemon answers. Every api word uses withFallback. Keep every output line. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/thin-work.test.ts with fake I/O against apiWorld: compact, handoff to answered and to timeout with the same exit codes, --print, --list-closed, backend, settings set, fallback on an older router",
+        "test/thin-popups.test.ts: both popups call the routes and open no store when the daemon answers",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Handoff exit codes identical",
+        "No store opened on the api path",
+        "The popups fall back cleanly with an older daemon",
+        "Note text goes in the body only"
+      ]
+    },
+    {
+      "id": "API-7",
+      "title": "The mod uses /api/v1/ and restarts through the API",
+      "mr": "MR 7",
+      "wave": 5,
+      "waveName": "wave 4",
+      "dependsOn": [
+        "API-3",
+        "API-4",
+        "API-5a",
+        "API-5b",
+        "API-5c"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-7-mod-api",
+      "changelogLabel": "changelog::changed",
+      "tasks": [
+        "8.1",
+        "8.2",
+        "8.3",
+        "8.4"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/gui/mod-replay.test.ts"
+        ],
+        "modify": [
+          "desktop/mods/tab-recap/{api,commands,settings,constants}.js",
+          "test/gui/support/fake-api.ts",
+          "test/gui/**/*.test.ts (only where calls change)"
+        ]
+      },
+      "mustNotTouch": [
+        "tab-recap/src/**",
+        "tab-recap/bin/**",
+        "desktop/mods/tab-recap/views/**",
+        "desktop/mods/tab-recap/mod.json"
+      ],
+      "seamsUsed": [
+        "S7 FakeApi mode old and new",
+        "S2 route paths and error words (as text, the mod imports no TypeScript)"
+      ],
+      "seamsProvided": [
+        "A mod on /api/v1/ with X-Auth-Token that keeps /v1 for an older daemon"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D11 \"The herdr-app mod\" table, D10 (restart), D5 (headers, errors)",
+          "openspec/changes/daemon-api/tasks.md group 8",
+          "openspec/changes/daemon-api/api/main.tsp operations used by the mod (health, tabs, lease, needs, compactions preview and create, handoffs preview, settings, events, daemon restart)",
+          "desktop/mods/tab-recap/api.js",
+          "desktop/mods/tab-recap/commands.js",
+          "desktop/mods/tab-recap/settings.js",
+          "desktop/mods/tab-recap/RECIPE.md",
+          "test/gui/support/fake-api.ts",
+          "docs/research/studies/2026-11-08-desktop-transport-cli-vs-socket"
+        ],
+        "seams": [
+          "FakeApi mode old and new (test/gui/support/fake-api.ts)"
+        ],
+        "fixtures": [
+          "test/gui/support/{fake-api,api,serve,mount,kit}.ts"
+        ]
+      },
+      "outputs": [
+        "api.js picks /api/v1/ when health has features, else /v1",
+        "Restart via POST /api/v1/daemon/_/restart/, exec ensure only when health fails",
+        "Refresh falls back to the CLI only when the daemon is down",
+        "Settings via GET and PATCH /api/v1/settings/ when features lists settings"
+      ],
+      "handoff": "The mod works with an old and a new daemon. API-8 removes its /v1 paths and fallbacks.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Decides when the mod restarts or respawns the live daemon."
+      },
+      "size": {
+        "class": "M",
+        "files": 7,
+        "lines": 450
+      },
+      "brief": "Goal: MR 7, tasks 8.1 to 8.3. In desktop/mods/tab-recap/api.js, read health first. When it has features, call /api/v1/ paths with X-Auth-Token. Without features keep the /v1 paths and the bearer token. Use each new group only when features lists it (settings, needs, compactions, handoffs, daemon). The reply sends its text in the body with an Idempotency-Key. Restart posts /api/v1/daemon/_/restart/ and runs the exec of tab-recap-desktop stop, start and ensure only when the daemon is down. Run exec ensure only when health fails. Refresh falls back to the CLI only when the daemon is down, not on every non-ok answer. Read events with seq and epoch, and reload on a new epoch or isReset. Build against FakeApi in both modes. A mod has no raw sockets and no Node. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/gui/mod-replay.test.ts: the mod calls replayed against FakeApi mode old and mode new",
+        "Existing test/gui tests pass",
+        "Restart, ensure and refresh fallbacks covered",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "The token never goes to a URL or a log",
+        "A group is used only when features lists it",
+        "No exec on a non-ok answer from a live daemon",
+        "Epoch change reloads everything shown"
+      ]
+    },
+    {
+      "id": "API-6v",
+      "title": "Thin client checks and the start-up numbers after the change",
+      "mr": "MR 6",
+      "wave": 6,
+      "waveName": "wave 5",
+      "dependsOn": [
+        "API-6a",
+        "API-6b",
+        "API-6s"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-6v-thin-checks",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "7.6",
+        "7.7"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "test/thin-words-table.test.ts",
+          "test/thin-imports.test.ts"
+        ],
+        "modify": [
+          "docs/research/studies/<date>-cli-startup/**",
+          "docs/research/findings.md"
+        ]
+      },
+      "mustNotTouch": [
+        "bin/**",
+        "src/**",
+        "desktop/**"
+      ],
+      "seamsUsed": [
+        "S2 TERMINAL_WORDS, DESKTOP_WORDS, ROUTES",
+        "S7 apiWorld",
+        "the study script of API-6s"
+      ],
+      "seamsProvided": [
+        "The proof that api words import no db adapter",
+        "After numbers in the study"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D8, D14",
+          "openspec/changes/daemon-api/tasks.md 7.6",
+          "docs/research/studies/<date>-cli-startup/ (the API-6s card and script)",
+          "bin/entry.ts",
+          "bin/api/*.ts",
+          "src/wire/api/words/*.ts"
+        ],
+        "seams": [
+          "TERMINAL_WORDS, DESKTOP_WORDS, ROUTES from src/wire/api/"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts"
+        ]
+      },
+      "outputs": [
+        "test/thin-words-table.test.ts: every word is api or local, none legacy; every api word names a feature that ROUTES has",
+        "test/thin-imports.test.ts: the module graph of each api word reaches no src/adapters/db/ file",
+        "The study gains the after numbers"
+      ],
+      "handoff": "MR 6 is complete. The numbers go in the merge request text. Release R1 can follow once API-7 merges.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": false,
+        "reason": "Tests and documentation only."
+      },
+      "size": {
+        "class": "S",
+        "files": 4,
+        "lines": 250
+      },
+      "brief": "Goal: tasks 7.6 and 7.7. Add test/thin-words-table.test.ts: no word is legacy any more, every api word has a feature that ROUTES has, and every local word is one of the local commands of design D11. Add test/thin-imports.test.ts: walk the static and dynamic imports of bin/entry.ts for each api word and show that none reaches src/adapters/db/ (use the dependency-cruiser setup of gates/graph.sh if it can, else Bun's transpiler scan). Run each api word once against apiWorld with every group missing to prove the fallback. Rerun the API-6s study script unchanged, on the same machine, and add the after numbers to the study card and the findings row. Put the before and after table in your final report so the merge request can quote it. Change no code under bin/ or src/. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "Both new tests pass",
+        "The study card has before and after numbers from the same script",
+        "python3 -I ~/.claude/skills/asd-ste100/scripts/ste-lint.py on the card has no hard finding",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "The import walk covers dynamic imports",
+        "Same script and machine as the baseline",
+        "No legacy word left"
+      ]
+    },
+    {
+      "id": "API-8",
+      "title": "No more request rows, aliases or fallbacks",
+      "mr": "MR 8",
+      "wave": 7,
+      "waveName": "wave 6 (after release R1)",
+      "dependsOn": [
+        "API-6v",
+        "API-7",
+        "API-5c",
+        "API-2b"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-8-no-rows",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "9.1",
+        "9.2",
+        "9.3",
+        "9.4",
+        "9.5"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "rules/<no-db-in-clients rule> or a .dependency-cruiser.cjs rule, with a bad probe",
+          "test/no-request-rows.test.ts"
+        ],
+        "modify": [
+          "src/daemon/run-daemon.ts (poll)",
+          "src/adapters/db/requests.ts",
+          "src/ports/requests.ts",
+          "src/adapters/db/import/import-rows.ts",
+          "src/adapters/api/routes/{health,tabs,lease,needs,compactions,handoffs,settings,events}.ts (legacy lists)",
+          "src/adapters/api/middleware/path.ts",
+          "bin/api/fallback.ts",
+          "bin/api/{lifecycle,tabs,work}.ts",
+          "desktop/mods/tab-recap/{api,commands,settings}.js",
+          "test/desktop-api-*.test.ts",
+          "test/api-mod-replay.test.ts",
+          "test/gui/support/fake-api.ts"
+        ]
+      },
+      "mustNotTouch": [
+        "src/adapters/db/schema/**",
+        "src/wire/api/routes.ts (keep LEGACY_ROUTES as data until API-9)"
+      ],
+      "seamsUsed": [
+        "all"
+      ],
+      "seamsProvided": [
+        "A daemon that takes no rows",
+        "A client that tells the operator to restart an older daemon"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md D1, D5 Old paths, D12, Migration row MR 8, Risks",
+          "openspec/changes/daemon-api/tasks.md group 9",
+          "src/daemon/run-daemon.ts poll()",
+          "src/adapters/db/requests.ts",
+          "src/ports/requests.ts",
+          "src/adapters/db/import/import-rows.ts",
+          "bin/api/fallback.ts",
+          ".dependency-cruiser.cjs",
+          "gates/graph.sh"
+        ],
+        "seams": [
+          "all merged seams"
+        ],
+        "fixtures": [
+          "test/support/api-world.ts",
+          "test/support/daemon-harness.ts",
+          "test/gui/support/fake-api.ts"
+        ]
+      },
+      "outputs": [
+        "poll() takes no rows; the 1 s timer still beats and follows hosts",
+        "No /v1 alias in any group file",
+        "withFallback prints daemon vX, restart instead of running an old path",
+        "The legacy import drops requests files",
+        "A rule that bites when bin/ or a popup imports src/adapters/db/ (except rollback and the offline developer tools)"
+      ],
+      "handoff": "Nothing reads or writes the request table except the schema. API-9 drops it one release later.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "Removes how the daemon takes stored request rows and changes the legacy import."
+      },
+      "size": {
+        "class": "L",
+        "files": 22,
+        "lines": 700
+      },
+      "brief": "Goal: MR 8, tasks 9.1 to 9.5. Start only after one plugin release holds API-6v and API-7. In run-daemon.ts poll() stop taking request rows and remove the take methods from RequestPort and its adapter. Keep the 1 s timer for the beat and followHosts. Remove the /v1 aliases from every route group and from middleware/path.ts, and the old paths and fallbacks from the mod. Change bin/api/fallback.ts so a client that meets an older daemon prints that the daemon must restart (daemon vX, restart) and does not run a previous path. Make the legacy import drop old requests files instead of turning them into rows. Add a rule (ast-grep or a dependency-cruiser rule) that forbids bin/ and the popups to import src/adapters/db/, except rollback and the offline developer tools, with a bad probe that bites. Do not drop the table or write a migration: API-9 does that. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/no-request-rows.test.ts: a row written into the table is never taken; the beat and host follow still run",
+        "The /v1 paths answer 404 not-found",
+        "The new rule bites on its bad probe and passes on the tree",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "Mod tests pass on FakeApi mode new only",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "No reader of the request table is left outside the schema",
+        "rollback and developer tools still work",
+        "The restart message is clear and in the tiny client catalog",
+        "The legacy import still imports everything else"
+      ]
+    },
+    {
+      "id": "API-9",
+      "title": "The request table goes",
+      "mr": "MR 9",
+      "wave": 8,
+      "waveName": "wave 7 (after release R2)",
+      "dependsOn": [
+        "API-8"
+      ],
+      "landsAfter": [],
+      "branch": "track/API-9-drop-request-table",
+      "changelogLabel": "changelog::internal",
+      "tasks": [
+        "10.1",
+        "10.2",
+        "11.1",
+        "11.2"
+      ],
+      "operations": [],
+      "interimOperations": [],
+      "owns": {
+        "create": [
+          "src/adapters/db/schema/026-drop-request.ts",
+          "test/db/migration-026.test.ts"
+        ],
+        "modify": [
+          "src/adapters/db/schema/index.ts",
+          "src/ports/requests.ts",
+          "src/adapters/db/requests.ts",
+          "src/adapters/db/drizzle/<request table file>",
+          "test/store/table-owners.json",
+          "src/wire/api/routes.ts (remove LEGACY_ROUTES)",
+          "gates/domain-types-exceptions/API.json (drop the LEGACY_ROUTES entries)",
+          "openspec/changes/daemon-api/** (moved by openspec archive)",
+          "openspec/specs/tab-recap/daemon-api/spec.md (made by the archive)"
+        ]
+      },
+      "mustNotTouch": [
+        "released migrations under src/adapters/db/schema/",
+        "bin/**",
+        "desktop/**"
+      ],
+      "seamsUsed": [
+        "RequestPort"
+      ],
+      "seamsProvided": [
+        "No request table"
+      ],
+      "inputs": {
+        "read": [
+          "openspec/changes/daemon-api/design.md Migration row MR 9",
+          "openspec/changes/daemon-api/tasks.md group 10",
+          "tab-recap/CONTRIBUTING.md \"Changing the database schema\"",
+          "src/adapters/db/schema/index.ts",
+          "src/adapters/db/requests.ts",
+          "src/ports/requests.ts",
+          "test/db/migration-025.test.ts (pattern)",
+          "test/unify/rollback-point.test.ts"
+        ],
+        "seams": [
+          "RequestPort (src/ports/requests.ts)"
+        ],
+        "fixtures": [
+          "test/db/migration-*.test.ts",
+          "test/unify/rollback-point.test.ts"
+        ]
+      },
+      "outputs": [
+        "A numbered migration that drops the request table",
+        "RequestPort without the request methods"
+      ],
+      "handoff": "The change is complete and archived.",
+      "builderModel": "sonnet",
+      "builderEffort": "high",
+      "needsOpusJudge": {
+        "value": true,
+        "reason": "A numbered migration drops a stored table."
+      },
+      "size": {
+        "class": "S",
+        "files": 7,
+        "lines": 200
+      },
+      "brief": "Goal: MR 9, task 10.1. Start only after one plugin release holds API-8. Read tab-recap/CONTRIBUTING.md \"Changing the database schema\". Add migration 026 (the queue brings 024 and 025; check that it is exactly one above the highest on main) that drops the request table. Do not change a released migration. Remove the request methods from RequestPort and its adapter, the Drizzle table, and the request row of test/store/table-owners.json. Remove LEGACY_ROUTES from src/wire/api/routes.ts and its test rows. Show that a rollback to the release before API-8 still reads its store. Then, as the last task, run openspec archive daemon-api in the same merge request (task 11.1) and check openspec validate --specs --strict. Setup: work in your own git worktree on your branch, and run bun install --frozen-lockfile first. House rules (tab-recap/CLAUDE.md): no comments in code. At most 250 lines per file and 60 per function. Every fallible result is a sum type. Only adapters write files. src/wire/ imports only src/wire/ and node. process.platform only in src/host/. No summary, sidebar, panel, offset or worker in identifiers. The domain-types gate refuses raw boolean, number or string in src/ signatures and fields: use Flag, Pid, Count, Text, NonEmptyText, Instant, Duration and the brands. Each plain field under src/wire/api/ needs an entry in gates/domain-types-exceptions/API.json. Tests run in-process on fakes, never a real daemon or CLI process. No new runtime package. Do not edit CHANGELOG.md, versions, bun.lock, .gitlab-ci.yml or ci/tracks.json. Gates, from tab-recap/: TEST_HOST_LOCK=$HOME/.cache/herdr-plugins/test-host.lock bash gates/run.sh lint, then the same with test. Findings: bun gates/bin/check-domain-types.ts --json. Commits on your branch only, never push: imperative, one logical change each, `tab-recap: <what the operator now sees>` or `tab-recap: no user-visible change; <what changed>`. Stop when the gates pass and the acceptance checks hold, and report the changed files. If a seam in openspec/changes/daemon-api/packages.md does not fit, stop and report it.",
+      "acceptance": [
+        "test/db/migration-026.test.ts: the table is gone, other tables unchanged",
+        "test/unify/rollback-point.test.ts or a new case: a rollback to the release before API-8 reads its store",
+        "tab-recap/gates/migrations/check-migrations.sh passes (run by bash gates/run.sh lint)",
+        "openspec archive daemon-api ran and openspec validate --specs --strict passes",
+        "bash gates/run.sh lint passes its domain-types step with no new finding (bun gates/bin/check-domain-types.ts --json)",
+        "bash gates/run.sh lint and bash gates/run.sh test pass"
+      ],
+      "reviewFocus": [
+        "Number is exactly one above main",
+        "Foreign keys stay consistent",
+        "Rollback path tested",
+        "No released migration edited"
+      ]
+    }
+  ]
+}
