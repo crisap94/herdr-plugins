@@ -5,6 +5,7 @@ import type { ProposalVerdict } from '#src/ports/agent-tools.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
 import { readAnswer, repairDocument, type Reading } from '#src/recap/application/proposal-review-answer.ts';
 import { reviewInput } from '#src/recap/application/proposal-review-input.ts';
+import { decisionRefusal } from '#src/recap/domain/proposal.ts';
 import type { ReviewCase, ReviewLabel } from './review-corpus.ts';
 
 export interface ReviewConfig {
@@ -46,8 +47,20 @@ async function asked(reviewer: Reviewers, document: Text): Promise<Asked> {
     return isUnknown(second) ? { reading: null, costUsd: first.costUsd, retried: 'yes' } : { reading: readAnswer(second.text), costUsd: usdOf(first.costUsd + second.costUsd), retried: 'yes' };
 }
 
+const refusedBeforeReview = (kase: ReviewCase): Text | null => {
+    const { change } = kase.material;
+    return change.kind === 'add' ? decisionRefusal(change.section, change.why) : null;
+};
+
 export async function reviewCase(reviewing: Reviewing, kase: ReviewCase, repeat: Count, clock: Clock): Promise<ReviewOutcome> {
     const began = clock.now();
+    const refused = refusedBeforeReview(kase);
+    if (refused !== null) {
+        return {
+            config: reviewing.config.label, caseId: kase.id, caseLabel: kase.label, gold: kase.gold, repeat, verdict: 'rejected', reason: textOf(`refused before review: ${refused}`),
+            retried: 'no', costUsd: usdOf(0), tookMs: must(parseMilliseconds(0)),
+        };
+    }
     const done = await asked(reviewing.reviewer, reviewInput(kase.material));
     const read = done.reading?.kind === 'read' ? done.reading : null;
     return {

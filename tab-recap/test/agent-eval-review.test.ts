@@ -134,6 +134,26 @@ test('--smoke runs two configs on the twelve fixture cases, once', async () => {
     }
 });
 
+test('a decision with no why is refused before review, as in the product: rejected, with no model call', async () => {
+    const box = sandbox();
+    const printed: Printed = { lines: [], logs: [] };
+    const runtime = runtimeOf();
+    const noWhy = join(box.base, 'no-why.jsonl');
+    const line = readFileSync(CORPUS, 'utf8').split('\n').find((each) => each.includes('"id":"rc-09"')) ?? '';
+    writeFileSync(noWhy, `${line.replace('"why":"Redis is the cheapest store"', '"why":null')}\n`);
+    try {
+        const code = await reviewEvalCommand(['--out', box.out, '--corpus', noWhy, '--models', 'gpt-6-luna', '--efforts', 'low'], worldOver(runtime, { home: box.base, state: join(box.base, 'state'), repository: join(box.base, 'repo') }, printed));
+        assert.equal(code, 0, printed.lines.join('\n'));
+        const run = readdirSync(box.out).find((name) => name !== 'scratch') ?? '';
+        const score = JSON.parse(readFileSync(join(box.out, run, 'answers.jsonl'), 'utf8').trim()) as { verdict: string; reason: string };
+        assert.equal(score.verdict, 'rejected');
+        assert.match(score.reason, /refused before review: decision-needs-why/u);
+        assert.equal(runtime.asked.length, 0);
+    } finally {
+        rmSync(box.base, { recursive: true, force: true });
+    }
+});
+
 test('a corpus line that is not a case is named and nothing is run', async () => {
     const box = sandbox();
     const printed: Printed = { lines: [], logs: [] };

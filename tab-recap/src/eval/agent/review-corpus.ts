@@ -71,7 +71,7 @@ function materialOf(row: Row, number: Count, mint: () => FactId): ReviewMaterial
     if (change === null) return null;
     return {
         name: parseFilledTextOrNull(row['name']) ?? textOf(''), language: textOf('en'), clock: { now, zone: textOf('UTC') }, facts, short: must(parseText(`#p${number}a1b2`)), round: countOf(1),
-        change, argument, earlier: [], recent: recentOf(parseRowsOrEmpty(row['recent']), now),
+        change, argument, earlier: [], recent: { kind: 'turns', entries: recentOf(parseRowsOrEmpty(row['recent']), now) },
     };
 }
 

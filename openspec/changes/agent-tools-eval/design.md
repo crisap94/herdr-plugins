@@ -46,7 +46,9 @@ The script writes the text before the cut into the scratch folder and replays it
 ### D6. The review corpus has labels, and the winner rule does not change
 
 Each case has a label and a gold verdict: `true-close` and `true-add` are `accepted`. `false-close` and `duplicate-add` are
-`rejected`. `add-without-evidence` and `decision-without-why` are `asked`. The script runs `reviewInput` and `readAnswer` for each
+`rejected`. `add-without-evidence` and `decision-without-why` are `asked`. A `decision-without-why` case gives a why that the
+turns do not support: a decision with no why at all is refused by `decisionRefusal` before any review, in the product and in the
+script alike, so it is scored `rejected` with no model call. The script runs `reviewInput` and `readAnswer` for each
 model and effort, with the one retry of `ProposalReview` after a bad answer. A config meets the bar in two cases together. The Wilson lower bound of
 its accept precision is at least 0.90. Its accept recall is at least 0.6. The winner is the cheapest config that meets the bar. The order is
 mean cost, then median latency, then the config label.
