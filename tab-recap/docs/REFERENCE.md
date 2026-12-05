@@ -298,8 +298,8 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   plugin folder instead. On Linux the folder of a plugin from `herdr plugin install` is
   `~/.config/herdr/plugins/github-installations/tab-recap-<id>/<n>/checkout/tab-recap`. For a linked checkout it is the
   `tab-recap/` folder of that checkout. The commands in this document that start with `tab-recap` run the same way.
-- **Load and check.** Claude Code reads its MCP servers when a session starts, so start a new session. In a running session, run
-  `/reload-plugins` and, if the tools are still missing, restart Claude Code. `claude mcp list` then shows
+- **Load and check.** Claude Code reads its MCP servers when a session starts, so start a new session. A running session does not get
+  the tools from `/reload-plugins` or `/reload-skills`, because tab-recap is a user-scope server: restart it. `claude mcp list` then shows
   `tab-recap: bun <state folder>/agent-mcp.mjs - ✔ Connected`. In a lane, ask the agent to call `recap_open`: the answer starts
   with `Open notes of this conversation.`, or says "tab-recap has no open notes for this conversation yet." when the session has
   no notes. A refusal text tells why the caller was not found (`not-a-lane`, `session-mismatch` and the others below).

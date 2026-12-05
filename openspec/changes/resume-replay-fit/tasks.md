@@ -9,6 +9,7 @@
 - [x] 2.1 With the tools on, the first restore after a clear or a resume passes the short ids and the tools line.
 - [x] 2.2 `working-memory` shows each change line as the feed writes it. `troubleshoot` gives the full status command and the restart.
 - [x] 2.3 Tests in `tab-recap/test/hooks/change-feed.test.ts` and `tab-recap/test/agent/skills.test.ts` hold the scenarios.
+- [x] 2.4 `docs/claude-md-section.md` ships the `CLAUDE.md` section. `llms.txt` step 9c, the README and the guide install it.
 
 ## 3. Gates and archive
 

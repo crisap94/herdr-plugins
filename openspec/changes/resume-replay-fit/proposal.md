@@ -25,6 +25,11 @@ A QA run of the agent skills on tab-recap 3.19.0 found three faults after a rest
   with the work. A test renders every kind of line and checks the skill.
 - `troubleshoot` gives `herdr plugin action invoke tab-recap.status`. It tells that `/reload-plugins` and `/reload-skills` do not start
   the relay again.
+- The new file `tab-recap/docs/claude-md-section.md` holds a section for the `CLAUDE.md` of the user. It tells each agent to load
+  `working-memory` and to read the notes at the start. It tells the agent to propose while the evidence is recent. A subagent does not
+  propose.
+- `llms.txt` has a new step 9c that appends the section once, after the agent asks the user. The README and the guide name it as
+  optional. The install steps no longer tell the user that `/reload-plugins` loads the tools.
 
 ## Out of scope
 
