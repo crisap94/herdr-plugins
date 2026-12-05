@@ -5,11 +5,14 @@ import { ROUTE, relayWorld, type Posted } from './relay-world.ts';
 
 const DEFINITIONS = [{ name: 'recap_open', description: 'Open the facts', inputSchema: { type: 'object', properties: {} } }];
 const ENV = { [AGENT_ENV.pane]: 'p_7', [AGENT_ENV.session]: 'sess-1' };
+const CAPABILITIES = { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/skills': {} } };
 const CLAIM = { harness: 'claude', pane: 'p_7', session: 'sess-1' };
 
 function scripted(posted: Posted): AgentResponse {
     const request = posted.body as AgentRequest;
-    return request.kind === 'list' ? { kind: 'tools', tools: DEFINITIONS } : { kind: 'result', text: `ran ${request.tool}`, isError: false };
+    if (request.kind === 'list') return { kind: 'tools', tools: DEFINITIONS };
+    if (request.kind === 'rpc') return { kind: 'rpc', ok: false, code: -32601, message: 'Method not found' };
+    return { kind: 'result', text: `ran ${request.tool}`, isError: false };
 }
 
 test('initialize echoes the client protocol version and names tab-recap; ping answers empty; no daemon call is made', async () => {
@@ -20,7 +23,7 @@ test('initialize echoes the client protocol version and names tab-recap; ping an
             { jsonrpc: '2.0', id: 2, method: 'ping' },
         ]);
         assert.deepEqual(replies, [
-            { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'tab-recap', version: '1' } } },
+            { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2024-11-05', capabilities: CAPABILITIES, serverInfo: { name: 'tab-recap', version: '1' } } },
             { jsonrpc: '2.0', id: 2, result: {} },
         ]);
         assert.equal(world.posted.length, 0);
@@ -119,17 +122,18 @@ test('a daemon that never answers ends in a tool error when the relay timeout ru
     }
 });
 
-test('unknown methods answer -32601; a line that is not JSON answers -32700; a call without a tool name answers -32602', async () => {
+test('an unknown method goes to the daemon and its -32601 comes back; a line that is not JSON answers -32700; a call without a tool name or without params answers -32602', async () => {
     const world = await relayWorld(scripted);
     try {
         const replies = await world.talk([
-            { jsonrpc: '2.0', id: 12, method: 'resources/list' },
+            { jsonrpc: '2.0', id: 12, method: 'completion/complete' },
             'this is not json',
             { jsonrpc: '2.0', id: 13, method: 'tools/call', params: {} },
+            { jsonrpc: '2.0', id: 14, method: 'tools/call' },
         ]);
         const codes = new Map(replies.map((reply) => [reply['id'], (reply['error'] as { code: number }).code]));
-        assert.deepEqual(codes, new Map([[12, -32601], [null, -32700], [13, -32602]]));
-        assert.equal(world.posted.length, 0);
+        assert.deepEqual(codes, new Map([[12, -32601], [null, -32700], [13, -32602], [14, -32602]]));
+        assert.deepEqual(world.posted.map((entry) => (entry.body as AgentRequest).kind), ['rpc']);
     } finally {
         await world.close();
     }
@@ -142,6 +146,109 @@ test('a request split across byte chunks, and a last line without a newline, are
         const second = new TextEncoder().encode('hod":"ping"}\n{"jsonrpc":"2.0","id":15,"method":"ping"}');
         const replies = await world.talkRaw([first, second]);
         assert.deepEqual(replies, [{ jsonrpc: '2.0', id: 14, result: {} }, { jsonrpc: '2.0', id: 15, result: {} }]);
+    } finally {
+        await world.close();
+    }
+});
+
+const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'x', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+
+test('server/discover answers locally with the versions, the skills capability, the server info and a ttl, and ignores params._meta', async () => {
+    const world = await relayWorld(scripted);
+    try {
+        const replies = await world.talk([{ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { '_meta': META } }, { jsonrpc: '2.0', id: 2, method: 'server/discover' }]);
+        const result = replies[0]?.['result'] as { supportedVersions: string[]; capabilities: unknown; _meta: Record<string, unknown>; resultType: string; ttlMs: number; cacheScope: string };
+        assert.equal(result.supportedVersions[0], '2026-07-28');
+        assert.ok(result.supportedVersions.includes('2025-06-18'));
+        assert.deepEqual(result.capabilities, CAPABILITIES);
+        assert.deepEqual(result['_meta'], { 'io.modelcontextprotocol/serverInfo': { name: 'tab-recap', version: '1' } });
+        assert.equal(result.resultType, 'complete');
+        assert.equal(result.ttlMs, 300_000);
+        assert.equal(result.cacheScope, 'public');
+        assert.deepEqual(replies[1]?.['result'], result);
+        assert.equal(world.posted.length, 0);
+    } finally {
+        await world.close();
+    }
+});
+
+test('a request of the 2026-07-28 revision carries params._meta: tools/list and tools/call answer as before, marked complete', async () => {
+    const world = await relayWorld(scripted);
+    try {
+        const replies = await world.talk([
+            { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { '_meta': META, name: 'recap_open', arguments: {} } },
+        ], ENV);
+        assert.deepEqual(replies[0], { jsonrpc: '2.0', id: 1, result: { resultType: 'complete', tools: DEFINITIONS } });
+        assert.deepEqual(replies[1], { jsonrpc: '2.0', id: 2, result: { resultType: 'complete', content: [{ type: 'text', text: 'ran recap_open' }], isError: false } });
+    } finally {
+        await world.close();
+    }
+});
+
+test('skills/list, skills/get, resources/read and resources/list are forwarded as rpc requests with the caller and the params, and the result comes back untouched', async () => {
+    const world = await relayWorld((posted) => ({ kind: 'rpc', ok: true, result: { echoed: (posted.body as { method: string }).method } }));
+    try {
+        const replies = await world.talk([
+            { jsonrpc: '2.0', id: 1, method: 'skills/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 2, method: 'skills/get', params: { uri: 'skill://checkpoint/SKILL.md' } },
+            { jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'skill://checkpoint/SKILL.md' } },
+            { jsonrpc: '2.0', id: 4, method: 'resources/list' },
+        ], ENV);
+        const byId = new Map(replies.map((reply) => [reply['id'], reply['result']]));
+        assert.deepEqual(byId.get(1), { echoed: 'skills/list' });
+        assert.deepEqual(byId.get(2), { echoed: 'skills/get' });
+        assert.deepEqual(byId.get(3), { echoed: 'resources/read' });
+        assert.deepEqual(byId.get(4), { echoed: 'resources/list' });
+        const bodies = world.posted.map((entry) => entry.body);
+        assert.deepEqual(bodies.find((body) => (body as { method: string }).method === 'skills/get'), { kind: 'rpc', caller: CLAIM, method: 'skills/get', params: { uri: 'skill://checkpoint/SKILL.md' } });
+        assert.deepEqual(bodies.find((body) => (body as { method: string }).method === 'resources/list'), { kind: 'rpc', caller: CLAIM, method: 'resources/list', params: {} });
+    } finally {
+        await world.close();
+    }
+});
+
+test('a daemon error of an rpc request keeps its JSON-RPC code and message', async () => {
+    const world = await relayWorld(() => ({ kind: 'rpc', ok: false, code: -32602, message: 'No skill is served at skill://x/SKILL.md' }));
+    try {
+        const [reply] = await world.talk([{ jsonrpc: '2.0', id: 1, method: 'skills/get', params: { uri: 'skill://x/SKILL.md' } }], ENV);
+        assert.deepEqual(reply, { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'No skill is served at skill://x/SKILL.md' } });
+    } finally {
+        await world.close();
+    }
+});
+
+test('with no daemon, an rpc request answers -32603 with the not reachable text; a reply of another kind or an unknown shape answers -32603 too', async () => {
+    const down = await relayWorld('down');
+    try {
+        const [reply] = await down.talk([{ jsonrpc: '2.0', id: 1, method: 'skills/list' }]);
+        assert.deepEqual(reply, { jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'tab-recap is not reachable: the recap tools are off or the daemon is not running.' } });
+    } finally {
+        await down.close();
+    }
+    for (const daemon of ['html', 'status-500', (): object => ({ kind: 'result', text: 'x', isError: true }), (): object => ({ kind: 'rpc', ok: true, result: 'text' }), (): object => ({ kind: 'rpc', ok: false })] as const) {
+        const world = await relayWorld(daemon);
+        try {
+            const [reply] = await world.talk([{ jsonrpc: '2.0', id: 2, method: 'skills/list' }]);
+            assert.equal((reply?.['error'] as { code: number } | undefined)?.code, -32603);
+        } finally {
+            await world.close();
+        }
+    }
+});
+
+test('a request with id 0 is answered and is not taken for a notification; the Claude Code 2.1.337 sequence needs no initialize', async () => {
+    const world = await relayWorld((posted) => ((posted.body as { method?: string }).method === undefined ? { kind: 'tools', tools: DEFINITIONS } : { kind: 'rpc', ok: true, result: { resultType: 'complete', resources: [], ttlMs: 1, cacheScope: 'public' } }));
+    try {
+        const replies = await world.talk([
+            { jsonrpc: '2.0', id: 'server-discover-probe-1', method: 'server/discover', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 0, method: 'skills/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 1, method: 'resources/list', params: { '_meta': META } },
+            { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { '_meta': META } },
+        ], ENV);
+        assert.deepEqual(replies.map((reply) => String(reply['id'])).toSorted(), ['0', '1', '2', 'server-discover-probe-1']);
+        assert.ok(replies.every((reply) => reply['error'] === undefined));
+        assert.deepEqual(world.posted.map((entry) => (entry.body as { method?: string }).method ?? 'tools').toSorted(), ['resources/list', 'skills/list', 'tools']);
     } finally {
         await world.close();
     }

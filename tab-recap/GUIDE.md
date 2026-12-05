@@ -319,6 +319,23 @@ pane. The relay sends the Claude Code session id. The daemon takes the Claude Co
 has it, the daemon takes the lane whose pane held that session just before a `/clear`. The pane id is only a fallback for a caller
 that sends no session id.
 
+### Skills
+
+The MCP server of tab-recap also serves four skills. Claude Code shows them as `/tab-recap:<name>`. Start a new Claude Code session after
+step 3. Then type `/skills` in Claude Code. The list shows the four skills of `tab-recap`.
+
+| Command | When to use it | What happens |
+| --- | --- | --- |
+| `/tab-recap:checkpoint` | Before `/clear`, `/compact` or a break. | The agent reads the notes and compares them with the recent turns. It proposes closes for finished work and adds for missing decisions and next steps. Then it lists each answer: accepted, rejected (with the reason) or asked (a question for you). |
+| `/tab-recap:catch-up` | When you come back and want to know where the work stands. | The agent reads the notes and tells the goal, what it does now, what waits for you and the next step. It proposes nothing. |
+| `/tab-recap:working-memory` | Claude uses it. You can also type it. | The rules: when to read the notes, how to propose, what each answer means. |
+| `/tab-recap:troubleshoot` | When a tool answers with a refusal. | The meaning of each refusal text and the fix. |
+
+Skills from MCP servers are a public beta. They need Claude Code 2.1.331 or newer. They do not work in `claude -p`. The daemon serves the
+skills to every Claude Code session that connects while `TAB_RECAP_AGENT_TOOLS` is `on`. If the list is empty, check the key, restart the daemon and restart Claude Code. The text of a
+skill carries the limits and the setting names of the installed version. The daemon renews the relay script at start, so an upgrade
+needs no new `tab-recap mcp install`.
+
 ### What the agent sees
 
 The agent names a note by its short id. This is `#` and six or more hex characters. The notes that the agent gets back after a

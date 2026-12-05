@@ -3,6 +3,7 @@ import { factOf } from '@stateforge-labs/session-ledger/testkit';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
 import { StoreAgentLedger } from '#src/adapters/agent/ledger.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
+import type { AgentSkills } from '#src/ports/agent-skills.ts';
 import type { AgentCaller, AgentLedger, ProposalDraft, ProposalRecord, Proposals, Submitted } from '#src/ports/agent-tools.ts';
 import type { PaneSessions } from '#src/ports/pane-sessions.ts';
 import { sessionKeyOfId, sessionScopeOf } from '#src/ports/session-scopes.ts';
@@ -55,6 +56,7 @@ export interface WorldParts {
     readonly facts: readonly Fact[];
     readonly lanes?: readonly FollowedSession[];
     readonly now?: number;
+    readonly skills?: AgentSkills;
     readonly proposals?: (ledger: AgentLedger, submitted: ProposalDraft[]) => Proposals;
 }
 
@@ -85,7 +87,7 @@ export function worldOf(parts: WorldParts): World {
     const ledger = new StoreAgentLedger({ records: { readRecap: (scope): Recap | null => recaps.get(scope) ?? null }, ledger: memory, now: (): Instant => instant(parts.now ?? NOW + 120_000) });
     const submitted: ProposalDraft[] = [];
     const proposals = (parts.proposals ?? acceptingProposals)(ledger, submitted);
-    const tools = new AgentTools({ callers, ledger, proposals });
+    const tools = new AgentTools({ callers, ledger, proposals, ...(parts.skills === undefined ? {} : { skills: parts.skills }) });
     return {
         tools,
         ledger,

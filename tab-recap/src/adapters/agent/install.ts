@@ -115,6 +115,11 @@ function writeRelay(path: FsPath, text: Text): Flag {
     return YES;
 }
 
+export function refreshRelay(stateDir: FsPath): Flag {
+    const path = relayScriptPath(stateDir);
+    return existsSync(path) ? writeRelay(path, renderRelayScript(must(parseFsPath(hooksSocketPath(stateDir))))) : NO;
+}
+
 export function installMcp(stateDir: FsPath): McpResult {
     const path = relayScriptPath(stateDir);
     try {

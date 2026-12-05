@@ -4,7 +4,7 @@ import { join } from 'node:path';
 export const BINARY = join('dist', 'tab-recap');
 export const STAMP = join('dist', 'tab-recap.stamp');
 
-const FOLDERS = ['src', 'bin'];
+const FOLDERS = ['src', 'bin', 'skills'];
 const FILES = ['package.json', 'herdr-plugin.toml', join('..', 'bun.lock')];
 const PACKAGES = join('..', 'packages');
 const SKIPPED = new Set(['node_modules']);

@@ -1,5 +1,6 @@
 declare const Bun: {
     readonly TOML: { parse(text: string): unknown };
+    readonly YAML: { parse(text: string): unknown };
     readonly version: string;
     stringWidth(text: string): number;
     spawn(command: readonly string[], options: { readonly stdio: readonly ['inherit', 'inherit', 'inherit']; readonly env: NodeJS.ProcessEnv }): {
@@ -17,3 +18,8 @@ declare const Bun: {
     }): Promise<{ readonly success: boolean; readonly logs: readonly { readonly message: string }[] }>;
     readonly Transpiler: new (options: { readonly loader: 'ts'; readonly trimUnusedImports: boolean }) => { transformSync(source: string): string };
 };
+
+declare module '*.md' {
+    const text: string;
+    export default text;
+}
