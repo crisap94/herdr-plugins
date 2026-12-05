@@ -2,7 +2,8 @@ import type { SettingGet } from '#src/daemon/settings.ts';
 import { BACKEND_IDS, hasModel } from '@stateforge-labs/session-ledger';
 import type { BackendId } from '@stateforge-labs/session-ledger';
 import { countOf } from '@stateforge-labs/session-ledger';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import { environmentName, textOf, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { entriesOf } from '#src/recap/application/setup-changes.ts';
 import { CHOICES, TEXTS } from '#src/recap/application/setup-fields.ts';
 import { draftFrom, FIELDS } from '#src/recap/application/setup-state.ts';
@@ -11,16 +12,16 @@ import type { Draft, FieldId, Locks } from '#src/recap/application/setup-state.t
 export type SettingKind = 'choice' | 'text' | 'number';
 
 export interface SettingView {
-    readonly id: string;
-    readonly env: string;
+    readonly id: Text;
+    readonly env: EnvironmentName;
     readonly kind: SettingKind;
-    readonly value: string;
-    readonly options: readonly string[];
-    readonly locked: boolean;
+    readonly value: Text;
+    readonly options: readonly Text[];
+    readonly locked: Flag;
 }
 
 export interface Rejected {
-    readonly id: string;
+    readonly id: Text;
     readonly why: 'unknown' | 'locked';
 }
 
@@ -31,6 +32,8 @@ export interface Applied {
 
 const NUMBER_FIELDS: ReadonlySet<FieldId> = new Set<FieldId>(['compactTarget', 'compactHint', 'contextWindow', 'autocompactAt']);
 const MODEL_PREFIX = 'model.';
+
+const lockedBy = (lock: EnvironmentName | undefined): Flag => (lock === undefined ? NO : YES);
 
 const RAW_KEYS = {
     locale: 'TAB_RECAP_LOCALE', recapLanguage: 'TAB_RECAP_RECAP_LANG', screenAgents: 'TAB_RECAP_SCREEN_AGENTS', gitNote: 'TAB_RECAP_GIT_NOTE',
@@ -61,27 +64,27 @@ export const rawSettingsFrom = (get: SettingGet): RawSettings => {
 
 export const modelBackends: readonly BackendId[] = BACKEND_IDS.filter(hasModel);
 
-export const settingIds: readonly string[] = FIELDS.flatMap((field) => (field === 'model' ? modelBackends.map((id) => `${MODEL_PREFIX}${id}`) : [field]));
+export const settingIds: readonly Text[] = FIELDS.flatMap((field) => (field === 'model' ? modelBackends.map((id) => textOf(`${MODEL_PREFIX}${id}`)) : [textOf(field)]));
 
-const entryOf = (draft: Draft, field: FieldId, key?: string): readonly [FieldId, string, string] | undefined =>
+const entryOf = (draft: Draft, field: FieldId, key?: EnvironmentName): readonly [FieldId, EnvironmentName, Text] | undefined =>
     entriesOf(draft).find(([each, name]) => each === field && (key === undefined || name === key));
 
-const modelKey = (id: BackendId): string => `TAB_RECAP_MODEL_${id.toUpperCase()}`;
+const modelKey = (id: BackendId): EnvironmentName => environmentName(textOf(`TAB_RECAP_MODEL_${id.toUpperCase()}`));
 
-const backendOfModel = (id: string): BackendId | undefined => modelBackends.find((backend) => `${MODEL_PREFIX}${backend}` === id);
+const backendOfModel = (id: Text): BackendId | undefined => modelBackends.find((backend) => `${MODEL_PREFIX}${backend}` === id);
 
-function kindOf(field: FieldId, chosen: boolean): SettingKind {
-    if (chosen) {
+function kindOf(field: FieldId, chosen: Flag): SettingKind {
+    if (chosen === YES) {
         return 'choice';
     }
     return NUMBER_FIELDS.has(field) ? 'number' : 'text';
 }
 
-function viewOf(draft: Draft, locks: Locks, id: string): SettingView | undefined {
+function viewOf(draft: Draft, locks: Locks, id: Text): SettingView | undefined {
     const backend = backendOfModel(id);
     if (backend !== undefined) {
         const entry = entryOf(draft, 'model', modelKey(backend));
-        return entry === undefined ? undefined : { id, env: entry[1], kind: 'text', value: entry[2], options: [], locked: locks.model !== undefined };
+        return entry === undefined ? undefined : { id, env: entry[1], kind: 'text', value: entry[2], options: [], locked: lockedBy(locks.model) };
     }
     const field = FIELDS.find((each) => each === id);
     const entry = field === undefined ? undefined : entryOf(draft, field);
@@ -89,14 +92,14 @@ function viewOf(draft: Draft, locks: Locks, id: string): SettingView | undefined
         return undefined;
     }
     const choice = CHOICES[field];
-    const options = choice === undefined ? [] : Array.from({ length: choice.size }, (_, at) => entryOf(choice.keep(draft, countOf(at)), field)?.[2] ?? '');
-    const kind = kindOf(field, choice !== undefined);
-    return { id, env: entry[1], kind, value: entry[2], options, locked: locks[field] !== undefined };
+    const options = choice === undefined ? [] : Array.from({ length: choice.size }, (_, at) => entryOf(choice.keep(draft, countOf(at)), field)?.[2] ?? textOf(''));
+    const kind = kindOf(field, choice === undefined ? NO : YES);
+    return { id, env: entry[1], kind, value: entry[2], options, locked: lockedBy(locks[field]) };
 }
 
 export const settingsOf = (draft: Draft, locks: Locks): readonly SettingView[] => settingIds.flatMap((id) => viewOf(draft, locks, id) ?? []);
 
-function withValue(draft: Draft, id: string, value: string): Draft | undefined {
+function withValue(draft: Draft, id: Text, value: Text): Draft | undefined {
     const backend = backendOfModel(id);
     if (backend !== undefined) {
         return { ...draft, models: { ...draft.models, [backend]: textOf(value.trim()) } };
@@ -113,7 +116,7 @@ function withValue(draft: Draft, id: string, value: string): Draft | undefined {
     return TEXTS[field]?.keep(draft, textOf(value));
 }
 
-export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<string, string>): Applied {
+export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<Text, Text>): Applied {
     let next = draft;
     const rejected: Rejected[] = [];
     for (const [id, value] of assignments) {
@@ -127,3 +130,6 @@ export function apply(draft: Draft, locks: Locks, assignments: ReadonlyMap<strin
     }
     return { draft: next, rejected };
 }
+
+export const settingsJson = (draft: Draft, locks: Locks): Text =>
+    textOf(JSON.stringify(settingsOf(draft, locks).map((view) => ({ id: view.id, env: view.env, kind: view.kind, value: view.value, options: view.options, locked: view.locked === YES }))));

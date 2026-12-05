@@ -4,6 +4,7 @@ import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger'
 import type { Clock, Instant } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { guiDirectory, loadSettings, messagesOf } from '#src/daemon/config.ts';
+import { desktopSettings } from '#src/daemon/desktop-settings.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Store } from '../db/database.ts';
@@ -111,7 +112,7 @@ export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
     const now = (): Instant => parts.time.clock.now();
     const shared: Shared = { bus: new DesktopBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
     const publishing = publisherFor(parts, shared);
-    const api = startDesktopApi({ dir: guiTree(), ...shared, requests: parts.store.requests, now, engine: engineFor(parts, publishing) }, parts.log);
+    const api = startDesktopApi({ dir: guiTree(), ...shared, requests: parts.store.requests, now, engine: engineFor(parts, publishing), settings: desktopSettings }, parts.log);
     return { publish: publishing.publish, close: (): void => { api?.close(); } };
 }
 

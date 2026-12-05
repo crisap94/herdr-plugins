@@ -13,6 +13,7 @@ import type { ApiContext, ApiCall, Handler } from './call.ts';
 import { sendEmpty, sendFailure, sendJson } from './reply.ts';
 import { eventsHandler } from './events.ts';
 import { answerHandler, compactHandler, compactStartHandler, handoffHandler, replyHandler } from './actions.ts';
+import { settingsReadHandler, settingsSaveHandler } from './settings.ts';
 import { tabOf, withTab } from './tab.ts';
 
 type Verb = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -76,6 +77,7 @@ const release = withTab((tab, call, context) => {
 const routesFor = (self: Pid): readonly Route[] => [
     { pattern: /^\/v1\/health$/u, handlers: { GET: healthOf(self) } },
     { pattern: /^\/v1\/index$/u, handlers: { GET: index } },
+    { pattern: /^\/v1\/settings$/u, handlers: { GET: settingsReadHandler, PUT: settingsSaveHandler } },
     { pattern: /^\/v1\/events$/u, handlers: { GET: eventsHandler } },
     { pattern: /^\/v1\/tabs\/([^/]+)$/u, handlers: { GET: document } },
     { pattern: /^\/v1\/tabs\/([^/]+)\/refresh$/u, handlers: { POST: refresh } },
