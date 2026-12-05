@@ -291,13 +291,15 @@ a rejected one comes back to the agent with the reason. The feature is off by de
 tab-recap mcp install
 ```
 
-`tab-recap mcp uninstall` removes the registration and the script. Start a new Claude Code session after the install.
+`tab-recap mcp uninstall` removes the registration and the script, also when the key is `off`. Run `tab-recap mcp install` again to repair a registration that points at another path. Start a new Claude Code session after the install.
 
 The agent names a fact by its short id (`#` and six or more hex characters), which the notes it gets back after a compaction
 carry. A proposal goes to a review job (`TAB_RECAP_REVIEW_BY` / `_MODEL` / `_EFFORT`, by default the curator's) that judges it
 against the session's facts and the last turns, and answers `accepted`, `rejected` or `asked` with a reason. The agent waits up
-to 45 seconds for the answer; a later one is listed by `recap_proposals`. At most five proposals are pending per session and
-at most three rounds follow one proposal. The goal and the rules are never changed by a proposal. The
+to 45 seconds for the answer; a later one is listed by `recap_proposals`. At most five proposals are pending per session, at most 20 are
+reviewed per session in any hour, and at most three rounds follow one proposal (counted over the whole chain). With
+`TAB_RECAP_REVIEW_BY=off` the agent is told that the review is off. The agent reads the notes that are open and those closed in
+the last two hours. The goal and the rules are never changed by a proposal. The
 agent's own Bash and Read tools can still read the state folder, so add deny rules for it to `~/.claude/settings.json`; the
 rules and the details are in [Agent recap tools](docs/REFERENCE.md#agent-recap-tools).
 

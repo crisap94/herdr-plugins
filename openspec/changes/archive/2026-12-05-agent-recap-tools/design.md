@@ -18,8 +18,10 @@
 
 The relay sends `{harness, pane, session}` from `HERDR_PANE_ID` and `CLAUDE_CODE_SESSION_ID`; the model controls only tool
 arguments. `AgentCallers.resolve`: no pane → `no-pane`; no lane of that harness on the pane → `not-a-lane`; the lane's scope
-target (`targetOf`). With a session id, it must be the lane's current session or a session the pane held before (scope-lane
-rows), else `session-mismatch` (a nested Claude started inside the pane). Without one, the caller is resolved with
+target (`targetOf`). With a session id, it must be the lane's current session, or the session the pane held immediately before
+the current one when the board has not reported it again since the current session first appeared (scope-lane `last_seen`
+against the current row's `first_seen`: it was superseded, as after `/clear`). Any other id is `session-mismatch` (a nested
+Claude started inside the pane, or a session two steps back). Without one, the caller is resolved with
 `sessionChecked: false`: reads are allowed, proposals are refused `no-session`.
 
 ### D2. One route, one contract
@@ -38,14 +40,18 @@ ignored) and Bun's `fetch` over the unix socket, with a 60 s timeout; the daemon
 
 `recap_propose_close` and `recap_propose_add` create a proposal row and queue a **proposal review**; the plugin applies an
 accepted one: a close through `Stories.keep` as `AnsweredByHand` does, an add through `Ledger.apply` on the tab's latest run,
-both after the ledger's gates, then `republish`. A gate's refusal is a `rejected` verdict with the gate's reason. One review at a
-time per scope, at most 5 pending per session, at most 3 rounds per chain (`reply_to`). Never the goal; a decision needs a why.
+both after the ledger's gates, then `republish`. A gate's refusal is a `rejected` verdict with the gate's reason; the gates run on the facts read again after the verdict, and the
+ledger write and the decision are one transaction. One review at a time per scope, at most 5 pending per session, at most 20
+reviews per session in any rolling hour (`too-many-reviews`), at most 3 rounds per chain: a reply's round is one more than the
+highest round of its chain (`reply_to` parents followed to the root). Never the goal; a decision needs a why.
 
 ### D5. The review is a GPT job like the curator
 
 Input XML `proposal_review_input` v1 (`schema/proposal-review-input.dtd`, serializer `xml.ts`): the task's open and recently
-closed facts with short ids, the proposal and its earlier rounds, the lane's last turns (12 000 characters, the compaction
-input's reader). Answer JSON `{verdict, reason}` (reason ≤ 24 words), checked like the other jobs' answers, one retry. Harness
+closed facts with short ids, the proposal and its earlier rounds, the last turns (12 000 characters, the compaction
+input's reader) of the conversation the proposal came from (its stored session); when that transcript cannot be read the input
+carries `unreachable="yes"` and no turns. The closed facts shown are those closed within `CLOSED_SHOWN_MS`, in one helper that
+the agent tools and the review share. Answer JSON `{verdict, reason}` (reason ≤ 24 words), checked like the other jobs' answers, one retry. Harness
 through the harness port; `TAB_RECAP_REVIEW_BY/_MODEL/_EFFORT` default to the curator's settings (plugin jobs stay on GPT).
 
 ### D6. The tool waits, then answers pending
