@@ -1,10 +1,9 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parsePid } from '#src/recap/domain/pid.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
-import { writeAtomically } from '#src/adapters/os/atomic-file.ts';
+import { markStopping as markStoppingAt, stopMarkerOf } from '#src/adapters/os/stop-request.ts';
+import { must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { commandKind, daemonLiveness, SYSTEM_PROCESS_TABLE } from '#src/adapters/os/process-table.ts';
 
 export const STOP_WAIT_MS = 30_000;
@@ -26,11 +25,11 @@ export const processAlive: Alive = (pid) => {
     return parsed.kind === 'ok' && daemonLiveness(SYSTEM_PROCESS_TABLE, parsed.value) === 'live';
 };
 
-const markerOf = (root: string): string => join(root, 'daemon.stopping');
-
 export function markStopping(root: string, pid: number): void {
-    writeAtomically(fsPathOf(markerOf(root)), textOf(`${pid}\n`));
+    markStoppingAt(must(parseDirectory(root)), must(parsePid(pid)));
 }
+
+const markerOf = (root: string): string => stopMarkerOf(must(parseDirectory(root)));
 
 export function stoppingPid(root: string, alive: Alive): number | null {
     let pid = 0;

@@ -802,13 +802,24 @@ socket differs from the one the running daemon connected to restarts that daemon
 daemon that is booting now (e2e-98 `a hosts.live.json left by an earlier daemon does not make the starter take over the one booting
 now`). When `systemd-run` is there, the daemon runs as a transient systemd user service. It survives the end of the shell or tool that
 started it, including `hc exec` (e2e-99 `with systemd-run available, the starter runs the daemon as a transient user service that
-carries the environment`). The starter passes the name of each environment variable with `--setenv=NAME`, because a service does not
+carries the environment and restarts after a failure`). The service has `Restart=on-failure`, `RestartSec=5`,
+`StartLimitIntervalSec=120` and `StartLimitBurst=5`. If the daemon fails, systemd starts it again after 5 s. After 5 failures in
+120 s, systemd stops the restarts. The starter passes the name of each environment variable with `--setenv=NAME`, because a service does not
 inherit the environment of the caller. The pid that the starter shows is the pid of the daemon (e2e-99 `with a transient service, the
 pid the starter records is the daemon's, not systemd-run's`). If `systemd-run` fails, the starter starts the daemon directly and
 writes one line to the log (e2e-99 `when systemd-run fails, the starter starts the daemon directly, says so once, and records its
 pid`). Sometimes the service starts but no daemon holds the lock at the end of the wait. Then the starter also starts the daemon
 directly and writes one line to the log. The daemon lock lets only one daemon run (e2e-99 `with a transient service whose daemon never takes the
 lock, the starter starts the daemon directly, says so once, and records its pid`). `TAB_RECAP_SCOPE=off` never runs `systemd-run` (e2e-99 `TAB_RECAP_SCOPE=off never runs systemd-run`).
+
+The daemon writes one line to `daemon.log` when it starts to stop, with the cause and the exit code, and one line `daemon <pid>
+stopped` at the end. `tab-recap stop`, `tab-recap-desktop stop`, a starter that replaces the daemon and a self-roll first write the
+pid of the daemon to `<root>/daemon.stopping`, then send `SIGTERM`. A stop signal that matches this file ends the daemon with exit 0,
+and systemd does not start it again (test/daemon/daemon-harness.test.ts `a stop signal that a tab-recap command asked for ends the
+daemon with exit 0, and the log says why it stopped`). Any other stop signal ends the daemon with exit 1, so a service manager with
+`Restart=on-failure` starts it again (`a stop signal that no tab-recap command sent ends the daemon with exit 1, so a service manager
+starts it again, and the log says so`). `systemctl --user stop` and the end of the user session also send `SIGTERM`, but systemd
+never restarts a unit that it stopped itself. When every host is off, the daemon stops with exit 0.
 
 | Setting | Values | Does |
 | --- | --- | --- |

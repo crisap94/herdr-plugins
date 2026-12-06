@@ -12,6 +12,7 @@ import { environmentReader } from '#src/daemon/config.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { applyHostSockets, processExit, processSignals, STOP_SIGNALS, systemDeps } from '#src/daemon/system-deps.ts';
 import { daemonHarness } from '#test/support/daemon-harness.ts';
+import { markStopping } from '../../bin/stop-marker.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'daemon', 'main.ts');
 const ONE_STATEMENT = "import { runDaemon } from './run-daemon.ts';\nimport { systemDeps } from './system-deps.ts';\n\nprocess.exitCode = await runDaemon(systemDeps());\n";
@@ -64,6 +65,7 @@ test('a daemon boots in the test process on a fake herdr, holds the lock against
         await second.awaitLog(new RegExp(`another daemon is running \\(pid ${first.pid}\\)`));
         assert.equal(await second.stopped, 0);
         assert.equal(harness.processes.alive(first.pid), 'live');
+        markStopping(first.root, first.pid);
         first.signal('SIGTERM');
         await harness.advance(1_000);
         assert.equal(await first.stopped, 0);

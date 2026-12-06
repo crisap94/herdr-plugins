@@ -5,6 +5,7 @@ import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { stageHosts, storeHostOf, type Hosts } from './hosts.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { stopAskOf, type StopAsk } from '#src/adapters/os/stop-request.ts';
 import { handoffRestartOf, pollHandoffs, pruneHandoffAnswers } from './handoff.ts';
 import { withdrawAsked } from '#src/recap/application/handoff-exchange.ts';
 import type { Board } from '#src/recap/domain/board.ts';
@@ -120,6 +121,16 @@ function bootingOf(deps: DaemonDeps): Booting {
     return { root, pidfile: pidfileAt(fsPathOf(root)), storeHost, blocked: { value: blockOf(root) }, self: deps.self, clock: deps.clock, pidfileAt, sockets: deps.sockets, claudeHome: claudeHomeOf(deps.home) };
 }
 
+type StopCause = 'signal' | 'no-host';
+
+const STOP_LINES = {
+    signal: 'a tab-recap command asked for it',
+    unasked: 'a stop signal that no tab-recap command sent, so a service manager may start the daemon again',
+    'no-host': 'no host is switched on',
+} as const;
+
+const exitOf = (cause: StopCause, ask: StopAsk): ExitCode => (cause === 'signal' && ask === 'unasked' ? 1 : 0);
+
 function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     const { deps, log, pidfile } = daemon;
     const { hosts, alias, router, fleet, store, events, engine, recaps, transcripts, clock, viewers, statuses, ledger, preCompacts } = wired;
@@ -128,23 +139,26 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
     let slots: Slots | null = null;
     const cancels: (() => void)[] = [];
     const parts: StopParts = { announce: () => events.daemon('daemon-stopping', textOf(codeVersion() ?? 'unknown')), hosts, slots: () => slots?.stop() ?? Promise.resolve(), flush: () => recaps.flushAll(), registry: wired.worktrees.registry, store, cancels, log };
-    const stop = (): void => {
+    const stop = (cause: StopCause): void => {
         if (stopping === 'present') {
             return;
         }
         stopping = 'present';
-        void stopDaemon(parts).finally(() => { alias?.releaseAlias(deps.self); pidfile.release(deps.self); deps.exit(0); });
+        const code = exitOf(cause, stopAskOf(at.root, deps.self));
+        log(textOf(`stopping: ${STOP_LINES[cause === 'signal' && code === 1 ? 'unasked' : cause]} (exit ${code})`));
+        void stopDaemon(parts).finally(() => { alias?.releaseAlias(deps.self); pidfile.release(deps.self); log(textOf(`daemon ${deps.self} stopped`)); deps.exit(code); });
     };
+    const noHost = (): void => { stop('no-host'); };
     const kill = (): void => {
         stopping = 'present';
         void killDaemon(parts);
     };
-    cancels.push(deps.signals.onStop(stop), deps.signals.onKill(kill));
+    cancels.push(deps.signals.onStop(() => { stop('signal'); }), deps.signals.onKill(kill));
     if (halted() === 'present') {
         return Promise.resolve(1);
     }
     restarted(daemon, wired);
-    cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, stop); slots?.poll(); }));
+    cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
     if (deps.models !== undefined) {
         cancels.push(startModelRefresh(deps.timers, deps.models, modelListFileIn(fsPathOf(at.root)), log));
@@ -159,7 +173,7 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
         slots = started;
         log(textOf(`daemon ${deps.self} up, state in ${at.root}`));
         void events.daemon('daemon-started', textOf(codeVersion() ?? 'unknown'));
-        return serveHosts(wired, stop);
+        return serveHosts(wired, noHost);
     })();
 }
 

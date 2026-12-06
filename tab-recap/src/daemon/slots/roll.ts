@@ -12,6 +12,9 @@ export const slot: SlotModule = {
         const host = await import('#src/host/install.mjs');
         const plugin = await import('#src/adapters/os/plugin-version.ts');
         const installs = await import('#src/adapters/herdr/active-install.ts');
+        const stops = await import('#src/adapters/os/stop-request.ts');
+        const ledger = await import('@stateforge-labs/session-ledger');
+        const pids = await import('#src/recap/domain/pid.ts');
         const slots = await import('../slots.ts');
         const view = await import('../view/roll.ts');
         const own = host.launcherOf(host.installOf());
@@ -26,6 +29,7 @@ export const slot: SlotModule = {
                 child.unref();
             },
             terminateSelf: (): void => {
+                stops.markStopping(ledger.must(ledger.parseDirectory(context.root)), ledger.must(pids.parsePid(process.pid)));
                 process.kill(process.pid, 'SIGTERM');
             },
         };

@@ -84,7 +84,7 @@ const never: ScopeProbe = () => { throw new Error('systemd-run must not be probe
 
 const startedLine = (run: Started): string => run.said.find((line) => line.includes('daemon started')) ?? '';
 
-test('with systemd-run available, the starter runs the daemon as a transient user service that carries the environment', { timeout: 30_000 }, async () => {
+test('with systemd-run available, the starter runs the daemon as a transient user service that carries the environment and restarts after a failure', { timeout: 30_000 }, async () => {
     const run = await started('service', { probe: present, daemon: 'takes-the-lock', env: { PATH: '/fake/bin', HC_SOCKET: '/run/hc.sock', TAB_RECAP_SCOPE: '', 'BAD-NAME': 'x', UNSET: undefined, MULTILINE: 'a\nb' } });
     assert.equal(run.command, 'systemd-run');
     assert.ok(!run.args.includes('--scope'), run.args.join(' '));
@@ -96,6 +96,10 @@ test('with systemd-run available, the starter runs the daemon as a transient use
     assert.ok(flags.includes(`--property=StandardOutput=append:${join(run.root, 'daemon.log')}`));
     assert.ok(flags.includes(`--property=StandardError=append:${join(run.root, 'daemon.log')}`));
     assert.ok(flags.includes('--property=KillMode=process'));
+    assert.ok(flags.includes('--property=Restart=on-failure'), flags.join(' '));
+    assert.ok(flags.includes('--property=RestartSec=5'), flags.join(' '));
+    assert.ok(flags.includes('--property=StartLimitIntervalSec=120'), flags.join(' '));
+    assert.ok(flags.includes('--property=StartLimitBurst=5'), flags.join(' '));
     const names = flags.filter((flag) => flag.startsWith('--setenv=')).map((flag) => flag.slice('--setenv='.length)).toSorted();
     assert.deepEqual(names, ['HC_SOCKET', 'HOME', 'PATH', 'TAB_RECAP_SCOPE', 'TAB_RECAP_STATE']);
     assert.equal(run.args[separator + 1], process.execPath);
