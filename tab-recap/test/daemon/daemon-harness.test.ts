@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { daemonHarness, type DaemonHarness, type RunningDaemon } from '#test/support/daemon-harness.ts';
 import { Database } from 'bun:sqlite';
+import { markStopping } from '../../bin/stop-marker.ts';
 
 const OLD = new Date(1_000_000_000_000);
 const POLLS_MS = 3_000;
@@ -26,6 +27,7 @@ test('a second stop signal during the bounded shutdown is ignored, and the daemo
     const harness = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal' } });
     try {
         const daemon = await upIn(harness);
+        markStopping(daemon.root, daemon.pid);
         daemon.signal('SIGTERM');
         daemon.signal('SIGTERM');
         daemon.signal('SIGINT');
@@ -132,4 +134,36 @@ test('two harnesses closed out of order keep the open one on its own fixture hom
         await second.close();
     }
     assert.equal(process.env['HOME'], home);
+});
+
+test('a stop signal that a tab-recap command asked for ends the daemon with exit 0, and the log says why it stopped', async () => {
+    const harness = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal' } });
+    try {
+        const daemon = await upIn(harness);
+        markStopping(daemon.root, daemon.pid);
+        daemon.signal('SIGTERM');
+        await harness.advance(1_000);
+        assert.equal(await daemon.stopped, 0);
+        assert.match(daemon.log(), /stopping: a tab-recap command asked for it \(exit 0\)/);
+        assert.match(daemon.log(), new RegExp(`daemon ${daemon.pid} stopped`));
+    } finally {
+        await harness.close();
+    }
+});
+
+test('a stop signal that no tab-recap command sent ends the daemon with exit 1, so a service manager starts it again, and the log says so', async () => {
+    const harness = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal' } });
+    try {
+        const daemon = await upIn(harness);
+        markStopping(daemon.root, daemon.pid + 1);
+        daemon.signal('SIGTERM');
+        await harness.advance(1_000);
+        assert.equal(await daemon.stopped, 1);
+        assert.match(daemon.log(), /stopping: a stop signal that no tab-recap command sent, so a service manager may start the daemon again \(exit 1\)/);
+        assert.match(daemon.log(), new RegExp(`daemon ${daemon.pid} stopped`));
+        assert.equal(harness.processes.alive(daemon.pid), 'dead');
+        assert.equal(pidfileText(harness), '');
+    } finally {
+        await harness.close();
+    }
 });

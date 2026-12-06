@@ -198,7 +198,7 @@ describe('one daemon with both recap hosts', () => {
     test('SIGTERM stops every host', { timeout: 30_000 }, async () => {
         assert.ok(existsSync(join(gui, 'gui', 'api.json')));
         world.world.signal(child.pid, 'SIGTERM');
-        assert.equal(await exitOf(world.world, child), 0);
+        assert.equal(await exitOf(world.world, child), 1);
         assert.equal(world.world.log().match(/stopping: closing every column/g)?.length, 2);
         assert.ok(!existsSync(join(gui, 'gui', 'api.json')));
     });
@@ -344,7 +344,7 @@ describe('SIGTERM on the default desktop daemon flushes a waiting recap to its G
         assert.ok(!readText(deskFile()).includes(CART), readText(deskFile()));
         const cursor = world.log().length;
         world.signal(child.pid, 'SIGTERM');
-        assert.equal(await exitOf(world, child), 0);
+        assert.equal(await exitOf(world, child), 1);
         assert.equal(world.pidfile().pid, null, 'the stopped daemon released daemon.pid');
         assert.match(world.log().slice(cursor), new RegExp(`recap ${DESK}: written in `));
         assert.ok(readText(deskFile()).includes(CART), `${readText(deskFile())}\n${world.log().slice(cursor)}`);

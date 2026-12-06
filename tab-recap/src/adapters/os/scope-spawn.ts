@@ -27,6 +27,7 @@ export interface ScopedLine {
 
 const SYSTEMD_RUN = must(parseText('systemd-run'));
 const SERVICE_FLAGS = ['--user', '--quiet', '--collect'];
+const RESTART_FLAGS = ['--property=Restart=on-failure', '--property=RestartSec=5', '--property=StartLimitIntervalSec=120', '--property=StartLimitBurst=5'];
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PROBE_MS = 2_000;
 
@@ -57,6 +58,7 @@ const serviceArgs = (request: ScopeRequest): Text[] => [
     textOf(`--property=StandardOutput=append:${request.log}`),
     textOf(`--property=StandardError=append:${request.log}`),
     textOf('--property=KillMode=process'),
+    ...RESTART_FLAGS.map((flag) => textOf(flag)),
     ...settable(request.env),
     textOf('--'),
     request.line.command,
