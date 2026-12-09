@@ -58,7 +58,10 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
                 }
             },
             sleep: () => Promise.resolve(),
-            restart: (host) => { restarts.push(host); return restartCode; },
+            restart: (host) => {
+                restarts.push(host);
+                return restartCode === -1 ? Promise.reject(new Error('launcher failed')) : restartCode;
+            },
             say: (line) => { out.push(line); }, out: (line) => { out.push(line); }, err: (line) => { err.push(line); },
         };
         return { deps, kills, restarts, out, err };
@@ -159,6 +162,13 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(await importSessionsCommand(argv(), world.deps), 1);
         assert.ok(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)) > 0);
         assert.ok(world.err.some((line) => line.includes('did not start again')), world.err.join('\n'));
+    });
+
+    test('a restart that rejects counts as a host that did not start again', async () => {
+        const world = worldOf('stops', [], -1);
+        assert.equal(await importSessionsCommand(argv(), world.deps), 1);
+        assert.ok(world.err.some((line) => line.includes('did not start again')), world.err.join('\n'));
+        assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
     });
 
     test('a dry run leaves the daemon running and writes nothing', async () => {

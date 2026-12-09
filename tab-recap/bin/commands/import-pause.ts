@@ -8,7 +8,7 @@ import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile, type Switching } from '#src/adapters/os/pidfile.ts';
 import type { ProcessTable } from '#src/adapters/os/process-table.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { markStopping } from '../stop-marker.ts';
+import { markStopping } from '#src/adapters/os/stop-request.ts';
 
 export type Host = 'terminal' | 'desktop';
 
@@ -71,7 +71,7 @@ function signalled(root: string, deps: PauseDeps): number | null {
     if (stopped === null) {
         return null;
     }
-    markStopping(root, stopped);
+    markStopping(must(parseDirectory(root)), must(parsePid(stopped)));
     try {
         deps.kill(stopped, 'SIGTERM');
     } catch {
@@ -112,6 +112,14 @@ export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseA
     }
 }
 
+async function restartCodeOf(host: Host, deps: PauseDeps): Promise<number> {
+    try {
+        return await deps.restart(host);
+    } catch {
+        return 1;
+    }
+}
+
 export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<readonly Host[]> {
     setSwitches(root, deps, paused.switches);
     releaseLock(fsPathOf(root), ownerOf(deps));
@@ -120,7 +128,7 @@ export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps
     }
     const failed: Host[] = [];
     for (const host of paused.hosts.filter((one) => paused.switches[one] === 'enabled')) {
-        const code = await deps.restart(host);
+        const code = await restartCodeOf(host, deps);
         if (code === 0) {
             deps.say(`started the daemon again for the ${host} host`);
         } else {
