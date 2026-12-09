@@ -5,7 +5,8 @@ import { importSessions, type Imported, type ImportReport, type ImportRequest } 
 import type { HomeRewrite, TabNotes } from '#src/adapters/db/merge/session-extract.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseSessionId, type SessionId } from '#src/recap/domain/ids.ts';
-import { claimImport, pauseDaemon, releaseImport, resumeDaemon, type PauseDeps } from './import-pause.ts';
+import { claimImport, releaseImport } from '#src/adapters/os/import-lock.ts';
+import { ownerOf, pauseDaemon, resumeDaemon, type PauseDeps } from './import-pause.ts';
 
 const OK = 0;
 const FAILED = 1;
@@ -168,7 +169,7 @@ export async function importSessionsCommand(argv: readonly string[], deps: Impor
     if (options.dryRun) {
         return told(importSessions({ ...request, write: 'dry-run' }), options, deps);
     }
-    const claim = claimImport(deps.root, deps);
+    const claim = claimImport(fsPathOf(deps.root), ownerOf(deps));
     if (claim.kind === 'held') {
         deps.err(`tab-recap: 1 — another import${claim.holder === null ? '' : ` (${claim.holder.pid})`} is running; nothing was imported`);
         return FAILED;
@@ -176,6 +177,6 @@ export async function importSessionsCommand(argv: readonly string[], deps: Impor
     try {
         return await pausedImport(request, options, deps);
     } finally {
-        releaseImport(deps.root, deps);
+        releaseImport(fsPathOf(deps.root), ownerOf(deps));
     }
 }
