@@ -55,11 +55,16 @@ function setSwitches(root: string, deps: PauseDeps, switches: Readonly<Record<Ho
     }
 }
 
-async function gone(root: string, deps: PauseDeps): Promise<number | null> {
+async function gone(root: string, deps: PauseDeps, first: number | null): Promise<number | null> {
+    const asked = new Set(first === null ? [] : [first]);
     for (let step = 0; step < WAIT_STEPS; step += 1) {
         const running = runningOf(root, deps);
         if (running === null) {
             return null;
+        }
+        if (!asked.has(running)) {
+            asked.add(running);
+            stop(root, deps, running);
         }
         await deps.sleep(WAIT_STEP_MS);
     }
@@ -68,23 +73,26 @@ async function gone(root: string, deps: PauseDeps): Promise<number | null> {
 
 function signalled(root: string, deps: PauseDeps): number | null {
     const stopped = runningOf(root, deps);
-    if (stopped === null) {
-        return null;
+    if (stopped !== null) {
+        stop(root, deps, stopped);
     }
+    return stopped;
+}
+
+function stop(root: string, deps: PauseDeps, stopped: number): void {
     markStopping(must(parseDirectory(root)), must(parsePid(stopped)));
     try {
         deps.kill(stopped, 'SIGTERM');
     } catch {
         deps.say(`the daemon ${stopped} was already gone`);
-        return stopped;
+        return;
     }
     deps.say(`stopping the daemon ${stopped} while the import writes`);
-    return stopped;
 }
 
 async function stoppedAndLocked(root: string, deps: PauseDeps, switches: Paused['switches'], hosts: readonly Host[]): Promise<PauseAnswer> {
     const stopped = signalled(root, deps);
-    const left = await gone(root, deps);
+    const left = await gone(root, deps, stopped);
     if (left !== null) {
         return { kind: 'still-running', pid: left };
     }

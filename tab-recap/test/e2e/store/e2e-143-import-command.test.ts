@@ -14,6 +14,7 @@ import { ADOPT_START, PAIR, PAIR_SESSION, laneOfReader, pairFixture, scopeOfSess
 const NOW = ADOPT_START + 7_200_000;
 const DAEMON = 4242;
 const IMPORTER = 5151;
+const DESKTOP_DAEMON = 4343;
 const OTHER_IMPORT = 6161;
 
 interface World {
@@ -39,20 +40,22 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
     let source: string;
 
     const worldOf = (stops: 'stops' | 'hangs' | 'throws', others: readonly number[] = [], restartCode = 0): World => {
-        let live = true;
+        const daemons = new Set([DAEMON, DESKTOP_DAEMON]);
         const kills: (readonly [number, string])[] = [];
         const restarts: Host[] = [];
         const out: string[] = [];
         const err: string[] = [];
         const processes: ProcessTable = {
-            alive: (pid) => ((pid === DAEMON && live) || pid === IMPORTER || others.includes(pid) ? 'live' : 'dead'),
-            command: (pid) => (pid === DAEMON ? textOf('bun /p/src/daemon/launch.mjs') : null),
+            alive: (pid) => (daemons.has(pid) || pid === IMPORTER || others.includes(pid) ? 'live' : 'dead'),
+            command: (pid) => (pid === DAEMON || pid === DESKTOP_DAEMON ? textOf('bun /p/src/daemon/launch.mjs') : null),
         };
         const deps: ImportCommandDeps = {
             root, processes, now: () => NOW, self: IMPORTER,
             kill: (pid, signal) => {
                 kills.push([pid, signal]);
-                live = stops === 'hangs';
+                if (stops !== 'hangs') {
+                    daemons.delete(pid);
+                }
                 if (stops === 'throws') {
                     throw new Error('kill failed');
                 }
@@ -169,6 +172,14 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(await importSessionsCommand(argv(), world.deps), 1);
         assert.ok(world.err.some((line) => line.includes('did not start again')), world.err.join('\n'));
         assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
+    });
+
+    test('a terminal and a desktop daemon both running are both stopped before the import', async () => {
+        writeFileSync(join(root, 'desktop', 'daemon.pid'), `${DESKTOP_DAEMON}\n`);
+        const world = worldOf('stops');
+        assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
+        assert.deepEqual(world.kills, [[DAEMON, 'SIGTERM'], [DESKTOP_DAEMON, 'SIGTERM']]);
+        assert.ok(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)) > 0);
     });
 
     test('a dry run leaves the daemon running and writes nothing', async () => {
