@@ -8,7 +8,7 @@ import { runCli } from '#test/support/cli-in-process.ts';
 import { SLOT_TABLE } from '#src/daemon/slot-table.ts';
 import { COMMAND_SLOTS, COMMAND_TABLE, listedWords, SLOT_LOADERS, slotDefault, slottedCommand } from '../bin/command-table.ts';
 
-const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact';
+const BUILT_IN = 'show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact|import-sessions';
 
 const defaults = (on: readonly string[]) => async (slot: string): Promise<boolean> => on.includes(slot);
 const keys = (values: Readonly<Record<string, string>>) => (key: string): Text | undefined => (values[key] === undefined ? undefined : textOf(values[key]));

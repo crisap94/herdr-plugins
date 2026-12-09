@@ -15,6 +15,7 @@ import { evalCommand } from './eval.ts';
 import { setValues } from './set-backend.ts';
 import { modelSuffix, statusCommand } from './commands/status.ts';
 import { rollbackCommand } from './commands/rollback.ts';
+import { importSessionsWired } from './commands/import-wiring.ts';
 import { configure, FAILED, launch, m, OK, pidfileOf, requests, show, stop, tabOrNull, toggle } from './cli-actions.ts';
 import { currentPane, type CliContext, type CliDeps, type CliEnv, type CliIo, type ExitCode } from './cli-ports.ts';
 
@@ -22,7 +23,8 @@ const USAGE = USAGE_EXIT;
 const HELP_FLAGS = new Set(['--help', '-h']);
 const EVAL = 'eval';
 const AUTOCOMPACT = 'autocompact';
-const RAW = new Set<string | undefined>([EVAL, AUTOCOMPACT, ...Object.keys(COMMAND_TABLE)]);
+const IMPORT_SESSIONS = 'import-sessions';
+const RAW = new Set<string | undefined>([EVAL, AUTOCOMPACT, IMPORT_SESSIONS, ...Object.keys(COMMAND_TABLE)]);
 
 const disabled = (context: CliContext): boolean => pidfileOf(context).disabled === 'disabled';
 
@@ -95,8 +97,8 @@ function parsedOf(argv: readonly string[]): Parsed | { readonly positionals: rea
     return RAW.has(argv[0]) ? { positionals: [argv[0] ?? ''], note: undefined, handoff: null } : parseArguments([...argv]);
 }
 
-function lookup(argv: readonly string[], name: string | undefined, commands: Readonly<Record<string, Action>>): Action | undefined {
-    const own: Readonly<Record<string, Action>> = { [EVAL]: () => evalCommand(argv.slice(1)), [AUTOCOMPACT]: () => autocompactCommand(argv.slice(1)) };
+function lookup(context: CliContext, argv: readonly string[], name: string | undefined, commands: Readonly<Record<string, Action>>): Action | undefined {
+    const own: Readonly<Record<string, Action>> = { [EVAL]: () => evalCommand(argv.slice(1)), [AUTOCOMPACT]: () => autocompactCommand(argv.slice(1)), [IMPORT_SESSIONS]: () => importSessionsWired(context, argv.slice(1)) };
     return name === undefined ? undefined : own[name] ?? commands[name] ?? slottedCommand(name, argv.slice(1));
 }
 
@@ -114,8 +116,8 @@ export async function runCommand(argv: readonly string[], env: CliEnv, io: CliIo
     const [name, arg, modelArg] = 'positionals' in parsed ? parsed.positionals : [];
     const context: CliContext = { env, io, deps, config };
     const commands = actionsOf(context, modelArg, 'positionals' in parsed ? parsed.note : undefined, 'positionals' in parsed ? parsed.handoff : null);
-    const usage = async (): Promise<string> => m(context).cli.usage(must(parseText([...Object.keys(commands), EVAL, AUTOCOMPACT, ...(await listedWords(settingGetOf(config)))].join('|'))));
-    const command = lookup(argv, name, commands);
+    const usage = async (): Promise<string> => m(context).cli.usage(must(parseText([...Object.keys(commands), EVAL, AUTOCOMPACT, IMPORT_SESSIONS, ...(await listedWords(settingGetOf(config)))].join('|'))));
+    const command = lookup(context, argv, name, commands);
     if (!RAW.has(name) && argv.some((word) => HELP_FLAGS.has(word))) {
         io.out(await usage());
         return OK;

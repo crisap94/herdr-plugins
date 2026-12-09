@@ -17,12 +17,16 @@ export const MERGE_FOLDER = 'merge';
 
 export type MergePrecondition = 'the caller holds the daemon lock and no daemon has the desktop store open';
 
+export type MergedStoreKind = 'desktop store' | 'session extract';
+
 export interface MergeRequest {
     readonly root: Directory;
     readonly from: Directory;
     readonly log: (line: Text) => void;
     readonly now: Instant;
     readonly precondition: MergePrecondition;
+    readonly plans?: TablePlans;
+    readonly kind?: MergedStoreKind;
 }
 
 export type Merged =
@@ -32,7 +36,11 @@ export type Merged =
     | { readonly kind: 'aborted'; readonly table: Text; readonly why: Text }
     | { readonly kind: 'merged'; readonly rows: Count; readonly sha256: Text };
 
-type Plan = 'skip' | 'keep-ours' | 'claim-desktop' | 'insert';
+export type Plan = 'skip' | 'keep-ours' | 'claim-desktop' | 'insert';
+
+export type TablePlans = ReadonlyMap<Text, Plan>;
+
+const NO_PLANS: TablePlans = new Map();
 
 const PLANS: Readonly<Record<string, Plan>> = {
     column_state: 'skip',
@@ -43,7 +51,7 @@ const PLANS: Readonly<Record<string, Plan>> = {
     tab_host: 'claim-desktop',
 };
 
-const planOf = (table: Text): Plan => PLANS[table] ?? 'insert';
+const planOf = (table: Text, plans: TablePlans): Plan => plans.get(table) ?? PLANS[table] ?? 'insert';
 
 class MergeAbort extends Error {
     readonly table: Text;
@@ -116,7 +124,7 @@ function copyRows(orm: Orm, table: Text, plan: Plan): Count {
     return changesOf(orm);
 }
 
-function mergeRows(orm: Orm, record: MergeRecord): Count {
+function mergeRows(orm: Orm, record: MergeRecord, plans: TablePlans): Count {
     const ours = tablesIn(orm, 'main');
     const stray = tablesIn(orm, 'd').find((table) => !ours.includes(table));
     if (stray !== undefined) {
@@ -125,7 +133,7 @@ function mergeRows(orm: Orm, record: MergeRecord): Count {
     let rows = 0;
     for (const table of parentsFirst(orm, ours)) {
         try {
-            rows += copyRows(orm, table, planOf(table));
+            rows += copyRows(orm, table, planOf(table, plans));
         } catch (error) {
             throw new MergeAbort(table, must(parseText(error instanceof Error && error.cause instanceof Error ? `${failureCauseOf(parseThrown(error))} (${failureCauseOf(parseThrown(error.cause))})` : failureCauseOf(parseThrown(error)))));
         }
@@ -176,13 +184,13 @@ function alreadyMerged(db: Database, path: Text): Instant | null {
     return found === undefined ? null : instant(found.at);
 }
 
-function intoRoot(root: Directory, copy: FsPath, record: MergeRecord): Count {
+function intoRoot(root: Directory, copy: FsPath, record: MergeRecord, plans: TablePlans): Count {
     const db = connect(databaseFile(root));
     let attached = false;
     try {
         ormOf(db).run(sql`ATTACH ${copy} AS d`);
         attached = true;
-        return writeTransaction(db, () => mergeRows(ormOf(db), record));
+        return writeTransaction(db, () => mergeRows(ormOf(db), record, plans));
     } finally {
         if (attached) {
             db.exec('DETACH d');
@@ -199,6 +207,10 @@ function rootState(root: Directory, path: Text): RootState {
         closeDatabase(db);
     }
 }
+
+const kindOf = (request: MergeRequest): MergedStoreKind => request.kind ?? 'desktop store';
+
+const plansOf = (request: MergeRequest): TablePlans => request.plans ?? NO_PLANS;
 
 export function mergeStore(request: MergeRequest): Merged {
     const source = fsPathOf(join(request.from, 'tab-recap.db'));
@@ -219,11 +231,11 @@ export function mergeStore(request: MergeRequest): Merged {
         copy = copyOf(source, request.root, request.now);
         const version = versionOfCopy(copy);
         if (version > latestVersion(MIGRATIONS)) {
-            request.log(must(parseText(`desktop store ${path} is newer (v${version}): not merged`)));
+            request.log(must(parseText(`${kindOf(request)} ${path} is newer (v${version}): not merged`)));
             return { kind: 'newer', found: version };
         }
-        const rows = intoRoot(request.root, copy, { path, version, sha256, at: request.now });
-        request.log(must(parseText(`merged ${rows} rows of the desktop store ${path} into the root store`)));
+        const rows = intoRoot(request.root, copy, { path, version, sha256, at: request.now }, plansOf(request));
+        request.log(must(parseText(`merged ${rows} rows of the ${kindOf(request)} ${path} into the root store`)));
         return { kind: 'merged', rows, sha256 };
     } catch (error) {
         const abort = error instanceof MergeAbort ? error : new MergeAbort(MERGE_TABLE, must(parseText(error instanceof Error && error.cause instanceof Error ? `${failureCauseOf(parseThrown(error))} (${failureCauseOf(parseThrown(error.cause))})` : failureCauseOf(parseThrown(error)))));
