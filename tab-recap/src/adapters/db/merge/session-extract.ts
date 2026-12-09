@@ -69,6 +69,7 @@ const encodedOf = (path: Text): Text => textOf(path.replaceAll('/', '-'));
 
 interface TargetState {
     readonly withNotes: ReadonlySet<Text>;
+    readonly sessionsWithNotes: ReadonlySet<Text>;
     readonly tabs: ReadonlySet<Text>;
 }
 
@@ -78,8 +79,10 @@ function targetState(target: FsPath): TargetState {
     const db = connectReadOnly(target);
     try {
         const orm = ormOf(db);
+        const noted = sql`SELECT tab_id FROM chapter UNION SELECT tab_id FROM transcript UNION SELECT tab_id FROM fact`;
         return {
-            withNotes: idSet(orm.all<Id>(sql`SELECT tab_id AS id FROM chapter UNION SELECT tab_id FROM transcript UNION SELECT tab_id FROM fact`)),
+            withNotes: idSet(orm.all<Id>(sql`SELECT tab_id AS id FROM (${noted})`)),
+            sessionsWithNotes: idSet(orm.all<Id>(sql`SELECT session AS id FROM session_scope WHERE scope_id IN (${noted})`)),
             tabs: idSet(orm.all<Id>(sql`SELECT id FROM tab`)),
         };
     } finally {
@@ -102,13 +105,16 @@ function selectionOf(orm: Orm, request: ExtractRequest): Selection {
     const lanes = orm.all<LaneRow>(sql`SELECT tab_id AS tab, agent, source FROM transcript WHERE tab_id NOT LIKE 'ss:%' AND source <> ''`)
         .map((row) => ({ row, session: sessionOfLane(row) }))
         .filter((lane) => lane.session !== null && wanted.has(lane.session) && !scopedSessions.has(lane.session));
-    const tabFiled = new Set(lanes.flatMap((lane) => (lane.session === null ? [] : [lane.session])));
+    const filed = new Set(lanes.flatMap((lane) => (lane.session === null ? [] : [lane.session])));
+    const tabFiled = new Set([...filed].filter((session) => !target.sessionsWithNotes.has(textOf(session))));
+    const presentFiled = request.sessions.filter((session) => filed.has(session) && !tabFiled.has(session));
+    const fresh = lanes.filter((lane) => lane.session !== null && tabFiled.has(lane.session));
     return {
         scoped: scopes.filter((row) => !target.withNotes.has(row.scope)).map((row) => row.session),
-        present: scopes.filter((row) => target.withNotes.has(row.scope)).map((row) => row.session),
+        present: [...scopes.filter((row) => target.withNotes.has(row.scope)).map((row) => row.session), ...presentFiled],
         tabFiled: request.sessions.filter((session) => tabFiled.has(session)),
-        originTabs: request.tabNotes === 'origin' ? [...new Set(lanes.map((lane) => lane.row.tab))].filter((tab) => !target.tabs.has(tab)).toSorted() : [],
-        missing: request.sessions.filter((session) => !scopedSessions.has(session) && !tabFiled.has(session)),
+        originTabs: request.tabNotes === 'origin' ? [...new Set(fresh.map((lane) => lane.row.tab))].filter((tab) => !target.tabs.has(tab)).toSorted() : [],
+        missing: request.sessions.filter((session) => !scopedSessions.has(session) && !filed.has(session)),
     };
 }
 

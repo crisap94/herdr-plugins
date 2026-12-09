@@ -170,4 +170,22 @@ describe('import-sessions copies the notes of chosen sessions from another store
             store.close();
         }
     });
+
+    test('with tab notes as origin, a tab-filed session that has notes here already is left alone', () => {
+        buildTarget('empty');
+        assert.equal(run([SPLIT_SESSION], 'origin').kind, 'imported', lines.join('\n'));
+        const store = storeWithClock(target(), NOW);
+        try {
+            store.scopes.enable();
+            store.scopes.attach(tabId(TARGET_VIEW.tab), [laneOfReader(TARGET_VIEW, SPLIT_SESSION)]);
+            store.checkpoint();
+        } finally {
+            store.close();
+        }
+        const again = run([SPLIT_SESSION], 'origin');
+        assert.equal(again.kind, 'imported', lines.join('\n'));
+        const { selection } = again.report;
+        assert.deepEqual([selection.present, selection.tabFiled, selection.originTabs], [[SPLIT_SESSION], [], []]);
+        assert.equal(countOfRows(target(), `SELECT count(*) AS n FROM adopted_fact WHERE scope_id = '${scopeOfSession(SPLIT_SESSION)}'`), SPLIT_ADOPTED);
+    });
 });
