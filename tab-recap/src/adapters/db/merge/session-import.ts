@@ -114,8 +114,19 @@ function mergedInto(root: Directory, folder: Directory, request: ImportRequest):
 function merged(request: ImportRequest, folder: Directory, selection: Selection, mark: Text): Imported {
     const backup = backUp(request.root, mark);
     request.log(must(parseText(`backed up the store to ${backup}`)));
-    const outcome = mergedInto(request.root, folder, request);
-    return outcome.kind === 'merged' ? { kind: 'imported', backup, report: { selection, rows: outcome.rows } } : outcome;
+    const outcome = afterBackup(() => mergedInto(request.root, folder, request));
+    if (outcome.kind === 'merged') {
+        return { kind: 'imported', backup, report: { selection, rows: outcome.rows } };
+    }
+    return { kind: 'failed', why: must(parseText(`${outcome.why}; the store before the import is at ${backup}`)) };
+}
+
+function afterBackup(merge: () => MergedRows): MergedRows {
+    try {
+        return merge();
+    } catch (error) {
+        return { kind: 'failed', why: must(parseText(`${failureCauseOf(parseThrown(error))}; the merge may have committed`)) };
+    }
 }
 
 function snapshot(request: ImportRequest, rehearsal: Directory): Directory {
