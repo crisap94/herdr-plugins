@@ -1164,6 +1164,40 @@ before you start again. e2e-95 `rollback restores the root store and sets the cu
 runs` prove the first two steps; e2e-96 `a merge fallback followed by rollback leaves both stores usable by 3.9.0` proves the whole way back.
 
 
+### Import the notes of sessions from another machine
+
+When Claude sessions move to another machine with the same session ids, their notes stay in the old machine's store. Copy that store
+(read-only is enough), then run on the new machine:
+
+```bash
+tab-recap import-sessions <store> --sessions <id,id,...|@file> [--rewrite-home FROM=TO] [--tab-notes skip|origin] [--dry-run]
+```
+
+- `--sessions` names the sessions, separated by commas or spaces, or `@file` with one id per line.
+- `--rewrite-home /home/old=/home/new` changes the transcript paths, and the encoded project folder (`-home-old-` to `-home-new-`).
+- `--dry-run` builds the extract, prints what it would copy, and writes nothing. The daemon keeps running.
+- `--tab-notes` decides about sessions that have no session scope in the source store. Their notes are filed under the old machine's tabs,
+  and one tab can hold more than one session. `skip` (the default) leaves them out. `origin` copies those tabs, and the daemon then
+  splits the notes per session the first time each session attaches, the same way as when session scopes were first switched on.
+
+Without `--dry-run`, the command does these steps:
+
+1. It sets the terminal and desktop switches off, so that a starter (for example a timer that runs `ensure`) cannot start a daemon.
+2. It writes `daemon.stopping` and stops the running daemon, then waits until it is gone. If the daemon does not stop, it puts the
+   switches back and imports nothing.
+3. It copies the source store into `merge/import-<timestamp>-<id>/` and removes from that copy all rows that do not belong to the
+   chosen sessions. It also removes the rows that name the old machine's tabs and panes: `lane`, `closed_lane`, `compaction`, the
+   autocompact tables, `tab_visibility`, `scope_lane`, `session_origin`, `origin_shadow`, `ask`, `request`, `handoff_answer` and the
+   pane tables. Each copied tab counts as seen at the import, so retention keeps it for `TAB_RECAP_KEEP_DAYS`.
+4. It backs up the store to `import/tab-recap.db.before-import.<timestamp>-<id>` with a `.sha256` file.
+5. It merges the copy with the same merge as the herdr-app store (same ids, same bytes, one transaction). The `tab`, `session_scope`,
+   `tab_host` and `feed_cursor` rows of this machine win over the copied ones.
+6. It puts the switches back as they were, and starts the daemon again for each host that was connected before the import.
+
+A session that already has notes on this machine (a chapter, a transcript or a fact in its scope) is left alone. A second run of the
+same command copies nothing new. The command prints the copied, skipped and missing sessions, and the rows that each table received.
+To go back, stop the daemon and put the backup in place of `tab-recap.db`. e2e-142 and e2e-143 prove these steps on fakes.
+
 ## Operator eval scripts
 
 The `evals/` folder of the repository holds one suite for each model job of the plugin. It is for operators who tune a job. It
