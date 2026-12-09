@@ -62,7 +62,7 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         mkdirSync(join(root, 'desktop'), { recursive: true });
         source = join(dir, 'laptop.db');
         const laptop = storeWithClock(source, NOW);
-        pairFixture(laptop, sourceIn('/home/crisap94/.claude/projects', PAIR_SESSION));
+        pairFixture(laptop, sourceIn('/home/olduser/.claude/projects', PAIR_SESSION));
         laptop.scopes.enable();
         laptop.scopes.attach(tabId(PAIR.desk.tab), [laneOfReader(PAIR.desk, PAIR_SESSION)]);
         laptop.checkpoint();
@@ -78,7 +78,7 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         rmSync(dir, { recursive: true, force: true });
     });
 
-    const argv = (...more: string[]): readonly string[] => [source, '--sessions', PAIR_SESSION, '--rewrite-home', '/home/crisap94=/home/coder', ...more];
+    const argv = (...more: string[]): readonly string[] => [source, '--sessions', PAIR_SESSION, '--rewrite-home', '/home/olduser=/home/newuser', ...more];
 
     test('a write stops the running daemon, imports, restores the switches and starts the connected host again', async () => {
         const world = worldOf('stops');
@@ -134,5 +134,14 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         const parsed = parseImportArguments([source, '--sessions', `@${list}`]);
         assert.ok(typeof parsed !== 'string');
         assert.deepEqual(typeof parsed === 'string' ? [] : parsed.sessions, [PAIR_SESSION]);
+    });
+
+    test('a missing ids file is an argument error, before the daemon is touched', async () => {
+        const missing = `@${join(dir, 'no-such-ids.txt')}`;
+        const parsed = parseImportArguments([source, '--sessions', missing]);
+        assert.ok(typeof parsed === 'string' && parsed.includes('cannot read the session ids'));
+        const world = worldOf('stops');
+        assert.equal(await importSessionsCommand([source, '--sessions', missing], world.deps), 2);
+        assert.deepEqual(world.kills, []);
     });
 });

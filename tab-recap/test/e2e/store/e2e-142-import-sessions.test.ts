@@ -14,7 +14,7 @@ import { tabId } from '#test/support/ids.ts';
 import { dumpOf } from '#test/unify/store-dump.ts';
 import { ADOPT_START, PAIR, PAIR_SESSION, SPLIT, SPLIT_ADOPTED, SPLIT_SESSION, laneOfReader, pairFixture, scopeOfSession, sourceIn, splitFixture, storeWithClock } from '#test/unify/adoption-world.ts';
 
-const LAPTOP = '/home/crisap94/.claude/projects';
+const LAPTOP = '/home/olduser/.claude/projects';
 const NOW = ADOPT_START + 7_200_000;
 const UNKNOWN = '0000aaaa-1111-2222-3333-444455556666';
 const TARGET_VIEW = { tab: 'tbd0000000000000000000000000000077', pane: 't77' };
@@ -42,7 +42,7 @@ describe('import-sessions copies the notes of chosen sessions from another store
 
     const run = (sessions: readonly string[], tabNotes: TabNotes = 'skip', write: ImportRequest['write'] = 'write'): Imported => importSessions({
         root: must(parseDirectory(root)), source: fsPathOf(source), sessions: sessions.map((id) => must(parseSessionId(id))), tabNotes, write, now: instant(NOW),
-        rewrite: { from: textOf('/home/crisap94'), to: textOf('/home/coder') }, log: (line: Text): void => { lines.push(line); },
+        rewrite: { from: textOf('/home/olduser'), to: textOf('/home/newuser') }, log: (line: Text): void => { lines.push(line); },
     });
 
     const buildSource = (): void => {
@@ -92,7 +92,7 @@ describe('import-sessions copies the notes of chosen sessions from another store
         assert.equal(outcome.report.rows.get(textOf('fact')), hexIds(source, factQuery).length);
         const sources = rowsOf(target(), 'SELECT source FROM transcript').map((row) => String(row['source']));
         assert.ok(sources.length > 0);
-        assert.ok(sources.every((path) => path === '' || path.startsWith('/home/coder/.claude/projects/')), sources.join('\n'));
+        assert.ok(sources.every((path) => path === '' || path.startsWith('/home/newuser/.claude/projects/')), sources.join('\n'));
         assert.equal(countOfRows(target(), "SELECT count(*) AS n FROM tab WHERE id NOT LIKE 'ss:%'"), 0, 'no laptop view tab comes along');
         assert.equal(countOfRows(target(), `SELECT count(*) AS n FROM tab WHERE last_seen < ${NOW}`), 0, 'an imported tab counts as seen at the import, so retention keeps it');
         for (const table of LAPTOP_BOUND_TABLES) {

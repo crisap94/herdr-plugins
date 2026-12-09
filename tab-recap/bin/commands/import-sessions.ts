@@ -36,11 +36,26 @@ const good = <T>(value: T): Parsed<T> => ({ ok: true, value });
 
 const bad = <T>(why: string): Parsed<T> => ({ ok: false, why });
 
+function idsTextOf(value: string): Parsed<string> {
+    if (!value.startsWith('@')) {
+        return good(value);
+    }
+    try {
+        return good(readFileSync(value.slice(1), 'utf8'));
+    } catch {
+        return bad(`cannot read the session ids in ${value.slice(1)}`);
+    }
+}
+
 function sessionsOf(value: string | undefined): Parsed<readonly SessionId[]> {
     if (value === undefined) {
         return bad('--sessions is required');
     }
-    const words = (value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value).split(/[\s,]+/).filter((word) => word !== '');
+    const text = idsTextOf(value);
+    if (!text.ok) {
+        return bad(text.why);
+    }
+    const words = text.value.split(/[\s,]+/).filter((word) => word !== '');
     const parsed = words.map((word) => parseSessionId(word));
     const wrong = words.find((_, at) => parsed[at]?.kind !== 'ok');
     if (wrong !== undefined) {
