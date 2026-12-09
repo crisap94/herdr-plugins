@@ -541,7 +541,7 @@ The group files are `health.ts`, `daemon.ts`, `hosts.ts`, `tabs.ts`, `lease.ts`,
 `needs.ts`, compact and compact-message → `compactions.ts`, handoff-message → `handoffs.ts`, settings → `settings.ts`, events →
 `events.ts`. `dispatch` walks the legacy lists of `ROUTE_GROUPS`, so the behavior stays the same. `answerOf` turns `refused`
 into its error word and `unknown` into `unavailable`.
-Every package that builds or checks the tab document passes each lane's `machine` (text or null) through unchanged.
+Every package that builds or checks the tab document passes each lane's `machine` field through unchanged: present on a lane from another machine, absent on a local lane.
 
 ### S7. The harness: `test/support/api-world.ts` and the mod's `FakeApi` (API-0d)
 

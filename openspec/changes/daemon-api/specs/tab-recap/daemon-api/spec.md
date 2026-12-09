@@ -282,7 +282,7 @@ or as local, and a check at compile time SHALL enforce this.
 #### Scenario: The set of local commands
 
 - **WHEN** a command word is declared local
-- **THEN** it SHALL be in exactly one of two groups. The first group is `ensure`, `startup`, `rollback`, `hooks`, `pane`,
+- **THEN** it SHALL be in exactly one of two groups. The first group is `ensure`, `startup`, `rollback`, `hooks`, `mcp`, `pane`,
   `eval`, `autocompact` and the offline developer tools. The second group is the down-daemon branches of `start`, `stop`,
   `toggle`, `status`, `backend` and `settings`
 
@@ -304,17 +304,17 @@ SHALL then not start a second daemon.
 - **THEN** the daemon SHALL answer `202`, write `daemon.stopping` with its own pid, and exit `0`, and only the successor's
   `ensure` SHALL start the next daemon
 
-### Requirement: The tab document carries the machine of each lane
+### Requirement: The tab document names the machine of a remote lane
 
 `GET /api/v1/tabs/{tab}/` SHALL answer the tab document that the daemon publishes, with the lanes that run on other
-machines merged in. Each lane SHALL have `machine`: the machine's name for a lane on another machine, `null` for a local
-lane. No daemon SHALL call the API of a daemon on another machine.
+machines merged in. A lane from another machine SHALL have `machine`, the machine's name. A local lane SHALL have no
+`machine` field, as the published document has none. No daemon SHALL call the API of a daemon on another machine.
 
 #### Scenario: A tab with a lane on another machine
 
 - **WHEN** a tab has a local lane and a lane whose pane id is `<machine>/<terminal>`
-- **THEN** `GET /api/v1/tabs/{tab}/` SHALL list both lanes, the first with `machine: null` and the second with `machine` set
-  to that machine's name
+- **THEN** `GET /api/v1/tabs/{tab}/` SHALL list both lanes, the local lane without `machine` and the other lane with `machine`
+  set to that machine's name
 
 ### Requirement: An older daemon is met with a fallback, then a restart
 

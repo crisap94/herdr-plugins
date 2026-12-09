@@ -17,8 +17,8 @@ loopback TCP.
 
 - [ ] 2.1 Move the Desktop API, its bus and its discovery file from `src/adapters/desktop/` to `src/adapters/api/`. Start
       them in `src/daemon/run-daemon.ts` with the daemon, and inject the bus into `serveDesktopWith`
-      (`src/adapters/desktop/frontend.ts:110-116`). One bus and one `epoch` for the daemon's life.
-- [ ] 2.2 The guard tests `Host` before the token (`src/adapters/desktop/api/server.ts:102,106`).
+      (`src/adapters/desktop/frontend.ts:125-132`, the API starts at line 130). One bus and one `epoch` for the daemon's life.
+- [ ] 2.2 The guard tests `Host` before the token (`src/adapters/desktop/api/server.ts:104,108`).
 - [ ] 2.3 Verify: the existing `desktop-api-*` tests pass unchanged. New tests: the API answers with the desktop host off.
       A desktop reconnect keeps the port, the token and the `epoch`.
 - [ ] 2.4 Gates pass.
