@@ -13,6 +13,8 @@ import { ADOPT_START, PAIR, PAIR_SESSION, laneOfReader, pairFixture, scopeOfSess
 
 const NOW = ADOPT_START + 7_200_000;
 const DAEMON = 4242;
+const IMPORTER = 5151;
+const OTHER_IMPORT = 6161;
 
 interface World {
     readonly deps: ImportCommandDeps;
@@ -36,18 +38,18 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
     let root: string;
     let source: string;
 
-    const worldOf = (stops: 'stops' | 'hangs'): World => {
+    const worldOf = (stops: 'stops' | 'hangs', others: readonly number[] = []): World => {
         let live = true;
         const kills: (readonly [number, string])[] = [];
         const restarts: Host[] = [];
         const out: string[] = [];
         const err: string[] = [];
         const processes: ProcessTable = {
-            alive: (pid) => (pid === DAEMON && live ? 'live' : 'dead'),
+            alive: (pid) => ((pid === DAEMON && live) || pid === IMPORTER || others.includes(pid) ? 'live' : 'dead'),
             command: (pid) => (pid === DAEMON ? textOf('bun /p/src/daemon/launch.mjs') : null),
         };
         const deps: ImportCommandDeps = {
-            root, processes, now: () => NOW,
+            root, processes, now: () => NOW, self: IMPORTER,
             kill: (pid, signal) => { kills.push([pid, signal]); live = stops === 'hangs'; },
             sleep: () => Promise.resolve(),
             restart: (host) => { restarts.push(host); return 0; },
@@ -110,6 +112,22 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.ok(world.err.some((line) => line.includes('did not stop')));
     });
 
+    test('another import holding the store means this one touches nothing', async () => {
+        writeFileSync(join(root, 'daemon.lock'), `${OTHER_IMPORT}\n\n${NOW}\n`);
+        const world = worldOf('stops', [OTHER_IMPORT]);
+        assert.equal(await importSessionsCommand(argv(), world.deps), 1);
+        assert.deepEqual(world.kills, []);
+        assert.equal(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)), 0);
+        assert.equal(existsSync(join(root, 'disabled')), false);
+        assert.ok(world.err.some((line) => line.includes('another import')), world.err.join('\n'));
+    });
+
+    test('the import holds the store lock while it writes and lets it go after', async () => {
+        const world = worldOf('stops');
+        assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
+        assert.equal(existsSync(join(root, 'daemon.lock')), false);
+    });
+
     test('a dry run leaves the daemon running and writes nothing', async () => {
         const world = worldOf('stops');
         assert.equal(await importSessionsCommand(argv('--dry-run'), world.deps), 0, world.err.join('\n'));
@@ -123,6 +141,8 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(typeof parseImportArguments([source]), 'string');
         assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--tab-notes', 'newest']), 'string');
         assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--rewrite-home', '/a']), 'string');
+        assert.equal(typeof parseImportArguments([source, '--sessions']), 'string');
+        assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--no-such-option']), 'string');
         const world = worldOf('stops');
         assert.equal(await importSessionsCommand([source], world.deps), 2);
         assert.deepEqual(world.kills, []);

@@ -82,11 +82,22 @@ const storeOf = (positionals: readonly string[]): Parsed<string> => {
     return positionals.length === 1 && store !== undefined ? good(store) : bad('give exactly one source store');
 };
 
+const IMPORT_OPTIONS = { sessions: { type: 'string' }, 'rewrite-home': { type: 'string' }, 'tab-notes': { type: 'string', default: 'skip' }, 'dry-run': { type: 'boolean', default: false } } as const;
+
+function argumentsOf(argv: readonly string[]): ReturnType<typeof parseArgs<{ args: string[]; allowPositionals: true; strict: true; options: typeof IMPORT_OPTIONS }>> | string {
+    try {
+        return parseArgs({ args: [...argv], allowPositionals: true, strict: true, options: IMPORT_OPTIONS });
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+    }
+}
+
 export function parseImportArguments(argv: readonly string[]): ImportOptions | string {
-    const { values, positionals } = parseArgs({
-        args: [...argv], allowPositionals: true, strict: true,
-        options: { sessions: { type: 'string' }, 'rewrite-home': { type: 'string' }, 'tab-notes': { type: 'string', default: 'skip' }, 'dry-run': { type: 'boolean', default: false } },
-    });
+    const parsed = argumentsOf(argv);
+    if (typeof parsed === 'string') {
+        return parsed;
+    }
+    const { values, positionals } = parsed;
     const store = storeOf(positionals);
     const sessions = sessionsOf(values.sessions);
     const rewrite = rewriteOf(values['rewrite-home']);
@@ -137,6 +148,10 @@ export async function importSessionsCommand(argv: readonly string[], deps: Impor
     const paused = await pauseDaemon(deps.root, deps);
     if (paused.kind === 'still-running') {
         deps.err(`tab-recap: 1 — the daemon ${paused.pid} did not stop; nothing was imported`);
+        return FAILED;
+    }
+    if (paused.kind === 'busy') {
+        deps.err(`tab-recap: 1 — another import${paused.pid === null ? '' : ` (${paused.pid})`} holds the store; nothing was imported`);
         return FAILED;
     }
     try {

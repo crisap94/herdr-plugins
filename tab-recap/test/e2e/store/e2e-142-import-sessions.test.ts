@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
-import { instant, must, parseDirectory, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { instant, must, parseDirectory, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import { importSessions, type Imported, type ImportRequest } from '#src/adapters/db/merge/session-import.ts';
 import { LAPTOP_BOUND_TABLES, type TabNotes } from '#src/adapters/db/merge/session-extract.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -31,6 +31,8 @@ const rowsOf = (file: string, query: string): readonly Record<string, unknown>[]
 const countOfRows = (file: string, query: string): number => Number(rowsOf(file, query)[0]?.['n'] ?? 0);
 
 const hexIds = (file: string, query: string): readonly string[] => rowsOf(file, query).map((row) => Buffer.from(row['id'] as Uint8Array).toString('hex')).toSorted();
+
+const rowsOfOutcome = (outcome: Imported): ReadonlyMap<Text, Count> => (outcome.kind === 'failed' ? new Map() : outcome.report.rows);
 
 describe('import-sessions copies the notes of chosen sessions from another store', () => {
     let dir: string;
@@ -124,6 +126,15 @@ describe('import-sessions copies the notes of chosen sessions from another store
         assert.equal(run([PAIR_SESSION]).kind, 'imported', lines.join('\n'));
         assert.deepEqual(rowsOf(target(), `SELECT pinned_tab, pinned_pane FROM session_scope WHERE scope_id = '${scope}'`), pinBefore);
         assert.equal(countOfRows(target(), `SELECT count(*) AS n FROM fact WHERE tab_id = '${scope}'`), countOfRows(source, `SELECT count(*) AS n FROM fact WHERE tab_id = '${scope}'`));
+    });
+
+    test('a dry run over a bare scope counts only the rows a write adds', () => {
+        buildTarget('bare-scope');
+        const planned = rowsOfOutcome(run([PAIR_SESSION], 'skip', 'dry-run'));
+        const written = rowsOfOutcome(run([PAIR_SESSION]));
+        assert.ok(planned.size > 0, lines.join('\n'));
+        assert.deepEqual([...planned], [...written]);
+        assert.equal(planned.has(textOf('session_scope')), false);
     });
 
     test('a dry run reports the rows and writes nothing', () => {

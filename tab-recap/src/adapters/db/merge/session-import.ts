@@ -100,15 +100,29 @@ function extracted(request: ImportRequest, folder: Directory): Selection {
     return filtered.selection;
 }
 
-function merged(request: ImportRequest, folder: Directory, selection: Selection, mark: Text): Imported {
-    const backup = backUp(request.root, mark);
-    request.log(must(parseText(`backed up the store to ${backup}`)));
-    const before = countsIn(databaseFile(request.root));
-    const outcome = mergeStore({ root: request.root, from: folder, now: request.now, log: request.log, plans: IMPORT_PLANS, kind: 'session extract', precondition: 'the caller holds the daemon lock and no daemon has the desktop store open' });
+type MergedRows = { readonly kind: 'merged'; readonly rows: ReadonlyMap<Text, Count> } | { readonly kind: 'failed'; readonly why: Text };
+
+function mergedInto(root: Directory, folder: Directory, request: ImportRequest): MergedRows {
+    const before = countsIn(databaseFile(root));
+    const outcome = mergeStore({ root, from: folder, now: request.now, log: request.log, plans: IMPORT_PLANS, kind: 'session extract', precondition: 'the caller holds the daemon lock and no daemon has the desktop store open' });
     if (outcome.kind !== 'merged') {
         return { kind: 'failed', why: must(parseText(outcome.kind === 'aborted' ? `${outcome.table}: ${outcome.why}; nothing changed` : `the merge answered ${outcome.kind}; nothing changed`)) };
     }
-    return { kind: 'imported', backup, report: { selection, rows: added(before, countsIn(databaseFile(request.root))) } };
+    return { kind: 'merged', rows: added(before, countsIn(databaseFile(root))) };
+}
+
+function merged(request: ImportRequest, folder: Directory, selection: Selection, mark: Text): Imported {
+    const backup = backUp(request.root, mark);
+    request.log(must(parseText(`backed up the store to ${backup}`)));
+    const outcome = mergedInto(request.root, folder, request);
+    return outcome.kind === 'merged' ? { kind: 'imported', backup, report: { selection, rows: outcome.rows } } : outcome;
+}
+
+function planned(request: ImportRequest, folder: Directory, selection: Selection, rehearsal: Directory): Imported {
+    mkdirSync(rehearsal, { recursive: true });
+    vacuumInto(databaseFile(request.root), databaseFile(rehearsal));
+    const outcome = mergedInto(rehearsal, folder, request);
+    return outcome.kind === 'merged' ? { kind: 'planned', report: { selection, rows: outcome.rows } } : outcome;
 }
 
 export function importSessions(request: ImportRequest): Imported {
@@ -117,15 +131,14 @@ export function importSessions(request: ImportRequest): Imported {
     }
     const mark = textOf(`${stampOf(request.now)}-${randomUUID().slice(0, 8)}`);
     const folder = must(parseDirectory(join(request.root, MERGE_FOLDER, `import-${mark}`)));
+    const rehearsal = must(parseDirectory(join(request.root, MERGE_FOLDER, `import-${mark}-dry-run`)));
     try {
         const selection = extracted(request, folder);
-        if (request.write === 'dry-run') {
-            return { kind: 'planned', report: { selection, rows: nonZero(countsIn(databaseFile(folder))) } };
-        }
-        return merged(request, folder, selection, mark);
+        return request.write === 'dry-run' ? planned(request, folder, selection, rehearsal) : merged(request, folder, selection, mark);
     } catch (error) {
         return { kind: 'failed', why: must(parseText(failureCauseOf(parseThrown(error)))) };
     } finally {
         rmSync(folder, { recursive: true, force: true });
+        rmSync(rehearsal, { recursive: true, force: true });
     }
 }

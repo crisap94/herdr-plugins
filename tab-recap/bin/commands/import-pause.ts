@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
-import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
+import { DaemonLock, type LockAnswer } from '#src/adapters/os/daemon-lock.ts';
 import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile, type Switching } from '#src/adapters/os/pidfile.ts';
-import type { ProcessTable } from '#src/adapters/os/process-table.ts';
+import { daemonLiveness, type ProcessTable } from '#src/adapters/os/process-table.ts';
+import { parsePid } from '#src/recap/domain/pid.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { markStopping } from '../stop-marker.ts';
 
@@ -16,6 +17,7 @@ export interface PauseDeps {
     readonly processes: ProcessTable;
     readonly restart: (host: Host) => Promise<number> | number;
     readonly say: (line: string) => void;
+    readonly self: number;
 }
 
 export interface Paused {
@@ -24,7 +26,10 @@ export interface Paused {
     readonly stopped: number | null;
 }
 
-export type PauseAnswer = { readonly kind: 'paused'; readonly paused: Paused } | { readonly kind: 'still-running'; readonly pid: number };
+export type PauseAnswer =
+    | { readonly kind: 'paused'; readonly paused: Paused }
+    | { readonly kind: 'still-running'; readonly pid: number }
+    | { readonly kind: 'busy'; readonly pid: number | null };
 
 const WAIT_STEP_MS = 200;
 const WAIT_STEPS = 150;
@@ -38,6 +43,18 @@ const switchesOf = (root: string, deps: PauseDeps): Readonly<Record<Host, Pidfil
 function runningOf(root: string, deps: PauseDeps): number | null {
     const files = switchesOf(root, deps);
     return files.terminal.alive() ?? files.desktop.alive() ?? new DaemonLock(fsPathOf(root), { table: deps.processes }).liveHolder()?.pid ?? null;
+}
+
+const importLockOf = (root: string, deps: PauseDeps): DaemonLock => new DaemonLock(fsPathOf(root), { table: deps.processes, alive: (pid) => deps.processes.alive(pid) });
+
+function importerOf(root: string, deps: PauseDeps): number | null {
+    const holder = importLockOf(root, deps).liveHolder();
+    return holder !== null && holder.pid !== deps.self && daemonLiveness(deps.processes, holder.pid) === 'dead' ? holder.pid : null;
+}
+
+function locked(root: string, deps: PauseDeps): LockAnswer {
+    const pid = parsePid(deps.self);
+    return pid.kind === 'ok' ? importLockOf(root, deps).acquire(pid.value, null) : { kind: 'held', holder: null };
 }
 
 function setSwitches(root: string, deps: PauseDeps, switches: Readonly<Record<Host, Switching>>): void {
@@ -59,6 +76,10 @@ async function gone(root: string, deps: PauseDeps): Promise<number | null> {
 }
 
 export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseAnswer> {
+    const importer = importerOf(root, deps);
+    if (importer !== null) {
+        return { kind: 'busy', pid: importer };
+    }
     const files = switchesOf(root, deps);
     const switches = { terminal: files.terminal.disabled, desktop: files.desktop.disabled };
     const live = readLiveHosts(must(parseDirectory(root)));
@@ -75,10 +96,19 @@ export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseA
         setSwitches(root, deps, switches);
         return { kind: 'still-running', pid: left };
     }
+    const lock = locked(root, deps);
+    if (lock.kind === 'held') {
+        setSwitches(root, deps, switches);
+        return { kind: 'busy', pid: lock.holder?.pid ?? null };
+    }
     return { kind: 'paused', paused: { switches, hosts: stopped === null ? [] : hosts, stopped } };
 }
 
 export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<void> {
+    const pid = parsePid(deps.self);
+    if (pid.kind === 'ok') {
+        importLockOf(root, deps).release(pid.value);
+    }
     setSwitches(root, deps, paused.switches);
     if (paused.stopped !== null && paused.hosts.length === 0) {
         deps.say('no host was connected before the import: start the daemon the way you usually do');

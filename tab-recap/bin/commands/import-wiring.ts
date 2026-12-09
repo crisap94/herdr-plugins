@@ -13,6 +13,6 @@ function restartOf(context: CliContext): (host: Host) => Promise<number> | numbe
 }
 
 export const importSessionsWired = (context: CliContext, argv: readonly string[]): Promise<number> => importSessionsCommand(argv, {
-    root: context.config.stateDirectory(), kill: context.deps.kill, sleep: context.deps.sleep, processes: context.deps.processes,
+    root: context.config.stateDirectory(), kill: context.deps.kill, self: process.pid, sleep: context.deps.sleep, processes: context.deps.processes,
     restart: restartOf(context), say: (line) => { context.io.out(`tab-recap: ${line}`); }, out: context.io.out, err: context.io.err, now: () => Date.now(),
 });
