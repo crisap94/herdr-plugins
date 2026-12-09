@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { instant, must, parseDirectory, textOf, type Text } from '@stateforge-labs/session-ledger';
-import { importSessions, type Imported, type ImportReport } from '#src/adapters/db/merge/session-import.ts';
+import { importSessions, type Imported, type ImportReport, type ImportRequest } from '#src/adapters/db/merge/session-import.ts';
 import type { HomeRewrite, TabNotes } from '#src/adapters/db/merge/session-extract.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseSessionId, type SessionId } from '#src/recap/domain/ids.ts';
-import { pauseDaemon, resumeDaemon, type PauseDeps } from './import-pause.ts';
+import { claimImport, pauseDaemon, releaseImport, resumeDaemon, type PauseDeps } from './import-pause.ts';
 
 const OK = 0;
 const FAILED = 1;
@@ -135,6 +135,23 @@ function told(outcome: Imported, options: ImportOptions, deps: ImportCommandDeps
     return OK;
 }
 
+async function pausedImport(request: Omit<ImportRequest, 'write'>, options: ImportOptions, deps: ImportCommandDeps): Promise<number> {
+    const paused = await pauseDaemon(deps.root, deps);
+    if (paused.kind === 'still-running') {
+        deps.err(`tab-recap: 1 — the daemon ${paused.pid} did not stop; nothing was imported`);
+        return FAILED;
+    }
+    if (paused.kind === 'busy') {
+        deps.err(`tab-recap: 1 — the daemon lock is held${paused.pid === null ? '' : ` by ${paused.pid}`}; nothing was imported`);
+        return FAILED;
+    }
+    try {
+        return told(importSessions({ ...request, write: 'write' }), options, deps);
+    } finally {
+        await resumeDaemon(deps.root, paused.paused, deps);
+    }
+}
+
 export async function importSessionsCommand(argv: readonly string[], deps: ImportCommandDeps): Promise<number> {
     const options = parseImportArguments(argv);
     if (typeof options === 'string') {
@@ -145,18 +162,14 @@ export async function importSessionsCommand(argv: readonly string[], deps: Impor
     if (options.dryRun) {
         return told(importSessions({ ...request, write: 'dry-run' }), options, deps);
     }
-    const paused = await pauseDaemon(deps.root, deps);
-    if (paused.kind === 'still-running') {
-        deps.err(`tab-recap: 1 — the daemon ${paused.pid} did not stop; nothing was imported`);
-        return FAILED;
-    }
-    if (paused.kind === 'busy') {
-        deps.err(`tab-recap: 1 — another import${paused.pid === null ? '' : ` (${paused.pid})`} holds the store; nothing was imported`);
+    const claim = claimImport(deps.root, deps);
+    if (claim.kind === 'held') {
+        deps.err(`tab-recap: 1 — another import${claim.holder === null ? '' : ` (${claim.holder.pid})`} is running; nothing was imported`);
         return FAILED;
     }
     try {
-        return told(importSessions({ ...request, write: 'write' }), options, deps);
+        return await pausedImport(request, options, deps);
     } finally {
-        await resumeDaemon(deps.root, paused.paused, deps);
+        releaseImport(deps.root, deps);
     }
 }

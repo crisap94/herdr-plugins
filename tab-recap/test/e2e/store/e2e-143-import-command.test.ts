@@ -113,19 +113,31 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
     });
 
     test('another import holding the store means this one touches nothing', async () => {
-        writeFileSync(join(root, 'daemon.lock'), `${OTHER_IMPORT}\n\n${NOW}\n`);
+        mkdirSync(join(root, 'import'), { recursive: true });
+        writeFileSync(join(root, 'import', 'daemon.lock'), `${OTHER_IMPORT}\n\n${NOW}\n`);
         const world = worldOf('stops', [OTHER_IMPORT]);
         assert.equal(await importSessionsCommand(argv(), world.deps), 1);
         assert.deepEqual(world.kills, []);
         assert.equal(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)), 0);
         assert.equal(existsSync(join(root, 'disabled')), false);
         assert.ok(world.err.some((line) => line.includes('another import')), world.err.join('\n'));
+        assert.equal(existsSync(join(root, 'import', 'daemon.lock')), true, 'the other import keeps its lock');
+    });
+
+    test('a lock left by an import that died is taken over', async () => {
+        mkdirSync(join(root, 'import'), { recursive: true });
+        writeFileSync(join(root, 'import', 'daemon.lock'), `${OTHER_IMPORT}\n\n${NOW}\n`);
+        const world = worldOf('stops');
+        assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
+        assert.ok(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)) > 0);
+        assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
     });
 
     test('the import holds the store lock while it writes and lets it go after', async () => {
         const world = worldOf('stops');
         assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
         assert.equal(existsSync(join(root, 'daemon.lock')), false);
+        assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
     });
 
     test('a dry run leaves the daemon running and writes nothing', async () => {

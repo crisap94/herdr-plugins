@@ -1183,18 +1183,21 @@ tab-recap import-sessions <store> --sessions <id,id,...|@file> [--rewrite-home F
 
 Without `--dry-run`, the command does these steps:
 
-1. It sets the terminal and desktop switches off, so that a starter (for example a timer that runs `ensure`) cannot start a daemon.
-2. It writes `daemon.stopping` and stops the running daemon, then waits until it is gone. If the daemon does not stop, it puts the
-   switches back and imports nothing. It then takes the daemon lock (`daemon.lock`) and holds it until step 6. If another import holds
-   the lock, the command stops at once and imports nothing.
-3. It copies the source store into `merge/import-<timestamp>-<id>/` and removes from that copy all rows that do not belong to the
+1. It takes the import lock, `import/daemon.lock`, and holds it until the end. If another import holds it, the command stops at once
+   and touches nothing. A lock left by an import that died is taken over.
+2. It sets the terminal and desktop switches off, so that a starter (for example a timer that runs `ensure`) cannot start a daemon.
+3. It writes `daemon.stopping` and stops the running daemon, then waits until it is gone. If the daemon does not stop, it puts the
+   switches back and imports nothing. It then takes the daemon lock (`daemon.lock`) until step 7. If a daemon was started by hand and
+   holds that lock again, the command puts the switches back and imports nothing.
+4. It copies the source store into `merge/import-<timestamp>-<id>/` and removes from that copy all rows that do not belong to the
    chosen sessions. It also removes the rows that name the old machine's tabs and panes: `lane`, `closed_lane`, `compaction`, the
    autocompact tables, `tab_visibility`, `scope_lane`, `session_origin`, `origin_shadow`, `ask`, `request`, `handoff_answer` and the
    pane tables. Each copied tab counts as seen at the import, so retention keeps it for `TAB_RECAP_KEEP_DAYS`.
-4. It backs up the store to `import/tab-recap.db.before-import.<timestamp>-<id>` with a `.sha256` file.
-5. It merges the copy with the same merge as the herdr-app store (same ids, same bytes, one transaction). The `tab`, `session_scope`,
+5. It backs up the store to `import/tab-recap.db.before-import.<timestamp>-<id>` with a `.sha256` file.
+6. It merges the copy with the same merge as the herdr-app store (same ids, same bytes, one transaction). The `tab`, `session_scope`,
    `tab_host` and `feed_cursor` rows of this machine win over the copied ones.
-6. It lets go of the lock, puts the switches back as they were, and starts the daemon again for each host that was connected before the import.
+7. It puts the switches back as they were, lets go of the daemon lock, and starts the daemon again for each host that was connected
+   before the import. Then it lets go of the import lock.
 
 A session that already has notes on this machine (a chapter, a transcript or a fact in its scope) is left alone. A second run of the
 same command copies nothing new. The command prints the copied, skipped and missing sessions, and the rows that each table received.

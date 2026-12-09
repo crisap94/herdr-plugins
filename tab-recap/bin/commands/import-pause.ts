@@ -1,12 +1,13 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockAnswer } from '#src/adapters/os/daemon-lock.ts';
 import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile, type Switching } from '#src/adapters/os/pidfile.ts';
-import { daemonLiveness, type ProcessTable } from '#src/adapters/os/process-table.ts';
+import type { ProcessTable } from '#src/adapters/os/process-table.ts';
 import { parsePid } from '#src/recap/domain/pid.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import { IMPORT_FOLDER } from '#src/adapters/db/merge/session-import.ts';
 import { markStopping } from '../stop-marker.ts';
 
 export type Host = 'terminal' | 'desktop';
@@ -45,16 +46,29 @@ function runningOf(root: string, deps: PauseDeps): number | null {
     return files.terminal.alive() ?? files.desktop.alive() ?? new DaemonLock(fsPathOf(root), { table: deps.processes }).liveHolder()?.pid ?? null;
 }
 
-const importLockOf = (root: string, deps: PauseDeps): DaemonLock => new DaemonLock(fsPathOf(root), { table: deps.processes, alive: (pid) => deps.processes.alive(pid) });
+const plainLockOf = (folder: string, deps: PauseDeps): DaemonLock => new DaemonLock(fsPathOf(folder), { table: deps.processes, alive: (pid) => deps.processes.alive(pid) });
 
-function importerOf(root: string, deps: PauseDeps): number | null {
-    const holder = importLockOf(root, deps).liveHolder();
-    return holder !== null && holder.pid !== deps.self && daemonLiveness(deps.processes, holder.pid) === 'dead' ? holder.pid : null;
+const importFolderOf = (root: string): string => join(root, IMPORT_FOLDER);
+
+function taken(lock: DaemonLock, deps: PauseDeps): LockAnswer {
+    const pid = parsePid(deps.self);
+    return pid.kind === 'ok' ? lock.acquire(pid.value, null) : { kind: 'held', holder: null };
 }
 
-function locked(root: string, deps: PauseDeps): LockAnswer {
+function letGo(lock: DaemonLock, deps: PauseDeps): void {
     const pid = parsePid(deps.self);
-    return pid.kind === 'ok' ? importLockOf(root, deps).acquire(pid.value, null) : { kind: 'held', holder: null };
+    if (pid.kind === 'ok') {
+        lock.release(pid.value);
+    }
+}
+
+export function claimImport(root: string, deps: PauseDeps): LockAnswer {
+    mkdirSync(importFolderOf(root), { recursive: true });
+    return taken(plainLockOf(importFolderOf(root), deps), deps);
+}
+
+export function releaseImport(root: string, deps: PauseDeps): void {
+    letGo(plainLockOf(importFolderOf(root), deps), deps);
 }
 
 function setSwitches(root: string, deps: PauseDeps, switches: Readonly<Record<Host, Switching>>): void {
@@ -76,10 +90,6 @@ async function gone(root: string, deps: PauseDeps): Promise<number | null> {
 }
 
 export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseAnswer> {
-    const importer = importerOf(root, deps);
-    if (importer !== null) {
-        return { kind: 'busy', pid: importer };
-    }
     const files = switchesOf(root, deps);
     const switches = { terminal: files.terminal.disabled, desktop: files.desktop.disabled };
     const live = readLiveHosts(must(parseDirectory(root)));
@@ -96,7 +106,7 @@ export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseA
         setSwitches(root, deps, switches);
         return { kind: 'still-running', pid: left };
     }
-    const lock = locked(root, deps);
+    const lock = taken(plainLockOf(root, deps), deps);
     if (lock.kind === 'held') {
         setSwitches(root, deps, switches);
         return { kind: 'busy', pid: lock.holder?.pid ?? null };
@@ -105,11 +115,8 @@ export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseA
 }
 
 export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<void> {
-    const pid = parsePid(deps.self);
-    if (pid.kind === 'ok') {
-        importLockOf(root, deps).release(pid.value);
-    }
     setSwitches(root, deps, paused.switches);
+    letGo(plainLockOf(root, deps), deps);
     if (paused.stopped !== null && paused.hosts.length === 0) {
         deps.say('no host was connected before the import: start the daemon the way you usually do');
     }
