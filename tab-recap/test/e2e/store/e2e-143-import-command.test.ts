@@ -38,7 +38,7 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
     let root: string;
     let source: string;
 
-    const worldOf = (stops: 'stops' | 'hangs' | 'throws', others: readonly number[] = []): World => {
+    const worldOf = (stops: 'stops' | 'hangs' | 'throws', others: readonly number[] = [], restartCode = 0): World => {
         let live = true;
         const kills: (readonly [number, string])[] = [];
         const restarts: Host[] = [];
@@ -58,7 +58,7 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
                 }
             },
             sleep: () => Promise.resolve(),
-            restart: (host) => { restarts.push(host); return 0; },
+            restart: (host) => { restarts.push(host); return restartCode; },
             say: (line) => { out.push(line); }, out: (line) => { out.push(line); }, err: (line) => { err.push(line); },
         };
         return { deps, kills, restarts, out, err };
@@ -152,6 +152,13 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(existsSync(join(root, 'disabled')), false);
         assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
         assert.ok(world.out.some((line) => line.includes('already gone')));
+    });
+
+    test('a daemon that does not start again makes the command fail after the import', async () => {
+        const world = worldOf('stops', [], 1);
+        assert.equal(await importSessionsCommand(argv(), world.deps), 1);
+        assert.ok(factsIn(join(root, 'tab-recap.db'), scopeOfSession(PAIR_SESSION)) > 0);
+        assert.ok(world.err.some((line) => line.includes('did not start again')), world.err.join('\n'));
     });
 
     test('a dry run leaves the daemon running and writes nothing', async () => {

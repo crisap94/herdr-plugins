@@ -1174,7 +1174,8 @@ tab-recap import-sessions <store> --sessions <id,id,...|@file> [--rewrite-home F
 ```
 
 - `--sessions` names the sessions, separated by commas or spaces, or `@file` with one id per line.
-- `--rewrite-home /home/old=/home/new` changes the transcript paths, and the encoded project folder (`-home-old-` to `-home-new-`).
+- `--rewrite-home /home/old=/home/new` changes the transcript paths that start with `/home/old/`, and the encoded project folder
+  (`-home-old-` to `-home-new-`). It changes whole path parts only: `/home/olduser` stays as it is.
 - `--dry-run` builds the extract, merges it into a throwaway copy of the store, prints the rows that a write would add, and removes
   the copy. The store is not changed, and the daemon keeps running.
 - `--tab-notes` decides about sessions that have no session scope in the source store. Their notes are filed under the old machine's tabs,
@@ -1197,7 +1198,8 @@ Without `--dry-run`, the command does these steps:
 6. It merges the copy with the same merge as the herdr-app store (same ids, same bytes, one transaction). The `tab`, `session_scope`,
    `tab_host` and `feed_cursor` rows of this machine win over the copied ones.
 7. It puts the switches back as they were, lets go of the daemon lock, and starts the daemon again for each host that was connected
-   before the import. Then it lets go of the import lock.
+   before the import. Then it lets go of the import lock. If a daemon does not start again, the command says so and exits 1, even
+   after a good import; the backup stays under `import/`.
 
 A session that already has notes on this machine (a chapter, a transcript or a fact in its scope) is left alone. A second run of the
 same command copies nothing new. The command prints the copied, skipped and missing sessions, and the rows that each table received.

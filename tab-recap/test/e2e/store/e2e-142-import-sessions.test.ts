@@ -14,7 +14,8 @@ import { tabId } from '#test/support/ids.ts';
 import { dumpOf } from '#test/unify/store-dump.ts';
 import { ADOPT_START, PAIR, PAIR_SESSION, SPLIT, SPLIT_ADOPTED, SPLIT_SESSION, laneOfReader, pairFixture, scopeOfSession, sourceIn, splitFixture, storeWithClock } from '#test/unify/adoption-world.ts';
 
-const LAPTOP = '/home/olduser/.claude/projects';
+const LAPTOP = '/home/olduser/.claude/projects/-home-olduser-work';
+const MOVE = { from: textOf('/home/olduser'), to: textOf('/home/newuser') };
 const NOW = ADOPT_START + 7_200_000;
 const UNKNOWN = '0000aaaa-1111-2222-3333-444455556666';
 const TARGET_VIEW = { tab: 'tbd0000000000000000000000000000077', pane: 't77' };
@@ -42,9 +43,9 @@ describe('import-sessions copies the notes of chosen sessions from another store
 
     const target = (): string => join(root, 'tab-recap.db');
 
-    const run = (sessions: readonly string[], tabNotes: TabNotes = 'skip', write: ImportRequest['write'] = 'write'): Imported => importSessions({
+    const run = (sessions: readonly string[], tabNotes: TabNotes = 'skip', write: ImportRequest['write'] = 'write', rewrite: ImportRequest['rewrite'] = MOVE): Imported => importSessions({
         root: must(parseDirectory(root)), source: fsPathOf(source), sessions: sessions.map((id) => must(parseSessionId(id))), tabNotes, write, now: instant(NOW),
-        rewrite: { from: textOf('/home/olduser'), to: textOf('/home/newuser') }, log: (line: Text): void => { lines.push(line); },
+        rewrite, log: (line: Text): void => { lines.push(line); },
     });
 
     const buildSource = (): void => {
@@ -94,7 +95,7 @@ describe('import-sessions copies the notes of chosen sessions from another store
         assert.equal(outcome.report.rows.get(textOf('fact')), hexIds(source, factQuery).length);
         const sources = rowsOf(target(), 'SELECT source FROM transcript').map((row) => String(row['source']));
         assert.ok(sources.length > 0);
-        assert.ok(sources.every((path) => path === '' || path.startsWith('/home/newuser/.claude/projects/')), sources.join('\n'));
+        assert.ok(sources.every((path) => path === '' || path.startsWith('/home/newuser/.claude/projects/-home-newuser-work/')), sources.join('\n'));
         assert.equal(countOfRows(target(), "SELECT count(*) AS n FROM tab WHERE id NOT LIKE 'ss:%'"), 0, 'no laptop view tab comes along');
         assert.equal(countOfRows(target(), `SELECT count(*) AS n FROM tab WHERE last_seen < ${NOW}`), 0, 'an imported tab counts as seen at the import, so retention keeps it');
         for (const table of LAPTOP_BOUND_TABLES) {
@@ -104,6 +105,14 @@ describe('import-sessions copies the notes of chosen sessions from another store
         assert.ok(existsSync(outcome.backup));
         assert.equal(readFileSync(`${outcome.backup}.sha256`, 'utf8').trim(), createHash('sha256').update(readFileSync(outcome.backup)).digest('hex'));
         assert.deepEqual(readdirSync(join(root, 'merge')).filter((name) => name.startsWith('import-')), [], 'the extract is removed');
+    });
+
+    test('the rewrite changes whole path segments only, never a longer home name', () => {
+        buildTarget('empty');
+        assert.equal(run([PAIR_SESSION], 'skip', 'write', { from: textOf('/home/old'), to: textOf('/home/new') }).kind, 'imported', lines.join('\n'));
+        const sources = rowsOf(target(), 'SELECT source FROM transcript').map((row) => String(row['source'])).filter((path) => path !== '');
+        assert.ok(sources.length > 0);
+        assert.ok(sources.every((path) => path.startsWith(`${LAPTOP}/`)), sources.join('\n'));
     });
 
     test('a session that has notes here already is left alone', () => {

@@ -135,14 +135,20 @@ export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseA
     }
 }
 
-export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<void> {
+export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<readonly Host[]> {
     setSwitches(root, deps, paused.switches);
     letGo(plainLockOf(root, deps), deps);
     if (paused.stopped !== null && paused.hosts.length === 0) {
         deps.say('no host was connected before the import: start the daemon the way you usually do');
     }
+    const failed: Host[] = [];
     for (const host of paused.hosts.filter((one) => paused.switches[one] === 'enabled')) {
         const code = await deps.restart(host);
-        deps.say(`started the daemon again for the ${host} host (exit ${code})`);
+        if (code === 0) {
+            deps.say(`started the daemon again for the ${host} host`);
+        } else {
+            failed.push(host);
+        }
     }
+    return failed;
 }

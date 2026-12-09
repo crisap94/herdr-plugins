@@ -132,7 +132,11 @@ function rewritePaths(orm: Orm, rewrite: HomeRewrite | null): void {
     if (rewrite === null) {
         return;
     }
-    orm.run(sql`UPDATE transcript SET source = replace(replace(source, ${rewrite.from}, ${rewrite.to}), ${encodedOf(rewrite.from)}, ${encodedOf(rewrite.to)})`);
+    const { from, to } = rewrite;
+    orm.run(sql`UPDATE transcript SET source = ${to} || substr(source, length(${from}) + 1) WHERE source = ${from} OR substr(source, 1, length(${from}) + 1) = ${from} || '/'`);
+    for (const after of ['-', '/']) {
+        orm.run(sql`UPDATE transcript SET source = replace(source, '/' || ${encodedOf(from)} || ${after}, '/' || ${encodedOf(to)} || ${after})`);
+    }
 }
 
 function brokenKeys(orm: Orm): readonly Text[] {

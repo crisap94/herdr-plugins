@@ -145,11 +145,17 @@ async function pausedImport(request: Omit<ImportRequest, 'write'>, options: Impo
         deps.err(`tab-recap: 1 — the daemon lock is held${paused.pid === null ? '' : ` by ${paused.pid}`}; nothing was imported`);
         return FAILED;
     }
+    let code = FAILED;
     try {
-        return told(importSessions({ ...request, write: 'write' }), options, deps);
+        code = told(importSessions({ ...request, write: 'write' }), options, deps);
     } finally {
-        await resumeDaemon(deps.root, paused.paused, deps);
+        const failed = await resumeDaemon(deps.root, paused.paused, deps);
+        for (const host of failed) {
+            deps.err(`tab-recap: 1 — the daemon did not start again for the ${host} host; start it by hand (the store before the import is under import/)`);
+        }
+        code = failed.length > 0 ? FAILED : code;
     }
+    return code;
 }
 
 export async function importSessionsCommand(argv: readonly string[], deps: ImportCommandDeps): Promise<number> {
