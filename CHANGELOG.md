@@ -8,6 +8,12 @@ All notable changes are documented here. The format follows
 
 ### [Unreleased]
 
+### [3.21.0] — 2026-12-09
+
+#### Added
+
+- tab-recap: import-sessions copies the notes of chosen sessions from another machine's store (!642)
+
 ### [3.20.3] — 2026-12-06
 
 #### Fixed
@@ -671,7 +677,8 @@ First public release.
 - A pane is taken for a recap column only if its title is exactly `tab-recap` or `tab-recap:bar`, it hosts no agent and, when herdr reports one, its label is the manifest's. Before, any pane whose title merely *started with* `tab-recap` (for example an agent session named `tab-recap-harness-config`) was adopted as a column and closed with the columns when the daemon stopped.
 - A recap never closes, resizes or moves a pane that hosts an agent: enforced where the board adopts columns, in the close-column intents, and at the herdr edge, which checks the pane in a fresh snapshot before `pane.close`, `pane.resize` and `pane.swap` and refuses (with a log line) if it hosts an agent.
 
-[Unreleased]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.20.3...HEAD
+[Unreleased]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.21.0...HEAD
+[3.21.0]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.20.3...tab-recap-v3.21.0
 [3.20.3]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.20.2...tab-recap-v3.20.3
 [3.20.2]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.20.1...tab-recap-v3.20.2
 [3.20.1]: https://github.com/crisap94/herdr-plugins/compare/tab-recap-v3.20.0...tab-recap-v3.20.1
