@@ -89,29 +89,50 @@ async function gone(root: string, deps: PauseDeps): Promise<number | null> {
     return runningOf(root, deps);
 }
 
+function signalled(root: string, deps: PauseDeps): number | null {
+    const stopped = runningOf(root, deps);
+    if (stopped === null) {
+        return null;
+    }
+    markStopping(root, stopped);
+    try {
+        deps.kill(stopped, 'SIGTERM');
+    } catch {
+        deps.say(`the daemon ${stopped} was already gone`);
+        return stopped;
+    }
+    deps.say(`stopping the daemon ${stopped} while the import writes`);
+    return stopped;
+}
+
+async function stoppedAndLocked(root: string, deps: PauseDeps, switches: Paused['switches'], hosts: readonly Host[]): Promise<PauseAnswer> {
+    const stopped = signalled(root, deps);
+    const left = await gone(root, deps);
+    if (left !== null) {
+        return { kind: 'still-running', pid: left };
+    }
+    const lock = taken(plainLockOf(root, deps), deps);
+    if (lock.kind === 'held') {
+        return { kind: 'busy', pid: lock.holder?.pid ?? null };
+    }
+    return { kind: 'paused', paused: { switches, hosts: stopped === null ? [] : hosts, stopped } };
+}
+
 export async function pauseDaemon(root: string, deps: PauseDeps): Promise<PauseAnswer> {
     const files = switchesOf(root, deps);
     const switches = { terminal: files.terminal.disabled, desktop: files.desktop.disabled };
     const live = readLiveHosts(must(parseDirectory(root)));
     const hosts = HOSTS.filter((host) => live[host]?.state === 'connected');
     setSwitches(root, deps, { terminal: 'disabled', desktop: 'disabled' });
-    const stopped = runningOf(root, deps);
-    if (stopped !== null) {
-        markStopping(root, stopped);
-        deps.kill(stopped, 'SIGTERM');
-        deps.say(`stopping the daemon ${stopped} while the import writes`);
+    let answer: PauseAnswer | null = null;
+    try {
+        answer = await stoppedAndLocked(root, deps, switches, hosts);
+        return answer;
+    } finally {
+        if (answer?.kind !== 'paused') {
+            setSwitches(root, deps, switches);
+        }
     }
-    const left = await gone(root, deps);
-    if (left !== null) {
-        setSwitches(root, deps, switches);
-        return { kind: 'still-running', pid: left };
-    }
-    const lock = taken(plainLockOf(root, deps), deps);
-    if (lock.kind === 'held') {
-        setSwitches(root, deps, switches);
-        return { kind: 'busy', pid: lock.holder?.pid ?? null };
-    }
-    return { kind: 'paused', paused: { switches, hosts: stopped === null ? [] : hosts, stopped } };
 }
 
 export async function resumeDaemon(root: string, paused: Paused, deps: PauseDeps): Promise<void> {

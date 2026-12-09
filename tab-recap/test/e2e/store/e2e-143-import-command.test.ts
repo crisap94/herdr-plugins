@@ -38,7 +38,7 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
     let root: string;
     let source: string;
 
-    const worldOf = (stops: 'stops' | 'hangs', others: readonly number[] = []): World => {
+    const worldOf = (stops: 'stops' | 'hangs' | 'throws', others: readonly number[] = []): World => {
         let live = true;
         const kills: (readonly [number, string])[] = [];
         const restarts: Host[] = [];
@@ -50,7 +50,13 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         };
         const deps: ImportCommandDeps = {
             root, processes, now: () => NOW, self: IMPORTER,
-            kill: (pid, signal) => { kills.push([pid, signal]); live = stops === 'hangs'; },
+            kill: (pid, signal) => {
+                kills.push([pid, signal]);
+                live = stops === 'hangs';
+                if (stops === 'throws') {
+                    throw new Error('kill failed');
+                }
+            },
             sleep: () => Promise.resolve(),
             restart: (host) => { restarts.push(host); return 0; },
             say: (line) => { out.push(line); }, out: (line) => { out.push(line); }, err: (line) => { err.push(line); },
@@ -138,6 +144,14 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
         assert.equal(existsSync(join(root, 'daemon.lock')), false);
         assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
+    });
+
+    test('a failing stop puts the switches back and still imports once the daemon is gone', async () => {
+        const world = worldOf('throws');
+        assert.equal(await importSessionsCommand(argv(), world.deps), 0, world.err.join('\n'));
+        assert.equal(existsSync(join(root, 'disabled')), false);
+        assert.equal(existsSync(join(root, 'import', 'daemon.lock')), false);
+        assert.ok(world.out.some((line) => line.includes('already gone')));
     });
 
     test('a dry run leaves the daemon running and writes nothing', async () => {
