@@ -185,6 +185,10 @@ describe('the import-sessions command stops the daemon, imports, and starts it a
         assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--tab-notes', 'newest']), 'string');
         assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--rewrite-home', '/a']), 'string');
         assert.equal(typeof parseImportArguments([source, '--sessions']), 'string');
+        assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--rewrite-home', 'home/a=/home/b']), 'string');
+        assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--rewrite-home', '/=/home/b']), 'string');
+        const slashed = parseImportArguments([source, '--sessions', PAIR_SESSION, '--rewrite-home', '/home/olduser/=/home/newuser//']);
+        assert.deepEqual(typeof slashed === 'string' ? slashed : slashed.rewrite, { from: '/home/olduser', to: '/home/newuser' });
         assert.equal(typeof parseImportArguments([source, '--sessions', PAIR_SESSION, '--no-such-option']), 'string');
         const world = worldOf('stops');
         assert.equal(await importSessionsCommand([source], world.deps), 2);

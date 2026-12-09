@@ -65,12 +65,19 @@ function sessionsOf(value: string | undefined): Parsed<readonly SessionId[]> {
     return words.length === 0 ? bad('no session ids given') : good(parsed.flatMap((one) => (one.kind === 'ok' ? [one.value] : [])));
 }
 
+const homeOf = (path: string | undefined): string | null => {
+    const trimmed = path?.replace(/\/+$/u, '') ?? '';
+    return trimmed.startsWith('/') && !trimmed.includes('//') ? trimmed : null;
+};
+
 function rewriteOf(value: string | undefined): Parsed<HomeRewrite | null> {
     if (value === undefined) {
         return good(null);
     }
     const [from, to, ...rest] = value.split('=');
-    return from === undefined || to === undefined || from === '' || to === '' || rest.length > 0 ? bad(`--rewrite-home wants FROM=TO, not ${value}`) : good({ from: textOf(from), to: textOf(to) });
+    const fromHome = homeOf(from);
+    const toHome = homeOf(to);
+    return fromHome === null || toHome === null || rest.length > 0 ? bad(`--rewrite-home wants FROM=TO, two absolute paths, not ${value}`) : good({ from: textOf(fromHome), to: textOf(toHome) });
 }
 
 const tabNotesOf = (value: unknown): Parsed<TabNotes> => {
