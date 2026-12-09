@@ -89,11 +89,11 @@ function backUp(root: Directory, mark: Text): FsPath {
     return backup;
 }
 
-function extracted(request: ImportRequest, folder: Directory): Selection {
+function extracted(request: ImportRequest, folder: Directory, target: Directory): Selection {
     mkdirSync(folder, { recursive: true });
     const extract = databaseFile(folder);
     vacuumInto(request.source, extract);
-    const filtered = filterExtract({ target: databaseFile(request.root), extract, sessions: request.sessions, rewrite: request.rewrite, tabNotes: request.tabNotes, now: request.now });
+    const filtered = filterExtract({ target: databaseFile(target), extract, sessions: request.sessions, rewrite: request.rewrite, tabNotes: request.tabNotes, now: request.now });
     if (filtered.kind === 'newer') {
         throw new Error(`the source store is newer (v${filtered.found}) than this tab-recap`);
     }
@@ -118,9 +118,13 @@ function merged(request: ImportRequest, folder: Directory, selection: Selection,
     return outcome.kind === 'merged' ? { kind: 'imported', backup, report: { selection, rows: outcome.rows } } : outcome;
 }
 
-function planned(request: ImportRequest, folder: Directory, selection: Selection, rehearsal: Directory): Imported {
+function snapshot(request: ImportRequest, rehearsal: Directory): Directory {
     mkdirSync(rehearsal, { recursive: true });
     vacuumInto(databaseFile(request.root), databaseFile(rehearsal));
+    return rehearsal;
+}
+
+function planned(request: ImportRequest, folder: Directory, selection: Selection, rehearsal: Directory): Imported {
     const outcome = mergedInto(rehearsal, folder, request);
     return outcome.kind === 'merged' ? { kind: 'planned', report: { selection, rows: outcome.rows } } : outcome;
 }
@@ -133,7 +137,8 @@ export function importSessions(request: ImportRequest): Imported {
     const folder = must(parseDirectory(join(request.root, MERGE_FOLDER, `import-${mark}`)));
     const rehearsal = must(parseDirectory(join(request.root, MERGE_FOLDER, `import-${mark}-dry-run`)));
     try {
-        const selection = extracted(request, folder);
+        const target = request.write === 'dry-run' ? snapshot(request, rehearsal) : request.root;
+        const selection = extracted(request, folder, target);
         return request.write === 'dry-run' ? planned(request, folder, selection, rehearsal) : merged(request, folder, selection, mark);
     } catch (error) {
         return { kind: 'failed', why: must(parseText(failureCauseOf(parseThrown(error)))) };
