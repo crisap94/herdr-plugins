@@ -101,7 +101,7 @@ describe('import-sessions copies the notes of chosen sessions from another store
         for (const table of LAPTOP_BOUND_TABLES) {
             assert.equal(countOfRows(target(), `SELECT count(*) AS n FROM ${table}`), 0, table);
         }
-        assert.equal(countOfRows(target(), 'PRAGMA foreign_key_check'), 0);
+        assert.deepEqual(rowsOf(target(), 'PRAGMA foreign_key_check'), []);
         assert.ok(existsSync(outcome.backup));
         assert.equal(readFileSync(`${outcome.backup}.sha256`, 'utf8').trim(), createHash('sha256').update(readFileSync(outcome.backup)).digest('hex'));
         assert.deepEqual(readdirSync(join(root, 'merge')).filter((name) => name.startsWith('import-')), [], 'the extract is removed');
