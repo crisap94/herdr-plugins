@@ -38,6 +38,8 @@ This change is a design. It writes no code. It proposes:
   commands. The `request` table and its polling go away. So does every in-process detour through it.
 - **A thin CLI entry.** It decides the command before it imports the tree, then talks to the socket. The commands that must
   run without a daemon stay local and have names.
+- **Every stop the API causes is an asked stop.** The daemon writes `daemon.stopping` with its own pid and exits 0, so the
+  systemd user service (3.20.2) does not start a second daemon beside the successor.
 - **A migration in small merge requests.** Each merge request can ship alone. Old and new clients work side by side. The
   tests follow the house rule: in-process end-to-end tests over the public API with fakes.
 - A new capability spec, `tab-recap/daemon-api`, holding the contract.
@@ -55,12 +57,13 @@ The inventory of every command, action, event, pane, mod call and hook, with the
 - Changing what any command does for the operator: same words, same exit codes, same effects.
 - The view protocol's frame format and the hooks contract owned by `@stateforge-labs/harness-hooks`. This change only decides
   where the daemon serves them. It also decides that they dispatch into the same command layer.
-- Remote access. Both listeners stay local to the machine and the user.
+- Remote access. Both listeners stay local to the machine and the user. Lanes on other machines (3.20.0) need none: a
+  daemon reads the other machine's published files through herdr-core.
 - The offline developer tools (`eval`, `replay`, the `autocompact-*` reports, the protocol checks). They work on recorded data
   and keep their read-only store access.
 - How settings are checked and stored. That is on `main` since 3.15.0 (`GET` and `PUT /v1/settings`). This change moves
   the two routes to `GET` and `PATCH /api/v1/settings/`, lists every setting, and says which ones need a restart.
-- The agent tools and the change feed (`join/agent-recap-tools`, `join/change-feed`). They stay on `hooks.sock` as harness
+- The agent tools and the change feed (on `main` since 3.17.0 and 3.18.0). They stay on `hooks.sock` as harness
   edges. Their proposals get an `/api/v1/` route only when a client shows them.
 
 ## Changelog label

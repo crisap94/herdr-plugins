@@ -73,7 +73,8 @@ loopback TCP.
 - [ ] 6.1 First, `rules/recap-prompt-boundary.yml` and `recap-never-types` match herdr-core's `terminal.send` and
       `terminal.keys`. The red-line rows of `CLAUDE.md` name the need reply (design D13). Verify: a bad probe bites.
 - [ ] 6.2 Daemon, hosts and restart. The self-roll successor starts a daemon when either host is on (design D10). A stop
-      through the API writes `daemon.stopping` before the daemon exits. Verify: a restart with only the desktop host on
+      through the API writes `daemon.stopping` with the daemon's pid through `markStopping`
+      (`src/adapters/os/stop-request.ts`) before the daemon exits, so it exits `0` and systemd does not start it again. Verify: a restart with only the desktop host on
       leaves a daemon. An `ensure` during a stop does not start a second daemon.
 - [ ] 6.3 The column toggles and `_/open-view/`.
 - [ ] 6.4 Compactions (a start answers a list), handoffs with `wait`, both previews with their body forms, and closed lanes.

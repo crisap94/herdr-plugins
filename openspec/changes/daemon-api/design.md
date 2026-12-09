@@ -3,27 +3,31 @@
 ## Context
 
 Paths are under `tab-recap/` unless they say otherwise. Every row was checked in the code on `main` at 25f7cb81. The settings rows were checked again at 481e7774 (release
-3.16.3). Rows marked *queue* describe `join/agent-recap-tools` and `join/change-feed`, which are not on `main` yet.
+3.16.3). Every row was checked again at 7b9f4d8b (release 3.20.3). The agent tools and the change feed are on `main` since
+3.17.0 and 3.18.0. Lanes on other machines came in 3.20.0, and the daemon runs as a systemd user service since 3.20.2.
 
 | Fact | Where |
 | --- | --- |
-| Two CLIs. `tab-recap`: show, compact, handoff, configure, start, startup, ensure, stop, toggle, status, column, columns, refresh, backend, rollback, plus `eval`, `autocompact`, the slotted `hooks` and `pane`, and (*queue*) `mcp install|uninstall`. `tab-recap-desktop`: ensure, start, stop, status, refresh, doc, `settings [set k=v…]` | `bin/run-command.ts`, `bin/command-table.ts`, `bin/run-desktop.ts` |
+| Two CLIs. `tab-recap`: show, compact, handoff, configure, start, startup, ensure, stop, toggle, status, column, columns, refresh, backend, rollback, plus `eval`, `autocompact`, the slotted `hooks` and `pane`, and `mcp install|uninstall`. `tab-recap-desktop`: ensure, start, stop, status, refresh, doc, `settings [set k=v…]` | `bin/run-command.ts`, `bin/command-table.ts`, `bin/run-desktop.ts` |
 | A CLI call loads the whole tree before it decides anything (the launcher imports `bin/tab-recap.ts`, which imports every command) | `bin/tab-recap.mjs`, `bin/run-command.ts` imports |
 | Five request kinds go through the `request` table: refresh, visibility, compact, curate, handoff. The daemon takes them on a 1 s timer | `src/adapters/db/requests.ts`, `src/daemon/run-daemon.ts` `poll`, `src/daemon/timing.ts` (`REQUEST_POLL_MS = 1000`) |
 | Writers of request rows outside the daemon: the CLI (refresh, column, columns, compact, handoff), `tab-recap-desktop refresh`, the settings popup (rewrites after a language change), the compaction popup. The one-time legacy import also turns old `requests` files into rows | `bin/run-command.ts`, `bin/cli-actions.ts`, `bin/compact.ts`, `src/recap/application/handoff-request.ts`, `bin/run-desktop.ts`, `src/setup/run-setup.ts`, `src/compact/run-compact.ts`, `src/adapters/db/import/import-rows.ts` |
 | Writers of request rows **inside** the daemon. The same daemon then polls these rows back. The writers are: the Desktop API's refresh and compact, the view pane's compact intent, autocompact, the pane-token compaction exchange, the expanded view's curate | `src/adapters/desktop/api/routes.ts`, `src/adapters/desktop/engine.ts`, `src/daemon/slots/view.ts`, `src/daemon/autocompact.ts`, `src/recap/application/compact-requests.ts`, `src/recap/application/expanded-view.ts` |
 | `config.env` is written by `backend`, `settings set`, the settings popup, and by the daemon's `PUT /v1/settings` (on `main` since 3.15.0), which also opens a second store connection to queue the rewrites | `bin/run-command.ts`, `bin/desktop-settings.ts`, `src/setup/run-setup.ts`, `src/daemon/desktop-settings.ts` |
-| Settings as the daemon answers them: `{locale: {setting, effective}, settings: [...]}`. Each item is `{id, env, kind, value, options, locked, labels?, other?}`, and `kind` is `choice`, `multi`, `number` or `text`. A save adds `saved` (as `config.env` names) and `rejected`, whose `why` is `unknown`, `locked` or `invalid` (a value that is not one of the choices). The list holds only the setup modal's keys. So a save refuses `TAB_RECAP_AGENT_TOOLS`, `TAB_RECAP_REVIEW_*` and `TAB_RECAP_HOOKS_FEED` (*queue*) as `unknown`. `TAB_RECAP_AGENT_TOOLS` is read only at the daemon's start | `src/daemon/desktop-settings.ts`, `src/daemon/desktop-settings-model.ts`, `src/recap/application/setting-options.ts`, `config.example.env` on `join/change-feed` |
+| Settings as the daemon answers them: `{locale: {setting, effective}, settings: [...]}`. Each item is `{id, env, kind, value, options, locked, labels?, other?}`, and `kind` is `choice`, `multi`, `number` or `text`. A save adds `saved` (as `config.env` names) and `rejected`, whose `why` is `unknown`, `locked` or `invalid` (a value that is not one of the choices). The list holds only the setup modal's keys. So a save refuses `TAB_RECAP_AGENT_TOOLS`, `TAB_RECAP_REVIEW_*`, `TAB_RECAP_HOOKS_FEED` and `TAB_RECAP_REMOTE_GUI_DIR` as `unknown`. `TAB_RECAP_AGENT_TOOLS` is read only at the daemon's start | `src/daemon/desktop-settings.ts`, `src/daemon/desktop-settings-model.ts`, `src/recap/application/setting-options.ts`, `config.example.env` |
 | The handoff CLI queues a row, then polls the `handoff_answer` table every 500 ms for up to `HANDOFF_WAIT_MS` | `src/recap/application/handoff-request.ts`, `handoff-limits.ts` |
 | Direct reads by clients. Daemon files: `daemon.lock`, `daemon.pid`, `daemon.beat`, `daemon.starting`, `daemon.stopping` (`stop` writes it before its SIGTERM, so an `ensure` does not respawn a daemon that is shutting down). Other files: `disabled` (both hosts), `hosts.json`, `hosts.live.json`, `merge-blocked`, rollback points, the published `index.json` and `<tab>.json`, `api.json` | `bin/commands/status.ts`, `bin/ensure-daemon.ts`, `bin/desktop-daemon.ts`, `bin/desktop-document.ts`, `desktop/mods/tab-recap/` |
 | The **Desktop API**: `node:http` on `127.0.0.1`, ephemeral port, 32-byte bearer token, `Host` check, 64 KiB body cap, discovery in `api.json` (0600). Errors are `{error, detail?}` | `src/adapters/desktop/api/server.ts`, `discovery.ts`, `reply.ts`, `src/adapters/desktop/constants.ts` |
 | Its events: an in-memory ring of 500 `{seq, topic, tab, at}`, topics `index`, `tab`, `notice` (no producer for `notice`). Long-poll `GET /v1/events?since=&wait=` (default 25 s, cap 28 s). A lost seq or a new daemon answers `reset` | `src/adapters/desktop/bus.ts`, `api/events.ts` |
 | The view server: newline-delimited JSON on `<state>/view/view.sock`. A pane sends `hello`, `resize`, `key`, `tap`, `intent` (refresh, hide, show-modal, compact, configure), `ping`. The daemon pushes `frame`s | `src/daemon/view/server.ts`, `intents.ts`, `src/wire/view/protocol.ts` |
-| The hooks endpoint: HTTP over `<state>/hooks/hooks.sock`, served by `@stateforge-labs/harness-hooks`. The plugin's own route is `POST /pre-compact/claude`. Stop and SessionStart go through the package's routes. Shims are `curl --unix-socket`, 5 s, fail-open. **There is no `/hook/claude` route** (the brief's name was wrong). *Queue*: Claude's `UserPromptSubmit` joins the hook events, and its answer carries the change feed | `src/adapters/hooks/endpoint.ts`, `src/wire/hooks/contract.ts`, `src/adapters/hooks/pre-compact-script.ts` |
-| *Queue*: the **agent tools**. `POST /agent/mcp` on `hooks.sock`. A relay that `tab-recap mcp install` registers in Claude's MCP settings sends `{kind: "list" or "call", caller, tool, args}` and gets `{kind: "tools" or "result"}`. The caller claim comes from the relay's environment (`HERDR_PANE_ID`, `CLAUDE_CODE_SESSION_ID`), never from a tool argument. A proposal call holds the request for up to 45 s (`AGENT_LIMITS.verdictWaitMs`) while the review runs | `src/adapters/hooks/agent-route.ts`, `src/wire/agent/contract.ts`, `src/adapters/agent/relay-script.ts` on `join/agent-recap-tools` |
-| *Queue*: **proposals** are rows in the `proposals` table (schema 024), with the verdict `pending`, `accepted`, `rejected` or `asked`. The review job judges each one, and only an accepted proposal changes the ledger. A failed review and a daemon start remove pending rows | `src/adapters/db/proposals.ts`, `src/recap/application/proposal-review.ts`, `src/daemon/proposals.ts` on `join/agent-recap-tools` |
+| The hooks endpoint: HTTP over `<state>/hooks/hooks.sock`, served by `@stateforge-labs/harness-hooks`. The plugin's own route is `POST /pre-compact/claude`. Stop and SessionStart go through the package's routes. Shims are `curl --unix-socket`, 5 s, fail-open. **There is no `/hook/claude` route** (the brief's name was wrong). Claude's `UserPromptSubmit` is a hook event too, and its answer carries the change feed (at most 1 500 bytes, `TAB_RECAP_HOOKS_FEED`) | `src/adapters/hooks/endpoint.ts`, `src/wire/hooks/contract.ts`, `src/adapters/hooks/pre-compact-script.ts` |
+| The **agent tools**. `POST /agent/mcp` on `hooks.sock`. A relay that `tab-recap mcp install` registers in Claude's MCP settings sends `{kind: "list", caller}`, `{kind: "call", caller, tool, args}` or `{kind: "rpc", caller, method, params}`, and gets `{kind: "tools"}`, `{kind: "result"}` or `{kind: "rpc"}`. The relay answers `initialize`, `server/discover` and `ping` itself and forwards every other MCP method as `rpc`. That is how Claude Code reads the four skills (`skill://` resources). The caller claim comes from the relay's environment (`HERDR_PANE_ID`, `CLAUDE_CODE_SESSION_ID`), never from a tool argument. The daemon finds the lane by the session id, as the hooks do, and uses the pane only when no session id came. The daemon renews the relay file (`<state>/agent-mcp.mjs`) at its start. A proposal call holds the request for up to 45 s (`AGENT_LIMITS.verdictWaitMs`) while the review runs | `src/adapters/hooks/agent-route.ts`, `src/wire/agent/contract.ts`, `src/adapters/agent/relay-script.ts`, `src/adapters/agent/callers.ts`, `src/adapters/agent/skills.ts` |
+| **Proposals** are rows in the `proposals` table (schema 024), with the verdict `pending`, `accepted`, `rejected` or `asked`. The review job judges each one, and only an accepted proposal changes the ledger. A failed review and a daemon start remove pending rows | `src/adapters/db/proposals.ts`, `src/recap/application/proposal-review.ts`, `src/daemon/proposals.ts` |
 | `ensure` returns `started` as soon as it spawns the daemon, before the daemon listens. A replace takes up to 45 s. A daemon whose beat is 3 min old is killed | `bin/ensure-daemon.ts` |
-| Self-roll is a full restart: a waiter runs `ensure` after the old daemon exits. The TCP port and token change, the bus resets, view panes get `bye` | `src/daemon/slots/roll.ts`, `src/daemon/view/roll.ts` |
+| Self-roll is a full restart: a waiter runs `ensure` after the old daemon exits. The TCP port and token change, the bus resets, view panes get `bye`. The roll writes `daemon.stopping` with its own pid before its SIGTERM (3.20.3). When no herdr server answers, it reads herdr's `plugins.json` to find the active install (3.20.2) | `src/daemon/slots/roll.ts`, `src/daemon/view/roll.ts`, `src/adapters/herdr/active-install.ts` |
+| The starter runs the daemon as a **systemd user service** when `systemd-run --user` works: `Restart=on-failure` after 5 s, `KillMode=process`, at most 5 starts in 120 s. So the daemon survives the end of the tool that started it (`hc exec` too). `TAB_RECAP_SCOPE=off` or no systemd starts it directly, as before. If the service does not start the daemon, the starter starts it directly. Under the service, `ensure` reports the lock holder's pid | `src/adapters/os/scope-spawn.ts`, `bin/ensure-scope.ts`, `bin/ensure-daemon.ts` |
+| **Why the daemon stops** decides its exit code. A SIGTERM after a tab-recap command wrote `daemon.stopping` with this daemon's pid exits 0. A SIGTERM that no tab-recap command asked for exits 1, so systemd starts the daemon again. Both hosts off exits 0. The daemon logs the cause | `src/daemon/run-daemon.ts` (`StopCause`, `exitOf`), `src/adapters/os/stop-request.ts` |
+| **Lanes on other machines** (3.20.0). A lane whose pane id is `<machine>/<terminal>` runs on another machine. Every 60 s the daemon reads that machine's published `index.json` and `<tab>.json` through herdr-core (from `TAB_RECAP_REMOTE_GUI_DIR`) and merges them into the local tab document. Each lane of the document has `machine` (text or `null`) | `src/recap/application/remote-recaps.ts`, `gui-remote-merge.ts`, `src/adapters/herdr-core/remote-gui.ts`, `src/recap/domain/remote-lane.ts`, `schema/gui-tab.v2.schema.json` |
 | One daemon serves both recap hosts. Each host has its own `disabled` switch. The daemon exits when both are off | `src/daemon/state.ts` `followHosts`, `bin/cli-actions.ts` `stop`, `bin/desktop-daemon.ts` |
 | The mod: `fetch` to the Desktop API with a health check before every call (pid and `startedAt` must match `api.json`). It runs `exec` for `tab-recap-desktop ensure`, `stop`/`start` (restart), `settings` and `settings set` (only when `/v1/settings` answers `404` or the daemon is down), `refresh` (fallback), and `touch`/`rm` of the `open.<tab>` marker (fallback). A mod has no raw sockets. Nobody ever tested whether its `fetch` can stream a response | `desktop/mods/tab-recap/api.js`, `commands.js`, `settings.js`. Study `docs/research/studies/2026-11-08-desktop-transport-cli-vs-socket` |
 
@@ -36,7 +40,8 @@ it cannot. Syncthing's events are a long-poll resumed with `since=<id>`. These a
 **Goals.** One API. The daemon is the only process that runs tab-recap's logic and writes its store. Every client is thin. No
 polling delay. One code path per action. A CLI that starts in tens of milliseconds.
 
-**Non-goals.** Remote access. A new frame format for the view panes. Changing the hooks contract. Changing what any command
+**Non-goals.** Remote access. Lanes on other machines need none: a daemon reads the other machine's published files
+through herdr-core, so those files stay a machine-to-machine interface, and no daemon calls another daemon's API. A new frame format for the view panes. Changing the hooks contract. Changing what any command
 does or says.
 
 ## Decisions
@@ -90,7 +95,7 @@ adapters write files.
 - `GET /api/v1/health/` stays open on TCP and answers no secret.
 - **Held requests.** A listener that holds a request sets its idle timeout above the longest wait it allows. That is the
   28 s cap of events and handoff waits, plus a margin. Bun closes a request that sends nothing after 10 s unless it is told otherwise.
-  The agent route on the queue shows the cost. Its 45 s verdict wait has no idle timeout set. So the agent can read "not
+  The agent route on `main` shows the cost. Its 45 s verdict wait has no idle timeout set. So the agent can read "not
   running" while its proposal is still in review, and it asks again. A router test holds a request for the full cap on both
   listeners.
 - Today the token is checked before `Host` (`src/adapters/desktop/api/server.ts:102,106`). The new chain checks `Host`
@@ -104,7 +109,7 @@ They keep their sockets and protocols:
   thin client.
 - **The hooks shims** are installed in the person's Claude and Codex settings with the path of `hooks.sock` in them. Their
   route names belong to the external `harness-hooks` package. Moving them would break installed shims for no gain.
-- **The agent tools** (*queue*) answer `POST /agent/mcp` on `hooks.sock`. The relay is installed in Claude's MCP settings
+- **The agent tools** answer `POST /agent/mcp` on `hooks.sock`. The relay is installed in Claude's MCP settings
   with that path, as the shims are. It speaks MCP's shape (a tool list, a tool call, a text answer), and its caller is a
   harness session. So it is a harness edge (D15), not an API client, and it stays on `hooks.sock`.
 
@@ -140,7 +145,7 @@ for lanes and needs. Most of it served no client. So each resource now passes fo
 | Events | `GET` long-poll | **Keep.** The mod's feed. New topics only where a client reacts: `settings`, `hosts`, `daemon` |
 | Autocompact decisions | — | **Cut.** `tab-recap autocompact` is a developer report on recorded data. It stays local (Q7) |
 | Curations | — | **No route.** Only the daemon starts the curator (D9) |
-| Proposals (*queue*) | — | **No route yet.** A proposal passes tests 2 to 4: it has its own verdict, only the daemon writes it, and `CONTEXT.md` names it. It fails test 1: its only client is the agent, which reaches it through `/agent/mcp` (D3). The growth table of D5 gives its first route |
+| Proposals | — | **No route yet.** A proposal passes tests 2 to 4: it has its own verdict, only the daemon writes it, and `CONTEXT.md` names it. It fails test 1: its only client is the agent, which reaches it through `/agent/mcp` (D3). The growth table of D5 gives its first route |
 
 The result is 27 operations. Today's Desktop API has 12 routes. The first pass had 40. Every operation in `api/main.tsp` names its
 client under **Used by**.
@@ -229,7 +234,7 @@ compaction for that lane already runs). A handoff moves `queued → taken → an
 `interrupted` the way `restartAnswers` does now. A client then does not wait on an id that the new daemon does not know.
 
 **Accepted work is never removed.** It ends in a terminal state that a client can read, also when the work fails or the
-daemon restarts. The agent proposals on the queue break this rule. A failed review and a daemon start remove the pending
+daemon restarts. The agent proposals on `main` break this rule. A failed review and a daemon start remove the pending
 row, so the agent cannot tell a lost proposal from one still in review. A proposal route (D5) needs a final `lost` verdict first.
 
 ### D7. One event stream
@@ -246,10 +251,10 @@ The contract keeps the long-poll that the mod already uses (`GET /v1/events?sinc
 - **Resume.** A client keeps the last `seq` and `epoch`. A new `epoch` (a new daemon) or `isReset: true` (the ring lost that
   seq) means: reload everything you show, then continue from the answered `seq`.
 - **The cursor is a `seq`, not a time.** The answer's `seq` is the last event that it holds, so a client never skips what it
-  was not shown. The change feed on the queue shows the risk of a time cursor. It moves to "now" before it answers. So it
+  was not shown. The change feed on `main` shows the risk of a time cursor. It moves to "now" before it answers. So it
   loses the items that it cuts for size, and a run that commits late.
 - **One bus per daemon.** Today each desktop connection makes its own bus and its own `epoch`
-  (`src/adapters/desktop/frontend.ts:113`). MR 1 makes one bus at the daemon's start.
+  (`src/adapters/desktop/frontend.ts:128`). MR 1 makes one bus at the daemon's start.
 - **Server-Sent Events** would suit the CLI and `curl -N`. They wait, because no client needs them and the mod cannot use
   them (Q4).
 
@@ -298,6 +303,7 @@ Two things caused it: a detour through a shared queue, and a wait that nobody co
 | No daemon | connecting to `api.sock` fails (`ENOENT` or `ECONNREFUSED`) and no lock holder is alive | API commands print "not running" and exit 1. `ensure`, `startup`, `start` start one (local). `stop` writes the switch (local). `settings` and `backend` run the local settings module |
 | A daemon starting | lock held, socket not answering yet | Retry the connection every 100 ms for up to 11 s (today's `STARTING_WAIT_MS`), then say "starting" |
 | A daemon stopping or rolling | `503 daemon-stopping`, or the connection drops | Idempotent calls retry for up to 2 s. Others say "restarting, try again" |
+| A daemon that crashed or got a SIGTERM that no tab-recap command asked for | the connection drops, then a new `epoch` about 5 s later | Under the systemd service, systemd starts it again. The client acts as for a self-roll. Without the service, nothing starts it until the next `ensure` |
 | An older daemon | `health.plugin` is older than the client's code, or a route answers `404 not-found`, or `features` lacks the group | For one release: fall back to today's path for that command. After that: say `daemon vX — restart`, as the column does, and `ensure` replaces it |
 | A newer daemon | `health.plugin` is newer | Proceed: `/api/v1/` only adds |
 | A running daemon | `health` answers | Call the route |
@@ -310,8 +316,9 @@ Two things caused it: a detour through a shared queue, and a wait that nobody co
   before listening". With a running daemon, the caller's herdr socket goes in `PATCH /api/v1/hosts/{host}/`, not in `hosts.json`.
 - **`start`** sends `PATCH /api/v1/hosts/{host}/ {"isOn": true}` when a daemon runs. Otherwise it writes the switch and runs `ensure`.
 - **`stop`** sends `PATCH /api/v1/hosts/{host}/ {"isOn": false}`. The daemon writes the switch, closes that host's columns, and
-  exits only when both hosts are off. Before it exits it writes `daemon.stopping` itself, as `stop` does today before its
-  SIGTERM, so an `ensure` fired by `pane.agent_detected` does not respawn it. The answer says which: `{"daemon": "serving-other"}` or `{"daemon": "stopping"}`. With no
+  exits only when both hosts are off. Before it exits it writes `daemon.stopping` with its own pid
+  (`markStopping` in `src/adapters/os/stop-request.ts`, as the roll already does), so an `ensure` fired by
+  `pane.agent_detected` does not respawn it. It then exits with the `no-host` cause and code 0, so systemd does not start it again. The answer says which: `{"daemon": "serving-other"}` or `{"daemon": "stopping"}`. With no
   daemon, `stop` writes the switch locally.
 - **`toggle`** reads `GET /api/v1/hosts/` and sends the opposite switch.
 - **`status`** prints local facts (Bun, runtime, bound keys, state and config paths, rollback point) and, when the daemon
@@ -324,6 +331,12 @@ Two things caused it: a detour through a shared queue, and a wait that nobody co
 **Self-roll and restart.** The socket path survives a restart, so the CLI only retries. The mod already rediscovers the port
 and token after a failed health check. Its long-poll sees a new `epoch` and reloads. `POST /api/v1/daemon/_/restart/` replaces the
 mod's `stop` + `start` exec, using the self-roll's successor mechanism, and answers `202` before the daemon goes.
+
+**Every stop that the API causes is an asked stop.** Since 3.20.2 the daemon can run under `Restart=on-failure`, and an
+unasked SIGTERM exits 1 on purpose. So a host switch, a restart and a roll each write `daemon.stopping` with the daemon's
+own pid before the daemon goes, and the daemon exits 0. Otherwise systemd starts a second daemon 5 s later, and it races
+the successor for the lock. The lock still keeps one daemon, but the loser's log says "replaced" and the operator sees two
+starts. A restart through the API adds no other systemd step: the successor's `ensure` starts its own service unit.
 
 The successor needs one fix first. The roll's waiter ends with `tab-recap ensure` (`src/daemon/slots/roll.ts`), and that
 command does nothing when the terminal host is switched off. A desktop-only person would be left with no daemon. The waiter
@@ -356,7 +369,7 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | `T autocompact` | print the decisions listing | reads the store | **Local and read-only**: a developer report (Q7) | → `{style, decisions, costUsd, text}` | 200 |
 | `T rollback` | restore the store from a rollback point | reads and writes store files | **Local**: it needs the daemon stopped, and refuses while one runs | — | exit 0/1 |
 | `T hooks install\|uninstall` | write the hook shims into the harness's settings | none | **Local**: it edits Claude's and Codex's settings, not the store (Q3) | — | exit 0/1/2/3 |
-| `T mcp install\|uninstall` (*queue*) | register the agent-tools relay in Claude's MCP settings | none | **Local**, as `hooks install`: it edits Claude's settings, not the store. It refuses with exit 3 while `TAB_RECAP_AGENT_TOOLS` is off | — | exit 0/1/3 |
+| `T mcp install\|uninstall` | register the agent-tools relay in Claude's MCP settings | none | **Local**, as `hooks install`: it edits Claude's settings, not the store. It refuses with exit 3 while `TAB_RECAP_AGENT_TOOLS` is off | — | exit 0/1/3 |
 | `T pane [tab] --mode` | exec the relay pane launcher | none (the pane then speaks the view protocol) | **Local**: it is a view client | — | exit |
 | `T eval` | judge recorded recaps | read-only store | **Local**: offline developer tool | — | — |
 | `bin/replay.ts`, `bin/autocompact-*.ts`, `bin/check-protocol-names.ts`, `bin/protocol-manifest.ts` | replay, reports, protocol checks | read-only store or none | **Local**: offline developer tools on recorded data | — | — |
@@ -408,8 +421,8 @@ must run an `ensure` that starts the daemon when either host is on. This also fi
 | --- | --- | --- |
 | `POST /pre-compact/claude` on `hooks.sock` | the receiver answers `block` when tab-recap compacts the lane itself | Unchanged socket and route. The receiver reads through the same commands |
 | Stop, SessionStart (harness-hooks routes) | the receiver records turn ends and rebinds | Unchanged socket and routes. Turn ends reach the fold as today |
-| `UserPromptSubmit` (*queue*, Claude only) | the receiver answers the change feed as context | Unchanged route. The feed reads the facts through the same commands |
-| `POST /agent/mcp` (*queue*) | the agent tools: read the caller's facts, file a proposal, list proposals | Unchanged socket and route (D3). The handlers call daemon commands |
+| `UserPromptSubmit` (Claude only) | the receiver answers the change feed as context | Unchanged route. The feed reads the facts through the same commands |
+| `POST /agent/mcp` | the agent tools: read the caller's facts, file a proposal, list proposals, serve the skills (`rpc`) | Unchanged socket and route (D3). The handlers call daemon commands |
 
 ### D12. What goes away, and what it buys
 
@@ -470,7 +483,7 @@ tab-recap follows any coding agent: `claude`, `codex`, `opencode`, and any kind 
   kind, and says which kind in a field.
 - **Hook ingress and the agent tools are the harness-shaped edges, and they stay off `/api/v1/`.** Each harness sends its
   own hook payload (`/pre-compact/claude` and the `harness-hooks` routes on `hooks.sock`). That endpoint is an adapter. It
-  turns each payload into a neutral event before the receiver sees it. The agent tools (*queue*) speak MCP and read their
+  turns each payload into a neutral event before the receiver sees it. The agent tools speak MCP and read their
   caller from a harness's environment (`CLAUDE_CODE_SESSION_ID`), so they are an adapter too. A new harness gets a new hook
   adapter or a relay of its own, never a new `/api/v1/` route.
 

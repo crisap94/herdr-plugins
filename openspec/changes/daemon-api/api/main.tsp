@@ -612,7 +612,8 @@ namespace TabRoutes {
   op list(...RequestId): ListOf<TabRow>;
 
   /**
-   * The tab's document (the GUI tab document, version 1).
+   * The tab's document (the GUI tab document, version 2, `schema/gui-tab.v2.schema.json`). It merges the lanes that run on
+   * other machines, and each lane has `machine` (text, or `null` for a local lane).
    *
    * **Changed (MR 3).** Old path: `GET /v1/tabs/{tab}`.
    *

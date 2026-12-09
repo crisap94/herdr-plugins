@@ -135,6 +135,13 @@ their caller from a harness's environment. No `/api/v1/` route SHALL take an age
 - **WHEN** a Claude agent calls a recap tool through the relay
 - **THEN** the relay SHALL reach `POST /agent/mcp` on `hooks.sock`, and no `/api/v1/` route SHALL take the call
 
+#### Scenario: Claude Code reads the skills
+
+- **WHEN** Claude Code asks the relay for an MCP method other than `initialize`, `server/discover`, `ping`, `tools/list` and
+  `tools/call`
+- **THEN** the relay SHALL forward it as `{kind: "rpc"}` to `POST /agent/mcp` on `hooks.sock`, and no `/api/v1/` route SHALL
+  take it
+
 ### Requirement: Errors have one shape
 
 Every error response SHALL be a JSON object `{code, error, message, detail?}` with a status that fits it. `code` SHALL be the
@@ -283,6 +290,31 @@ or as local, and a check at compile time SHALL enforce this.
 
 - **WHEN** `tab-recap refresh` runs in a tab with a daemon running
 - **THEN** it SHALL send `POST /api/v1/tabs/{tab}/_/refresh/` over the API socket and SHALL NOT import the store adapters
+
+### Requirement: A stop that the API causes is an asked stop
+
+When the daemon stops because of an API call (a host switched off, a restart, a self-roll), it SHALL first write
+`daemon.stopping` with its own pid, and it SHALL exit with code `0`. A service manager that restarts the daemon on failure
+SHALL then not start a second daemon.
+
+#### Scenario: A restart under the systemd user service
+
+- **WHEN** a client sends `POST /api/v1/daemon/_/restart/` to a daemon that runs as a systemd user service with
+  `Restart=on-failure`
+- **THEN** the daemon SHALL answer `202`, write `daemon.stopping` with its own pid, and exit `0`, and only the successor's
+  `ensure` SHALL start the next daemon
+
+### Requirement: The tab document carries the machine of each lane
+
+`GET /api/v1/tabs/{tab}/` SHALL answer the tab document that the daemon publishes, with the lanes that run on other
+machines merged in. Each lane SHALL have `machine`: the machine's name for a lane on another machine, `null` for a local
+lane. No daemon SHALL call the API of a daemon on another machine.
+
+#### Scenario: A tab with a lane on another machine
+
+- **WHEN** a tab has a local lane and a lane whose pane id is `<machine>/<terminal>`
+- **THEN** `GET /api/v1/tabs/{tab}/` SHALL list both lanes, the first with `machine: null` and the second with `machine` set
+  to that machine's name
 
 ### Requirement: An older daemon is met with a fallback, then a restart
 

@@ -7,8 +7,7 @@ Paths are under `tab-recap/` unless they start with `desktop/`, `packages/`, `do
 
 ## Base and rules for every package
 
-- **Base.** `main` after three things merge: the queue (`join/agent-recap-tools`, then `join/change-feed`), MR !616
-  (`track/HOST-dropdown-open`, merged at `0def5426`), and a docs-only merge request of this OpenSpec change.
+- **Base.** `main` at `7b9f4d8b` (release 3.20.3) or later, plus the docs-only merge request of this OpenSpec change.
 - **Branch.** `track/API-<id>-<slug>`. Note: `ci/check-track.ts` knows only the prefixes FND, ENG, PHB, STO, VIEW, HOOK, PANE,
   CI, UP, HOST and SW. A `track/API-` branch is "other", so `track-scope` does not check its files. It still refuses the locked
   files (`bun.lock`, `.gitlab-ci.yml`, `ci/tracks.json`). No package edits a locked file.
@@ -204,8 +203,9 @@ export function appliesOnOf(env: string): AppliesOn;
 ```
 
 `RESTART_ENVS` holds every `config.env` key that the daemon reads only at its start. It holds at least
-`TAB_RECAP_AGENT_TOOLS`. The builder checks each key of `config.example.env` (the queue adds `TAB_RECAP_AGENT_TOOLS`,
-`TAB_RECAP_REVIEW_*` and `TAB_RECAP_HOOKS_FEED`) against the code that reads it.
+`TAB_RECAP_AGENT_TOOLS`. The builder checks each key of `config.example.env` against the code that reads it.
+This includes `TAB_RECAP_AGENT_TOOLS`, `TAB_RECAP_REVIEW_BY`, `TAB_RECAP_REVIEW_MODEL`, `TAB_RECAP_REVIEW_EFFORT`,
+`TAB_RECAP_HOOKS_FEED` and `TAB_RECAP_REMOTE_GUI_DIR`, which are outside the setup modal on main.
 
 `errors.ts`:
 
@@ -541,6 +541,7 @@ The group files are `health.ts`, `daemon.ts`, `hosts.ts`, `tabs.ts`, `lease.ts`,
 `needs.ts`, compact and compact-message → `compactions.ts`, handoff-message → `handoffs.ts`, settings → `settings.ts`, events →
 `events.ts`. `dispatch` walks the legacy lists of `ROUTE_GROUPS`, so the behavior stays the same. `answerOf` turns `refused`
 into its error word and `unknown` into `unavailable`.
+Every package that builds or checks the tab document passes each lane's `machine` (text or null) through unchanged.
 
 ### S7. The harness: `test/support/api-world.ts` and the mod's `FakeApi` (API-0d)
 
@@ -586,7 +587,7 @@ merged work. Inside one wave, no two packages own the same file, with the one ex
 | `src/adapters/api/routes/**`, `src/adapters/api/errors.ts`, `src/adapters/api/call.ts`, `test/support/api-world.ts`, `test/gui/support/{fake-api,api}.ts` | B2 API-0d |
 | `src/daemon/run-daemon.ts` | B2 API-0c, 1 API-1 (API-2a may edit only the call sites that hand `wired.commands` to callers, after API-1 merges), 6 API-8 |
 | `src/adapters/api/call.ts`, `server.ts`, `start.ts`, `discovery.ts` | 1 API-1, 2 API-3, then frozen |
-| `src/adapters/desktop/frontend.ts` | B1 API-0a (imports), 1 API-1 (`serveDesktopWith`). In wave 1 API-2a also changes the `engineFor` call site (line 100, `requests: store.requests`). API-2a lands after API-1 and rebases |
+| `src/adapters/desktop/frontend.ts` | B1 API-0a (imports), 1 API-1 (`serveDesktopWith`, lines 125-132; bus at line 128). In wave 1 API-2a also changes `requests: store.requests` at line 115 inside `engineFor` (line 108). API-2a lands after API-1 and rebases |
 | `src/daemon/hosts.ts`, `src/adapters/os/hosts-file.ts` | 1 API-1 (`hosts.ts`, the bus), 3 API-5a (the herdr socket of a running daemon) |
 | `src/adapters/api/routes/tabs.ts` | B2 API-0d, 1 API-2a (legacy refresh only), 2 API-3, 3 API-5b, 6 API-8 |
 | `src/adapters/api/routes/compactions.ts` | B2 API-0d, 1 API-2a (legacy compact only), 2 API-3, 3 API-5c, 6 API-8 |
@@ -628,11 +629,24 @@ merged work. Inside one wave, no two packages own the same file, with the one ex
 adds only the lines that hand `wired.commands` to its callers. In `frontend.ts` it changes only the `engineFor` call site, so
 the desktop engine compacts through the command and not through `store.requests`.
 
-**Files the queue shares with this work.** The queue changes `src/daemon/run-daemon.ts`, `daemon-deps.ts`, `settings.ts`,
-`config-of.ts`, `slots.ts`, `slot-table.ts`, `bin/command-table.ts` (the `mcp` word), `CONTEXT.md`, `config.example.env` (new
-keys), `src/adapters/hooks/start.ts` and `endpoint.ts`, and `src/wire/hooks/contract.ts`. It adds the `agent` slot. MR !616
-changed `desktop/mods/tab-recap/views/settings.js`, `test/gui/settings.test.ts` and `test/gui/support/tree.ts`. Every package
-starts from a `main` that holds all of these.
+**What main changed for API-1 and API-5a (3.20.0 to 3.20.3).** API-1 keeps the `RemoteRecaps` wiring through `publisherFor` and `publishing.stop()` in close.
+API-5a reads `src/adapters/os/stop-request.ts`, `src/adapters/os/scope-spawn.ts`, `bin/ensure-scope.ts` and
+`src/daemon/run-daemon.ts` (`StopCause`, `exitOf`; read only). The daemon may run as a systemd user service with
+`Restart=on-failure`. An unasked SIGTERM exits 1. Every stop the API causes (host off, restart or roll) writes
+`daemon.stopping` with the daemon's own pid through `markStopping` from `stop-request.ts` before it exits.
+Use that helper; do not write a second marker helper. Keep the roll's existing `markStopping` call before SIGTERM.
+The daemon must exit 0 so systemd does not start a second daemon. Keep `servicePid` and `awaitLiveHolder` in
+`bin/ensure-daemon.ts` so the service pid comes from the lock holder. Acceptance: a restart through the API exits 0
+and `stopAskOf` answers `asked`.
+
+**Shared files already on main.** `main` already has the merged changes in `src/daemon/run-daemon.ts`, `daemon-deps.ts`,
+`settings.ts`, `config-of.ts`, `slots.ts`, `slot-table.ts`, `bin/command-table.ts` (the `mcp` word), `CONTEXT.md`,
+`config.example.env` (new keys), `src/adapters/hooks/start.ts` and `endpoint.ts`, and `src/wire/hooks/contract.ts`.
+The `agent` slot is already on main. MR !616's changes in `desktop/mods/tab-recap/views/settings.js`,
+`test/gui/settings.test.ts` and `test/gui/support/tree.ts` are also on main. Other shared files now on main are
+`src/adapters/os/stop-request.ts`, `src/adapters/os/scope-spawn.ts`, `bin/ensure-scope.ts`,
+`src/recap/application/remote-recaps.ts` and `src/recap/application/gui-remote-merge.ts`. Every package starts from a `main`
+that holds all of these.
 
 ## The schedule under the cap of 3 builders
 
