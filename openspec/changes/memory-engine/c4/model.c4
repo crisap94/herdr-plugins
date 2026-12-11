@@ -1,0 +1,124 @@
+model {
+  operator = actor 'Operator' {
+    summary 'Works in herdr panes and runs tab-recap commands.'
+  }
+  agents = external 'Coding agents' {
+    summary 'Claude, Codex and other agents that run in the lanes.'
+  }
+  herdr = external 'herdr' {
+    summary 'The terminal workspace manager that hosts the lanes.'
+  }
+  authentik = external 'Authentik' {
+    #proposed
+    summary 'Signs users in and issues the access tokens.'
+    technology 'Authentik 2026.11'
+  }
+  gateway = external 'Model gateway' {
+    #proposed
+    summary 'One OpenAI-compatible door to the model providers.'
+    technology 'LiteLLM'
+  }
+
+  recapEdge = system 'tab-recap edge' {
+    summary 'The daemon on the operator machine: herdr, transcripts, sockets, the local cache.'
+
+    daemon = container 'Daemon' {
+      summary 'Watches herdr, reads transcripts, redacts and pushes chunks, resumes from the engine cursor and serves the local API.'
+      technology 'Bun, TypeScript'
+    }
+    cli = container 'CLI' {
+      summary 'Runs commands, including login, through the daemon API.'
+      technology 'Bun, TypeScript'
+    }
+    columns = container 'Column panes' {
+      summary 'Show the recap and open facts of each lane.'
+      technology 'Bun, TypeScript'
+    }
+    relay = container 'Hooks relay' {
+      summary 'Carries agent hooks and memory tool calls to the daemon.'
+      technology 'Unix socket hooks.sock'
+    }
+    cache = store 'Read cache' {
+      #proposed
+      summary 'Keeps the last recap, the open facts, the recently closed facts and the resume state per session, keyed by the signed-in user.'
+      technology 'SQLite'
+    }
+  }
+
+  engine = system 'Engine service' {
+    #proposed
+    summary 'Holds the ledger and runs the model jobs for many machines and users.'
+
+    api = container 'Engine API' {
+      #proposed
+      summary 'Takes chunks, answers reads, streams events and recalls memories.'
+      technology 'Bun, HTTP, role api'
+    }
+    jobs = container 'Job runner' {
+      #proposed
+      summary 'Runs recap and proposal-review jobs from a Postgres queue.'
+      technology 'Bun, role jobs'
+    }
+    publisher = container 'Memory publisher' {
+      #proposed
+      summary 'Drains the memory outbox into Hindsight.'
+      technology 'Bun, role publisher'
+    }
+    db = store 'Engine database' {
+      #proposed
+      summary 'Ledger, recent chunk entries, job queue, project map, memory outbox and memory documents.'
+      technology 'PostgreSQL'
+    }
+  }
+
+  memory = system 'Hindsight' {
+    #proposed
+    summary 'Turns accepted facts into memories and recalls them.'
+
+    server = container 'Hindsight server' {
+      #proposed
+      summary 'Extracts memories from documents and answers recall.'
+      technology 'Hindsight 1.3.2'
+    }
+    db = store 'Hindsight database' {
+      #proposed
+      summary 'Memory banks and their vectors.'
+      technology 'PostgreSQL, pgvector'
+    }
+  }
+
+  // people and agents
+  operator -> recapEdge.cli 'runs commands in'
+  operator -> recapEdge.columns 'reads recaps in'
+  operator -> authentik 'approves sign-in at' { technology 'Browser' }
+  agents -> recapEdge.relay 'sends hooks and tool calls to'
+
+  // edge
+  recapEdge.cli -> recapEdge.daemon 'asks for state from' { technology 'api.sock, HTTP' }
+  recapEdge.columns -> recapEdge.daemon 'reads recaps from' { technology 'view.sock' }
+  recapEdge.relay -> recapEdge.daemon 'forwards calls to' { technology 'hooks.sock' }
+  recapEdge.daemon -> recapEdge.cache 'reads and fills'
+  recapEdge.daemon -> herdr 'watches and types into' { technology 'herdr socket' }
+  recapEdge.daemon -> engine.api 'pushes chunks and reads from' {
+    #viaIngress
+    technology 'HTTPS, JSON, Bearer JWT'
+  }
+  recapEdge.daemon -> authentik 'signs in with the device flow at' {
+    #viaIngress
+    technology 'HTTPS, OAuth2 device code'
+  }
+
+  // engine
+  engine.api -> authentik 'checks tokens against' { technology 'HTTPS, JWKS' }
+  engine.api -> engine.db 'reads and writes the ledger in' { technology 'SQL' }
+  engine.api -> memory.server 'recalls memories from' { technology 'HTTP, API key' }
+  engine.jobs -> engine.db 'claims jobs from' { technology 'SQL, SKIP LOCKED' }
+  engine.jobs -> gateway 'asks models through' { technology 'HTTPS, OpenAI API' }
+  engine.jobs -> memory.server 'recalls for compaction briefs from' { technology 'HTTP, API key' }
+  engine.publisher -> engine.db 'drains the outbox of' { technology 'SQL' }
+  engine.publisher -> memory.server 'retains and deletes documents in' { technology 'HTTP, API key' }
+
+  // memory
+  memory.server -> memory.db 'stores memories in' { technology 'SQL' }
+  memory.server -> gateway 'extracts memories through' { technology 'HTTPS, OpenAI API' }
+}

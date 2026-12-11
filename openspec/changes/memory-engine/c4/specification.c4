@@ -1,0 +1,55 @@
+// Target design of the memory engine. Decisions: ../design.md (D1-D12). Key:
+// violet = new in this design, not built; grey = existing code or a product we only call.
+specification {
+  color proposedFill #7C5CD6
+  color zoneFill #E9EEF5
+  color zoneFillDeep #DCE4EF
+  color infraFill #F3E3C3
+
+  tag proposed
+  tag viaIngress
+
+  element actor {
+    notation 'Person'
+    style { shape person; color primary }
+  }
+  element external {
+    notation 'External system'
+    style { color gray }
+  }
+  element system {
+    notation 'Our system'
+    style { color primary }
+  }
+  element container {
+    notation 'Container (runs)'
+    style { color blue }
+  }
+  element store {
+    notation 'Data store'
+    style { shape storage; color indigo }
+  }
+  element module {
+    notation 'Module (library)'
+    style { color slate }
+  }
+
+  // hexagon kinds, one colour each, the same in every module
+  element drivingAdapter { notation 'Driving adapter'; style { color slate } }
+  element inboundPort { notation 'Inbound port'; style { color sky } }
+  element useCase { notation 'Use case'; style { color blue } }
+  element domain { notation 'Domain'; style { color green } }
+  element outboundPort { notation 'Outbound port'; style { color amber } }
+  element drivenAdapter { notation 'Driven adapter'; style { color slate } }
+
+  relationship implements {
+    line dashed
+    head open
+    color muted
+  }
+
+  deploymentNode machine { notation 'Machine'; style { color zoneFill } }
+  deploymentNode cluster { notation 'Kubernetes cluster'; style { color zoneFill } }
+  deploymentNode namespace { notation 'Namespace'; style { color zoneFillDeep } }
+  deploymentNode infra { notation 'Infrastructure'; style { color infraFill } }
+}
