@@ -3,7 +3,8 @@ import { describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { must, parseNonEmptyText } from '@stateforge-labs/session-ledger';
+import { must, parseNonEmptyText, parseText } from '@stateforge-labs/session-ledger';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import type { CommandName } from '#src/wire/api/index.ts';
 import { API_PREFIX, DESKTOP_WORDS, ERROR_ROWS, FEATURES, LEGACY_ROUTES, RESTART_ENVS, ROUTES, TERMINAL_WORDS, appliesOnOf, errorJson, errorRow, isUuid7 } from '#src/wire/api/index.ts';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
@@ -141,11 +142,18 @@ describe('the daemon command port and its fake', () => {
             fake.refresh(FAKE_TAB), fake.toggleColumn('all'), fake.curate(FAKE_TAB, 'facts-on-hand'), fake.restart(), fake.openView(FAKE_TAB), fake.openSettingsEditor(null),
             fake.daemon(), fake.hosts(), fake.settings(), fake.compaction(FAKE_COMPACTION_ID), fake.handoffById(FAKE_HANDOFF_ID, null, gone), fake.closedLanes(FAKE_TAB),
             fake.answerNeed(FAKE_TAB, must(parseNonEmptyText('need-1'))),
+            fake.compact({ tab: FAKE_TAB, pane: null, note: null, origin: 'operator' }),
+            fake.handoff({ tab: FAKE_TAB, from: FAKE_PANE, to: FAKE_PANE, note: null, isRefreshFirst: NO, closed: null }),
+            fake.replyToNeed({ tab: FAKE_TAB, need: must(parseNonEmptyText('need-1')), pane: FAKE_PANE, text: must(parseText('hi')) }),
+            fake.saveSettings(new Map()),
+            fake.changeHost('terminal', { isOn: YES, socket: null }),
+            fake.previewCompaction({ tab: FAKE_TAB, pane: null, note: null, origin: 'operator' }),
+            fake.previewHandoff({ tab: FAKE_TAB, from: FAKE_PANE, to: null, note: null, closed: null }),
         ]);
         for (const answer of answers) {
             assert.equal(answer.kind, 'ok');
         }
-        assert.equal(fake.calls.length, 13);
+        assert.equal(fake.calls.length, 20);
         assert.deepEqual(fake.callsOf('refresh')[0]?.args, [FAKE_TAB]);
     });
 
