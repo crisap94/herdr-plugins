@@ -1,0 +1,22 @@
+import { must } from '@stateforge-labs/session-ledger';
+import { parseCount, type Count } from '@stateforge-labs/session-ledger';
+import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+
+export const API_ENV: NonEmptyText = must(parseNonEmptyText('TAB_RECAP_API'));
+export const API_OFF: NonEmptyText = must(parseNonEmptyText('off'));
+export const API_FILE: NonEmptyText = must(parseNonEmptyText('api.json'));
+export const API_HOST: NonEmptyText = must(parseNonEmptyText('127.0.0.1'));
+export const API_LOCALHOST: NonEmptyText = must(parseNonEmptyText('localhost'));
+export const API_VERSION: Count = must(parseCount(1));
+export const API_TOKEN_BYTES: Count = must(parseCount(32));
+export const API_BODY_CAP: Count = must(parseCount(65_536));
+export const API_POLL_DEFAULT_S: Count = must(parseCount(25));
+export const API_POLL_CAP_S: Count = must(parseCount(28));
+export const API_NO_INDEX: Text = must(parseText('{"version":1,"tabs":[]}'));
+export const API_HEALTH_PATH: NonEmptyText = must(parseNonEmptyText('/v1/health'));
+export const BUS_RING: Count = must(parseCount(500));
+export const API_PANE_PARAM: NonEmptyText = must(parseNonEmptyText('pane'));
+export const API_NOTE_PARAM: NonEmptyText = must(parseNonEmptyText('note'));
+export const API_FROM_PARAM: NonEmptyText = must(parseNonEmptyText('from'));
+export const API_TO_PARAM: NonEmptyText = must(parseNonEmptyText('to'));
+export const API_TEXT_PARAM: NonEmptyText = must(parseNonEmptyText('text'));

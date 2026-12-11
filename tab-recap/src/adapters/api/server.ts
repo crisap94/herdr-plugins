@@ -5,7 +5,7 @@ import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
-import { API_BODY_CAP, API_HEALTH_PATH, API_HOST, API_LOCALHOST, API_TOKEN_BYTES } from '../constants.ts';
+import { API_BODY_CAP, API_HEALTH_PATH, API_HOST, API_LOCALHOST, API_TOKEN_BYTES } from './constants.ts';
 import type { ApiContext } from './call.ts';
 import { removeDiscovery, writeDiscovery } from './discovery.ts';
 import { sendFailure } from './reply.ts';

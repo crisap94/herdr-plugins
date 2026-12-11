@@ -1,6 +1,6 @@
 import { must } from '@stateforge-labs/session-ledger';
 import { parseNonEmptyText, type NonEmptyText } from '@stateforge-labs/session-ledger';
-import { API_ENV, API_OFF } from '../constants.ts';
+import { API_ENV, API_OFF } from './constants.ts';
 import { DesktopApi } from './server.ts';
 import type { ApiContext } from './call.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';

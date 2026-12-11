@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { DesktopApi } from '#src/adapters/desktop/api/server.ts';
-import { DesktopBus } from '#src/adapters/desktop/bus.ts';
+import { DesktopApi } from '#src/adapters/api/server.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
 import { OpenLeases } from '#src/adapters/desktop/lease.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
@@ -26,7 +26,7 @@ test('a tab id naming a reserved file does not read it', async () => {
 test('a discovery file that cannot be written is a failure value, not a crash', async () => {
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-api-bad-'))));
     mkdirSync(join(dir, 'api.json', 'blocker'), { recursive: true });
-    const api = new DesktopApi({ dir, bus: new DesktopBus(now), leases: new OpenLeases(now), requests: { request: (): void => undefined }, now }, () => undefined);
+    const api = new DesktopApi({ dir, bus: new DaemonBus(now), leases: new OpenLeases(now), requests: { request: (): void => undefined }, now }, () => undefined);
     const started = await api.listen();
     assert.equal(started.kind, 'err');
     api.close();
@@ -61,8 +61,8 @@ test('a client that disconnects leaves no waiter, timer or listener on the bus',
 
 test('wait is capped at 28 seconds', async () => {
     const holds: number[] = [];
-    class Spy extends DesktopBus {
-        override wait(seen: Parameters<DesktopBus['wait']>[0], hold: Parameters<DesktopBus['wait']>[1], gone: AbortSignal): ReturnType<DesktopBus['wait']> {
+    class Spy extends DaemonBus {
+        override wait(seen: Parameters<DaemonBus['wait']>[0], hold: Parameters<DaemonBus['wait']>[1], gone: AbortSignal): ReturnType<DaemonBus['wait']> {
             holds.push(hold);
             return Promise.resolve(this.since(seen));
         }

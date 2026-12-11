@@ -1,6 +1,6 @@
 import { countOf, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import { environmentName, type EnvironmentName } from '@stateforge-labs/session-ledger';
-import type { DesktopSettings, SettingsSave } from '#src/adapters/desktop/api/call.ts';
+import type { DesktopSettings, SettingsSave } from '#src/adapters/api/call.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { join } from 'node:path';
 import { setValues } from '#src/adapters/os/config/file.ts';
