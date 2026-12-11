@@ -59,6 +59,9 @@ The inventory of every command, action, event, pane, mod call and hook, with the
   where the daemon serves them. It also decides that they dispatch into the same command layer.
 - Remote access. Both listeners stay local to the machine and the user. Lanes on other machines (3.20.0) need none: a
   daemon reads the other machine's published files through herdr-core.
+- The engine service, sign-in and memory. They are the change `memory-engine`. This API stays the operator's local API in
+  both of its modes. `memory-engine` adds account routes, settings, features and event topics to it, and changes no route
+  here (design D16).
 - The offline developer tools (`eval`, `replay`, the `autocompact-*` reports, the protocol checks). They work on recorded data
   and keep their read-only store access.
 - How settings are checked and stored. That is on `main` since 3.15.0 (`GET` and `PUT /v1/settings`). This change moves

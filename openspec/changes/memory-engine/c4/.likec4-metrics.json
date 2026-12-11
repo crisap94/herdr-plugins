@@ -1,0 +1,8 @@
+{
+  "overrides": {
+    "flowTurnEnded": {
+      "maxStarts": 3,
+      "reason": "One story from hook to column: the job runner and the column redraw each run on their own trigger, and the event feed ties them to the turn."
+    }
+  }
+}

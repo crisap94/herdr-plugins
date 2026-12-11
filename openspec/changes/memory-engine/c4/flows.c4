@@ -1,0 +1,105 @@
+// Dynamic views. Target, not built. Each has one trigger; the mechanism another flow shows is linked, not redrawn.
+views {
+  dynamic view flowSignIn {
+    title '5 · Dynamic / Sign in with the device flow through the daemon'
+    description 'Target, not built. The operator runs tab-recap login. The CLI never holds a token: the daemon runs the device flow, prints the code and URL, and keeps the refresh token. The first engine call carries the bearer token and the engine checks its signature against the cached Authentik key set (it fetches the set again only on a miss). Trigger not drawn: the operator opens the browser at the printed URL.'
+    variant sequence
+
+    include operator, recapEdge.cli, recapEdge.daemon, authentik, engine.api
+
+    // starts: the operator runs tab-recap login
+    operator -> recapEdge.cli 'runs tab-recap login'
+    recapEdge.cli -> recapEdge.daemon 'asks to start the login'
+    recapEdge.daemon -> authentik 'requests a device code'
+    recapEdge.daemon <- authentik 'returns user code and URL'
+    recapEdge.cli <- recapEdge.daemon 'returns the text to print'
+    operator <- recapEdge.cli 'prints the code and URL'
+    operator -> authentik 'approves the code in a browser'
+    loop 'until approved or expired' {
+      recapEdge.daemon -> authentik 'polls the token endpoint'
+    }
+    recapEdge.daemon <- authentik 'returns access and refresh tokens'
+    recapEdge.daemon -> engine.api 'calls with the bearer token'
+    engine.api -> authentik 'checks the signature with the cached key set, fetching it on a miss'
+    recapEdge.daemon <- engine.api 'returns the tenant and groups'
+  }
+
+  dynamic view flowTurnEnded {
+    title '5 · Dynamic / A turn ends: chunk, recap job, event back to the column'
+    description 'Target, not built. The edge redacts the transcript and pushes one chunk with its cursors, then tells the engine that the turn ended; the engine answers 202 and a job writes the recap. An event does not carry the data: the daemon follows the event feed, reads the recap and caches it, and the column reads it from the cache. When the engine is unreachable the edge pushes nothing and resumes from the engine cursor later; that branch is not drawn.'
+    variant sequence
+
+    include agents, recapEdge.relay, recapEdge.daemon, engine.api, engine.db, engine.jobs, gateway, recapEdge.cache, recapEdge.columns
+
+    // starts: the agent ends a turn and its Stop hook fires
+    agents -> recapEdge.relay 'ends a turn: Stop hook'
+    recapEdge.relay -> recapEdge.daemon 'forwards the hook'
+    recapEdge.daemon -> engine.api 'pushes the redacted chunk'
+    engine.api -> engine.db 'stores chunk, recap job and event'
+    recapEdge.daemon <- engine.api 'returns 202'
+    recapEdge.daemon -> engine.api 'tells that the turn ended'
+    recapEdge.daemon <- engine.api 'returns 202'
+    // starts: the job runner polls its queue
+    engine.jobs -> engine.db 'claims the recap job'
+    engine.jobs -> gateway 'asks the model for the recap'
+    engine.jobs -> engine.db 'writes the recap and the event' { technology 'SQL' }
+    recapEdge.daemon -> engine.api 'long-polls the event feed'
+    recapEdge.daemon <- engine.api 'returns recap-written'
+    recapEdge.daemon -> engine.api 'reads the recap'
+    recapEdge.daemon <- engine.api 'returns the recap'
+    recapEdge.daemon -> recapEdge.cache 'stores the new recap'
+    // starts: the column redraws after the event
+    recapEdge.columns -> recapEdge.daemon 'reads the recap'
+    recapEdge.columns <- recapEdge.daemon 'returns the cached recap'
+  }
+
+  dynamic view flowMemory {
+    title '5 · Dynamic / A fact is accepted and becomes a memory; a wrong fact is deleted'
+    description 'Target, not built. Triggers: a fact born in a long-lived section by a writer run, an accepted add proposal, a need closed as answered, a close for one of the four delete reasons, a text change. The fact is redacted, and the ledger change and the memory outbox row are one transaction. The publisher drains the outbox, one live row per fact and bank: an accepted fact is retained as one document with the fact id and async false, a fact closed as wrong, superseded, merged or rewritten has its document deleted from the banks that memory_document lists. Hindsight extracts memories through the model gateway. Recall is drawn in the recall flow.'
+    variant sequence
+
+    include engine.jobs, engine.db, engine.publisher, memory.server, gateway
+
+    // starts: a recap job or a review job changes an accepted fact
+    engine.jobs -> engine.db 'accepts or closes the fact, redacts it, queues a memory row' { technology 'SQL, one transaction' }
+    // starts: the publisher polls the memory outbox
+    engine.publisher -> engine.db 'claims due outbox rows'
+    alt {
+      when 'the fact was accepted' {
+        engine.publisher -> memory.server 'retains the fact as a document'
+        memory.server -> gateway 'extracts memories with the model'
+      }
+      else 'the fact was closed as wrong' {
+        engine.publisher -> memory.server 'deletes the fact document'
+      }
+    }
+    engine.publisher <- memory.server 'returns when the document is stored or deleted'
+    engine.publisher -> engine.db 'records the bank in memory_document, marks the row done'
+  }
+
+  dynamic view flowRecall {
+    title '5 · Dynamic / An agent recalls a memory through the relay'
+    description 'Target, not built. The agent never holds a token: the relay hands the tool call to the daemon, which adds the bearer token. The engine checks the token and the bank access, then recalls from Hindsight. A recalled memory carries its source and the words may be stale, and is never evidence for a new fact.'
+    variant sequence
+
+    include agents, recapEdge.relay, recapEdge.daemon, engine.api, authentik, memory.server
+
+    // starts: an agent calls the memory_recall tool
+    agents -> recapEdge.relay 'calls memory_recall'
+    recapEdge.relay -> recapEdge.daemon 'forwards the tool call'
+    recapEdge.daemon -> engine.api 'posts the recall with the bearer token'
+    engine.api -> authentik 'checks the token signature with the cached key set'
+    alt {
+      when 'the banks are allowed' {
+        engine.api -> memory.server 'recalls by query and tags'
+        engine.api <- memory.server 'returns the memories'
+        recapEdge.daemon <- engine.api 'returns memories with their source'
+      }
+      else 'a bank is not allowed' {
+        recapEdge.daemon <- engine.api 'returns 403002 forbidden-bank'
+      }
+    }
+    recapEdge.relay <- recapEdge.daemon 'returns the text, marked may be stale'
+    agents <- recapEdge.relay 'returns the recalled memories'
+  }
+}

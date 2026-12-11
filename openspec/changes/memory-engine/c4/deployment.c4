@@ -1,0 +1,41 @@
+deployment {
+  machine laptop 'Operator machine' {
+    description 'One per user machine; the CLI and column panes run beside the daemon and are not drawn here. The engine is a shared service, not a second daemon.'
+    daemon = instanceOf recapEdge.daemon
+    relay = instanceOf recapEdge.relay
+    cache = instanceOf recapEdge.cache
+  }
+
+  cluster k8s 'Kubernetes cluster' {
+    ingress = infra 'Ingress, TLS' {
+      description 'The only way in from outside the cluster.'
+    }
+
+    namespace engineNs 'engine' {
+      api = instanceOf engine.api
+      jobs = instanceOf engine.jobs
+      publisher = instanceOf engine.publisher
+    }
+    namespace memoryNs 'memory' {
+      server = instanceOf memory.server
+      netpol = infra 'NetworkPolicy' {
+        description 'Admits only pods of the engine namespace to Hindsight.'
+      }
+    }
+    namespace dataNs 'data' {
+      engineDb = instanceOf engine.db
+      hindsightDb = instanceOf memory.db
+    }
+    namespace identityNs 'identity' {
+      authentik = instanceOf authentik
+    }
+    namespace modelsNs 'models' {
+      gateway = instanceOf gateway
+    }
+  }
+
+  laptop.daemon -> k8s.ingress 'sends HTTPS to' { technology 'HTTPS, TLS' }
+  k8s.ingress -> k8s.engineNs.api 'routes the engine host to' { technology 'HTTP' }
+  k8s.ingress -> k8s.identityNs.authentik 'routes the sign-in host to' { technology 'HTTP' }
+  k8s.memoryNs.netpol -> k8s.memoryNs.server 'admits only the engine to' { technology 'NetworkPolicy' }
+}

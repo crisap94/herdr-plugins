@@ -487,6 +487,30 @@ tab-recap follows any coding agent: `claude`, `codex`, `opencode`, and any kind 
   caller from a harness's environment (`CLAUDE_CODE_SESSION_ID`), so they are an adapter too. A new harness gets a new hook
   adapter or a relay of its own, never a new `/api/v1/` route.
 
+### D16. The engine service comes later, behind the same API
+
+The change `memory-engine` moves the ledger and the model jobs into an engine service in Kubernetes. Users sign in with
+Authentik, and accepted facts become memories in Hindsight. This change does not wait for it. The two meet at four points:
+
+- **This API stays the operator's API in both modes.** The engine is `local` (the `session-ledger` engine in-process on
+  SQLite, as today) or `remote` (the engine service over HTTP). The CLI, the popups and the mod call the same `/api/v1/`
+  routes either way. Only the daemon talks to the engine, through one async port (`memory-engine` D1, D3).
+- **"The daemon is the only writer" (D1) narrows when the engine is remote.** The daemon stays the only writer of the edge
+  state: `config.env`, the switches, `hosts.json`, the tab and column tables, the read cache and the outbox. The engine
+  service writes the ledger. Nothing on the machine writes the ledger then.
+- **Reads may come from a cache.** With a remote engine, the tab document and the feed of a session come from the
+  daemon's read cache, which the engine's events fill. A route answers from the cache when the engine is offline. Only
+  where no cached answer can exist does it answer `503004 engine-unreachable` (`memory-engine` D9).
+- **A few additions, no changed route** (`memory-engine` D10, contract in `../memory-engine/api/daemon-api-additions.tsp`):
+  - `GET`, `DELETE /api/v1/account/` and `POST /api/v1/account/_/login/`, for `tab-recap login`, `logout` and `whoami`.
+    The daemon runs the device flow and holds the refresh token. The CLI never sees a token.
+  - The settings `engine`, `engineUrl` and `memory`, and the backend `endpoint` with its URL, protocol and key variable.
+  - The `features` `account`, `engine-remote` and `memory`, the event topics `account` and `engine`, and the error `503004`.
+
+They arrive across `memory-engine`'s build steps 2 to 7, all after this change's MR 9: the setting `engine` in step 2, the
+`endpoint` backend in step 3, the setting `memory` in step 4, the remote engine and `503004` in step 6, the account routes in
+step 7.
+
 ## Migration
 
 Each step is one merge request that ships alone. Old and new clients work at every step. A new client falls back on `404`

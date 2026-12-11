@@ -1,0 +1,2364 @@
+openapi: 3.1.0
+info:
+  title: tab-recap engine API
+  version: v1 (design)
+  description: |-
+    The API of the tab-recap engine service. The engine holds the ledger (facts, runs, proposals), runs the model jobs, reviews
+    proposals, writes the recap and restore text, and feeds and reads the memory banks. It serves many machines and many users.
+    The edge (today's daemon, one per machine) is its only client. The CLIs, the herdr-app mod and the agent tools reach the
+    engine through the edge, which adds the bearer token. This contract is the `remote` adapter of the edge's `EnginePort`.
+
+    It is a second contract. It follows the conventions of the local `daemon-api` and does not replace it. Each endpoint names
+    its client in **Used by**.
+
+    ## Listeners
+
+    | Listener | Clients | Auth |
+    | --- | --- | --- |
+    | `https://<engine host>` (Ingress with TLS, role `api`, N replicas) | Edge daemons. Later the herdr-app mod and the web UI. | `Authorization: Bearer <JWT>`. `GET /api/v1/health/` needs no token. |
+
+    There is no unix socket and no loopback port. The `api` role is stateless. The `jobs` role and the `publisher` role serve no
+    route.
+
+    ## Keys
+
+    - A session is keyed by `(tenant, agent kind, session id)`. The tenant is the `sub` claim of the token. The agent kind is
+    a value that `POST /api/v1/sessions/` sets. The path carries only the session id: a harness's session id is unique for
+    a tenant, and the agent kind cannot change after the first follow. Machine, pane and tab are attributes, never keys.
+    - The edge owns the transcript cursor. The engine stores no file path. A cursor is an opaque string to the engine.
+    - A client never sends a tenant. The engine takes it from the token, and every query is scoped to it.
+
+    ## Conventions
+
+    The conventions are those of `daemon-api`.
+
+    | Kind | Pattern | Example |
+    | --- | --- | --- |
+    | Collection | `/api/v1/{collection}/` | `POST /api/v1/sessions/{session}/proposals/` |
+    | Item | `/api/v1/{collection}/{id}/` | `GET /api/v1/briefs/{id}/` |
+    | Sub-resource | `/api/v1/{collection}/{id}/{sub}/` | `GET /api/v1/sessions/{session}/recap/` |
+    | Action | `/api/v1/{collection}/{id}/_/{verb}/` or `/api/v1/{collection}/_/{verb}/` | `POST /api/v1/memory/_/recall/` |
+    | Singleton | `/api/v1/{name}/` | `GET /api/v1/me/` |
+
+    - Every path ends with `/`. Collections are plural nouns in kebab-case. An action is a verb in kebab-case after `_/`.
+    - `GET` reads and changes nothing. `POST` on a collection starts an item (`202` with it). `DELETE` ends a thing that a
+    client made (`204`). `POST` on `_/{verb}/` does something that is not a field change.
+    - `PUT` is not used, as in `daemon-api`. Following a session is `POST /api/v1/sessions/` with the client's session id in the
+    body. A repeat is safe: it answers `200` with the session that exists, `201` with a new one.
+    - A list is always an object: `{"results": [...]}`. Field names are camelCase. A boolean starts with `is`. A time is
+    milliseconds since the epoch, in a field that ends with `At`. Free text goes in the body, never in the query string.
+    - A response that a CLI prints has a `text` field in the language that the caller set in its settings snapshot.
+    - No path, field name or error code names a harness or an agent kind. A kind is only a value.
+
+    ## Errors
+
+    Every error answers `{"code", "error", "message", "detail"}`, as in `daemon-api`. `code` is the HTTP status times 1000
+    plus a case number. A client branches on `code` or `error`, never on `message`. The engine reuses the case numbers of
+    `daemon-api` where the case is the same.
+
+    The codes that no operation lists, because any request can get them:
+
+    | Code | Error | When |
+    | --- | --- | --- |
+    | `401001` | `unauthorized` | No bearer token, or a token that fails the check (signature, issuer, audience, `nbf`). |
+    | `401002` | `token-expired` | The token is good but past `exp`. The edge refreshes it and repeats the call. |
+    | `403003` | `missing-scope` | The token has no `recap` scope. |
+    | `404001` | `not-found` | No route has this path. |
+    | `405001` | `method-not-allowed` | The route has no handler for this method. |
+    | `413001` | `payload-too-large` | The body is over its limit: 64 KiB on every route but the chunk route and the brief route, 512 KiB on the brief route. The same case and number as in `daemon-api`. |
+    | `415001` | `unsupported-media-type` | The body is not JSON. |
+    | `429002` | `rate-limited` | The tenant is over its rate. `Retry-After` says when to come back. |
+    | `500001` | `internal` | Anything that is not a refusal. The engine logs it with the request id. |
+    | `503001` | `unavailable` | The engine cannot take the call now: its database is down or the pod is stopping. The edge keeps its place by its resume state and pushes again later. |
+    | `503005` | `memory-unavailable` | A call needs Hindsight and it does not answer. Only memory routes and the memory tools get it. |
+
+    ## Headers
+
+    | Header | Direction | Meaning |
+    | --- | --- | --- |
+    | `Authorization` | request | `Bearer <JWT>`. Every route but `GET /api/v1/health/`. |
+    | `X-Request-Id` | both | The engine makes one when the client sends none, and always sends it back. |
+    | `Idempotency-Key` | request | On a `POST` that starts work. A repeat within 10 minutes gets the first answer and starts nothing. |
+    | `Retry-After` | response | Seconds. On `429002` and `503001`. |
+    | `Cache-Control: no-store` | response | On every answer. |
+
+    ## Authentication
+
+    The engine checks an RS256 JWT of Authentik against the provider's JWKS (`/application/o/<slug>/jwks/`). The provider MUST
+    have a signing key, or its tokens are HS256 and have no public keys. The engine checks `iss`, `aud`, `exp`, `nbf` and the
+    scope `recap`. `sub` is the tenant. `groups` give the project banks, through the engine's `project` table. When the access
+    token has no `groups`, the engine reads Authentik's userinfo once and caches the answer for the token's life. The claims
+    `sub`, `aud`, the `recap` scope claim and `groups` are probed against the real instance before the sign-in step ships. The
+    routes under `/api/v1/projects/` and `/api/v1/tenants/` need a token whose `groups` hold the group of the engine config
+    `adminGroup` (`403004 not-admin`). No route takes a secret in the query string. A token never goes into a log.
+
+    ## Middleware chain
+
+    1. **Request id.** Read or make `X-Request-Id`.
+    2. **Access log.** The method, the path, the status, the time, the request id and the tenant. Never a body or a token.
+    3. **Token.** Check the bearer token (`401001`, `401002`, `403003`), except on `GET /api/v1/health/`.
+    4. **Rate.** Count the tenant's calls (`429002`).
+    5. **Body.** JSON only (`415001`), at most 64 KiB (`413001`), 512 KiB on the brief route (`413001`) or 1 MiB on the chunk route
+    (`413002 chunk-too-large`), and it must parse (`400002`).
+    6. **Idempotency.** For a `POST` with a key, answer a repeat from the store.
+    7. **Handler.** Check the body (`400001` with `detail`), then call one engine command. A write takes
+    `pg_advisory_xact_lock` for its scope, so a pooler in transaction mode is safe. The engine runs at most one job per
+    scope: recap and review jobs share one queue key (`FOR UPDATE SKIP LOCKED`), debounce and pacing are a `runAfter` time on
+    the queue row, and a recap write checks `Recap.version` and folds again when it changed.
+    8. **Error mapper.** Each refusal gets the error shape. Anything else gets `500001` and is logged with the request id.
+
+    ## Pushing chunks
+
+    The edge reads the transcript, redacts every free-text field (see "Redaction"), and pushes a chunk of at most 256 KiB of text
+    with `cursorBefore` and `cursorAfter`. It sets `isMore` when the transcript has more. An entry over the limit is clipped by
+    the edge and marked `[clipped]`. The engine refuses a body over 1 MiB (`413002`) and alone trims what the writer sees
+    (60 000 characters). Push is at-least-once:
+
+    - `cursorBefore` is the engine's cursor: the engine takes the chunk (`202`) and moves its cursor to `cursorAfter`.
+    - The engine's cursor is already `cursorAfter`: this is a repeat. The engine answers `202` again with `isRepeat: true`.
+    - Anything else, a repeat of an older chunk included: `409010 stale-cursor`. The edge reads `GET /api/v1/sessions/{session}/`,
+    takes `cursor`, reads its local transcript again from there and pushes. A chunk the engine already holds is never added
+    twice.
+    - `cursorBefore: null` is the first push of a session.
+
+    There is no chunk outbox. After an offline time the edge resumes the same way. When the transcript file is gone, the edge
+    pushes a chunk with a note of kind `gap`. The edge pushes the pending chunk before it posts a proposal. The engine keeps the
+    entries of each session's chunks for `chunkRetentionDays` (default 7) for the review and the judge. No route returns them.
+
+    The engine never gets raw transcript files. Entries of kind `memory` are recalled memories that an agent saw. They are not
+    evidence (see "Loop guard").
+
+    ## Redaction
+
+    The edge redacts before anything leaves the machine. One pattern list lives in `packages/session-ledger` (secret-shaped
+    tokens: API keys of the known providers, bearer and basic headers, private key blocks, JWTs, `user:pass@` in URLs, long
+    high-entropy strings) next to the operator's setting `redactPatterns`. A match becomes `[redacted:<rule>]`. The fields:
+    `ChunkEntry.text`, `ChunkNote.text`, `Chunk.title`, `lastPrompt`, `harnessRecap`, `SessionFollow.title`, `BriefAsk.tail` and
+    `note`, `ProposalAsk.argument`, `text` and `why`, `RecallAsk.query` and `ReflectAsk.query`. `RepoInfo.remote` loses its
+    credentials. The engine runs the same redaction on a fact before the fact's memory outbox row is written.
+
+    ## Loop guard
+
+    A recalled memory is not evidence. A reader marks an entry as `kind: "memory"` when it is the result of a tool call whose
+    name ends with `memory_recall` or `memory_reflect`; all readers use that one rule. Recalled text that the engine puts into
+    a restore text or a brief is wrapped as `<memory ref="<fact id>">…</memory>`, and every reader maps a marked span in the
+    transcript to `kind: "memory"`. The proposal reviewer and the writer gates refuse a fact whose only support is such an
+    entry. A new fact needs support from a user turn or from a tool result that is not a memory: assistant text alone does not
+    support it when a memory entry is in the same chunk. The engine resolves each `TurnRef` of a proposal to a stored entry and
+    reads its `kind`. A memory that the engine gives out always has a `staleNote`.
+
+    ## Held requests
+
+    `GET /api/v1/events/` and `GET /api/v1/briefs/{id}/` are held for at most 28 s, and `GET /api/v1/proposals/{id}/` for at
+    most 45 s. The Ingress and the pod set their idle timeout above 45 s, so a held request is never closed first.
+
+    ## How the API grows
+
+    The rule is the one of `daemon-api`: inside `/api/v1/` a change only adds an endpoint, an optional field, an optional query
+    parameter, an event topic or an error code. `GET /api/v1/health/` lists the route groups in `features`, so the edge checks
+    for a group, not a version. A breaking change gets `/api/v2/`, served next to `/api/v1/` for at least one release.
+tags:
+  - name: Engine
+  - name: Sessions
+  - name: Chunks
+  - name: Recaps
+  - name: Facts
+  - name: Briefs
+  - name: Proposals
+  - name: Events
+  - name: Memory
+  - name: Admin
+paths:
+  /api/v1/briefs/{id}/:
+    get:
+      operationId: BriefRoutes_get
+      summary: Get a brief
+      description: |-
+        One brief. With `wait` (at most 28 s) it answers when the state changes, or when the wait runs out.
+
+        **Used by:** the edge's compaction path, until `ready` or its deadline.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid7'
+        - $ref: '#/components/parameters/WaitQuery'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brief'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Briefs
+  /api/v1/events/:
+    get:
+      operationId: EventRoutes_list
+      summary: Wait for events
+      description: |-
+        A long-poll stream of the caller's tenant. The shape is the one of the local API's events. An event says what changed
+        and does not carry the data. Keep `epoch` and `seq`. A new `epoch` or `isReset: true` means: read everything that you
+        cache again. `seq` comes from a counter row per tenant that is updated in the same transaction as the event: the row lock
+        orders the commits, so a reader never skips a lower `seq` that commits late. Any replica of the `api` role answers, and a
+        held call on one replica wakes by `LISTEN`/`NOTIFY` when another replica writes. With `wait` the call is held for at most
+        28 s, and it ends at the token's `exp` with `401002`.
+
+        **Used by:** the edge's cache feeder, always, while the engine is `remote`. After an event the edge reads the resource and
+        writes the cache.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: since
+          in: query
+          required: false
+          description: Answer the events after this seq.
+          schema:
+            type: integer
+            format: int64
+          explode: false
+        - $ref: '#/components/parameters/WaitQuery'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Events
+  /api/v1/health/:
+    get:
+      operationId: EngineRoutes_health
+      summary: Health and features
+      description: |-
+        The ping. It needs no token and answers no secret.
+
+        **Used by:** the edge's `remote` adapter before it calls, and its "engine offline" probe. The Kubernetes probes.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+      tags:
+        - Engine
+      security:
+        - {}
+  /api/v1/me/:
+    get:
+      operationId: EngineRoutes_me
+      summary: Get the caller
+      description: |-
+        Who the token is: the tenant, the groups and the banks that the tenant may use. It reads the token and changes nothing.
+
+        **Used by:** the edge, to fill `GET /api/v1/account/` of the local API and to pick the project bank. `tab-recap whoami`
+        through the edge.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+      tags:
+        - Engine
+  /api/v1/memory/_/recall/:
+    post:
+      operationId: MemoryRoutes_recall
+      summary: Recall memories
+      description: |-
+        Recalls memories. The engine checks the bank access of the token on every call. It asks Hindsight once per bank with the
+        tags, merges the results by score, and adds the stale note to each memory. It never answers a bank that the tenant may not
+        use.
+
+        **Used by:** the edge, for the agent tool `memory_recall` (relay on `hooks.sock`) in remote mode. The engine's job runner
+        also recalls, for briefs and handoffs, with the same path inside, and wraps the text in the memory marker.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallAnswer'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: 403002 forbidden-bank (the token's tenant may not use a bank that the call names), 403004 not-admin (the token's groups do not hold the admin group).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: 503005 memory-unavailable (a call needs Hindsight and it does not answer). The other 503 cases are listed in the namespace doc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Memory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecallAsk'
+  /api/v1/memory/_/reflect/:
+    post:
+      operationId: MemoryRoutes_reflect
+      summary: Reflect on memories
+      description: |-
+        Reflects: Hindsight reasons over one bank and answers text. Same checks as recall. The answer carries the stale note and,
+        when Hindsight names them, the memories it rests on.
+
+        **Used by:** the edge, for the agent tool `memory_reflect`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReflectAnswer'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: 403002 forbidden-bank (the token's tenant may not use a bank that the call names), 403004 not-admin (the token's groups do not hold the admin group).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: 503005 memory-unavailable (a call needs Hindsight and it does not answer). The other 503 cases are listed in the namespace doc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Memory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReflectAsk'
+  /api/v1/memory/banks/:
+    get:
+      operationId: MemoryRoutes_banks
+      summary: List banks
+      description: |-
+        The banks that the caller may use: the personal bank and the project banks whose `project` row names a group in the caller's
+        groups.
+
+        **Used by:** the edge, to check a `banks` list before it sends a recall, and `tab-recap memory banks`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - results
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Bank'
+                description: Every list. More fields come only next to `results`.
+      tags:
+        - Memory
+  /api/v1/projects/:
+    post:
+      operationId: AdminRoutes_add
+      summary: Add a project
+      description: |-
+        Maps a repository hash to a group. A fact goes to a project bank only when a row exists and the token's `groups` hold its
+        group, because the client names the repository. Admin group only (`403004`).
+
+        **Used by:** an operator with the admin group. Not the edge.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: 403002 forbidden-bank (the token's tenant may not use a bank that the call names), 403004 not-admin (the token's groups do not hold the admin group).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: 409009 idempotency-key-reused, 409010 stale-cursor, 409002 not-open (the proposal names a fact that is closed), 409011 session-not-followed (a write on a session that was unfollowed), 409012 project-exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectAdd'
+  /api/v1/projects/{id}/:
+    delete:
+      operationId: AdminRoutes_remove
+      summary: Remove a project
+      description: |-
+        Removes the map. The documents already in the project bank stay. Admin group only (`403004`).
+
+        **Used by:** an operator with the admin group.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid7'
+      responses:
+        '204':
+          description: There is no content to send for this request, but the headers may be useful.
+        '403':
+          description: 403002 forbidden-bank (the token's tenant may not use a bank that the call names), 403004 not-admin (the token's groups do not hold the admin group).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Admin
+  /api/v1/proposals/{id}/:
+    get:
+      operationId: ProposalRoutes_get
+      summary: Get a proposal
+      description: |-
+        One proposal. With `wait` (at most 45 s) it answers when the verdict changes, or when the wait runs out.
+
+        **Used by:** the edge's agent-tools relay, until the verdict is not `pending`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Uuid7'
+        - $ref: '#/components/parameters/WaitQuery'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Proposals
+  /api/v1/sessions/:
+    post:
+      operationId: SessionRoutes_follow
+      summary: Follow a session
+      description: |-
+        Follows a session: the engine starts to keep a ledger for it. It creates the session, or updates `machine`, `cwdHash`,
+        `repo` and `title` on one that exists. `agent` cannot change. A repeat with the same body changes nothing.
+
+        **Used by:** the edge when a session first appears in a herdr pane, and again when the repository, the branch or the
+        visibility of the session changes (`EnginePort.follow`). A new session id after `/clear` is followed before `_/started/`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionFollow'
+  /api/v1/sessions/{session}/:
+    get:
+      operationId: SessionRoutes_get
+      summary: Get a session
+      description: |-
+        One session, with the engine's cursor.
+
+        **Used by:** the edge's push loop, to find where to resume after `409010 stale-cursor` and after an offline time
+        (`EnginePort.session`). The edge reads its local transcript again from `cursor`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+    delete:
+      operationId: SessionRoutes_unfollow
+      summary: Unfollow a session
+      description: |-
+        Stops following. The engine stops its runs for the session. It keeps the facts and the memories, so a later follow
+        with the same id carries on. It does not delete data. A tenant that wants its data gone asks for the deletion of the tenant.
+
+        **Used by:** the edge when a session is gone from every pane for good (`EnginePort.unfollow`).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '204':
+          description: There is no content to send for this request, but the headers may be useful.
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+  /api/v1/sessions/{session}/_/compacted/:
+    post:
+      operationId: SessionEventRoutes_compacted
+      summary: A session compacted
+      description: |-
+        The agent compacted. The engine answers the text that the edge types back into the lane. The text holds the open
+        facts and, when the memory setting is on, memories of the project bank.
+
+        **Used by:** the edge's compaction path, after PreCompact and after the compaction ends (`EnginePort.compacted`). A restore
+        after `/clear` is rendered at the edge from its cached facts and does not call this route.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Restore'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCompacted'
+  /api/v1/sessions/{session}/_/started/:
+    post:
+      operationId: SessionEventRoutes_started
+      summary: A session started
+      description: |-
+        An agent session started. For `clear` and `resume`, the engine carries the open facts of `previous` to this session. The
+        edge follows the new session id first. An id with no session row answers `404008`.
+
+        **Used by:** the edge's hook handler on `SessionStart` (`EnginePort.started`).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCarried'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionStarted'
+  /api/v1/sessions/{session}/_/turn-ended/:
+    post:
+      operationId: SessionEventRoutes_turnEnded
+      summary: A turn ended
+      description: |-
+        A turn of the agent ended. The engine may queue a recap run, and it writes `needs` when `attention` is `blocked`.
+
+        **Used by:** the edge's hook handler on `Stop` and on the idle and error hooks (`EnginePort.turnEnded`).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/SessionId'
+                  isQueued:
+                    type: boolean
+                required:
+                  - session
+                  - isQueued
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TurnEnded'
+  /api/v1/sessions/{session}/briefs/:
+    post:
+      operationId: BriefRoutes_create
+      summary: Ask for a brief
+      description: |-
+        Asks for a compaction brief. The edge sends the material that only it has (the transcript tail, the break time, the
+        note). The engine adds the ledger, and the memories of the project bank when the setting is on, and runs the model job.
+        It answers `202` with the brief in `queued`. The body limit of this route is 512 KiB (`413001`).
+
+        **Used by:** the edge's compaction path, before it types the compaction request (`EnginePort.brief`), and the handoff
+        path.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brief'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          description: 413002 chunk-too-large (a chunk body is over 1 MiB). 413001 payload-too-large (any other body over its limit, 512 KiB on the brief route) is listed in the namespace doc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Briefs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BriefAsk'
+  /api/v1/sessions/{session}/chunks/:
+    post:
+      operationId: ChunkRoutes_push
+      summary: Push a chunk
+      description: |-
+        Pushes a redacted chunk. See "Pushing chunks" for the cursor rules. The call is safe to repeat: the idempotency key is
+        `(session, cursorBefore)`, and an `Idempotency-Key` header is also taken. The engine answers `202` when it holds the
+        chunk, before any model job runs. The recap comes later and an event says so.
+
+        **Used by:** the edge's push loop (`EnginePort.ingest`). It saves the chunk's `cursorAfter` when the answer is `202`, and it
+        retries on `503001`, on a network error and on `401002` (after a refresh). On `429002` it waits `Retry-After`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChunkAccepted'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: 409009 idempotency-key-reused, 409010 stale-cursor, 409002 not-open (the proposal names a fact that is closed), 409011 session-not-followed (a write on a session that was unfollowed), 409012 project-exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          description: 413002 chunk-too-large (a chunk body is over 1 MiB). 413001 payload-too-large (any other body over its limit, 512 KiB on the brief route) is listed in the namespace doc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Chunks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Chunk'
+  /api/v1/sessions/{session}/facts/:
+    get:
+      operationId: FactRoutes_list
+      summary: List facts
+      description: |-
+        The facts of a session. `state=open` is the default.
+
+        **Used by:** the edge's read cache of open facts and of the facts closed inside the hook feed's window (`state=all` with
+        `closedSince`), on a `facts` event. `tab-recap facts`. The agent tools' `list` reads the cache.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+        - name: state
+          in: query
+          required: false
+          description: '`open`, `closed` or `all`.'
+          schema:
+            type: string
+            enum:
+              - open
+              - closed
+              - all
+            default: open
+          explode: false
+        - name: closedSince
+          in: query
+          required: false
+          description: Only the closed facts closed at or after this time.
+          schema:
+            $ref: '#/components/schemas/Millis'
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - results
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Fact'
+                description: Every list. More fields come only next to `results`.
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Facts
+  /api/v1/sessions/{session}/history/:
+    get:
+      operationId: FactRoutes_history
+      summary: List history
+      description: |-
+        The closed facts of a session, newest first.
+
+        **Used by:** the handoff text and the expanded view at the edge (`EnginePort.history`).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+        - name: closedSince
+          in: query
+          required: false
+          description: Only the facts closed at or after this time.
+          schema:
+            $ref: '#/components/schemas/Millis'
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - results
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HistoryFact'
+                description: Every list. More fields come only next to `results`.
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Facts
+  /api/v1/sessions/{session}/proposals/:
+    post:
+      operationId: ProposalRoutes_create
+      summary: Propose a change
+      description: |-
+        An agent proposes to close a fact or to add one. The engine stores it and answers `202` with the proposal in
+        `pending`. A review job judges it, reading the stored entries that the evidence names. The edge pushes the pending chunk
+        before it posts. The engine owns the proposal: the edge no longer drops pending ones at its start.
+
+        **Used by:** the edge's agent-tools relay on `hooks.sock`, for `recap_propose_close` and `recap_propose_add`
+        (`EnginePort.propose`). The agent never holds a token.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 400001 validation (with `detail`), 400002 bad-request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: 409009 idempotency-key-reused, 409010 stale-cursor, 409002 not-open (the proposal names a fact that is closed), 409011 session-not-followed (a write on a session that was unfollowed), 409012 project-exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Proposals
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposalAsk'
+  /api/v1/sessions/{session}/recap/:
+    get:
+      operationId: RecapRoutes_get
+      summary: Get a recap
+      description: |-
+        The recap document of a session.
+
+        **Used by:** the edge's read cache, on a `recap` event and at start. The column, the Desktop publisher and the hook
+        feed read the cache, not this route. `tab-recap show` and the expanded view call it and wait.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recap'
+        '404':
+          description: 404008 unknown-session (the id has no session row), 404009 unknown-brief, 404010 unknown-proposal, 404011 unknown-fact, 404012 unknown-project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Recaps
+  /api/v1/tenants/{tenant}/:
+    delete:
+      operationId: AdminRoutes_deleteTenant
+      summary: Delete a tenant
+      description: |-
+        Deletes a tenant: its engine rows, its personal bank (`DELETE /banks/user-<sub>`) and, when `isProjectKept` is `false`,
+        the documents that `memory_document` lists for it in project banks. Memory is deleted by document id, never by tag. Chunk
+        entries go after `chunkRetentionDays`. A repeat answers `202` too. Admin group only (`403004`).
+
+        **Used by:** an operator with the admin group.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: tenant
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: isProjectKept
+          in: query
+          required: false
+          description: "`true` (default): the tenant's documents in project banks stay."
+          schema:
+            type: boolean
+            default: true
+          explode: false
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantDeletion'
+        '403':
+          description: 403002 forbidden-bank (the token's tenant may not use a bank that the call names), 403004 not-admin (the token's groups do not hold the admin group).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Admin
+security:
+  - BearerAuth: []
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+    WaitQuery:
+      name: wait
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int32
+      explode: false
+  schemas:
+    ApiError:
+      type: object
+      required:
+        - code
+        - error
+        - message
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: The HTTP status times 1000, plus the case number.
+        error:
+          type: string
+          description: The case as a stable word.
+        message:
+          type: string
+          description: Text for people. A client does not parse it.
+        detail:
+          anyOf:
+            - type: object
+              unevaluatedProperties:
+                type: array
+                items:
+                  type: string
+            - type: string
+          description: 'For `400001`: a map from each bad field to its messages. Otherwise optional text.'
+      description: Every error. `code` and `error` name the same case.
+    Bank:
+      type: object
+      required:
+        - id
+        - kind
+        - name
+        - isWritable
+      properties:
+        id:
+          $ref: '#/components/schemas/BankId'
+        kind:
+          type: string
+          enum:
+            - personal
+            - project
+        name:
+          type: string
+          description: The repository hash that the bank serves. For `personal`, the tenant.
+        isWritable:
+          type: boolean
+          description: "`true` when the tenant's facts go into this bank (a `project` row exists and the token's groups hold its group)."
+    BankId:
+      type: string
+      description: 'A memory bank: `user-<sub>` or `project-<hash>`. There are no team banks in version 1.'
+    Brief:
+      type: object
+      required:
+        - id
+        - url
+        - session
+        - state
+        - text
+        - memories
+        - reason
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid7'
+        url:
+          $ref: '#/components/schemas/ItemUrl'
+        session:
+          $ref: '#/components/schemas/SessionId'
+        state:
+          type: string
+          enum:
+            - queued
+            - running
+            - ready
+            - failed
+        text:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The brief, in the caller's language. Recalled memories in it are wrapped as `<memory ref="<fact id>">…</memory>`. `null` until `ready`.
+        memories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Memory'
+          description: Memories that went into the brief.
+        reason:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The reason of a `failed` state.
+        createdAt:
+          $ref: '#/components/schemas/Millis'
+        updatedAt:
+          $ref: '#/components/schemas/Millis'
+    BriefAsk:
+      type: object
+      required:
+        - tail
+        - repo
+        - settings
+      properties:
+        note:
+          type: string
+          description: At most 280 characters. Redacted.
+        tail:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChunkEntry'
+          description: The recent transcript, redacted. At most 256 KiB of text.
+        lastBreakAt:
+          allOf:
+            - $ref: '#/components/schemas/Millis'
+          description: The time of the last break in the session. Anything before it is old.
+        repo:
+          $ref: '#/components/schemas/RepoInfo'
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+        isRecallOn:
+          type: boolean
+          description: '`true`: add memories of the project bank to the brief. Left out: `true` when the memory setting is on.'
+      description: The material for a compaction brief that only the edge has. The engine adds the ledger and memories.
+    Chunk:
+      type: object
+      required:
+        - cursorBefore
+        - cursorAfter
+        - visibility
+        - entries
+        - notes
+        - marks
+        - isMore
+        - repo
+        - settings
+      properties:
+        cursorBefore:
+          anyOf:
+            - $ref: '#/components/schemas/Cursor'
+            - type: 'null'
+          description: The engine's cursor that this chunk continues. `null` for the first chunk.
+        cursorAfter:
+          allOf:
+            - $ref: '#/components/schemas/Cursor'
+          description: Where this chunk ends. The edge saves it as its resume state when the engine answers `202`.
+        visibility:
+          type: string
+          enum:
+            - shown
+            - hidden
+          description: "`shown`: someone looks at this session's recap. `hidden`: nobody does, and the engine paces its runs."
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChunkEntry'
+          description: The entries, oldest first. The engine keeps them for `chunkRetentionDays` and trims what the writer sees.
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChunkNote'
+        marks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChunkMark'
+        title:
+          type: string
+        lastPrompt:
+          type: string
+        harnessRecap:
+          type: string
+        isMore:
+          type: boolean
+          description: "`true` when the transcript has more after `cursorAfter` (the edge's 256 KiB rule). The edge pushes the next chunk at once."
+        repo:
+          $ref: '#/components/schemas/RepoInfo'
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+      description: "One redacted slice of a session's transcript: at most 256 KiB of text."
+    ChunkAccepted:
+      type: object
+      required:
+        - session
+        - cursor
+        - isRepeat
+        - isQueued
+      properties:
+        session:
+          $ref: '#/components/schemas/SessionId'
+        cursor:
+          allOf:
+            - $ref: '#/components/schemas/Cursor'
+          description: The engine's cursor after this call. The same as `cursorAfter`.
+        isRepeat:
+          type: boolean
+          description: '`true` when the engine already held this chunk. Nothing was added.'
+        isQueued:
+          type: boolean
+          description: '`true` when the chunk made the engine queue a recap run.'
+    ChunkEntry:
+      type: object
+      required:
+        - role
+        - text
+        - at
+        - kind
+      properties:
+        role:
+          type: string
+          enum:
+            - user
+            - assistant
+            - tool
+            - system
+        text:
+          type: string
+          description: 'Redacted text. The edge replaces secret patterns with `[redacted:<rule>]` before it sends. A marked `<memory ref="…">` span makes the entry `kind: "memory"`.'
+        at:
+          $ref: '#/components/schemas/Millis'
+        kind:
+          type: string
+          enum:
+            - message
+            - tool-use
+            - tool-result
+            - note
+            - memory
+          description: |-
+            `message`: ordinary talk. `tool-use` and `tool-result`: a tool call and its result. `note`: a note of the harness. `memory`:
+            the result of a tool call whose name ends with `memory_recall` or `memory_reflect`, or text inside a `<memory ref="…">`
+            marker. A `memory` entry is context and never evidence.
+        what:
+          type: string
+          description: A short label of the tool or of the note, when there is one.
+      description: One entry of the transcript, redacted.
+    ChunkMark:
+      type: object
+      required:
+        - kind
+        - at
+        - tokensBefore
+        - tokensAfter
+      properties:
+        kind:
+          type: string
+          enum:
+            - compacted
+            - failed
+        at:
+          $ref: '#/components/schemas/Millis'
+        tokensBefore:
+          anyOf:
+            - type: integer
+              format: int32
+            - type: 'null'
+        tokensAfter:
+          anyOf:
+            - type: integer
+              format: int32
+            - type: 'null'
+      description: 'A mark in the transcript: the agent compacted, or the compaction failed.'
+    ChunkNote:
+      type: object
+      required:
+        - kind
+        - at
+        - text
+      properties:
+        kind:
+          type: string
+          enum:
+            - away
+            - compaction
+            - gap
+        at:
+          $ref: '#/components/schemas/Millis'
+        text:
+          type: string
+      description: "A note that the harness wrote into the transcript, for example a compaction note. The edge clips and redacts it before it sends. `gap`: the transcript file is gone and the edge could not read from the engine's cursor."
+    Cursor:
+      type: string
+      description: A place in a transcript. The edge makes it and the engine only stores and compares it. At most 512 characters.
+    EngineEvent:
+      type: object
+      required:
+        - seq
+        - topic
+        - session
+        - at
+      properties:
+        seq:
+          type: integer
+          format: int64
+        topic:
+          $ref: '#/components/schemas/EventTopic'
+        session:
+          anyOf:
+            - $ref: '#/components/schemas/SessionId'
+            - type: 'null'
+          description: '`null` for a change that has no session, for example `memory` for a bank.'
+        at:
+          $ref: '#/components/schemas/Millis'
+      description: An event says what changed and does not carry the data. The client reads the resource again.
+    EventList:
+      type: object
+      required:
+        - results
+        - seq
+        - epoch
+        - isReset
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/EngineEvent'
+        seq:
+          type: integer
+          format: int64
+          description: The newest seq of this tenant. Ask with `since` set to it next time. It comes from a counter row per tenant, updated in the event's transaction.
+        epoch:
+          allOf:
+            - $ref: '#/components/schemas/Millis'
+          description: Changes when the engine's event log restarts (for example a restore of the database).
+        isReset:
+          type: boolean
+          description: '`true` when the engine no longer holds the asked seq. Read everything again.'
+    EventTopic:
+      type: string
+      enum:
+        - recap
+        - facts
+        - proposals
+        - memory
+    Fact:
+      type: object
+      required:
+        - id
+        - session
+        - section
+        - text
+        - why
+        - ref
+        - agent
+        - anchor
+        - state
+        - closedWhy
+        - firstAt
+        - lastAt
+        - closedAt
+        - language
+        - bornRun
+        - evidence
+        - isRemembered
+      properties:
+        id:
+          $ref: '#/components/schemas/FactId'
+        session:
+          $ref: '#/components/schemas/SessionId'
+        section:
+          $ref: '#/components/schemas/Section'
+        text:
+          type: string
+        why:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: Needed in `decisions`.
+        ref:
+          anyOf:
+            - type: string
+            - type: 'null'
+        agent:
+          anyOf:
+            - type: string
+            - type: 'null'
+        anchor:
+          anyOf:
+            - type: string
+            - type: 'null'
+        state:
+          type: string
+          enum:
+            - open
+            - closed
+        closedWhy:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: 'Set when `state` is `closed`: `done`, `wrong`, `superseded`, `answered`, `merged` or `rewritten`.'
+        firstAt:
+          $ref: '#/components/schemas/Millis'
+        lastAt:
+          $ref: '#/components/schemas/Millis'
+        closedAt:
+          anyOf:
+            - $ref: '#/components/schemas/Millis'
+            - type: 'null'
+        language:
+          type: string
+          description: The language the fact is written in.
+        bornRun:
+          allOf:
+            - $ref: '#/components/schemas/Uuid7'
+          description: The run that made the fact.
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/TurnRef'
+          description: The turns that support it.
+        isRemembered:
+          type: boolean
+          description: '`true` when the fact has a memory in Hindsight. A fact that is not long-lived never has one.'
+    FactId:
+      type: string
+      description: The id of a fact in the ledger. It is also the `document_id` of its memory.
+    Health:
+      type: object
+      required:
+        - isOk
+        - version
+        - engine
+        - startedAt
+        - features
+        - memoryOutbox
+        - memory
+      properties:
+        isOk:
+          type: boolean
+          enum:
+            - true
+        version:
+          type: number
+          enum:
+            - 1
+          description: The API version. Stays `1` for all of `/api/v1/`.
+        engine:
+          type: string
+          description: The engine's version.
+        startedAt:
+          $ref: '#/components/schemas/Millis'
+        features:
+          type: array
+          items:
+            type: string
+          description: 'The route groups this engine serves: `sessions`, `chunks`, `recaps`, `facts`, `briefs`, `proposals`, `events`, `memory`, `projects`, `tenants`.'
+        memoryOutbox:
+          allOf:
+            - $ref: '#/components/schemas/MemoryOutboxState'
+          description: How many memory outbox rows wait and how many are `failed`, over all tenants of this engine.
+        memory:
+          type: string
+          enum:
+            - up
+            - down
+            - 'off'
+          description: '`up`: Hindsight answers. `down`: it does not, and recall gives `503005`. `off`: the engine runs without memory.'
+    HistoryFact:
+      type: object
+      required:
+        - id
+        - section
+        - text
+        - why
+        - closedWhy
+        - firstAt
+        - closedAt
+        - bornRun
+      properties:
+        id:
+          $ref: '#/components/schemas/FactId'
+        section:
+          $ref: '#/components/schemas/Section'
+        text:
+          type: string
+        why:
+          anyOf:
+            - type: string
+            - type: 'null'
+        closedWhy:
+          type: string
+        firstAt:
+          $ref: '#/components/schemas/Millis'
+        closedAt:
+          $ref: '#/components/schemas/Millis'
+        bornRun:
+          $ref: '#/components/schemas/Uuid7'
+      description: 'One fact as the history gives it: the facts of the session that closed, newest first.'
+    ItemUrl:
+      type: string
+      description: The item's own path, for example `/api/v1/briefs/0193…/`. It answers `GET`.
+    Me:
+      type: object
+      required:
+        - tenant
+        - name
+        - groups
+        - banks
+        - expiresAt
+      properties:
+        tenant:
+          type: string
+          description: 'The tenant: the `sub` claim.'
+        name:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The name for people, when the token has one.
+        groups:
+          type: array
+          items:
+            type: string
+        banks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bank'
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Millis'
+          description: When the token ends.
+    Memory:
+      type: object
+      required:
+        - id
+        - bank
+        - text
+        - factId
+        - section
+        - at
+        - repo
+        - branch
+        - session
+        - staleNote
+      properties:
+        id:
+          type: string
+          description: Hindsight's id of the memory unit.
+        bank:
+          $ref: '#/components/schemas/BankId'
+        text:
+          type: string
+        factId:
+          anyOf:
+            - $ref: '#/components/schemas/FactId'
+            - type: 'null'
+          description: The fact that the memory came from (the document id). `null` when the fact is gone from the ledger.
+        section:
+          $ref: '#/components/schemas/Section'
+        at:
+          allOf:
+            - $ref: '#/components/schemas/Millis'
+          description: The date of the fact (`firstAt`).
+        repo:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The repository, as the normalised remote. `null` when there was none.
+        branch:
+          anyOf:
+            - type: string
+            - type: 'null'
+        session:
+          anyOf:
+            - $ref: '#/components/schemas/SessionId'
+            - type: 'null'
+        staleNote:
+          type: string
+          description: 'Always set. For example "Recalled memory: it may be stale. Check it against the code." In the caller''s language.'
+        score:
+          type: number
+          format: double
+          description: Hindsight's score, when it gives one.
+    MemoryOutboxState:
+      type: object
+      required:
+        - waiting
+        - failed
+      properties:
+        waiting:
+          type: integer
+          format: int32
+        failed:
+          type: integer
+          format: int32
+    Millis:
+      type: integer
+      format: int64
+      description: Milliseconds since the epoch.
+    Project:
+      type: object
+      required:
+        - id
+        - url
+        - remoteHash
+        - group
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid7'
+        url:
+          $ref: '#/components/schemas/ItemUrl'
+        remoteHash:
+          type: string
+        group:
+          type: string
+        createdAt:
+          $ref: '#/components/schemas/Millis'
+    ProjectAdd:
+      type: object
+      required:
+        - remoteHash
+        - group
+      properties:
+        remoteHash:
+          type: string
+          description: 'The hash of the normalised remote: the first 16 hex characters of its SHA-256.'
+        group:
+          type: string
+          description: The Authentik group whose members may read and write `project-<remoteHash>`.
+      description: A map from a repository to the group that may use its project bank.
+    Proposal:
+      type: object
+      required:
+        - id
+        - url
+        - session
+        - kind
+        - factId
+        - verdict
+        - reason
+        - appliedFact
+        - parent
+        - round
+        - createdAt
+        - decidedAt
+        - text
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid7'
+        url:
+          $ref: '#/components/schemas/ItemUrl'
+        session:
+          $ref: '#/components/schemas/SessionId'
+        kind:
+          type: string
+          enum:
+            - close
+            - add
+        factId:
+          anyOf:
+            - $ref: '#/components/schemas/FactId'
+            - type: 'null'
+        verdict:
+          type: string
+          enum:
+            - pending
+            - accepted
+            - rejected
+            - asked
+          description: "The review's answer. `asked`: the reviewer asked a question, see `reason`, and the agent may reply with a new proposal whose `parent` is this one."
+        reason:
+          anyOf:
+            - type: string
+            - type: 'null'
+        appliedFact:
+          anyOf:
+            - $ref: '#/components/schemas/FactId'
+            - type: 'null'
+          description: The fact that the proposal made or changed, when accepted.
+        parent:
+          anyOf:
+            - $ref: '#/components/schemas/Uuid7'
+            - type: 'null'
+          description: The earlier proposal that this one answers. `null` for the first.
+        round:
+          type: integer
+          format: int32
+        createdAt:
+          $ref: '#/components/schemas/Millis'
+        decidedAt:
+          anyOf:
+            - $ref: '#/components/schemas/Millis'
+            - type: 'null'
+        text:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The words for the agent, in its language.
+    ProposalAsk:
+      type: object
+      required:
+        - kind
+        - argument
+        - settings
+      properties:
+        kind:
+          type: string
+          enum:
+            - close
+            - add
+        factId:
+          allOf:
+            - $ref: '#/components/schemas/FactId'
+          description: The fact to close. Needed for `close`.
+        closedWhy:
+          type: string
+          description: 'For `close`: why. `done`, `wrong`, `superseded` or `answered`.'
+        section:
+          allOf:
+            - $ref: '#/components/schemas/Section'
+          description: 'For `add`: the section, the text and the why.'
+        text:
+          type: string
+        why:
+          type: string
+        task:
+          type: string
+          description: The task key, when the fact belongs to one.
+        argument:
+          type: string
+          description: The agent's argument, in its own words. The reviewer reads it. Redacted.
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/TurnRef'
+          description: The turns that support the proposal. The edge pushes the pending chunk first, so the engine can resolve them. A proposal whose only support is a `memory` entry is refused.
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+      description: What an agent asks for. The edge fills `session` from the path and never trusts the agent for it.
+    RecallAnswer:
+      type: object
+      required:
+        - results
+        - banks
+        - text
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Memory'
+        banks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BankId'
+          description: The banks that the engine searched.
+        text:
+          type: string
+          description: 'The text for an agent: the memories and the stale note together.'
+    RecallAsk:
+      type: object
+      required:
+        - query
+        - budget
+      properties:
+        query:
+          type: string
+          description: The question. Free text goes in the body. Redacted.
+        banks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BankId'
+          description: |-
+            The banks to search. Left out: the personal bank and the project bank of the current repository. A bank that the tenant
+            may not use gives `403002`. Hindsight takes one bank per call, so the engine calls each bank and merges by score.
+        tags:
+          type: array
+          items:
+            type: string
+          description: Tags that narrow the search, for example `repo:<remote>` or `kind:decisions`.
+        tagsMatch:
+          $ref: '#/components/schemas/TagsMatch'
+        budget:
+          type: string
+          enum:
+            - low
+            - mid
+            - high
+        maxTokens:
+          type: integer
+          format: int32
+          description: The most tokens of text to give back.
+    Recap:
+      type: object
+      required:
+        - session
+        - url
+        - version
+        - title
+        - language
+        - goal
+        - now
+        - needs
+        - done
+        - decisions
+        - next
+        - links
+        - rules
+        - text
+        - updatedAt
+        - isBehind
+      properties:
+        session:
+          $ref: '#/components/schemas/SessionId'
+        url:
+          $ref: '#/components/schemas/ItemUrl'
+        version:
+          type: integer
+          format: int64
+          description: Grows by one at each change of the recap. The edge drops an older document.
+        title:
+          anyOf:
+            - type: string
+            - type: 'null'
+        language:
+          type: string
+        goal:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        now:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        needs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        done:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        next:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+        text:
+          type: string
+          description: The recap as plain text in `language`, for a CLI.
+        updatedAt:
+          $ref: '#/components/schemas/Millis'
+        isBehind:
+          type: boolean
+          description: '`true` when the engine has a newer chunk that no run has read yet.'
+      description: The recap document. The edge's cache holds it and the column renders it.
+    ReflectAnswer:
+      type: object
+      required:
+        - text
+        - sources
+        - banks
+        - staleNote
+      properties:
+        text:
+          type: string
+          description: The answer, with the stale note.
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Memory'
+          description: 'The memories that the answer rests on, when Hindsight names them. Research does not confirm that it does: an empty list is valid.'
+        banks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BankId'
+          description: The one bank that the engine reflected over.
+        staleNote:
+          type: string
+    ReflectAsk:
+      type: object
+      required:
+        - query
+        - budget
+      properties:
+        query:
+          type: string
+          description: The question. Redacted.
+        bank:
+          allOf:
+            - $ref: '#/components/schemas/BankId'
+          description: 'The bank to reflect over. Left out: the personal bank. A bank that the tenant may not use gives `403002`.'
+        tags:
+          type: array
+          items:
+            type: string
+        tagsMatch:
+          $ref: '#/components/schemas/TagsMatch'
+        budget:
+          type: string
+          enum:
+            - low
+            - mid
+            - high
+        maxTokens:
+          type: integer
+          format: int32
+      description: A memory. It comes from a fact of the ledger. It is context for an agent and never evidence.Reflect over one bank. Hindsight reflects over one bank, so there is one `bank`.
+    RepoInfo:
+      type: object
+      required:
+        - name
+        - remote
+        - branch
+        - web
+      properties:
+        name:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The repository's name only, never its path. `null` outside a repository.
+        remote:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: The remote URL, normalised by the edge, with its credentials removed. The engine hashes it into the project bank key. `null` when there is no remote, and then the session gets no project bank.
+        branch:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: '`null` on a detached head or outside a repository.'
+        web:
+          anyOf:
+            - $ref: '#/components/schemas/WebBase'
+            - type: 'null'
+          description: '`null` when the forge is unknown.'
+      description: Where the session runs, as the edge sees it. Everything here comes from the edge. The engine cannot know it.
+    Restore:
+      type: object
+      required:
+        - session
+        - text
+        - facts
+        - isRecalled
+        - createdAt
+      properties:
+        session:
+          $ref: '#/components/schemas/SessionId'
+        text:
+          type: string
+        facts:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactId'
+          description: The facts that the text is made of.
+        isRecalled:
+          type: boolean
+          description: '`true` when memories of the project bank went into the text, inside the marker.'
+        createdAt:
+          $ref: '#/components/schemas/Millis'
+      description: |-
+        The text that the edge types after a compaction. After `/clear` the edge renders the text itself from its cached open facts,
+        so no route gives it. Recalled memories in the text are wrapped as `<memory ref="<fact id>">…</memory>`.
+    Section:
+      type: string
+      enum:
+        - goal
+        - now
+        - needs
+        - done
+        - decisions
+        - next
+        - links
+        - rules
+      description: The sections of a recap. The ledger holds a fact in exactly one of them.
+    Session:
+      type: object
+      required:
+        - id
+        - url
+        - agent
+        - machine
+        - cwdHash
+        - repo
+        - title
+        - cursor
+        - followedAt
+        - chunkAt
+        - recapAt
+        - outbox
+        - outboxFailed
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/SessionId'
+          description: The session id, the same as the path.
+        url:
+          $ref: '#/components/schemas/ItemUrl'
+        agent:
+          type: string
+        machine:
+          type: string
+        cwdHash:
+          type: string
+        repo:
+          $ref: '#/components/schemas/RepoInfo'
+        title:
+          anyOf:
+            - type: string
+            - type: 'null'
+        cursor:
+          anyOf:
+            - $ref: '#/components/schemas/Cursor'
+            - type: 'null'
+          description: "The engine's cursor: where the last accepted chunk ended. `null` before the first chunk. The edge resumes from here."
+        followedAt:
+          $ref: '#/components/schemas/Millis'
+        chunkAt:
+          anyOf:
+            - $ref: '#/components/schemas/Millis'
+            - type: 'null'
+          description: The time of the last accepted chunk.
+        recapAt:
+          anyOf:
+            - $ref: '#/components/schemas/Millis'
+            - type: 'null'
+          description: The time of the newest recap. `null` before the first one.
+        outbox:
+          type: integer
+          format: int32
+          description: How many memories of this session wait in the memory outbox.
+        outboxFailed:
+          type: integer
+          format: int32
+          description: How many memories of this session are `failed` in the memory outbox (20 attempts used).
+    SessionCarried:
+      type: object
+      required:
+        - session
+        - isCarried
+        - count
+      properties:
+        session:
+          $ref: '#/components/schemas/SessionId'
+        isCarried:
+          type: boolean
+          description: '`true` when open facts came from `previous`.'
+        count:
+          type: integer
+          format: int32
+          description: The number of open facts that came across.
+    SessionCompacted:
+      type: object
+      required:
+        - at
+        - settings
+      properties:
+        at:
+          $ref: '#/components/schemas/Millis'
+        tokensBefore:
+          type: integer
+          format: int32
+        tokensAfter:
+          type: integer
+          format: int32
+        brief:
+          allOf:
+            - $ref: '#/components/schemas/Uuid7'
+          description: The brief that guided the compaction, when there was one.
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+    SessionFollow:
+      type: object
+      required:
+        - id
+        - agent
+        - machine
+        - cwdHash
+        - repo
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/SessionId'
+          description: The harness's session id. It names the session in every later path.
+        agent:
+          type: string
+          description: The agent kind, as a value. It is part of the key. It cannot change after the first follow (`400001`).
+        machine:
+          type: string
+          description: The machine's name. Memories carry it as a tag.
+        cwdHash:
+          type: string
+          description: A hash of the working directory. The path stays on the machine.
+        repo:
+          $ref: '#/components/schemas/RepoInfo'
+        title:
+          type: string
+          description: The session title that the transcript gives, when it has one. Redacted.
+        visibility:
+          type: string
+          enum:
+            - shown
+            - hidden
+          description: "`shown`: someone looks at this session's recap. `hidden`: nobody does. A repeat that changes it updates the engine with no chunk. Left out: unchanged, and `hidden` for a new session."
+      description: Follow a session, or change what the engine knows about it. A repeat with the same body changes nothing.
+    SessionId:
+      type: string
+      description: The id that the agent gave the session. It is unique for a tenant, so a path with only the session id is not ambiguous.
+    SessionStarted:
+      type: object
+      required:
+        - cause
+        - at
+        - settings
+      properties:
+        cause:
+          type: string
+          enum:
+            - startup
+            - clear
+            - resume
+            - compact
+          description: Why the agent started a session.
+        previous:
+          allOf:
+            - $ref: '#/components/schemas/SessionId'
+          description: The session that this one continues, for `clear` and `resume`. The engine carries the open facts from it.
+        at:
+          $ref: '#/components/schemas/Millis'
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+    SettingsSnapshot:
+      type: object
+      required:
+        - language
+        - timeZone
+        - isMemoryOn
+      properties:
+        language:
+          type: string
+          description: The language of the recap text, for example `es`.
+        timeZone:
+          type: string
+          description: An IANA time zone, for example `Europe/Madrid`. The engine writes dates in it.
+        isMemoryOn:
+          type: boolean
+          description: '`true` when the `memory` setting of this machine is on. The engine writes no memory outbox row for a push whose snapshot says `false`.'
+        keepInput:
+          type: string
+          description: "The setting `keepInput`, as the edge has it. Left out: the engine's default."
+        writerView:
+          type: string
+          description: "How many closed and old facts the writer sees. Left out: the engine's default."
+        pipeline:
+          type: string
+          description: "The pipeline preset. Left out: the engine's default."
+        closeEvidence:
+          type: string
+          description: "How strict a close must be about its evidence. Left out: the engine's default."
+        debounce:
+          type: integer
+          format: int32
+          description: "The wait between recaps, in seconds. Left out: the engine's default."
+        pacing:
+          type: string
+          description: "The pacing preset. Left out: the engine's default."
+      description: The settings that change one call. The edge reads them at the push and the engine uses them for this chunk only.
+    TagsMatch:
+      type: string
+      enum:
+        - any
+        - all
+        - any_strict
+        - all_strict
+        - exact
+      description: How a recall filters the tags. It is Hindsight's `tags_match`.
+    TenantDeletion:
+      type: object
+      required:
+        - tenant
+        - isQueued
+        - isProjectKept
+      properties:
+        tenant:
+          type: string
+        isQueued:
+          type: boolean
+          description: '`true` when the engine queued the deletion. A repeat answers `202` too.'
+        isProjectKept:
+          type: boolean
+          description: "`true` when the tenant's documents in project banks stay."
+    TokenExpired:
+      type: object
+      required:
+        - body
+      properties:
+        body:
+          $ref: '#/components/schemas/ApiError'
+      description: 401002 token-expired. The other 401 case, `401001 unauthorized`, is listed in the namespace doc.
+    TurnEnded:
+      type: object
+      required:
+        - cause
+        - attention
+        - at
+        - settings
+      properties:
+        cause:
+          type: string
+          enum:
+            - stop
+            - idle
+            - interrupt
+            - error
+          description: Why the turn ended.
+        attention:
+          type: string
+          enum:
+            - none
+            - blocked
+          description: '`blocked`: the agent waits for the operator. The engine then writes the `needs` that say so.'
+        at:
+          $ref: '#/components/schemas/Millis'
+        settings:
+          $ref: '#/components/schemas/SettingsSnapshot'
+    TurnRef:
+      type: object
+      required:
+        - at
+        - cursor
+      properties:
+        at:
+          $ref: '#/components/schemas/Millis'
+        cursor:
+          $ref: '#/components/schemas/Cursor'
+      description: A reference to a turn that supports a fact. The engine stores no path. It resolves the reference to a stored entry of a chunk (kept for `chunkRetentionDays`) and reads that entry's `kind`.
+    Uuid7:
+      type: string
+    WebBase:
+      type: object
+      required:
+        - base
+        - forge
+      properties:
+        base:
+          type: string
+          description: For example `https://git.example.test/group/project`.
+        forge:
+          type: string
+          description: The forge, as a value (`gitlab`, `github`, …).
+      description: The forge page base of a repository, for links.
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+servers:
+  - url: https://{host}
+    description: The engine's Ingress. Used by the edge daemons.
+    variables:
+      host:
+        default: recap-engine.example.test
