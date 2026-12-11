@@ -1,0 +1,205 @@
+[
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "<anonymous>",
+    "field": "path",
+    "reason": "API-0b, approved as written: path of an anonymous member is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "<anonymous>",
+    "field": "port",
+    "reason": "API-0b, approved as written: port of an anonymous member is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "<anonymous>",
+    "field": "token",
+    "reason": "API-0b, approved as written: token of an anonymous member is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "<anonymous>",
+    "field": "requestId",
+    "reason": "API-0b, approved as written: requestId of an anonymous member is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "<anonymous>",
+    "field": "status",
+    "reason": "API-0b, approved as written: status of an anonymous member is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "CallOptions",
+    "field": "query",
+    "reason": "API-0b, approved as written: query of CallOptions is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "CallOptions",
+    "field": "body",
+    "reason": "API-0b, approved as written: body of CallOptions is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "CallOptions",
+    "field": "idempotencyKey",
+    "reason": "API-0b, approved as written: idempotencyKey of CallOptions is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "CallOptions",
+    "field": "timeoutMs",
+    "reason": "API-0b, approved as written: timeoutMs of CallOptions is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/client-types.ts",
+    "symbol": "call",
+    "field": "params",
+    "reason": "API-0b, approved as written: parameter params of call is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "ErrorRow",
+    "field": "code",
+    "reason": "API-0b, approved as written: code of ErrorRow is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "ApiErrorJson",
+    "field": "code",
+    "reason": "API-0b, approved as written: code of ApiErrorJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "ApiErrorJson",
+    "field": "detail",
+    "reason": "API-0b, approved as written: detail of ApiErrorJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "ApiErrorJson",
+    "field": "message",
+    "reason": "API-0b, approved as written: message of ApiErrorJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "errorJson",
+    "field": "detail",
+    "reason": "API-0b, approved as written: parameter detail of errorJson is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/errors.ts",
+    "symbol": "errorJson",
+    "field": "message",
+    "reason": "API-0b, approved as written: parameter message of errorJson is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/fallback.ts",
+    "symbol": "Probe",
+    "field": "status",
+    "reason": "API-0b, approved as written: status of Probe is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/fallback.ts",
+    "symbol": "fallbackReason",
+    "field": "clientPlugin",
+    "reason": "API-0b, approved as written: parameter clientPlugin of fallbackReason is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/ids.ts",
+    "symbol": "isUuid7",
+    "field": "text",
+    "reason": "API-0b, approved as written: parameter text of isUuid7 is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/ids.ts",
+    "symbol": "isUuid7",
+    "field": "return",
+    "reason": "API-0b, approved as written: the return of isUuid7 is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/routes.ts",
+    "symbol": "RouteRow",
+    "field": "path",
+    "reason": "API-0b, approved as written: path of RouteRow is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/routes.ts",
+    "symbol": "RouteRow",
+    "field": "isHeld",
+    "reason": "API-0b, approved as written: isHeld of RouteRow is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/routes.ts",
+    "symbol": "RouteRow",
+    "field": "isIdempotent",
+    "reason": "API-0b, approved as written: isIdempotent of RouteRow is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/routes.ts",
+    "symbol": "RouteRow",
+    "field": "isOpen",
+    "reason": "API-0b, approved as written: isOpen of RouteRow is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/settings.ts",
+    "symbol": "appliesOnOf",
+    "field": "env",
+    "reason": "API-0b, approved as written: parameter env of appliesOnOf is part of the daemon API wire contract's signature at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HealthJson",
+    "field": "pid",
+    "reason": "API-0b, approved as written: pid of HealthJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HealthJson",
+    "field": "plugin",
+    "reason": "API-0b, approved as written: plugin of HealthJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HealthJson",
+    "field": "seq",
+    "reason": "API-0b, approved as written: seq of HealthJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HealthJson",
+    "field": "startedAt",
+    "reason": "API-0b, approved as written: startedAt of HealthJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  }
+]
