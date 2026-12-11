@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { must } from '@stateforge-labs/session-ledger';
-import type { ApiContext } from '#src/adapters/desktop/api/call.ts';
-import { DesktopApi } from '#src/adapters/desktop/api/server.ts';
-import { DesktopBus } from '#src/adapters/desktop/bus.ts';
+import type { ApiContext } from '#src/adapters/api/call.ts';
+import { DesktopApi } from '#src/adapters/api/server.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
 import { OpenLeases } from '#src/adapters/desktop/lease.ts';
 import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
 import { instant } from '@stateforge-labs/session-ledger';
@@ -18,7 +18,7 @@ export interface Reply {
 
 export interface Rig {
     readonly dir: Directory;
-    readonly bus: DesktopBus;
+    readonly bus: DaemonBus;
     readonly leases: OpenLeases;
     readonly api: DesktopApi;
     readonly asked: string[];
@@ -38,7 +38,7 @@ export async function startRig(extra: Partial<ApiContext> = {}): Promise<Rig> {
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-api-'))));
     const clock = { at: 1000 };
     const now = (): ReturnType<typeof instant> => instant(clock.at);
-    const bus = new DesktopBus(now);
+    const bus = new DaemonBus(now);
     const leases = new OpenLeases(now);
     const asked: string[] = [];
     const api = new DesktopApi({ dir, bus, leases, requests: { request: (tab): void => { asked.push(tab); } }, now, ...extra }, () => undefined);

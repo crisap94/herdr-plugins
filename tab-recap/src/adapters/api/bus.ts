@@ -2,38 +2,25 @@ import { must } from '@stateforge-labs/session-ledger';
 import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
-import type { Duration, Instant } from '@stateforge-labs/session-ledger';
+import type { Duration, Instant, NonEmptyText } from '@stateforge-labs/session-ledger';
 import { DETACHED_TIMERS, type Timers } from '#src/ports/timers.ts';
+import type { DaemonEvent, DaemonEvents, EventRead, EventTopic, WakeKind } from '#src/ports/daemon-events.ts';
 import { BUS_RING } from './constants.ts';
-
-export type BusTopic = 'index' | 'tab' | 'notice';
-
-export interface BusEvent {
-    readonly seq: Count;
-    readonly topic: BusTopic;
-    readonly tab: ScopeId | null;
-    readonly at: Instant;
-}
-
-export interface BusRead {
-    readonly seq: Count;
-    readonly reset: Flag;
-    readonly events: readonly BusEvent[];
-}
 
 interface Waiter {
     readonly since: Count;
-    readonly release: (read: BusRead) => void;
+    readonly release: (read: EventRead) => void;
 }
 
-export class DesktopBus {
+export class DaemonBus implements DaemonEvents {
     private readonly now: () => Instant;
     private readonly size: Count;
     private readonly timers: Timers;
-    private readonly ring: BusEvent[] = [];
+    private readonly ring: DaemonEvent[] = [];
     private readonly waiters = new Set<Waiter>();
     private last: Count = must(parseCount(0));
     private shut: Flag = NO;
+    private readonly wakes: Record<WakeKind, Map<NonEmptyText, Set<() => void>>> = { handoff: new Map(), compaction: new Map() };
 
     constructor(now: () => Instant, size: Count = BUS_RING, timers: Timers = DETACHED_TIMERS) {
         this.now = now;
@@ -49,21 +36,21 @@ export class DesktopBus {
         return must(parseCount(this.waiters.size));
     }
 
-    publish(topic: BusTopic, tab: ScopeId | null): void {
+    publish(topic: EventTopic, tab: ScopeId | null): void {
         this.last = must(parseCount(this.last + 1));
         this.ring.push({ seq: this.current(), topic, tab, at: this.now() });
         while (this.ring.length > this.size) { this.ring.shift(); }
         this.wake();
     }
 
-    since(seen: Count): BusRead {
+    since(seen: Count): EventRead {
         const first = this.ring[0];
         const lost = seen > this.last || (first !== undefined && seen < first.seq - 1);
         if (lost) { return { seq: this.current(), reset: YES, events: [] }; }
         return { seq: this.current(), reset: NO, events: this.ring.filter((event) => event.seq > seen) };
     }
 
-    wait(seen: Count, hold: Duration, gone: AbortSignal): Promise<BusRead> {
+    wait(seen: Count, hold: Duration, gone: AbortSignal): Promise<EventRead> {
         const now = this.since(seen);
         if (this.shut === YES || gone.aborted || now.reset === YES || now.events.length > 0) { return Promise.resolve(now); }
         return new Promise((resolve) => {
@@ -83,9 +70,37 @@ export class DesktopBus {
         });
     }
 
+    changed(kind: WakeKind, id: NonEmptyText): void {
+        const listeners = this.wakes[kind].get(id);
+        if (listeners === undefined) { return; }
+        for (const listener of listeners) { listener(); }
+    }
+
+    waitFor(kind: WakeKind, id: NonEmptyText, hold: Duration, gone: AbortSignal): Promise<Flag> {
+        if (this.shut === YES || gone.aborted) { return Promise.resolve(NO); }
+        const table = this.wakes[kind];
+        return new Promise((resolve) => {
+            const listeners = table.get(id) ?? new Set<() => void>();
+            const finish = (answer: Flag): void => {
+                cancel();
+                gone.removeEventListener('abort', leave);
+                listeners.delete(heard);
+                if (listeners.size === 0) { table.delete(id); }
+                resolve(answer);
+            };
+            const heard = (): void => { finish(YES); };
+            const leave = (): void => { finish(NO); };
+            const cancel = this.timers.after(hold, leave);
+            gone.addEventListener('abort', leave, { once: true });
+            listeners.add(heard);
+            table.set(id, listeners);
+        });
+    }
+
     close(): void {
         this.shut = YES;
         this.wake();
+        for (const table of Object.values(this.wakes)) { for (const listeners of table.values()) { for (const listener of listeners) { listener(); } } }
     }
 
     private wake(): void {

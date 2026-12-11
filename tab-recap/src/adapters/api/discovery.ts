@@ -7,8 +7,8 @@ import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { textOf, type NonEmptyText } from '@stateforge-labs/session-ledger';
-import { API_FILE, API_VERSION } from '../constants.ts';
-import { writeAtomically } from '../../os/atomic-file.ts';
+import { API_FILE, API_VERSION } from './constants.ts';
+import { writeAtomically } from '../os/atomic-file.ts';
 
 export interface Discovery {
     readonly port: Count;

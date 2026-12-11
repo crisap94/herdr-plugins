@@ -20,7 +20,7 @@ import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseNonEmptyText, textOf, type NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import { writeAtomically } from '../os/atomic-file.ts';
-import type { DesktopBus } from './bus.ts';
+import type { DaemonBus } from '../api/bus.ts';
 
 const INDEX = 'index.json';
 const limit = must(parseCount(GUI_TAB_LIMIT));
@@ -32,7 +32,7 @@ export interface GuiPublisherDeps {
     readonly now: () => Instant;
     readonly reads?: (tab: ScopeId, view: TabViewRecord | null) => GuiReads;
     readonly log: (line: NonEmptyText) => void;
-    readonly bus?: DesktopBus;
+    readonly bus?: DaemonBus;
     readonly shared?: SessionHistory;
     readonly messages?: Messages;
     readonly share?: () => SessionShare;

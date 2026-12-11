@@ -3,8 +3,8 @@ import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { duration, type Instant } from '@stateforge-labs/session-ledger';
-import { API_POLL_CAP_S, API_POLL_DEFAULT_S } from '../constants.ts';
-import type { BusRead } from '../bus.ts';
+import { API_POLL_CAP_S, API_POLL_DEFAULT_S } from './constants.ts';
+import type { EventRead } from '#src/ports/daemon-events.ts';
 import type { ApiCall, ApiContext } from './call.ts';
 import { sendFailure, sendJson } from './reply.ts';
 
@@ -18,7 +18,7 @@ function digits(url: URL, name: NonEmptyText, fallback: Count): Count | null {
     return DIGITS.test(raw) ? must(parseCount(Number(raw))) : null;
 }
 
-function wireOf(read: BusRead, epoch: Instant): Text {
+function wireOf(read: EventRead, epoch: Instant): Text {
     return must(parseText(JSON.stringify({ seq: read.seq, epoch, reset: read.reset === YES, events: read.events.map((event) => ({ seq: event.seq, topic: event.topic, tab: event.tab, at: event.at })) })));
 }
 

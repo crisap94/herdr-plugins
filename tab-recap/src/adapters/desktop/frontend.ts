@@ -17,12 +17,12 @@ import { DesktopReads } from './expanded.ts';
 import type { GuiReads } from '#src/recap/application/gui-tab-reads.ts';
 import { GuiPublisher, type GuiPublisherDeps } from './publisher.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { DesktopBus } from './bus.ts';
+import { DaemonBus } from '../api/bus.ts';
 import type { Lease } from '#src/recap/application/typing-scope.ts';
 import { DesktopEngine, type EngineParts } from './engine.ts';
 import { desktopPrinter } from './handoff.ts';
 import { OpenLeases } from './lease.ts';
-import { startDesktopApi } from './api/start.ts';
+import { startDesktopApi } from '../api/start.ts';
 import { HcCoreFleet } from '../herdr-core/fleet.ts';
 import type { SocketPath } from '../herdr-core/sdk-core.ts';
 import { claudeSessions, defaultClaudeHome } from '../herdr-core/sessions.ts';
@@ -31,7 +31,7 @@ import { PublishingRecords } from './publishing-records.ts';
 import { PaneTypingLease, type Acquired } from '#src/recap/application/typing-lease.ts';
 import { parseMilliseconds, parseNonEmptyText } from '@stateforge-labs/session-ledger';
 import { DETACHED_TIMERS, SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
-import { BUS_RING } from './constants.ts';
+import { BUS_RING } from '../api/constants.ts';
 import { PublishingViews } from './publishing-views.ts';
 
 export function fleetFor(path?: SocketPath, claudeHome: Directory | null = defaultClaudeHome()): HcCoreFleet {
@@ -46,7 +46,7 @@ export function sessionThrough(fleet: HcCoreFleet): CurrentSession {
 const guiTree = (): Directory => must(parseDirectory(join(guiDirectory(), 'gui')));
 
 interface Shared {
-    readonly bus: DesktopBus;
+    readonly bus: DaemonBus;
     readonly leases: OpenLeases;
 }
 
@@ -125,7 +125,7 @@ const everyTab: PublishGate = () => 'present';
 export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
     const parts: DesktopServeParts = { ...given, store: scopedStore(given.store) };
     const now = (): Instant => parts.time.clock.now();
-    const shared: Shared = { bus: new DesktopBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
+    const shared: Shared = { bus: new DaemonBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
     const publishing = publisherFor(parts, shared);
     const api = startDesktopApi({ dir: guiTree(), ...shared, requests: parts.store.requests, now, engine: engineFor(parts, publishing), settings: desktopSettings }, parts.log);
     return { publish: publishing.publish, close: (): void => { publishing.stop(); api?.close(); } };

@@ -5,8 +5,8 @@ import { MESSAGE_LIMIT, NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { parsePaneId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import type { ApiCall, ApiContext, Handler } from './call.ts';
-import { API_FROM_PARAM, API_NOTE_PARAM, API_PANE_PARAM, API_TEXT_PARAM, API_TO_PARAM } from '../constants.ts';
-import type { DesktopEngine, ReplyRefusal } from '../engine.ts';
+import { API_FROM_PARAM, API_NOTE_PARAM, API_PANE_PARAM, API_TEXT_PARAM, API_TO_PARAM } from './constants.ts';
+import type { DesktopEngine, ReplyRefusal } from '../desktop/engine.ts';
 import { sendFailure, sendJson, type ApiStatus } from './reply.ts';
 import { withTab } from './tab.ts';
 

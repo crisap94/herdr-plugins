@@ -3,9 +3,9 @@ import type { RequestPort } from '#src/ports/requests.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import type { Count, Text } from '@stateforge-labs/session-ledger';
-import type { DesktopBus } from '../bus.ts';
-import type { DesktopEngine } from '../engine.ts';
-import type { OpenLeases } from '../lease.ts';
+import type { DaemonBus } from './bus.ts';
+import type { DesktopEngine } from '../desktop/engine.ts';
+import type { OpenLeases } from '../desktop/lease.ts';
 
 export interface SettingsSave {
     readonly body: Text;
@@ -19,7 +19,7 @@ export interface DesktopSettings {
 
 export interface ApiContext {
     readonly dir: Directory;
-    readonly bus: DesktopBus;
+    readonly bus: DaemonBus;
     readonly leases: OpenLeases;
     readonly requests: Pick<RequestPort, 'request'>;
     readonly now: () => Instant;
