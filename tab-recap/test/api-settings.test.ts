@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, test } from 'node:test';
+import { instant, must, parseDirectory, parseNonEmptyText, parseText, textOf, unknown, usdOf, type Directory, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import type { Store } from '#src/adapters/db/database.ts';
+import type { CommandDeps } from '#src/daemon/commands/deps.ts';
+import { daemonCommands } from '#src/daemon/commands/index.ts';
+import { makeOpenSettingsEditorWith } from '#src/daemon/commands/open-settings-editor.ts';
+import { newIdOf, type DaemonCore, type Wired } from '#src/daemon/wired.ts';
+import type { DaemonApiPort, SettingView } from '#src/ports/daemon-commands.ts';
+import { emptyBoard } from '#src/recap/domain/board.ts';
+import type { Observation } from '#src/recap/domain/fold.ts';
+import { paneIdOf } from '#src/recap/domain/ids.ts';
+import { appliesOnOf, FEATURES } from '#src/wire/api/index.ts';
+import { cursor, memoryStore, recordOps } from '#test/db/support.ts';
+import { add } from '#test/desktop-engine-world.ts';
+import { apiWorld, type ApiWorld, type Listener } from '#test/support/api-world.ts';
+import { overlay } from '#test/support/env-overlay.ts';
+import { tabId } from '#test/support/ids.ts';
+import { viewRecord } from '#test/support/tab-view-records.ts';
+
+const TAB = tabId('w1:t1');
+const AT = instant(1_700_000_000_000);
+const text = (value: string): Text => must(parseText(value));
+const named = (value: string): NonEmptyText => must(parseNonEmptyText(value));
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const byText = (left: string, right: string): number => left.localeCompare(right);
+const LISTENERS: readonly Listener[] = ['tcp', 'socket'];
+
+interface Doc { readonly results: readonly Record<string, unknown>[]; readonly effectiveLocale: string }
+interface Saved extends Doc { readonly saved: readonly string[]; readonly rejected: readonly { readonly id: string; readonly why: string }[]; readonly isRewriting: boolean; readonly isRestartNeeded: boolean }
+
+const asDoc = (value: unknown): Doc => value as Doc;
+const asSaved = (value: unknown): Saved => value as Saved;
+const idsOf = (doc: Doc): readonly unknown[] => doc.results.map((each) => each['id']);
+const settingOf = (doc: Doc, id: string): Record<string, unknown> | undefined => doc.results.find((each) => each['id'] === id);
+
+interface Rig { readonly port: DaemonApiPort; readonly store: Store; readonly pushed: Observation[]; readonly root: string; readonly opened: (string | null)[]; readonly busy: { on: boolean } }
+
+function rigOf(): Rig {
+    const store = memoryStore();
+    const pushed: Observation[] = [];
+    const opened: (string | null)[] = [];
+    const busy = { on: false };
+    recordOps(store, { scope: TAB, at: instant(Date.now() - 60_000), cause: 'requested', backend: textOf('claude'), language: textOf('en'), costUsd: usdOf(0), error: null, sessions: [cursor('w1:p1')], tasks: [{ id: textOf('t1'), name: textOf('Login'), sessions: [paneIdOf('w1:p1')] }], ops: [{ task: textOf('t1'), ops: [add('needs', 'Which database do we use?')] }] });
+    store.views.writeTab(viewRecord({ tab: 'w1:t1', column: null, at: Date.now(), lanes: [{ pane: 'w1:p1', agent: 'claude', status: 'idle', title: 'login', cwd: '/repo' }] }));
+    const root = mkdtempSync(join(tmpdir(), 'api-settings-'));
+    const wired = { store, storeHost: 'terminal', router: { current: emptyBoard(), pushTo: (_host: string, observation: Observation): void => { pushed.push(observation); } } } as unknown as Wired;
+    const dir = must(parseDirectory(join(root, 'state')));
+    const daemon = { log: (): void => undefined, deps: { startedAt: AT, config: { stateDirectory: (): Directory => dir } } } as unknown as DaemonCore;
+    const deps: CommandDeps = { wired: () => wired, daemon, bus: { publish: () => undefined } as never, newId: newIdOf, now: () => AT, log: () => undefined };
+    const modal = { show: async (): Promise<never> => { throw new Error('not used'); }, setup: async (tab: string | null): Promise<{ kind: 'opened' } | { kind: 'busy' }> => { opened.push(tab); return busy.on ? { kind: 'busy' } : { kind: 'opened' }; } };
+    const port = { ...daemonCommands(deps), openSettingsEditor: makeOpenSettingsEditorWith(() => modal)(deps) };
+    return { port, store, pushed, root, opened, busy };
+}
+
+async function inWorld(setup: (restore: () => void) => void, run: (world: ApiWorld, rig: Rig) => Promise<void>, env: Readonly<Record<string, string>> = {}): Promise<void> {
+    const rig = rigOf();
+    const restore = overlay({ HERDR_PLUGIN_CONFIG_DIR: join(rig.root, 'config'), TAB_RECAP_STATE: join(rig.root, 'state'), XDG_CONFIG_HOME: join(rig.root, 'xdg'), ...env });
+    setup(restore);
+    const world = await apiWorld({ commands: { settings: () => rig.port.settings(), saveSettings: (values) => rig.port.saveSettings(values), openSettingsEditor: (tab) => rig.port.openSettingsEditor(tab) } });
+    try {
+        await run(world, rig);
+    } finally {
+        await world.close();
+        restore();
+    }
+}
+
+const real = (run: (world: ApiWorld, rig: Rig) => Promise<void>, env: Readonly<Record<string, string>> = {}): Promise<void> => inWorld(() => undefined, run, env);
+
+const configOf = (rig: Rig): string => { const file = join(rig.root, 'config', 'config.env'); return existsSync(file) ? readFileSync(file, 'utf8') : ''; };
+
+describe('GET /api/v1/settings/', () => {
+    test('lists the setup modal keys and the keys outside it, each with appliesOn, on both listeners', async () => {
+        await real(async (world) => {
+            for (const listener of LISTENERS) {
+                const reply = await world.call(listener, 'GET', '/api/v1/settings/');
+                assert.equal(reply.status, 200);
+                const doc = asDoc(reply.json());
+                assert.equal(doc.effectiveLocale, 'en');
+                for (const id of ['locale', 'harness', 'model.codex', 'screenAgents', 'agentTools', 'reviewBy', 'reviewModel', 'reviewEffort', 'hooksFeed', 'remoteGuiDir']) {
+                    assert.ok(idsOf(doc).includes(id), `${listener} lists ${id}`);
+                }
+                assert.equal(new Set(idsOf(doc)).size, doc.results.length);
+                for (const each of doc.results) {
+                    assert.equal(each['appliesOn'], appliesOnOf(String(each['env'])), String(each['id']));
+                    assert.equal(typeof each['isLocked'], 'boolean');
+                }
+                assert.equal(settingOf(doc, 'agentTools')?.['appliesOn'], 'restart');
+                assert.equal(settingOf(doc, 'screenAgents')?.['appliesOn'], 'restart');
+                assert.equal(settingOf(doc, 'hooksFeed')?.['appliesOn'], 'now');
+                assert.equal(settingOf(doc, 'agentTools')?.['value'], 'off');
+            }
+        });
+    });
+
+    test('every listed key is a key of config.example.env', async () => {
+        const example = readFileSync(join(ROOT, 'config.example.env'), 'utf8');
+        await real(async (world) => {
+            const doc = asDoc((await world.call('tcp', 'GET', '/api/v1/settings/')).json());
+            for (const each of doc.results) {
+                const env = String(each['env']);
+                assert.ok(example.includes(`${env}=`) || env.startsWith('TAB_RECAP_MODEL_'), env);
+            }
+        });
+    });
+
+    test('a key set in the environment is locked', async () => {
+        await real(async (world) => {
+            const doc = asDoc((await world.call('socket', 'GET', '/api/v1/settings/')).json());
+            assert.equal(settingOf(doc, 'gitNote')?.['isLocked'], true);
+            assert.equal(settingOf(doc, 'reviewBy')?.['isLocked'], true);
+            assert.equal(settingOf(doc, 'effort')?.['isLocked'], false);
+        }, { TAB_RECAP_GIT_NOTE: 'on', TAB_RECAP_REVIEW_BY: 'claude' });
+    });
+
+    test('health features lists settings', async () => {
+        await real(async (world) => {
+            const body = (await world.call('tcp', 'GET', '/api/v1/health/', { token: null })).json() as { features: readonly string[] };
+            assert.ok(body.features.includes('settings'));
+            assert.ok(FEATURES.includes('settings'));
+        });
+    });
+});
+
+describe('PATCH /api/v1/settings/', () => {
+    test('saves the changed ids, writes config.env, opens no store and answers the document', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                const reply = await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { effort: listener === 'tcp' ? 'high' : 'low', reviewModel: listener === 'tcp' ? 'claude-opus-5-5' : 'claude-sonnet-5-5' } });
+                assert.equal(reply.status, 200);
+                const saved = asSaved(reply.json());
+                assert.deepEqual(saved.saved.toSorted(byText), ['effort', 'reviewModel']);
+                assert.deepEqual(saved.rejected, []);
+                assert.equal(saved.isRestartNeeded, false);
+                assert.equal(saved.isRewriting, false);
+                assert.equal(settingOf(saved, 'reviewModel')?.['value'], listener === 'tcp' ? 'claude-opus-5-5' : 'claude-sonnet-5-5');
+            }
+            const file = configOf(rig);
+            assert.match(file, /^TAB_RECAP_EFFORT=low$/mu);
+            assert.match(file, /^TAB_RECAP_REVIEW_MODEL=claude-sonnet-5-5$/mu);
+            assert.deepEqual(rig.pushed, []);
+            assert.deepEqual(rig.store.requests.takeRequests(), []);
+            assert.equal(existsSync(join(rig.root, 'state')) ? readdirSync(join(rig.root, 'state')).filter((name) => name.endsWith('.db')).length : 0, 0);
+        });
+    });
+
+    test('TAB_RECAP_AGENT_TOOLS saves and answers isRestartNeeded true', async () => {
+        await real(async (world, rig) => {
+            const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { agentTools: 'on' } })).json());
+            assert.deepEqual(saved.saved, ['agentTools']);
+            assert.equal(saved.isRestartNeeded, true);
+            assert.equal(settingOf(saved, 'agentTools')?.['value'], 'on');
+            assert.match(configOf(rig), /^TAB_RECAP_AGENT_TOOLS=on$/mu);
+            const again = asSaved((await world.call('socket', 'PATCH', '/api/v1/settings/', { body: { agentTools: 'on' } })).json());
+            assert.deepEqual(again.saved, []);
+            assert.equal(again.isRestartNeeded, false);
+        });
+    });
+
+    test('unknown, locked and invalid come back in rejected and a locked key is never written', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                const reply = await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { nonsense: 'x', gitNote: 'off', reviewBy: 'gpt', locale: 'fr', reviewModel: 'a\nTAB_RECAP_GIT_NOTE=off', hooksFeed: 'off' } });
+                assert.equal(reply.status, 200);
+                const saved = asSaved(reply.json());
+                assert.deepEqual(saved.rejected.map((each) => `${each.id}:${each.why}`).toSorted(byText), ['gitNote:locked', 'locale:invalid', 'nonsense:unknown', 'reviewBy:locked', 'reviewModel:invalid']);
+                assert.deepEqual(saved.saved, listener === 'tcp' ? ['hooksFeed'] : []);
+            }
+            const file = configOf(rig);
+            assert.doesNotMatch(file, /GIT_NOTE/u);
+            assert.doesNotMatch(file, /REVIEW_BY/u);
+            assert.doesNotMatch(file, /REVIEW_MODEL/u);
+            assert.match(file, /^TAB_RECAP_HOOKS_FEED=off$/mu);
+        }, { TAB_RECAP_GIT_NOTE: 'on', TAB_RECAP_REVIEW_BY: 'claude' });
+    });
+
+    test('a language change answers isRewriting and asks the daemon to refresh every recapped tab', async () => {
+        await real(async (world, rig) => {
+            const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { recapLanguage: 'es' } })).json());
+            assert.deepEqual(saved.saved, ['recapLanguage']);
+            assert.equal(saved.isRewriting, true);
+            assert.deepEqual(rig.pushed, [{ kind: 'requested', tab: TAB }]);
+            assert.deepEqual(rig.store.requests.takeRequests(), []);
+        });
+    });
+
+    test('a body that is not a map of text, or a key that is empty, is a validation error', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                assert.equal((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { effort: 3 } })).status, 400);
+                assert.equal((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: ['effort'] })).status, 400);
+                assert.equal((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { '': 'x' } })).status, 400);
+            }
+            assert.equal(configOf(rig), '');
+        });
+    });
+
+    test('an empty map saves nothing and answers the document', async () => {
+        await real(async (world) => {
+            const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: {} })).json());
+            assert.deepEqual([saved.saved, saved.rejected, saved.isRestartNeeded], [[], [], false]);
+        });
+    });
+});
+
+describe('POST /api/v1/settings/_/open-editor/', () => {
+    test('opens the setup popup over the tab or over the focused one', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                const over = await world.call(listener, 'POST', '/api/v1/settings/_/open-editor/', { body: { tab: 'w1:t1' } });
+                assert.equal(over.status, 202);
+                assert.deepEqual(over.json(), { tab: 'w1:t1', isOpened: true });
+                const focused = await world.call(listener, 'POST', '/api/v1/settings/_/open-editor/', { body: {} });
+                assert.equal(focused.status, 202);
+                assert.deepEqual(focused.json(), { tab: null, isOpened: true });
+            }
+            assert.deepEqual(rig.opened, ['w1:t1', null, 'w1:t1', null]);
+        });
+    });
+
+    test('answers 409 setup-busy while a modal is open, and 503 when herdr cannot be reached', async () => {
+        const rig = rigOf();
+        const restore = overlay({ HERDR_PLUGIN_CONFIG_DIR: join(rig.root, 'config'), TAB_RECAP_STATE: join(rig.root, 'state') });
+        const world = await apiWorld({ commands: { openSettingsEditor: (tab) => rig.port.openSettingsEditor(tab) } });
+        try {
+            rig.busy.on = true;
+            for (const listener of LISTENERS) {
+                const reply = await world.call(listener, 'POST', '/api/v1/settings/_/open-editor/', { body: {} });
+                assert.equal(reply.status, 409);
+                assert.equal((reply.json() as { error: string }).error, 'setup-busy');
+            }
+            world.commands.answer('openSettingsEditor', async () => unknown({ why: 'unreachable', detail: null as never }));
+            assert.equal((await world.call('tcp', 'POST', '/api/v1/settings/_/open-editor/', { body: {} })).status, 503);
+        } finally {
+            await world.close();
+            restore();
+        }
+    });
+
+    test('a tab id that is not an id is refused', async () => {
+        const world = await apiWorld();
+        try {
+            assert.equal((await world.call('tcp', 'POST', '/api/v1/settings/_/open-editor/', { body: { tab: '' } })).status, 400);
+            assert.equal((await world.call('tcp', 'POST', '/api/v1/settings/_/open-editor/', { body: { tab: 'w1:t1' } })).status, 202);
+            assert.equal(world.commands.callsOf('openSettingsEditor').length, 1);
+        } finally { await world.close(); }
+    });
+});
+
+describe('the fake commands', () => {
+    test('the route maps a SettingView to the wire shape, labels and isOtherAllowed only when present', async () => {
+        const view: SettingView = { id: named('recapLanguage'), env: named('TAB_RECAP_RECAP_LANG'), kind: 'choice', value: text('ui'), options: [text('ui'), text('en')], labels: new Map([[text('ui'), text('Same')]]), isOtherAllowed: 'yes', isLocked: 'no', appliesOn: 'now' };
+        const world = await apiWorld({ commands: { settings: async () => ({ kind: 'ok', value: { settings: [view, { ...view, id: named('effort'), env: named('TAB_RECAP_EFFORT'), labels: null, isOtherAllowed: 'no' }], effectiveLocale: text('es') } }) } });
+        try {
+            for (const listener of LISTENERS) {
+                const doc = asDoc((await world.call(listener, 'GET', '/api/v1/settings/')).json());
+                assert.equal(doc.effectiveLocale, 'es');
+                assert.deepEqual(doc.results[0], { id: 'recapLanguage', env: 'TAB_RECAP_RECAP_LANG', kind: 'choice', value: 'ui', options: ['ui', 'en'], labels: { ui: 'Same' }, isOtherAllowed: true, isLocked: false, appliesOn: 'now' });
+                assert.equal('labels' in (doc.results[1] ?? {}), false);
+                assert.equal('isOtherAllowed' in (doc.results[1] ?? {}), false);
+            }
+        } finally { await world.close(); }
+    });
+
+    test('an unwired command answers 503 unavailable', async () => {
+        const world = await apiWorld({ commands: { settings: async () => unknown({ why: 'not-found', what: text('x') }) } });
+        try {
+            assert.equal((await world.call('tcp', 'GET', '/api/v1/settings/')).status, 503);
+        } finally { await world.close(); }
+    });
+});

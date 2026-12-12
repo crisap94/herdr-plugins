@@ -304,7 +304,7 @@ describe('settings, hosts and restart', () => {
             const rig = rigOf();
             const answered = await rig.port.saveSettings(new Map([[named('gitNote'), text('off')], [named('nonsense'), text('x')]]));
             const view = valueOf(answered);
-            assert.deepEqual(view.saved.map(String), ['TAB_RECAP_GIT_NOTE']);
+            assert.deepEqual(view.saved.map(String), ['gitNote']);
             assert.deepEqual(view.rejected.map((each) => [each.id, each.why]), [['nonsense', 'unknown']]);
             assert.equal(view.settings.find((each) => each.id === 'gitNote')?.value, 'off');
             assert.match(readFileSync(join(root, 'config', 'config.env'), 'utf8'), /TAB_RECAP_GIT_NOTE=off/u);

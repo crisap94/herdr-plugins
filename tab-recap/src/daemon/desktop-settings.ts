@@ -1,6 +1,7 @@
 import { countOf, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import { environmentName, type EnvironmentName } from '@stateforge-labs/session-ledger';
 import type { DesktopSettings, SettingsSave } from '#src/adapters/api/call.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { join } from 'node:path';
 import { setValues } from '#src/adapters/os/config/file.ts';
@@ -45,9 +46,15 @@ function reportOf(loaded: Loaded, outcome: Outcome | null): Text {
     return textOf(JSON.stringify({ locale: { setting: loaded.draft.locale, effective }, settings, ...outcomeFields }));
 }
 
-function persist(values: ReadonlyMap<EnvironmentName, Text>): Text | null {
+export const writeConfig = (values: ReadonlyMap<EnvironmentName, Text>): void => {
     setValues(fsPathOf(join(configDirectory(), 'config.env')), values, parseSettingsFile);
-    if (!LANGUAGE_KEYS.some((key) => values.has(key))) {
+};
+
+export const changesLanguage = (values: ReadonlyMap<EnvironmentName, Text>): Flag => (LANGUAGE_KEYS.some((key) => values.has(key)) ? YES : NO);
+
+function persist(values: ReadonlyMap<EnvironmentName, Text>): Text | null {
+    writeConfig(values);
+    if (changesLanguage(values) === NO) {
         return null;
     }
     const store = openCliStore();

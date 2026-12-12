@@ -1,51 +1,50 @@
-import { failureCauseOf, parseNonEmptyText, parseThrown, textOf, unknown, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
-import type { DaemonApiPort, SettingView, SettingsSaveView } from '#src/ports/daemon-commands.ts';
-import { catalogFor } from '#src/i18n/index.ts';
-import { changes, draftFrom, initial, locksOf, type Draft, type Locks } from '#src/recap/application/setup-keys.ts';
-import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
-import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { environmentReader, localeFrom, loadSettings, settingGetter, stateDirectory } from '../config.ts';
-import { saveSettings } from '../desktop-settings.ts';
-import { apply, rawSettingsFrom, settingsOf, type SettingView as ModelView } from '../desktop-settings-model.ts';
-import { modelListsNow } from '../model-lists.ts';
-import type { ModelLists } from '#src/recap/application/setting-options.ts';
+import { blankRecap, environmentName, failureCauseOf, hasRecap, must, parseThrown, textOf, unknown, type EnvironmentName, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import type { DaemonApiPort, SettingsSaveView } from '#src/ports/daemon-commands.ts';
+import { appliesOnOf } from '#src/wire/api/index.ts';
+import { changes, initial } from '#src/recap/application/setup-keys.ts';
+import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
+import { knownOr } from '#src/ports/guarded-reads.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
+import { parseTabId, type ScopeId } from '#src/recap/domain/ids.ts';
+import { environmentReader, settingReader } from '../config.ts';
+import { changesLanguage, writeConfig } from '../desktop-settings.ts';
+import { apply, applyExtras, isExtra, type Rejected } from '../desktop-settings-model.ts';
+import type { Wired } from '../wired.ts';
 import type { CommandMaker } from './deps.ts';
+import { load, viewsOf } from './read-settings.ts';
+import { makeRefresh } from './refresh.ts';
 
 type Saved = ReturnType<DaemonApiPort['saveSettings']>;
 
-interface Loaded {
-    readonly draft: Draft;
-    readonly locks: Locks;
-    readonly lists: ModelLists;
+const partOf = (assignments: ReadonlyMap<Text, Text>, wanted: Flag): ReadonlyMap<Text, Text> => new Map([...assignments].filter(([id]) => isExtra(id) === wanted));
+
+function rewriteTabs(wired: Wired): readonly ScopeId[] {
+    const scoped = scopedStore(wired.store);
+    const live = scoped.views.liveLanes();
+    const seen = live.kind === 'read' ? live.lanes.map((lane) => lane.tab) : [];
+    return [...new Set(seen)].filter((tab) => hasRecap(knownOr(scoped.records.readRecap(must(parseTabId(String(tab)))), null) ?? blankRecap(must(parseTabId(String(tab))))));
 }
 
-const LANGUAGE_ENVIRONMENT: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_RECAP_LANG'), textOf('TAB_RECAP_LOCALE')]);
-
-const load = (): Loaded => ({ draft: draftFrom(loadSettings(), rawSettingsFrom(settingGetter())), locks: locksOf(environmentReader), lists: modelListsNow(fsPathOf(stateDirectory())) });
-
-function viewOf(model: ModelView): SettingView | null {
-    const id = parseNonEmptyText(model.id);
-    const env = parseNonEmptyText(model.env);
-    if (id.kind !== 'ok' || env.kind !== 'ok') { return null; }
-    return { id: id.value, env: env.value, kind: model.kind, value: model.value, options: model.options, labels: model.labels.size === 0 ? null : model.labels, isOtherAllowed: model.other, isLocked: model.locked, appliesOn: 'now' };
+function reportOf(written: ReadonlyMap<EnvironmentName, Text>, rejected: readonly Rejected[]): SettingsSaveView {
+    const view = viewsOf(load());
+    const saved = view.settings.filter((setting) => written.has(environmentName(textOf(setting.env)))).map((setting): NonEmptyText => setting.id);
+    const restart = view.settings.some((setting) => saved.includes(setting.id) && appliesOnOf(setting.env) === 'restart');
+    return { ...view, saved, rejected, isRewriting: changesLanguage(written), isRestartNeeded: restart ? YES : NO };
 }
 
-function reportOf(after: Loaded, saved: readonly NonEmptyText[], rejected: SettingsSaveView['rejected']): SettingsSaveView {
-    const effectiveLocale = localeFrom(textOf(after.draft.locale), environmentReader);
-    const settings = settingsOf(after.draft, after.locks, after.lists, catalogFor(effectiveLocale)).flatMap((model) => { const view = viewOf(model); return view === null ? [] : [view]; });
-    const rewriting = saved.some((name) => LANGUAGE_ENVIRONMENT.has(textOf(name)));
-    return { settings, effectiveLocale: textOf(effectiveLocale), saved, rejected, isRewriting: rewriting ? YES : NO, isRestartNeeded: NO };
-}
-
-export const makeSaveSettings: CommandMaker<'saveSettings'> = () => (values): Saved => {
+export const makeSaveSettings: CommandMaker<'saveSettings'> = (deps) => (values): Saved => {
     try {
         const assignments = new Map([...values].map(([id, value]) => [textOf(id), value]));
         const before = load();
-        const applied = apply(before.draft, before.locks, assignments, before.lists);
-        const written = changes({ ...initial(before.draft, before.locks), draft: applied.draft });
-        saveSettings(assignments);
-        const saved = [...written.keys()].flatMap((name) => { const parsed = parseNonEmptyText(name); return parsed.kind === 'ok' ? [parsed.value] : []; });
-        return Promise.resolve({ kind: 'ok', value: reportOf(load(), saved, applied.rejected) });
+        const applied = apply(before.draft, before.locks, partOf(assignments, NO), before.lists);
+        const extras = applyExtras(partOf(assignments, YES), settingReader(), environmentReader);
+        const written = new Map([...changes({ ...initial(before.draft, before.locks), draft: applied.draft }), ...extras.values]);
+        if (written.size > 0) { writeConfig(written); }
+        if (changesLanguage(written) === YES) {
+            const refresh = makeRefresh(deps);
+            rewriteTabs(deps.wired()).forEach((tab) => { void refresh(tab); });
+        }
+        return Promise.resolve({ kind: 'ok', value: reportOf(written, [...applied.rejected, ...extras.rejected]) });
     } catch (error) {
         return Promise.resolve(unknown({ why: 'unreadable', detail: failureCauseOf(parseThrown(error)) }));
     }

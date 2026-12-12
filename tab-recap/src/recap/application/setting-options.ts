@@ -124,3 +124,31 @@ export function fitOf(choices: Choices, value: Text, current: Text): Fit {
 }
 
 export const labelOf = (choices: Choices, value: Text): Text => choices.labels.get(value) ?? value;
+
+export interface ExtraSetting {
+    readonly id: Text;
+    readonly env: Text;
+    readonly kind: Extract<ChoiceKind, 'choice' | 'text'>;
+    readonly options: readonly Text[];
+    readonly fallback: Text;
+}
+
+const extra = (id: Text, env: Text, kind: ExtraSetting['kind'], options: readonly Text[], fallback: Text = EMPTY): ExtraSetting => ({ id, env, kind, options, fallback });
+
+export const EXTRA_SETTINGS: readonly ExtraSetting[] = [
+    extra(textOf('agentTools'), textOf('TAB_RECAP_AGENT_TOOLS'), 'choice', ['on', 'off'].map((word) => textOf(word)), textOf('off')),
+    extra(textOf('hooksFeed'), textOf('TAB_RECAP_HOOKS_FEED'), 'choice', ['', 'on', 'off'].map((word) => textOf(word))),
+    extra(textOf('reviewBy'), textOf('TAB_RECAP_REVIEW_BY'), 'choice', ['', 'recap', 'auto', ...BACKEND_IDS, 'off'].map((word) => textOf(word))),
+    extra(textOf('reviewModel'), textOf('TAB_RECAP_REVIEW_MODEL'), 'text', []),
+    extra(textOf('reviewEffort'), textOf('TAB_RECAP_REVIEW_EFFORT'), 'choice', ['', 'low', 'medium', 'high', 'default'].map((word) => textOf(word))),
+    extra(textOf('remoteGuiDir'), textOf('TAB_RECAP_REMOTE_GUI_DIR'), 'text', []),
+];
+
+const LINE_BREAK = /[\r\n]/;
+
+export const extraFit = (setting: ExtraSetting, value: Text): Fit => {
+    if (LINE_BREAK.test(value)) {
+        return REFUSED;
+    }
+    return setting.kind === 'text' || setting.options.includes(value) ? FITS : REFUSED;
+};
