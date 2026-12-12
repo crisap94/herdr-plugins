@@ -161,13 +161,12 @@ export function wire(wiring: Wiring): Shared {
     const { clock, config, repos } = deps;
     const { now, sleep, enabled, statusTaps, ledgerTaps, preCompacts, events, backends, transcripts, board, agentTools } = basicsOf(wiring);
     const curation = curationOf({ store, curator: () => backends.curator(), transcripts, clock, log });
-    const shared: Pick<Box, 'autocompact'> = { autocompact: null };
+    const shared: Pick<Box, 'autocompact'> & { handoffs: ReturnType<typeof wireHandoffs> | null } = { autocompact: null, handoffs: null };
     const { engine, recaps, viewers } = wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger: ledgerTaps.emit, log, agentTools: (): Enabled => enabledOf(agentTools === 'present') });
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
-    const handing: { run: (row: HandoffAskRecord) => void } = { run: (): void => undefined };
-    const exchange = handoffExchangeOf({ store, start: (row): void => { handing.run(row); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
+    const exchange = handoffExchangeOf({ store, start: (row: HandoffAskRecord): void => { void shared.handoffs?.take([row]); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
     const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now: (): Instant => SYSTEM_CLOCK.now() });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });
@@ -191,8 +190,7 @@ export function wire(wiring: Wiring): Shared {
         briefs: () => backends.brief(), recent, coverageDecider: () => backends.coverageDecider(), decisions: store.decisions, checkedBriefs: store.autocompactBriefs, answers, asks: store.asks, events, claims, preCompacts,
         typing: new PaneTypingLease({ tokens: fleet, panes: fleet, now, pause: sleep, log }),
     });
-    const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
-    handing.run = (row): void => { void handoffs.take([row]); };
+    const handoffs = (shared.handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } }));
     return {
         proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs, claims,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),

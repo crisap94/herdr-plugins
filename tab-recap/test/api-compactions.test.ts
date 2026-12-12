@@ -218,15 +218,12 @@ describe('compaction ids and joined compactions', () => {
         });
     });
 
-    test('the legacy /v1 compact alias keeps answering 202 for a lane with no compaction plan, and the flow still runs to show its toast', async () => {
+    test('a lane with no compaction plan is refused as unsupported and no flow runs', async () => {
         await withRig({ agent: 'gemini' }, async (rig) => {
             writeFileSync(join(rig.world.dir, 'index.json'), JSON.stringify({ version: 1, tabs: [{ tab: String(TAB), name: 'one', status: 'idle', at: 5, lanes: [] }] }));
-            const legacy = await rig.world.call('tcp', 'POST', `/v1/tabs/${String(TAB)}/compact?pane=${String(PANE)}`);
-            assert.deepEqual([legacy.status, legacy.text], [202, '{"queued":true}']);
-            assert.equal(rig.runs.length, 1);
             const made = await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body: { tab: String(TAB), pane: String(PANE) } });
             assert.deepEqual([made.status, field(made.json(), 'code')], [409, 409008]);
-            assert.equal(rig.runs.length, 1);
+            assert.equal(rig.runs.length, 0);
         });
     });
 

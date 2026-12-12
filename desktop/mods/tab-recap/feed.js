@@ -14,8 +14,8 @@ function parse(text) {
 
 function parseEvents(res) {
   const body = res?.ok ? parse(res.text) : null;
-  if (!body || !Number.isInteger(body.seq) || !Array.isArray(body.events)) return null;
-  return { seq: body.seq, epoch: Number.isInteger(body.epoch) ? body.epoch : null, reset: body.reset === true, events: body.events.filter((e) => e && typeof e.topic === "string") };
+  if (!body || !Number.isInteger(body.seq) || !Array.isArray(body.results)) return null;
+  return { seq: body.seq, epoch: Number.isInteger(body.epoch) ? body.epoch : null, reset: body.isReset === true, events: body.results.filter((e) => e && typeof e.topic === "string") };
 }
 
 export class Feed {

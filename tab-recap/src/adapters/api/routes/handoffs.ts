@@ -4,7 +4,6 @@ import type { ClosedSourceIn, HandoffAskIn, HandoffPreviewAskIn, HandoffView } f
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parsePaneId, parseTabId, type HandoffId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { HOLD_CAP_SECONDS, isUuid7, type ClosedSourceJson, type HandoffJson } from '#src/wire/api/index.ts';
-import { handoffHandler } from '../actions.ts';
 import { answerOf } from '../errors.ts';
 import { validated } from '../middleware/body.ts';
 import { fail, json } from '../middleware/errors.ts';
@@ -113,6 +112,5 @@ const closedLanes: RouteHandler = async (request, context) => {
 
 export const handoffsRoutes: GroupRoutes = {
     group: 'handoffs',
-    handlers: { 'handoffs.create': create, 'handoffs.get': get, 'handoffs.preview': preview, 'handoffs.closedLanes': closedLanes },
-    legacy: [{ pattern: /^\/v1\/tabs\/([^/]+)\/handoff-message$/u, handlers: { GET: handoffHandler } }],
+    handlers: { 'handoffs.create': create, 'handoffs.get': get, 'handoffs.preview': preview, 'handoffs.closedLanes': closedLanes }
 };

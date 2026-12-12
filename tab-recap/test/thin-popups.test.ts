@@ -97,7 +97,7 @@ function queued(home: string): readonly unknown[] {
     }
     try {
         const refreshes = requestRows(store).refreshes().map(String);
-        return [...refreshes, ...requestRows(store).compactions().map((ask) => ({ tab: String(ask.tab), pane: String(ask.pane), note: ask.note === null ? null : String(ask.note) }))];
+        return [...refreshes, ...requestRows(store).compactions().map((ask) => ({ tab: ask.tab, pane: ask.pane, note: ask.note }))];
     } finally {
         store.close();
     }

@@ -1,6 +1,6 @@
 import { exec, run } from "herdr";
 import { api, tabRoute } from "./api.js";
-import { compactRoute, replyRoute, typingReason } from "./typing.js";
+import { compactBody, replyRoute, typingReason } from "./typing.js";
 import { API, COMMANDS, HC_SCOPE_PREFIX, HTTP, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
 import { resolve } from "./env.js";
 
@@ -49,7 +49,7 @@ const markerPath = async (tab) => `${(await resolve()).dir}/${PATHS.marker}${enc
 
 export async function touchMarker(tab) {
   if (!safe(tab)) return;
-  const leased = await api.put(`${tabRoute(tab)}${ROUTE.open}`);
+  const leased = await api.post(`${tabRoute(tab)}${ROUTE.lease}`);
   if (leased && leased.status !== HTTP.tooMany) return;
   filed.add(tab);
   await exec(SYSTEM.touch, [await markerPath(tab)]).then(() => null, () => null);
@@ -57,7 +57,7 @@ export async function touchMarker(tab) {
 
 export async function clearMarker(tab) {
   if (!safe(tab)) return;
-  const released = await api.del(`${tabRoute(tab)}${ROUTE.open}`);
+  const released = await api.del(`${tabRoute(tab)}${ROUTE.lease}`);
   if (released && !filed.delete(tab)) return;
   filed.delete(tab);
   await exec(SYSTEM.rm, [SYSTEM.rmForce, await markerPath(tab)]).then(() => null, () => null);
@@ -80,10 +80,10 @@ const outcome = (res) => {
 
 export async function compactLane(tab, terminal, note) {
   if (!safe(tab) || typeof terminal !== "string" || !terminal) return { ok: false, reason: REASON.failed };
-  return outcome(await api.post(compactRoute(tab, terminal, note)));
+  return outcome(await api.post(ROUTE.compactions, compactBody(tab, terminal, note), true));
 }
 
 export async function replyToLane(tab, terminal, need, text) {
   if (!safe(tab) || typeof terminal !== "string" || !terminal || typeof need !== "string" || !need) return { ok: false, reason: REASON.failed };
-  return outcome(await api.post(replyRoute(tab, terminal, need, text)));
+  return outcome(await api.post(replyRoute(tab, need), { pane: terminal, text: text ?? "" }, true));
 }

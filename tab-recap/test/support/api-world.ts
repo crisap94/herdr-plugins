@@ -61,7 +61,7 @@ type Target = { readonly port: number } | { readonly socketPath: string };
 function headersOf(target: Target, path: string, token: string | null, options: WorldCallOptions, body: string | undefined): Record<string, string> {
     const headers: Record<string, string> = { host: options.host ?? ('port' in target ? `127.0.0.1:${target.port}` : 'localhost') };
     if (body !== undefined) { headers['content-length'] = String(Buffer.byteLength(body)); headers['content-type'] = 'application/json'; }
-    if (token !== null) { headers[path.startsWith('/api/') ? 'x-auth-token' : 'authorization'] = path.startsWith('/api/') ? token : `Bearer ${token}`; }
+    if (token !== null) { headers['x-auth-token'] = token; }
     return { ...headers, ...options.headers };
 }
 

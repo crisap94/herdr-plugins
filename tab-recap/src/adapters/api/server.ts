@@ -46,9 +46,9 @@ export class DesktopApi {
         this.log = log;
         this.socketPath = options.socketPath === undefined ? must(parseText(join(context.dir, API_SOCKET_DIR, API_SOCKET_FILE))) : options.socketPath;
         this.socketMax = options.socketMax ?? must(parseCount(socketPathMax()));
-        const identity: ApiIdentity = { pid: self, plugin: options.plugin ?? codeVersion() ?? UNKNOWN_PLUGIN, features: servedFeatures(groupsServed(context, self)), startedAt: (): Instant => this.started };
+        const identity: ApiIdentity = { pid: self, plugin: options.plugin ?? codeVersion() ?? UNKNOWN_PLUGIN, features: servedFeatures(groupsServed(context)), startedAt: (): Instant => this.started };
         this.context = withIdentity(context, identity);
-        const router = createRouter({ context: this.context, log, self, credentials: { token: this.token, port: (): Count => this.port }, startedAt: (): Instant => this.started });
+        const router = createRouter({ context: this.context, log, credentials: { token: this.token, port: (): Count => this.port } });
         this.tcp = newServer(router, 'tcp');
         this.unix = newServer(router, 'socket');
     }

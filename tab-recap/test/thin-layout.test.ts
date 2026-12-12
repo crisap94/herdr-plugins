@@ -7,7 +7,7 @@ import { FEATURES } from '#src/wire/api/index.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
 import { connect, desktopLocationsOf, endpointsOf } from '../bin/api/connect.ts';
 import type { ConnectIo } from '../bin/api/connect.ts';
-import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
+import { RESTARTING, type FallbackIo, type GroupCall } from '../bin/api/fallback.ts';
 import { tabsRun } from '../bin/api/tabs.ts';
 import type { TabsWorld } from '../bin/api/tabs.ts';
 import { runWork } from '../bin/api/work.ts';
@@ -52,22 +52,24 @@ async function served(): Promise<ApiWorld> {
     return world;
 }
 
-function callOf(world: ApiWorld, word: string, legacy: { count: number }): GroupCall {
-    const fallback: FallbackIo & { readonly out: (line: string) => void } = { connect: () => connect(io(world, TERMINAL)), plugin: () => '3.21.0', err: () => undefined, out: () => undefined };
+function callOf(world: ApiWorld, word: string, legacy: { count: number }, errors: string[] = []): GroupCall {
+    const fallback: FallbackIo & { readonly out: (line: string) => void } = { connect: () => connect(io(world, TERMINAL)), plugin: () => '3.21.0', err: (line) => { errors.push(line); }, out: () => undefined };
     return { cli: 'terminal', word, argv: [word], io: fallback, legacy: () => { legacy.count += 1; return Promise.resolve(7); } };
 }
 
-test('with only the discovery file of the desktop-own daemon, a terminal tab word runs its previous path and the daemon is never called', async () => {
+test('with only the discovery file of the desktop-own daemon, a terminal tab word says the daemon is restarting, runs no previous path and the daemon is never called', async () => {
     const world = await served();
     const legacy = { count: 0 };
     const tabs: TabsWorld = { env: { HERDR_TAB_ID: 'tab-1' }, messages: en.cli, sleep: (): Promise<void> => Promise.resolve(), backendCommand: '/p', holder: (): Promise<boolean> => Promise.resolve(true), waited: (): void => undefined };
-    assert.equal(await tabsRun(() => tabs)(callOf(world, 'refresh', legacy)), 7);
-    assert.deepEqual([legacy.count, world.commands.calls], [1, []]);
+    const errors: string[] = [];
+    assert.equal(await tabsRun(() => tabs)(callOf(world, 'refresh', legacy, errors)), 1);
+    assert.deepEqual([legacy.count, world.commands.calls, errors], [0, [], [RESTARTING]]);
 });
 
-test('with only the discovery file of the desktop-own daemon, a work word runs its previous path and the daemon is never called', async () => {
+test('with only the discovery file of the desktop-own daemon, a work word says the daemon is restarting, runs no previous path and the daemon is never called', async () => {
     const world = await served();
     const legacy = { count: 0 };
-    const code = await runWork(callOf(world, 'compact', legacy), { env: { HERDR_TAB_ID: 'tab-1', HERDR_PANE_ID: 'pane-1', TAB_RECAP_LOCALE: 'en' }, now: (): number => 0, pause: (): Promise<void> => Promise.resolve(), holder: (): Promise<boolean> => Promise.resolve(true) });
-    assert.deepEqual([code, legacy.count, world.commands.calls], [7, 1, []]);
+    const errors: string[] = [];
+    const code = await runWork(callOf(world, 'compact', legacy, errors), { env: { HERDR_TAB_ID: 'tab-1', HERDR_PANE_ID: 'pane-1', TAB_RECAP_LOCALE: 'en' }, now: (): number => 0, pause: (): Promise<void> => Promise.resolve(), holder: (): Promise<boolean> => Promise.resolve(true) });
+    assert.deepEqual([code, legacy.count, world.commands.calls, errors], [1, 0, [], [RESTARTING]]);
 });

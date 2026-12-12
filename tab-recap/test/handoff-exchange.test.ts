@@ -7,10 +7,7 @@ import type { Board } from '#src/recap/domain/board.ts';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { paneId } from '#test/support/ids.ts';
-import type { AskEntry, AskDraft } from '#src/ports/ask-ledger.ts';
-import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
-import type { HandoffId } from '#src/recap/domain/ids.ts';
-import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import type { AskDraft } from '#src/ports/ask-ledger.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { HandoffExchangeResponder, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
 import type { HandoffOffer } from '#src/recap/domain/handoff-ask.ts';
@@ -20,12 +17,11 @@ import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { HandoffMirror } from '#src/recap/application/handoff-mirror.ts';
 import type { LaneEvents } from '#src/recap/application/lane-events.ts';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
-import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
+import { MemoryAskLedger } from './fakes/ask-ledger.ts';
 import { boardSeeded, seenLane } from '#test/support/seen.ts';
 
 const HID = handoffIdOf(new Uint8Array(16).fill(7));
 
-const ask = (held: HandoffId | null): AskEntry => ({ exchange: HANDOFF_EXCHANGE, requester: must(toolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: held === null ? null : textOf(held), outcome: null });
 
 const lanes = ['w1:p1', 'w1:p2', 'w2:p7'].map((pane) => laneFrom(seenLane({ paneId: pane, tabId: pane.replace(':p', ':t'), workspaceId: pane.split(':')[0] ?? '', agent: 'claude', status: 'idle' })));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map(lanes.map((lane) => [lane.pane, lane])) });

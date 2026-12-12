@@ -14,7 +14,7 @@ const session = new Session();
 const ONE = [{ terminal: 'w1:p1', name: 'lane w1:p1', status: 'blocked' }];
 const TWO = [...ONE, { terminal: 'w1:p2', name: 'lane w1:p2', status: 'working' }];
 const THREE = [...TWO, { terminal: 'w1:p3', name: 'lane w1:p3', status: 'idle' }];
-const PATH = `/v1/tabs/w1%3At1/compact-message?pane=w1%3Ap1&note=`;
+const FIRST = '{"tab":"w1:t1","pane":"w1:p1","note":""}';
 const CAPTION = 'Engine guidance, no model call';
 
 beforeEach(() => { reset(); storage.map.clear(); client.api.forget(); fleet(); });
@@ -24,8 +24,9 @@ const popup = (lanes = TWO): Promise<Mounted> => session.open({
     role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', api: true, lanes,
 });
 
-const asks = (api: FakeApi, route = 'compact-message'): string[] => api.calls.filter((call) => call.path.includes(route)).map((call) => call.path);
-const noteOf = (path: string): string => decodeURIComponent(path.split('note=')[1] ?? '');
+const PREVIEWS: Readonly<Record<string, string>> = { 'compact-message': '/api/v1/compactions/_/preview/', 'handoff-message': '/api/v1/handoffs/_/preview/', '-message': '/_/preview/' };
+const asks = (api: FakeApi, route = 'compact-message'): string[] => api.calls.filter((call) => call.path.includes(PREVIEWS[route] ?? route)).map((call) => (PREVIEWS[route] === undefined ? call.path : call.body));
+const noteOf = (body: string): string => (body === '' ? '' : (JSON.parse(body) as { note?: string }).note ?? '');
 const shows = (view: Mounted, part: string): Promise<void> => waitFor(() => words(view, 'guide-text').includes(part), part);
 const type = (view: Mounted, value: string): void => {
     const note = inputState(view.render(), 'compact');
@@ -56,7 +57,7 @@ test('opening the popup shows a loading line, then the engine text with its capt
     }
     await shows(view, 'Guidance for w1:p1: ');
     assert.equal(words(view, 'guide-caption'), CAPTION);
-    assert.deepEqual(asks(api), [PATH]);
+    assert.deepEqual(asks(api), [FIRST]);
     assert.match(text(view.render()), /Compact message/i);
     assert.equal(enabled(view, 'copy'), true);
 });
@@ -304,7 +305,7 @@ test('with two lanes Copy handoff fetches the handoff to the other lane and copi
     press(view, 'copy-handoff');
     await waitFor(() => view.cx.clipboard.length === 1, 'the copy');
     assert.deepEqual(view.cx.clipboard, ['Handoff from w1:p1 to w1:p2']);
-    assert.deepEqual(asks(api, 'handoff-message'), ['/v1/tabs/w1%3At1/handoff-message?from=w1%3Ap1&to=w1%3Ap2']);
+    assert.deepEqual(asks(api, 'handoff-message'), ['{"tab":"w1:t1","from":"w1:p1","to":"w1:p2"}']);
     assert.equal(label(view, 'copy-handoff'), 'Copied');
     assert.equal(label(view, 'copy'), 'Copy');
     view.cx.advance(2000);
@@ -321,7 +322,7 @@ test('with three lanes a picker of the other lanes chooses the target', async ()
     press(view, 'copy-handoff');
     await waitFor(() => view.cx.clipboard.length === 1, 'the copy');
     assert.deepEqual(view.cx.clipboard, ['Handoff from w1:p1 to w1:p3']);
-    assert.deepEqual(asks(api, 'handoff-message'), ['/v1/tabs/w1%3At1/handoff-message?from=w1%3Ap1&to=w1%3Ap3']);
+    assert.deepEqual(asks(api, 'handoff-message'), ['{"tab":"w1:t1","from":"w1:p1","to":"w1:p3"}']);
 });
 
 test('a slow handoff for a lane the user has since left never overwrites the clipboard after the newer one', async () => {
@@ -356,6 +357,17 @@ test('a failed handoff fetch shows a plain line and copies nothing', async () =>
     assert.equal(words(view, 'handoff-error'), 'That tab is gone');
     assert.deepEqual(view.cx.clipboard, []);
     assert.equal(enabled(view, 'copy-handoff'), true);
+});
+
+test('a handoff preview refused as source-unavailable, unsupported or not-a-lane has its own line', async () => {
+    const { api, view } = await ready(TWO);
+    const lines: readonly (readonly [number, string, string])[] = [[503, 'source-unavailable', 'That lane has nothing to hand off yet'], [409, 'unsupported', 'That agent cannot take a hand-off from tab-recap'], [409, 'not-a-lane', 'That is not an agent lane']];
+    for (const [status, error, line] of lines) {
+        api.failing.handoff = { status, error };
+        press(view, 'copy-handoff');
+        await waitFor(() => words(view, 'handoff-error') === line, line);
+    }
+    assert.deepEqual(view.cx.clipboard, []);
 });
 
 test('a handoff to a lane that is gone reads That lane is gone and copies nothing', async () => {
@@ -411,7 +423,7 @@ test('a refusal without a detail falls back to a plain line', async () => {
 test('a brief with a lane chip and no popup asks nothing, and a closed popup stops fetching', async () => {
     const api = await session.serve();
     const brief = await session.open({ role: 'brief', tab: SHOP });
-    await waitFor(() => asks(api, '/v1/tabs/w1%3At1').length > 0, 'the brief to load');
+    await waitFor(() => asks(api, '/api/v1/tabs/w1%3At1/').length > 0, 'the brief to load');
     await waitFor(() => sees(brief, 'lane-0'), 'the lane chip');
     mouseDown(byId(brief.render(), 'lane-0'), brief.cx);
     await new Promise<void>((done) => { setTimeout(done, 50); });

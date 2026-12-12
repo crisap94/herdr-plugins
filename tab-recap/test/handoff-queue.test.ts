@@ -26,10 +26,11 @@ test('a queued handoff records its ask, attaches the handoff id to the ask, hand
     const started: HandoffAskRecord[] = [];
     queueOf(store, started).queueHandoff(ask, request);
     const [row] = started;
+    assert.ok(row);
     assert.equal(started.length, 1);
-    assert.equal(row?.answer, 'h1');
-    assert.equal(row?.at, 5);
-    assert.deepEqual(store.asks.unfinished().map((each) => each.ref), [String(row?.id)]);
+    assert.equal(row.answer, 'h1');
+    assert.equal(row.at, 5);
+    assert.deepEqual(store.asks.unfinished().map((each) => each.ref), [String(row.id)]);
     assert.equal(countOfRows(store), 0);
 });
 

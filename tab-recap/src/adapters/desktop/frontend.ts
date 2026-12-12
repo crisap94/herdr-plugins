@@ -6,7 +6,6 @@ import { must } from '@stateforge-labs/session-ledger';
 import { guiDirectory, loadSettings, messagesOf, remoteGuiDirectory } from '#src/daemon/config.ts';
 import type { SeenLane } from '#src/recap/domain/lane.ts';
 import { RemoteRecaps } from '#src/recap/application/remote-recaps.ts';
-import { desktopSettings } from '#src/daemon/desktop-settings.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Store } from '../db/database.ts';
@@ -25,7 +24,6 @@ import { OpenLeases } from './lease.ts';
 import { startDesktopApi } from '../api/start.ts';
 import type { ApiContext } from '../api/call.ts';
 import type { DaemonApiPort, DaemonCommands } from '#src/ports/daemon-commands.ts';
-import type { RequestPort } from '#src/ports/requests.ts';
 import { HcCoreFleet } from '../herdr-core/fleet.ts';
 import type { SocketPath } from '../herdr-core/sdk-core.ts';
 import { claudeSessions, defaultClaudeHome } from '../herdr-core/sessions.ts';
@@ -78,9 +76,9 @@ export function apiLinkOf(bus: DaemonBus, now: () => Instant): ApiLink {
     };
 }
 
-export function apiContextOf(link: ApiLink, requests: Pick<RequestPort, 'request'>, now: () => Instant, commands?: DaemonApiPort): ApiContext {
+export function apiContextOf(link: ApiLink, now: () => Instant, commands?: DaemonApiPort): ApiContext {
     return {
-        dir: guiTree(), bus: link.bus, leases: link.leases, requests, now, settings: desktopSettings,
+        dir: guiTree(), bus: link.bus, leases: link.leases, now,
         get engine(): DesktopEngine | undefined { return link.engine() ?? undefined; },
         ...(commands === undefined ? {} : { commands }),
     };
@@ -173,7 +171,7 @@ const systemNow = (): Instant => SYSTEM_CLOCK.now();
 export function serveDesktop(store: Store, fleet: HcCoreFleet, log: (line: NonEmptyText) => void, flush: FlushTab, gate: PublishGate = everyTab): DesktopServing {
     const link = apiLinkOf(new DaemonBus(systemNow, BUS_RING, DETACHED_TIMERS), systemNow);
     const serving = serveDesktopWith({ store, fleet, log, flush, gate, time: { clock: SYSTEM_CLOCK }, api: link });
-    const api = startDesktopApi(apiContextOf(link, store.requests, systemNow), log);
+    const api = startDesktopApi(apiContextOf(link, systemNow), log);
     return { publish: (tab): void => { serving.publish(tab); }, close: (): void => { serving.close(); api?.close(); } };
 }
 

@@ -256,17 +256,24 @@ test('the setting names keep a minimum width so they never collapse', async () =
     assert.ok(all(tree, (data) => data.calls.some((call) => call.name === 'min_w' && call.args[0] === 160)).length > 0);
 });
 
+interface OldRow { id: string; env: string; kind: string; value: string; options: string[]; locked: boolean; labels?: Record<string, string>; other?: boolean }
+
+function newBody(): object {
+    const old = JSON.parse(body()) as { locale: { effective: string }; settings: OldRow[] };
+    return { effectiveLocale: old.locale.effective, results: old.settings.map((row) => ({ id: row.id, env: row.env, kind: row.kind, value: row.value, options: row.options, labels: row.labels, isOtherAllowed: row.other === true, isLocked: row.locked, appliesOn: 'now' })) };
+}
+
 async function serve(): Promise<FakeApi> {
     const api = await FakeApi.start();
     served.push(api);
     api.advertise();
     api.settingsReply = (method, sent): { status: number; body: unknown } => {
-        if (method === 'PUT') {
-            const set = (sent as { set: Record<string, string> }).set;
+        if (method === 'PATCH') {
+            const set = sent as Record<string, string>;
             draft = apply(draft, {}, new Map(Object.entries(set).map(([id, value]): [Text, Text] => [textOf(id), textOf(value)]))).draft;
-            return { status: 200, body: { ...JSON.parse(body()) as object, saved: Object.keys(set), rejected: [] } };
+            return { status: 200, body: { ...newBody(), saved: Object.keys(set), rejected: [], isRewriting: false, isRestartNeeded: false } };
         }
-        return { status: 200, body: JSON.parse(body()) };
+        return { status: 200, body: newBody() };
     };
     return api;
 }
@@ -277,23 +284,23 @@ test('when the daemon answers, the settings are read and saved over its API and 
     const api = await serve();
     const view = await opened();
     await until(() => hasId(view.render(), 'setting-locale'), 'the rows');
-    assert.ok(api.calls.some((call) => call.method === 'GET' && call.path === '/v1/settings'));
+    assert.ok(api.calls.some((call) => call.method === 'GET' && call.path === '/api/v1/settings/'));
     click(byId(view.render(), 'set-gitNote'), view.cx);
     await until(() => api.settingsSent.length === 1, 'the save');
     await settle();
-    assert.deepEqual(api.settingsSent, [{ set: { gitNote: 'off' } }]);
+    assert.deepEqual(api.settingsSent, [{ gitNote: 'off' }]);
     assert.equal(draft.gitNote, 'off');
     assert.match(text(view.render()), /Saved/);
     assert.equal(cliSettings(), 0);
-    assert.ok(api.calls.every((call) => call.path !== '/v1/settings' || call.auth.startsWith('Bearer ')));
+    assert.ok(api.calls.every((call) => call.path !== '/api/v1/settings/' || call.auth === api.token));
 });
 
-test('a daemon that answers 404 for the route is an older one, so the command is used', async () => {
+test('a daemon that answers 404 for the route cannot serve the settings, so the command is used', async () => {
     const api = await serve();
     api.settingsReply = null;
     const view = await opened();
     await until(() => hasId(view.render(), 'setting-locale'), 'the rows');
-    assert.ok(api.calls.some((call) => call.path === '/v1/settings'));
+    assert.ok(api.calls.some((call) => call.path === '/api/v1/settings/'));
     assert.ok(cliSettings() >= 1);
     click(byId(view.render(), 'set-gitNote'), view.cx);
     await until(() => sets().length === 1, 'the save');

@@ -18,4 +18,4 @@ const restart: RouteHandler = async (_request, context) => {
     return answerOf(await context.commands.restart(), (view) => json(202, bodyOf(view)));
 };
 
-export const daemonRoutes: GroupRoutes = { group: 'daemon', handlers: { 'daemon.get': get, 'daemon.restart': restart }, legacy: [] };
+export const daemonRoutes: GroupRoutes = { group: 'daemon', handlers: { 'daemon.get': get, 'daemon.restart': restart } };

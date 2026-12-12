@@ -40,7 +40,7 @@ test('a tab nobody has opened is not watched', () => {
 });
 
 test('opening the tab over the API makes it watched', { timeout: 30_000 }, async () => {
-    assert.equal((await call(rig, 'PUT', '/v1/tabs/t1/open')).status, 204);
+    assert.equal((await call(rig, 'POST', '/api/v1/tabs/t1/lease/')).status, 200);
     assert.equal(watched('t1'), 'yes');
 });
 
@@ -52,30 +52,30 @@ test('the lease still holds 59 seconds on and ends at 60', () => {
 });
 
 test('closing the tab over the API drops the lease at once', { timeout: 30_000 }, async () => {
-    await call(rig, 'PUT', '/v1/tabs/t1/open');
+    await call(rig, 'POST', '/api/v1/tabs/t1/lease/');
     assert.equal(watched('t1'), 'yes');
-    assert.equal((await call(rig, 'DELETE', '/v1/tabs/t1/open')).status, 204);
+    assert.equal((await call(rig, 'DELETE', '/api/v1/tabs/t1/lease/')).status, 204);
     assert.equal(watched('t1'), 'no');
 });
 
 test('the event poll counts every publish and a since inside the ring answers with the later ones', { timeout: 30_000 }, async () => {
     const stamps: number[] = [];
     for (let n = 0; n < 5; n += 1) { rig.clock.at += 1; stamps.push(rig.clock.at); rig.bus.publish('notice', null); }
-    const reply = await call(rig, 'GET', '/v1/events?since=2&wait=1');
+    const reply = await call(rig, 'GET', '/api/v1/events/?since=2&wait=1');
     const body = JSON.parse(reply.text);
     assert.equal(body.seq, 5);
-    assert.equal(body.reset, false);
-    assert.deepEqual(body.events.map((event: { seq: number }) => event.seq), [3, 4, 5]);
-    assert.deepEqual(body.events.map((event: { at: number }) => event.at), stamps.slice(2));
+    assert.equal(body.isReset, false);
+    assert.deepEqual(body.results.map((event: { seq: number }) => event.seq), [3, 4, 5]);
+    assert.deepEqual(body.results.map((event: { at: number }) => event.at), stamps.slice(2));
 });
 
 test('a since past the bus or before the ring answers with a reset', { timeout: 30_000 }, async () => {
-    const future = json(await call(rig, 'GET', '/v1/events?since=6&wait=1')) as { reset: boolean; events: unknown[] };
-    assert.deepEqual([future.reset, future.events], [true, []]);
+    const future = json(await call(rig, 'GET', '/api/v1/events/?since=6&wait=1')) as { isReset: boolean; results: unknown[] };
+    assert.deepEqual([future.isReset, future.results], [true, []]);
     for (let n = 0; n < 700; n += 1) { rig.bus.publish('notice', null); }
-    const old = json(await call(rig, 'GET', '/v1/events?since=1&wait=1')) as { reset: boolean; events: unknown[] };
-    assert.deepEqual([old.reset, old.events], [true, []]);
-    const edge = json(await call(rig, 'GET', '/v1/events?since=704&wait=1')) as { reset: boolean; events: unknown[] };
-    assert.equal(edge.reset, false);
-    assert.equal(edge.events.length, 1);
+    const old = json(await call(rig, 'GET', '/api/v1/events/?since=1&wait=1')) as { isReset: boolean; results: unknown[] };
+    assert.deepEqual([old.isReset, old.results], [true, []]);
+    const edge = json(await call(rig, 'GET', '/api/v1/events/?since=704&wait=1')) as { isReset: boolean; results: unknown[] };
+    assert.equal(edge.isReset, false);
+    assert.equal(edge.results.length, 1);
 });

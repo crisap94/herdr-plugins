@@ -6,16 +6,18 @@ import { instant, must, textOf } from '@stateforge-labs/session-ledger';
 import { en } from '#src/i18n/en.ts';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import { parsePid } from '#src/recap/domain/pid.ts';
+import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { FEATURES } from '#src/wire/api/index.ts';
 import type { Feature } from '#src/wire/api/index.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
 import { connect } from '../bin/api/connect.ts';
-import { NOT_RUNNING } from '../bin/api/fallback.ts';
+import { NOT_RUNNING, olderLine, RESTARTING } from '../bin/api/fallback.ts';
 import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
 import { tabsRun } from '../bin/api/tabs.ts';
 import type { TabsWorld } from '../bin/api/tabs.ts';
 
 const CLIENT = '3.21.0';
+const DAEMON_PLUGIN = codeVersion() ?? CLIENT;
 const TAB = 'tab-1';
 const AT = instant(1_700_000_000_000);
 const text = (value: string): ReturnType<typeof textOf> => textOf(value);
@@ -135,19 +137,21 @@ describe('the terminal tab words', () => {
 });
 
 describe('a live daemon lock holder with no endpoint', () => {
-    test('every terminal tab word runs the previous path', async () => {
+    test('every terminal tab word says the daemon is restarting, except configure, which runs its local path', async () => {
         const r = await rig(null);
-        for (const word of ['refresh', 'show', 'column', 'columns', 'configure']) {
+        for (const word of ['refresh', 'show', 'column', 'columns']) {
             const done = await r.thin('terminal', [word], {}, CLIENT, true);
-            assert.deepEqual([done.code, done.err, done.legacy], [5, [], 1], word);
+            assert.deepEqual([done.code, done.err, done.legacy], [1, [RESTARTING], 0], word);
         }
+        const configure = await r.thin('terminal', ['configure'], {}, CLIENT, true);
+        assert.deepEqual([configure.code, configure.err, configure.legacy], [5, [], 1]);
     });
 
-    test('every desktop tab word runs the previous path', async () => {
+    test('every desktop tab word says the daemon is restarting', async () => {
         const r = await rig(null);
         for (const word of ['refresh', 'doc']) {
             const done = await r.thin('desktop', [word, TAB], {}, CLIENT, true);
-            assert.deepEqual([done.code, done.err, done.legacy], [5, [], 1], word);
+            assert.deepEqual([done.code, done.err, done.legacy], [1, [RESTARTING], 0], word);
         }
     });
 });
@@ -190,34 +194,35 @@ describe('the desktop tab words', () => {
     });
 });
 
-describe('fallback on an older router', () => {
-    test('a daemon that serves no tabs, columns or settings group runs the legacy path of every tab word', async () => {
+describe('a daemon that is older than this client', () => {
+    test('a daemon that serves no tabs, columns or settings group says the daemon must restart, and no tab word runs a previous path', async () => {
         const r = await rig({}, ['health']);
         for (const word of ['refresh', 'show', 'column', 'columns', 'configure']) {
             const done = await r.thin('terminal', [word]);
-            assert.deepEqual([done.code, done.legacy, done.err], [5, 1, []], word);
+            assert.deepEqual([done.code, done.legacy, done.err], [1, 0, [olderLine(DAEMON_PLUGIN, CLIENT)]], word);
         }
         for (const argv of [['refresh', TAB], ['doc', TAB]]) {
             const done = await r.thin('desktop', argv);
-            assert.deepEqual([done.code, done.legacy], [5, 1], argv.join(' '));
+            assert.deepEqual([done.code, done.legacy, done.err], [1, 0, [olderLine(DAEMON_PLUGIN, CLIENT)]], argv.join(' '));
         }
         assert.deepEqual(r.world?.commands.calls, []);
     });
 
-    test('configure that falls back does not wait the open delay itself, since the legacy path waits it', async () => {
+    test('configure that meets an older daemon waits no open delay and runs nothing', async () => {
         const r = await rig({}, ['health']);
         const done = await r.thin('terminal', ['configure'], { TAB_RECAP_OPEN_DELAY_MS: '400' });
-        assert.deepEqual([done.code, done.legacy, done.slept], [5, 1, []]);
+        assert.deepEqual([done.code, done.legacy, done.slept], [1, 0, []]);
     });
 
-    test('a daemon older than the client runs the legacy path', async () => {
+    test('a daemon plugin older than the client names both versions and asks for a restart', async () => {
         const r = await rig({});
-        assert.equal((await r.thin('terminal', ['refresh'], {}, '99.0.0')).legacy, 1);
+        const done = await r.thin('terminal', ['refresh'], {}, '99.0.0');
+        assert.deepEqual([done.code, done.legacy, done.err], [1, 0, [olderLine(DAEMON_PLUGIN, '99.0.0')]]);
     });
 
-    test('a column route that answers 404 not-found runs the legacy path', async () => {
+    test('a column route that answers 404 not-found says the daemon must restart', async () => {
         const r = await rig({}, ['health', 'tabs', 'settings']);
         const done = await r.thin('terminal', ['column']);
-        assert.deepEqual([done.code, done.legacy], [5, 1]);
+        assert.deepEqual([done.code, done.legacy, done.err], [1, 0, [olderLine(DAEMON_PLUGIN, CLIENT)]]);
     });
 });

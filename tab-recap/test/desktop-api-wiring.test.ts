@@ -54,7 +54,7 @@ test('the desktop frontend starts the API with the store and stops it before the
     const path = join(root, 'desktop', 'gui', 'api.json');
     assert.ok(await appears(path));
     const found = JSON.parse(readFileSync(path, 'utf8'));
-    const reply = await fetch(`http://127.0.0.1:${found.port}/v1/health`, { headers: { authorization: `Bearer ${found.token}` } });
+    const reply = await fetch(`http://127.0.0.1:${found.port}/api/v1/health/`);
     assert.equal(reply.status, 200);
     assert.ok(await reachable(found.port));
     wrapped.close();

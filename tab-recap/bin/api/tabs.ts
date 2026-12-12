@@ -7,7 +7,7 @@ import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
 import type { ApiAnswer, ApiClient, Feature } from '#src/wire/api/index.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { currentTab, type CliEnv } from '../cli-ports.ts';
-import { NOT_RUNNING, withFallback } from './fallback.ts';
+import { NOT_RUNNING, RESTARTING, withFallback } from './fallback.ts';
 import type { ExitCode, FallbackIo, GroupCall, GroupRun, PathResult } from './fallback.ts';
 
 export type Printer = (line: string) => void;
@@ -66,14 +66,12 @@ export const textOf = (value: string): Text => must(parseText(value));
 const post = (client: ApiClient, id: 'tabs.refresh' | 'tabs.openView' | 'columns.toggle' | 'columns.toggleAll', tab: string): Promise<ApiAnswer<unknown>> => client.call(id, id === 'columns.toggleAll' ? {} : { tab }, { body: {} });
 
 async function through(call: GroupCall, world: TabsWorld, feature: Feature, path: (client: ApiClient) => Promise<PathResult>, alone = false): Promise<ExitCode> {
-    const state = { reached: false };
-    const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); state.reached = found !== null; return found; } };
     const previous = async (): Promise<ExitCode> => {
-        if (alone || state.reached || await world.holder()) { return call.legacy(); }
-        call.io.err(NOT_RUNNING);
+        if (alone) { return call.legacy(); }
+        call.io.err(await world.holder() ? RESTARTING : NOT_RUNNING);
         return FAILED;
     };
-    return withFallback(io, feature, path, previous, 'local');
+    return withFallback(call.io, feature, path, previous, { whenDown: 'local' });
 }
 
 function unknownTab(call: GroupCall, world: TabsWorld, code: ExitCode): ExitCode {

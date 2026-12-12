@@ -7,29 +7,20 @@ import { listed } from '../known.ts';
 import type { RouteAnswer, RouteRequest } from '../routes/types.ts';
 import { fail } from './errors.ts';
 
-export type Target = { readonly kind: 'legacy' } | { readonly kind: 'api'; readonly match: RouteMatch };
-
 export type Tabbed = { readonly kind: 'tab'; readonly tab: ScopeId } | { readonly kind: 'refused'; readonly answer: RouteAnswer };
 
 const TAB: NonEmptyText = must(parseNonEmptyText('tab'));
-const API_ROOT = '/api/';
-const OPEN_PATHS: ReadonlySet<string> = new Set(['/api/v1/health', '/api/v1/health/', '/v1/health']);
+const OPEN_PATHS: ReadonlySet<string> = new Set(['/api/v1/health', '/api/v1/health/']);
 
 export function pathnameOf(request: IncomingMessage): Text {
     return must(parseText((request.url ?? '/').split('?')[0] ?? '/'));
-}
-
-export function isLegacy(pathname: Text): Flag {
-    return pathname.startsWith(API_ROOT) ? NO : YES;
 }
 
 export function isOpenPath(method: Text, pathname: Text): Flag {
     return method === 'GET' && OPEN_PATHS.has(pathname) ? YES : NO;
 }
 
-export function targetOf(method: Text, pathname: Text): Target {
-    return isLegacy(pathname) === YES ? { kind: 'legacy' } : { kind: 'api', match: matchRoute(method, pathname) };
-}
+export const targetOf = (method: Text, pathname: Text): RouteMatch => matchRoute(method, pathname);
 
 export function tabParam(request: RouteRequest): ScopeId | null {
     const parsed = parseTabId(request.params.get(TAB) ?? '');

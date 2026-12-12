@@ -1,6 +1,5 @@
 import { countOf, MINIMUM_DEFAULT, parseAutocompactStyle, STYLE_NUMBERS, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import { environmentName, type EnvironmentName } from '@stateforge-labs/session-ledger';
-import type { DesktopSettings, SettingsSave } from '#src/adapters/api/call.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { join } from 'node:path';
@@ -75,14 +74,6 @@ export function saveSettings(assignments: ReadonlyMap<Text, Text>): SettingsSave
     const rewrites = values.size > 0 ? persist(values) : null;
     return { report: reportOf(load(), { saved: [...values.keys()], rejected: applied.rejected, rewrites }), rejected: countOf(applied.rejected.length) };
 }
-
-export const desktopSettings: DesktopSettings = {
-    read: readSettings,
-    save: (assignments): SettingsSave => {
-        const saved = saveSettings(assignments);
-        return { body: saved.report, rejected: saved.rejected };
-    },
-};
 
 const numberOr = (raw: Text | undefined, fallback: Count): Count => {
     const parsed = Number((raw ?? '').trim().replace(/%$/, ''));

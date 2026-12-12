@@ -5,7 +5,7 @@ import { mount, type Mounted } from './mount.ts';
 import { hasHandler, maybe, text } from './tree.ts';
 
 export const SHOP = 'w1:t1';
-export const SHOP_PATH = '/v1/tabs/w1%3At1';
+export const SHOP_PATH = '/api/v1/tabs/w1%3At1/';
 
 export interface Served {
     readonly api: FakeApi;

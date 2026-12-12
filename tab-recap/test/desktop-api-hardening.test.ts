@@ -18,7 +18,7 @@ test('a tab id naming a reserved file does not read it', async () => {
     const rig = await startRig();
     writeFileSync(join(rig.dir, 'index.json'), '{"version":1,"tabs":[]}');
     for (const name of ['api', 'index']) {
-        assert.equal((await call(rig, 'GET', `/v1/tabs/${name}`)).status, 404);
+        assert.equal((await call(rig, 'GET', `/api/v1/tabs/${name}/`)).status, 404);
     }
     rig.api.close();
 });
@@ -26,7 +26,7 @@ test('a tab id naming a reserved file does not read it', async () => {
 test('a discovery file that cannot be written is a failure value, not a crash', async () => {
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-api-bad-'))));
     mkdirSync(join(dir, 'api.json', 'blocker'), { recursive: true });
-    const api = new DesktopApi({ dir, bus: new DaemonBus(now), leases: new OpenLeases(now), requests: { request: (): void => undefined }, now }, () => undefined);
+    const api = new DesktopApi({ dir, bus: new DaemonBus(now), leases: new OpenLeases(now), now }, () => undefined);
     const started = await api.listen();
     assert.equal(started.kind, 'err');
     api.close();
@@ -35,7 +35,7 @@ test('a discovery file that cannot be written is a failure value, not a crash', 
 test('an unparseable request target is 400, not 500', async () => {
     const rig = await startRig();
     const status = await new Promise<number>((resolve, reject) => {
-        const sent = request({ host: '127.0.0.1', port: rig.port, method: 'GET', path: 'http://', headers: { host: `127.0.0.1:${rig.port}`, authorization: `Bearer ${rig.token}` }, agent: false }, (response) => { resolve(response.statusCode ?? 0); response.resume(); });
+        const sent = request({ host: '127.0.0.1', port: rig.port, method: 'GET', path: 'http://', headers: { host: `127.0.0.1:${rig.port}`, 'x-auth-token': rig.token }, agent: false }, (response) => { resolve(response.statusCode ?? 0); response.resume(); });
         sent.on('error', reject);
         sent.end();
     });
@@ -49,7 +49,7 @@ test('a client that disconnects leaves no waiter, timer or listener on the bus',
     const rig = await startRig();
     try {
         const gone = new AbortController();
-        const held = call(rig, 'GET', '/v1/events?since=0&wait=25', { signal: gone.signal });
+        const held = call(rig, 'GET', '/api/v1/events/?since=0&wait=25', { signal: gone.signal });
         held.catch(() => undefined);
         await sleep(100);
         assert.equal(rig.bus.waiting(), 1);
@@ -68,11 +68,11 @@ test('wait is capped at 28 seconds', async () => {
         }
     }
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-api-cap-'))));
-    const api = new DesktopApi({ dir, bus: new Spy(now), leases: new OpenLeases(now), requests: { request: (): void => undefined }, now }, () => undefined);
+    const api = new DesktopApi({ dir, bus: new Spy(now), leases: new OpenLeases(now), now }, () => undefined);
     try {
         await api.listen();
         const found = JSON.parse(readFileSync(join(dir, 'api.json'), 'utf8'));
-        const get = (query: string): Promise<Response> => fetch(`http://127.0.0.1:${found.port}/v1/events${query}`, { headers: { authorization: `Bearer ${found.token}` } });
+        const get = (query: string): Promise<Response> => fetch(`http://127.0.0.1:${found.port}/api/v1/events/${query}`, { headers: { 'x-auth-token': found.token } });
         await get('?wait=100');
         await get('');
         await get('?wait=3');
@@ -90,11 +90,11 @@ test('stopping leaves a discovery file that another daemon wrote', async () => {
 test('a wrong Host is refused before the token is checked', async () => {
     const rig = await startRig();
     try {
-        const both = await call(rig, 'GET', '/v1/index', { host: 'evil.example:80', token: 'wrong' });
+        const both = await call(rig, 'GET', '/api/v1/tabs/', { host: 'evil.example:80', token: 'wrong' });
         assert.equal(both.status, 403);
-        assert.deepEqual(JSON.parse(both.text), { error: 'bad-host' });
-        const health = await call(rig, 'GET', '/v1/health', { host: 'evil.example:80', token: null });
+        assert.equal(JSON.parse(both.text).error, 'bad-host');
+        const health = await call(rig, 'GET', '/api/v1/health/', { host: 'evil.example:80', token: null });
         assert.equal(health.status, 403);
-        assert.equal((await call(rig, 'GET', '/v1/index', { token: 'wrong' })).status, 401);
+        assert.equal((await call(rig, 'GET', '/api/v1/tabs/', { token: 'wrong' })).status, 401);
     } finally { rig.api.close(); }
 });

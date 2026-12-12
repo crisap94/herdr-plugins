@@ -33,7 +33,7 @@ export function requestRows(store: Held): {
     return {
         refreshes: () => [...new Set(rowsOf(store, KIND.refresh).map((row) => row.target))],
         visibilities: () => rowsOf(store, KIND.visibility).map((row) => ({ target: row.target, visibility: word[row.hidden ?? ''] ?? 'shown' })),
-        compactions: () => rowsOf(store, KIND.compact).map((row) => ({ tab: row.target, pane: row.pane, note: row.note, origin: row.origin, ...(row.answer === null ? {} : { answer: row.answer }) })),
+        compactions: () => rowsOf(store, KIND.compact).map((row) => (Object.assign({ tab: row.target, pane: row.pane, note: row.note, origin: row.origin }, row.answer === null ? {} : { answer: row.answer }))),
         curations: () => [...new Set(rowsOf(store, KIND.curate).map((row) => row.target))],
         handoffs: () => rowsOf(store, KIND.handoff).map((row) => ({ id: String(handoffIdOf(row.id)), tab: row.target, answer: row.answer })),
         answered: () => {

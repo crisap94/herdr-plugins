@@ -17,38 +17,36 @@ const handler: RouteHandler = async () => done;
 
 const covering = (group: Feature): GroupRoutes => ({
     group,
-    legacy: [],
     handlers: Object.fromEntries(ROUTES.filter((row) => row.feature === group).map((row): [OperationId, RouteHandler] => [row.id, handler])),
 });
 
-test('apiWorld answers GET /v1/health on tcp and wires the fake commands into the context', async () => {
+test('apiWorld answers GET /api/v1/health/ on tcp and wires the fake commands into the context', async () => {
     const world = await apiWorld();
     try {
         assert.deepEqual(world.listeners, ['tcp', 'socket']);
         assert.ok(world.socket !== null);
-        const reply = await world.call('tcp', 'GET', '/v1/health', { token: null });
+        const reply = await world.call('tcp', 'GET', '/api/v1/health/', { token: null });
         assert.equal(reply.status, 200);
-        assert.equal(field(reply.json(), 'ok'), true);
+        assert.equal(field(reply.json(), 'isOk'), true);
         world.bus.publish('notice', null);
         assert.equal(world.bus.current(), 1);
-        assert.equal((await world.call('tcp', 'GET', '/v1/index')).status, 200);
-        assert.equal((await world.call('tcp', 'GET', '/v1/index', { token: 'wrong' })).status, 401);
-        assert.equal((await world.call('socket', 'GET', '/v1/health')).status, 200);
+        assert.equal((await world.call('tcp', 'GET', '/api/v1/tabs/')).status, 200);
+        assert.equal((await world.call('tcp', 'GET', '/api/v1/tabs/', { token: 'wrong' })).status, 401);
+        assert.equal((await world.call('socket', 'GET', '/api/v1/health/')).status, 200);
     } finally { await world.close(); }
 });
 
-test('groups filtering hides the legacy routes of a group that is not named', async () => {
+test('groups filtering hides the routes of a group that is not named', async () => {
     const world = await apiWorld({ groups: ['health', 'settings'] });
     try {
-        assert.equal((await world.call('tcp', 'GET', '/v1/health')).status, 200);
-        const hidden = await world.call('tcp', 'GET', '/v1/index');
+        assert.equal((await world.call('tcp', 'GET', '/api/v1/health/')).status, 200);
+        const hidden = await world.call('tcp', 'GET', '/api/v1/tabs/');
         assert.equal(hidden.status, 404);
         assert.equal(field(hidden.json(), 'error'), 'not-found');
-        assert.equal((await world.call('tcp', 'POST', '/v1/tabs/tab-1/refresh')).status, 404);
     } finally { await world.close(); }
     const full = await apiWorld();
     try {
-        assert.equal((await full.call('tcp', 'GET', '/v1/index')).status, 200);
+        assert.equal((await full.call('tcp', 'GET', '/api/v1/tabs/')).status, 200);
     } finally { await full.close(); }
 });
 
@@ -76,7 +74,7 @@ test('errorReply gives the status and the coded body of a word', () => {
 test('servedFeatures lists a group only when its handlers cover every row of the feature', () => {
     assert.deepEqual(servedFeatures(ROUTE_GROUPS), ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events']);
     assert.deepEqual(servedFeatures([covering('lease'), covering('columns')]), ['lease', 'columns']);
-    const partial: GroupRoutes = { group: 'tabs', legacy: [], handlers: { 'tabs.list': handler } };
+    const partial: GroupRoutes = { group: 'tabs', handlers: { 'tabs.list': handler } };
     assert.deepEqual(servedFeatures([partial, covering('daemon')]), ['daemon']);
 });
 
@@ -85,8 +83,8 @@ async function ask(api: FakeApi, method: string, path: string, headers: Record<s
     return { status: reply.status, text: await reply.text() };
 }
 
-test('FakeApi in mode new answers /api/v1/ paths with X-Auth-Token and health with isOk and features', async () => {
-    const api = await FakeApi.start({ mode: 'new' });
+test('FakeApi answers /api/v1/ paths with X-Auth-Token and health with isOk and features', async () => {
+    const api = await FakeApi.start();
     try {
         const lane = { terminal: 'term', machine: 'other' };
         const local = { terminal: 'here' };

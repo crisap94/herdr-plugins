@@ -20,7 +20,7 @@ function reasonOf(res) {
 
 export const needOpen = (doc, id) => (doc?.tasks ?? []).some((task) => (task.facts ?? []).some((f) => f.id === id && f.state === FACT_STATE.open));
 
-export const answerRoute = (tab, id) => `${tabRoute(tab)}${ROUTE.needs}${encodeURIComponent(id)}${ROUTE.answer}`;
+export const answerRoute = (tab, id) => `${tabRoute(tab)}${ROUTE.needs}${encodeURIComponent(id)}/${ROUTE.answer}`;
 
 export async function answerNeed(tab, id) {
   if (!safe(tab) || typeof id !== "string" || !id) return { ok: false, reason: REASON.failed };

@@ -1,12 +1,9 @@
 import type { NonEmptyText, Text } from '@stateforge-labs/session-ledger';
 import type { ErrorWord, Feature, OperationId } from '#src/wire/api/index.ts';
-import type { ApiContext, Handler } from '../call.ts';
+import type { ApiContext } from '../call.ts';
 
-export type Verb = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export type RouteGroupName = Feature | 'health';
 export type ErrorDetail = Text | ReadonlyMap<NonEmptyText, readonly Text[]>;
-
-export const isVerb = (method: unknown): method is Verb => method === 'GET' || method === 'POST' || method === 'PUT' || method === 'DELETE';
 
 export interface RouteRequest {
     readonly params: ReadonlyMap<NonEmptyText, Text>;
@@ -25,13 +22,7 @@ export type RouteAnswer =
 
 export type RouteHandler = (request: RouteRequest, context: ApiContext) => Promise<RouteAnswer>;
 
-export interface LegacyRoute {
-    readonly pattern: RegExp;
-    readonly handlers: Readonly<Partial<Record<Verb, Handler>>>;
-}
-
 export interface GroupRoutes {
     readonly group: RouteGroupName;
     readonly handlers: Readonly<Partial<Record<OperationId, RouteHandler>>>;
-    readonly legacy: readonly LegacyRoute[];
 }

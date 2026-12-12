@@ -101,6 +101,7 @@ export class Store {
     this.seenApi = true;
     this.daemon = "running";
     this.filesOn = false;
+    await this.followHost();
     await this.reload(cx);
   }
 
@@ -130,9 +131,20 @@ export class Store {
 
   async apply(events, cx) {
     if (!this.visible()) return;
+    if (events.some((e) => e.topic === TOPIC.hosts)) await this.followHost();
     if (events.some((e) => e.topic === TOPIC.index)) await this.loadIndex();
     if (this.tracked && events.some((e) => e.topic === TOPIC.tab && e.tab === this.tracked)) await this.refreshDoc(this.tracked, cx);
     this.changed(cx);
+  }
+
+  async followHost() {
+    const res = await api.get(ROUTE.desktopHost);
+    if (!res?.ok) return;
+    try {
+      this.daemon = JSON.parse(res.text).isOn === false ? "down" : "running";
+    } catch {
+      this.daemon = "down";
+    }
   }
 
   async reload(cx) {
@@ -156,10 +168,10 @@ export class Store {
   }
 
   async indexFromApi() {
-    const res = await api.get(ROUTE.index);
+    const res = await api.get(ROUTE.tabs);
     if (!res?.ok) return null;
     try {
-      return { rows: parseIndex(res.text), state: "ready" };
+      return { rows: parseIndex(JSON.stringify({ tabs: JSON.parse(res.text).results })), state: "ready" };
     } catch {
       return null;
     }

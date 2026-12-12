@@ -21,7 +21,6 @@ export interface Rig {
     readonly bus: DaemonBus;
     readonly leases: OpenLeases;
     readonly api: DesktopApi;
-    readonly asked: string[];
     readonly clock: { at: number };
     readonly port: number;
     readonly token: string;
@@ -32,6 +31,7 @@ export interface Options {
     readonly host?: string;
     readonly body?: string;
     readonly signal?: AbortSignal;
+    readonly headers?: Readonly<Record<string, string>>;
 }
 
 export async function startRig(extra: Partial<ApiContext> = {}): Promise<Rig> {
@@ -40,19 +40,19 @@ export async function startRig(extra: Partial<ApiContext> = {}): Promise<Rig> {
     const now = (): ReturnType<typeof instant> => instant(clock.at);
     const bus = new DaemonBus(now);
     const leases = new OpenLeases(now);
-    const asked: string[] = [];
-    const api = new DesktopApi({ dir, bus, leases, requests: { request: (tab): void => { asked.push(tab); } }, now, ...extra }, () => undefined);
+    const api = new DesktopApi({ dir, bus, leases, now, ...extra }, () => undefined);
     const started = await api.listen();
     if (started.kind === 'err') { throw new Error(started.error); }
     const found = JSON.parse(readFileSync(join(dir, 'api.json'), 'utf8'));
-    return { dir, bus, leases, api, asked, clock, port: found.port, token: found.token };
+    return { dir, bus, leases, api, clock, port: found.port, token: found.token };
 }
 
 export function call(rig: Rig, method: string, path: string, options: Options = {}): Promise<Reply> {
     return new Promise((resolve, reject) => {
         const token = options.token === undefined ? rig.token : options.token;
         const headers: Record<string, string> = { host: options.host ?? `127.0.0.1:${rig.port}` };
-        if (token !== null) { headers['authorization'] = `Bearer ${token}`; }
+        if (token !== null) { headers['x-auth-token'] = token; }
+        for (const [name, value] of Object.entries(options.headers ?? {})) { headers[name] = value; }
         if (options.body !== undefined) { headers['content-length'] = String(Buffer.byteLength(options.body)); }
         const sent = request({ host: '127.0.0.1', port: rig.port, method, path, headers, agent: false, ...(options.signal === undefined ? {} : { signal: options.signal }) }, (response) => {
             const chunks: Buffer[] = [];

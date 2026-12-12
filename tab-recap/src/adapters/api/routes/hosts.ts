@@ -46,4 +46,4 @@ const update: RouteHandler = async (request, context) => {
     return answerOf(await context.commands.changeHost(host, change), (view) => json(200, hostJson(view)));
 };
 
-export const hostsRoutes: GroupRoutes = { group: 'hosts', handlers: { 'hosts.list': list, 'hosts.get': get, 'hosts.update': update }, legacy: [] };
+export const hostsRoutes: GroupRoutes = { group: 'hosts', handlers: { 'hosts.list': list, 'hosts.get': get, 'hosts.update': update } };

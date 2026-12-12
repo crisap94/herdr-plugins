@@ -25,6 +25,7 @@ export interface LifecycleWorld {
 }
 
 const OK = 0;
+const LOCAL = { whenDown: 'local', whenOlder: 'local' } as const;
 const ENV_BACKEND = 'TAB_RECAP_BACKEND';
 const ENV_LANGUAGE = 'TAB_RECAP_RECAP_LANG';
 
@@ -110,7 +111,7 @@ async function switching(call: GroupCall, world: LifecycleWorld, client: ApiClie
     return change(call, world, client, found, { isOn, quiet: false });
 }
 
-const switchWord = (call: GroupCall, world: LifecycleWorld, want: 'on' | 'off' | 'opposite'): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => switching(call, world, client, want), call.legacy, 'local');
+const switchWord = (call: GroupCall, world: LifecycleWorld, want: 'on' | 'off' | 'opposite'): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => switching(call, world, client, want), call.legacy, LOCAL);
 
 async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClient, quiet: boolean): Promise<PathResult> {
     const found = fresh(await client.call<ListOf<HostJson>>('hosts.list', {}), hostOf(call));
@@ -126,7 +127,7 @@ async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClien
     return { kind: 'done', code: OK };
 }
 
-const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, 'local');
+const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, LOCAL);
 
 interface Facts {
     readonly daemon: { readonly pid: number; readonly plugin: string };
@@ -181,7 +182,7 @@ function statusWord(call: GroupCall, world: LifecycleWorld): Promise<ExitCode> {
         if (!found.hosts.some((host) => host.id === hostOf(call))) { return { kind: 'done', code: await call.legacy() }; }
         out(statusText(call, world, found));
         return { kind: 'done', code: OK };
-    }, call.legacy, 'local');
+    }, call.legacy, LOCAL);
 }
 
 function lifecycleWord(call: GroupCall, world: LifecycleWorld): Promise<ExitCode> | ExitCode {

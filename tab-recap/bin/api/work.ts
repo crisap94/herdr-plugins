@@ -13,7 +13,7 @@ import type { HandoffArguments, HandoffValues } from '../handoff-closed.ts';
 import { backendPlan, daemonLocale, settingsOver, settingsPlan, TO_LEGACY } from '../set-backend.ts';
 import type { Failed, SettingsWork, ThinCtx } from '../set-backend.ts';
 import { locationsOf } from './connect.ts';
-import { NOT_RUNNING, withFallback } from './fallback.ts';
+import { NOT_RUNNING, RESTARTING, withFallback } from './fallback.ts';
 import type { FallbackIo, GroupCall, GroupRun, PathResult } from './fallback.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -115,9 +115,6 @@ async function compactVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'co
     if (answer.kind === 'refused' && work.pane !== null && REPEAT_WITHOUT_PANE.has(answer.body.error)) {
         answer = await post(null);
     }
-    if (answer.kind === 'refused' && answer.body.error === 'daemon-stopping') {
-        return TO_LEGACY;
-    }
     if (answer.kind !== 'ok') {
         return ctx.failed(answer);
     }
@@ -144,7 +141,7 @@ function outcomeOfHandoff(view: HandoffJson): HandoffOutcome {
 
 const isFinal = (view: HandoffJson): boolean => view.state === 'answered' || view.state === 'interrupted';
 
-async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number, isLive: boolean): Promise<PathResult> {
+async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number): Promise<PathResult> {
     const stopAt = ctx.now() + budgetMs;
     let current = first;
     while (!isFinal(current)) {
@@ -164,20 +161,16 @@ async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number, isLive
         }
     }
     const outcome = outcomeOfHandoff(current);
-    return isLive && outcome.kind === 'refused' && outcome.reason === 'source-unavailable' ? TO_LEGACY : reported(ctx, outcome, current.text);
+    return reported(ctx, outcome, current.text);
 }
 
 const closedOf = (closed: Deliver['closed']): object => (closed === null ? {} : { closed: { pane: String(closed.pane), closedAt: Number(closed.closedAt) } });
-function failedHandoff(ctx: ThinCtx, answer: Failed): Promise<PathResult> | PathResult {
-    const stale = answer.kind === 'refused' && (answer.body.error === 'unknown-pane' || answer.body.error === 'unknown-tab');
-    return stale ? TO_LEGACY : ctx.failed(answer);
-}
 
 async function deliverVia(ctx: ThinCtx, tab: string, args: Deliver): Promise<PathResult> {
     const note = args.note === null ? {} : { note: String(args.note) };
     const body = { tab, from: String(args.from), to: String(args.to), ...note, ...(args.refresh ? { isRefreshFirst: true } : {}), ...closedOf(args.closed) };
     const made = await ctx.client.call<HandoffJson>('handoffs.create', {}, { body, idempotencyKey: randomUUID() });
-    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS, args.closed === null) : failedHandoff(ctx, made);
+    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS) : ctx.failed(made);
 }
 
 async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathResult> {
@@ -185,7 +178,7 @@ async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathRes
     const body = { tab, from: String(args.from), ...(args.to === null ? {} : { to: String(args.to) }), ...note, ...closedOf(args.closed) };
     const answer = await ctx.client.call<HandoffPreviewJson>('handoffs.preview', {}, { body });
     if (answer.kind !== 'ok') {
-        return failedHandoff(ctx, answer);
+        return ctx.failed(answer);
     }
     ctx.say.out(answer.body.text);
     if (answer.body.info !== null) {
@@ -212,7 +205,7 @@ function viaOf(work: Work, ctx: ThinCtx): Promise<PathResult> {
     return work.kind === 'handoff' ? handoffVia(ctx, work) : settingsOver(ctx, work);
 }
 
-const refuseNotRunning = (say: Say): number => { say.err(NOT_RUNNING); return FAILED; };
+const refuseDown = (say: Say, starting: boolean): number => { say.err(starting ? RESTARTING : NOT_RUNNING); return FAILED; };
 
 export async function runWork(call: GroupCall, world: World): Promise<number> {
     const work = planOf(call.cli, call.argv, world.env);
@@ -220,14 +213,12 @@ export async function runWork(call: GroupCall, world: World): Promise<number> {
         return call.legacy();
     }
     const say = sayOf(call.io);
-    let reached = true;
-    const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); reached = found !== null; return found; } };
-    const previous = LOCAL_WHEN_DOWN.has(work.kind) ? call.legacy : async (): Promise<number> => (reached || await world.holder() ? call.legacy() : refuseNotRunning(say));
+    const previous = LOCAL_WHEN_DOWN.has(work.kind) ? call.legacy : async (): Promise<number> => refuseDown(say, await world.holder());
     const make = (client: ApiClient): Promise<PathResult> => {
         const ctx: ThinCtx = { client, say, now: world.now, pause: world.pause, locale: daemonLocale(client, callerLocale(world.env)), failed: (answer) => settled(ctx, work.kind === 'handoff', answer) };
         return viaOf(work, ctx);
     };
-    return withFallback(io, FEATURES[work.kind], make, previous, 'local');
+    return withFallback(call.io, FEATURES[work.kind], make, previous, { whenDown: 'local', whenOlder: LOCAL_WHEN_DOWN.has(work.kind) ? 'local' : 'say' });
 }
 
 export const run: GroupRun = (call) => runWork(call, SYSTEM);

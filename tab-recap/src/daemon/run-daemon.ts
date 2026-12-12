@@ -12,7 +12,7 @@ import type { Presence } from '#src/recap/domain/presence.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, type Slots, type SlotKey, type Switch, type Version } from './slots.ts';
-import { failureLog, killDaemon, stopDaemon, type StopParts } from './daemon-stop.ts';
+import { killDaemon, stopDaemon, type StopParts } from './daemon-stop.ts';
 import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, serveHosts, terminalOf, wantedHosts, type Booting, type Opened } from './state.ts';
 import { bindAutocompact, candidateOf, candidatesOf } from './autocompact.ts';
 import { bindViewCommands } from './slots/view.ts';

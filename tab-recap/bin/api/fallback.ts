@@ -5,6 +5,7 @@ import type { Connection } from './connect.ts';
 export type ExitCode = number;
 export type CliName = 'terminal' | 'desktop';
 export type WhenDown = 'say' | 'local';
+export type WhenOlder = 'say' | 'local';
 export type PathResult =
     | { readonly kind: 'done'; readonly code: ExitCode }
     | { readonly kind: 'refused'; readonly probe: Probe }
@@ -30,6 +31,7 @@ export type GroupRun = (call: GroupCall) => Promise<ExitCode>;
 
 export const NOT_RUNNING = 'tab-recap: 1 — the daemon is not running';
 export const RESTARTING = 'tab-recap: 1 — the daemon is restarting, try again';
+export const olderLine = (daemon: string | null, client: string): string => `tab-recap: 1 — the daemon is ${daemon === null ? `older than v${client}` : `v${daemon}, this client is v${client}`}: restart the daemon`;
 const FAILED = 1;
 const NO_VERSION = '0.0.0';
 const VERSION_LINE = /^version\s*=\s*"(\d+\.\d+\.\d+)"/mu;
@@ -51,7 +53,13 @@ function downOf(io: FallbackIo, why: 'no-daemon' | 'starting' | 'dropped', whenD
     return whenDown === 'local' ? legacy() : say(io, NOT_RUNNING);
 }
 
-function settled(io: FallbackIo, connection: Connection, feature: Feature, result: PathResult, rest: { readonly whenDown: WhenDown; readonly legacy: LegacyPath }): Promise<ExitCode> | ExitCode {
+const daemonVersionOf = (connection: Connection): string | null => ('plugin' in connection.health ? connection.health.plugin : null);
+
+function older(io: FallbackIo, connection: Connection, whenOlder: WhenOlder, legacy: LegacyPath): Promise<ExitCode> | ExitCode {
+    return whenOlder === 'local' ? legacy() : say(io, olderLine(daemonVersionOf(connection), io.plugin()));
+}
+
+function settled(io: FallbackIo, connection: Connection, feature: Feature, result: PathResult, rest: { readonly whenDown: WhenDown; readonly whenOlder: WhenOlder; readonly legacy: LegacyPath }): Promise<ExitCode> | ExitCode {
     if (result.kind === 'done') {
         return result.code;
     }
@@ -59,16 +67,22 @@ function settled(io: FallbackIo, connection: Connection, feature: Feature, resul
         return downOf(io, result.why, rest.whenDown, rest.legacy);
     }
     const reason = fallbackReason(result.probe, connection.health, feature, io.plugin());
-    return reason === null ? say(io, `tab-recap: 1 — ${result.probe.error ?? `HTTP ${result.probe.status}`}`) : rest.legacy();
+    return reason === null ? say(io, `tab-recap: 1 — ${result.probe.error ?? `HTTP ${result.probe.status}`}`) : older(io, connection, rest.whenOlder, rest.legacy);
 }
 
-export async function withFallback(io: FallbackIo, feature: Feature, apiPath: ApiPath, legacy: LegacyPath, whenDown: WhenDown = 'say'): Promise<ExitCode> {
+export interface Modes {
+    readonly whenDown?: WhenDown;
+    readonly whenOlder?: WhenOlder;
+}
+
+export async function withFallback(io: FallbackIo, feature: Feature, apiPath: ApiPath, legacy: LegacyPath, modes: Modes = {}): Promise<ExitCode> {
+    const { whenDown = 'say', whenOlder = 'say' } = modes;
     const connection = await io.connect();
     if (connection === null) {
         return downOf(io, 'no-daemon', whenDown, legacy);
     }
     if (fallbackReason(null, connection.health, feature, io.plugin()) !== null) {
-        return legacy();
+        return older(io, connection, whenOlder, legacy);
     }
-    return settled(io, connection, feature, await apiPath(connection.client), { whenDown, legacy });
+    return settled(io, connection, feature, await apiPath(connection.client), { whenDown, whenOlder, legacy });
 }

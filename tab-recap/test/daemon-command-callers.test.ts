@@ -17,7 +17,6 @@ import { decidedOf, textOf as deciderText } from '#test/fakes/decider-fixtures.t
 import { registryWith } from '#test/fakes/transcript-registry.ts';
 import { SAFE, candidateFor } from '#test/autocompact-world.ts';
 import { SESSION_X, TERMINAL_LANE, askOf as scopeAsk, scopeWorld, scopesOn } from '#test/unify/scope-world.ts';
-import { startRig, call, publishIndex } from '#test/desktop-api-support.ts';
 import { daemonHarness } from '#test/support/daemon-harness.ts';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { boardSeeded } from '#test/support/seen.ts';
@@ -51,53 +50,6 @@ import { rid } from '#test/fakes/ask-ledger.ts';
 import { requestRows } from '#test/support/request-rows.ts';
 
 const settle = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
-const TAB_PATH = `/v1/tabs/${encodeURIComponent('w1:t1')}`;
-
-describe('the legacy Desktop API routes', () => {
-    test('refresh reaches the refresh command and adds no request row', async () => {
-        const commands = fakeDaemonCommands();
-        const rig = await startRig({ commands });
-        try {
-            publishIndex(rig, ['w1:t1']);
-            const reply = await call(rig, 'POST', `${TAB_PATH}/refresh`);
-            assert.equal(reply.status, 202);
-            assert.deepEqual(commands.callsOf('refresh').map((each) => each.args), [['w1:t1']]);
-            assert.deepEqual(rig.asked, []);
-        } finally {
-            rig.api.close();
-        }
-    });
-
-    test('compact reaches the compact command with the operator origin and adds no row; a refusal keeps its status', async () => {
-        const commands = fakeDaemonCommands();
-        const rig = await startRig({ commands });
-        try {
-            publishIndex(rig, ['w1:t1']);
-            const reply = await call(rig, 'POST', `${TAB_PATH}/compact?pane=w1%3Ap1&note=keep`);
-            assert.equal(reply.status, 202);
-            assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep', origin: 'operator', keepsUnsupported: 'yes' }]]);
-            assert.deepEqual(rig.asked, []);
-            commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
-            assert.equal((await call(rig, 'POST', `${TAB_PATH}/compact?pane=w1%3Ap1`)).status, 404);
-            commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'note-too-long', detail: null }));
-            assert.equal((await call(rig, 'POST', `${TAB_PATH}/compact?pane=w1%3Ap1`)).status, 400);
-            assert.equal((await call(rig, 'POST', `${TAB_PATH}/compact`)).status, 400);
-        } finally {
-            rig.api.close();
-        }
-    });
-
-    test('with no commands handed to the API the refresh route keeps its old row path', async () => {
-        const rig = await startRig();
-        try {
-            publishIndex(rig, ['w1:t1']);
-            assert.equal((await call(rig, 'POST', `${TAB_PATH}/refresh`)).status, 202);
-            assert.deepEqual(rig.asked, ['w1:t1']);
-        } finally {
-            rig.api.close();
-        }
-    });
-});
 
 function intentsOf(hidden: Presence = 'absent'): { sink: ReturnType<typeof runIntent>; commands: ReturnType<typeof fakeDaemonCommands>; seen: string[] } {
     const commands = fakeDaemonCommands();
@@ -294,8 +246,8 @@ describe('a request compaction that an operator ask joins', () => {
     });
 });
 
-describe('the request poll', () => {
-    test('a row written from outside is still taken by the running daemon', async () => {
+describe('the beat', () => {
+    test('a row written from outside is left alone by the running daemon', async () => {
         const harness = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal' } });
         try {
             const daemon = await harness.boot();
@@ -305,7 +257,7 @@ describe('the request poll', () => {
             opened.requests.request(tabId('w1:t1'));
             opened.requests.requestCurate(tabId('w1:t1'));
             await harness.advance(1_100);
-            assert.deepEqual([requestRows(opened).refreshes(), requestRows(opened).curations()], [[], []]);
+            assert.deepEqual([requestRows(opened).refreshes().length, requestRows(opened).curations().length], [1, 1]);
             opened.close();
         } finally {
             await harness.close();

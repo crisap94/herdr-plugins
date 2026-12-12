@@ -1,7 +1,6 @@
 import { duration, must, parseCount, parseNonEmptyText, parseText, textOf, type Count, type NonEmptyText } from '@stateforge-labs/session-ledger';
 import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { API_POLL_CAP_S, API_POLL_DEFAULT_S } from '../constants.ts';
-import { eventsHandler } from '../events.ts';
 import { fail, json } from '../middleware/errors.ts';
 import type { GroupRoutes, RouteHandler } from './types.ts';
 
@@ -35,6 +34,5 @@ const list: RouteHandler = async (request, context) => {
 
 export const eventsRoutes: GroupRoutes = {
     group: 'events',
-    handlers: { 'events.list': list },
-    legacy: [{ pattern: /^\/v1\/events$/u, handlers: { GET: eventsHandler } }],
+    handlers: { 'events.list': list }
 };

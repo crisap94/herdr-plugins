@@ -3,7 +3,6 @@ import type { SettingView, SettingsSaveView, SettingsView } from '#src/ports/dae
 import type { SettingJson, SettingsJson, SettingsSavedJson } from '#src/wire/api/index.ts';
 import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
-import { settingsReadHandler, settingsSaveHandler } from '../settings.ts';
 import { answerOf } from '../errors.ts';
 import { validated } from '../middleware/body.ts';
 import { fail, json } from '../middleware/errors.ts';
@@ -53,6 +52,5 @@ const openEditor: RouteHandler = async (request, context) => {
 
 export const settingsRoutes: GroupRoutes = {
     group: 'settings',
-    handlers: { 'settings.get': get, 'settings.update': update, 'settings.openEditor': openEditor },
-    legacy: [{ pattern: /^\/v1\/settings$/u, handlers: { GET: settingsReadHandler, PUT: settingsSaveHandler } }],
+    handlers: { 'settings.get': get, 'settings.update': update, 'settings.openEditor': openEditor }
 };

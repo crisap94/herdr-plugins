@@ -16,9 +16,9 @@ interface Forgetful {
 const client = await loadGui<Forgetful>('api.js');
 const SHOP = 'w1:t1';
 const DOWN = 'The recap daemon is not running.';
-const DOC_PATH = '/v1/tabs/w1%3At1';
-const HEALTH = '/v1/health';
-const HEALTHS = new Set([HEALTH, '/api/v1/health/']);
+const DOC_PATH = '/api/v1/tabs/w1%3At1/';
+const HEALTH = '/api/v1/health/';
+const HEALTHS = new Set([HEALTH]);
 
 let live: FakeApi[] = [];
 let views: Mounted[] = [];
@@ -69,6 +69,21 @@ test('the daemon-down notice follows the API: it appears when the API dies mid-s
     await until(() => second.holds.length === 1);
 });
 
+test('the daemon-down notice follows the hosts topic: it appears when the desktop host is switched off and goes when it is on again', async () => {
+    const api = await serve();
+    api.advertise();
+    const view = await brief();
+    await until(() => api.holds.length === 1);
+    assert.ok(!shown(view).includes(DOWN));
+    api.hostOn = false;
+    api.publish('hosts');
+    await until(() => shown(view).includes(DOWN), 'the down notice');
+    assert.ok(shown(view).includes('Restart'));
+    api.hostOn = true;
+    api.publish('hosts');
+    await until(() => !shown(view).includes(DOWN), 'the notice gone');
+});
+
 test('the daemon-down notice also follows a vanished api.json', async () => {
     const api = await serve();
     api.advertise();
@@ -92,7 +107,7 @@ test('health is asked without the token, and the token only goes to the daemon t
     await brief();
     await until(() => api.holds.length === 1);
     assert.ok(api.calls.slice(0, 2).every((call) => HEALTHS.has(call.path) && call.auth === ''));
-    assert.ok(api.calls.filter((call) => !HEALTHS.has(call.path)).every((call) => call.auth === `Bearer ${api.token}`));
+    assert.ok(api.calls.filter((call) => !HEALTHS.has(call.path)).every((call) => call.auth === api.token));
 });
 
 test('an api.json whose pid or startedAt is not the answering daemon is stale: no token is sent, and the mod reads it again later', async () => {
@@ -130,11 +145,11 @@ test('an events answer from another epoch resets the feed even when the seq look
     api.index = served('After the restart');
     api.epoch += 1;
     api.publish('notice');
-    await until(() => shown(view).includes('After the restart') || api.count('/v1/index') > 1, 'the index refetched');
+    await until(() => shown(view).includes('After the restart') || api.reads('/api/v1/tabs/') > 1, 'the index refetched');
     await until(() => docs(api) === 2, 'the document refetched');
     await until(() => api.holds.length === 1);
-    const asked = api.calls.filter((call) => call.path.startsWith('/v1/events')).map((call) => call.path);
-    assert.equal(asked.at(-1), `/v1/events?since=${api.seq}&wait=25`);
+    const asked = api.calls.filter((call) => call.path.startsWith('/api/v1/events/')).map((call) => call.path);
+    assert.equal(asked.at(-1), `/api/v1/events/?since=${api.seq}&wait=25`);
 });
 
 test('the same epoch with a plain notice event refetches nothing', async () => {
@@ -143,9 +158,9 @@ test('the same epoch with a plain notice event refetches nothing', async () => {
     await brief();
     await until(() => api.holds.length === 1 && docs(api) === 1);
     api.publish('notice');
-    await until(() => api.holds.length === 1 && api.count('/v1/events') === 2);
+    await until(() => api.holds.length === 1 && api.count('/api/v1/events/') === 2);
     assert.equal(docs(api), 1);
-    assert.equal(api.count('/v1/index'), 1);
+    assert.equal(api.reads('/api/v1/tabs/'), 1);
 });
 
 test('a strip runs no long-poll and no watcher of its own, and still shows the rows the chip shares', async () => {
@@ -156,7 +171,7 @@ test('a strip runs no long-poll and no watcher of its own, and still shows the r
     await settleSlow();
     strip.cx.advance(120_000);
     await settleSlow();
-    assert.equal(api.count('/v1/events'), 0);
+    assert.equal(api.count('/api/v1/events/'), 0);
     assert.equal(api.holds.length, 0);
     assert.equal(world.watchWaiters.length, 0);
 });
@@ -193,14 +208,14 @@ test('six strips, one chip and one window hold exactly two long-polls: the chip 
     strips.forEach((strip) => { strip.cx.advance(120_000); });
     await settleSlow();
     assert.equal(api.holds.length, 2);
-    assert.equal(api.count('/v1/events'), 2);
+    assert.equal(api.count('/api/v1/events/'), 2);
 });
 
 test('a daemon that is replaced on the same port mid-session never gets the token again', async () => {
     const api = await serve();
     api.advertise();
     await brief();
-    await until(() => api.holds.length === 1 && docs(api) === 1 && api.count('/v1/tabs/w1%3At1/open') === 1);
+    await until(() => api.holds.length === 1 && docs(api) === 1 && api.count('/api/v1/tabs/w1%3At1/lease/') === 1);
     await settleSlow();
     api.pid += 1;
     const before = api.calls.length;
@@ -221,7 +236,7 @@ test('a role closed while it is still starting never opens a long-poll afterward
     mod.init(null, cx);
     await mod.close(cx);
     for (let round = 0; round < 40; round += 1) await settleSlow();
-    assert.equal(api.count('/v1/events'), 0);
+    assert.equal(api.count('/api/v1/events/'), 0);
 });
 
 test('a failed ensure does not show the down notice while the API answers', async () => {

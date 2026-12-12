@@ -1,4 +1,4 @@
-import type { AskEntry, AskBook } from '#src/ports/ask-ledger.ts';
+import type { AskBook } from '#src/ports/ask-ledger.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import type { HandoffAskQueue } from '#src/ports/requests.ts';
 import { answerWrite, idTextOf, requestId, takeRequests, terminalStage, toolName, wireText, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';

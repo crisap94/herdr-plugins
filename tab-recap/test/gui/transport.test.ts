@@ -21,9 +21,9 @@ interface Client {
 }
 
 const client = await loadGui<Client>('api.js');
-const TAB = '/v1/tabs/w1%3At1';
-const ANSWER = `${TAB}/needs/n1/answer`;
-const OPEN = `${TAB}/open`;
+const TAB = '/api/v1/tabs/w1%3At1/';
+const ANSWER = `${TAB}needs/n1/_/answer/`;
+const OPEN = `${TAB}lease/`;
 let served: FakeApi[] = [];
 
 async function serve(): Promise<FakeApi> {
@@ -54,11 +54,8 @@ test('a GET that loses its connection twice gives up with nothing', async () => 
     assert.ok(sent(api, 'GET', TAB) >= 2);
 });
 
-test('a PUT and a DELETE that lose their connection once are sent again', async () => {
+test('a DELETE that loses its connection once is sent again', async () => {
     const api = await serve();
-    api.dropNext = 1;
-    assert.equal((await client.api.put(OPEN))?.ok, true);
-    assert.equal(sent(api, 'PUT', OPEN), 2);
     api.dropNext = 1;
     assert.equal((await client.api.del(OPEN))?.ok, true);
     assert.equal(sent(api, 'DELETE', OPEN), 2);
@@ -122,7 +119,7 @@ test('a daemon that never answers the health check runs out of time and counts a
     await serve();
     await withTimeouts(async (asked) => {
         assert.equal(await client.api.get(TAB), null);
-        assert.deepEqual(asked, [2000, 2000, 2000, 2000]);
+        assert.deepEqual(asked, [2000, 2000]);
     }, true);
 });
 
@@ -130,7 +127,7 @@ test('a call gets ten seconds and the long poll gets its wait plus five seconds'
     await serve();
     await withTimeouts(async (asked) => {
         assert.equal((await client.api.get(TAB))?.ok, true);
-        void client.api.get('/v1/events?since=0&wait=25');
+        void client.api.get('/api/v1/events/?since=0&wait=25');
         await new Promise<void>((done) => { setTimeout(done, 100); });
         assert.ok(asked.includes(10_000));
         assert.ok(asked.includes(30_000));

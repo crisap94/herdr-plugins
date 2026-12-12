@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { API_SOCKET_DIR, API_SOCKET_FILE, errorJson } from '#src/wire/api/index.ts';
 import type { ApiClient, Feature } from '#src/wire/api/index.ts';
 import { connect, endpointsOf, locationsOf, systemConnectIo } from '../bin/api/connect.ts';
-import { NOT_RUNNING, pluginVersionOf, RESTARTING, withFallback } from '../bin/api/fallback.ts';
+import { NOT_RUNNING, olderLine, pluginVersionOf, RESTARTING, withFallback } from '../bin/api/fallback.ts';
 import type { ApiPath, FallbackIo, PathResult } from '../bin/api/fallback.ts';
 
 const TOKEN = 'secret-token';
@@ -93,7 +93,7 @@ const listTabs: ApiPath = async (client: ApiClient): Promise<PathResult> => {
     return answer.kind === 'ok' ? { kind: 'done', code: 0 } : { kind: 'refused', probe: { status: answer.status, error: answer.body.error } };
 };
 
-const run = (daemon: Daemon, feature: Feature, path: ApiPath, whenDown: 'say' | 'local' = 'say'): Promise<number> => withFallback(daemon.io, feature, path, () => { daemon.legacy.push(1); return Promise.resolve(5); }, whenDown);
+const run = (daemon: Daemon, feature: Feature, path: ApiPath, whenDown: 'say' | 'local' = 'say'): Promise<number> => withFallback(daemon.io, feature, path, () => { daemon.legacy.push(1); return Promise.resolve(5); }, { whenDown });
 
 for (const how of ['socket', 'tcp'] as const) {
     test(`over ${how}: a current daemon that serves the group runs the api path, and the legacy path stays unused`, async () => {
@@ -104,31 +104,41 @@ for (const how of ['socket', 'tcp'] as const) {
         });
     });
 
-    test(`over ${how}: an old health answer ({ok: true}, no features) runs the legacy path`, async () => {
+    test(`over ${how}: an old health answer ({ok: true}, no features) says the daemon must restart, and no previous path runs`, async () => {
         await withDaemon(oldHealth, how, async (daemon) => {
-            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 5);
-            assert.deepEqual(daemon.legacy, [1]);
+            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 1);
+            assert.deepEqual(daemon.legacy, []);
+            assert.deepEqual(daemon.errors, [olderLine(null, '3.21.0')]);
         });
     });
 
-    test(`over ${how}: a features list without the group runs the legacy path`, async () => {
+    test(`over ${how}: a features list without the group says the daemon must restart, and no previous path runs`, async () => {
         await withDaemon(answering({ features: ['hosts'] }), how, async (daemon) => {
-            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 5);
-            assert.deepEqual(daemon.legacy, [1]);
+            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 1);
+            assert.deepEqual(daemon.legacy, []);
+            assert.deepEqual(daemon.errors, [olderLine('3.21.0', '3.21.0')]);
         });
     });
 
-    test(`over ${how}: a route that answers 404 not-found runs the legacy path`, async () => {
+    test(`over ${how}: a route that answers 404 not-found says the daemon must restart, and no previous path runs`, async () => {
         await withDaemon(noRoute, how, async (daemon) => {
-            assert.equal(await run(daemon, 'tabs', listTabs), 5);
-            assert.deepEqual(daemon.legacy, [1]);
-            assert.deepEqual(daemon.errors, []);
+            assert.equal(await run(daemon, 'tabs', listTabs), 1);
+            assert.deepEqual(daemon.legacy, []);
+            assert.deepEqual(daemon.errors, [olderLine('3.21.0', '3.21.0')]);
         });
     });
 
-    test(`over ${how}: a daemon plugin older than the client runs the legacy path`, async () => {
+    test(`over ${how}: a daemon plugin older than the client says daemon vX, restart, and no previous path runs`, async () => {
         await withDaemon(answering({ plugin: '3.20.3' }), how, async (daemon) => {
-            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 5);
+            assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 1);
+            assert.deepEqual(daemon.legacy, []);
+            assert.deepEqual(daemon.errors, ['tab-recap: 1 — the daemon is v3.20.3, this client is v3.21.0: restart the daemon']);
+        });
+    });
+
+    test(`over ${how}: a word that stays local runs its local path against an older daemon`, async () => {
+        await withDaemon(answering({ plugin: '3.20.3' }), how, async (daemon) => {
+            assert.equal(await withFallback(daemon.io, 'tabs', () => Promise.reject(new Error('the api path must not run')), () => { daemon.legacy.push(1); return Promise.resolve(5); }, { whenDown: 'local', whenOlder: 'local' }), 5);
             assert.deepEqual(daemon.legacy, [1]);
         });
     });

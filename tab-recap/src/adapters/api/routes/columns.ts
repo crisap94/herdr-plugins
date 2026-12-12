@@ -20,4 +20,4 @@ const toggleAll: RouteHandler = async (_request, context) => {
     return answerOf(await context.commands.toggleColumn('all'), stateOf);
 };
 
-export const columnsRoutes: GroupRoutes = { group: 'columns', handlers: { 'columns.toggle': toggle, 'columns.toggleAll': toggleAll }, legacy: [] };
+export const columnsRoutes: GroupRoutes = { group: 'columns', handlers: { 'columns.toggle': toggle, 'columns.toggleAll': toggleAll } };

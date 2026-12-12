@@ -96,15 +96,17 @@ async function runWord(world: ApiWorld, row: Row): Promise<{ readonly code: numb
     return { code, legacy: state.legacy, err: state.err };
 }
 
+const stays = (row: Row): boolean => row.route.kind === 'api' && (row.route.group === 'lifecycle' || row.word === 'backend' || row.word === 'settings');
+
 for (const [name, features] of [['a daemon that lists no feature', []], ['a daemon that lists every feature but serves no group', FEATURES]] as const) {
-    test(`with every group missing (${name}), each api word runs its previous path once and the daemon runs no command`, async () => {
+    test(`with every group missing (${name}), a tab or work word says the daemon must restart, a lifecycle or offline word runs its local path, and the daemon runs no command`, async () => {
         const world = await served(features, ['health']);
         const seen: string[] = [];
         for (const row of ROWS.filter((each) => each.route.kind === 'api')) {
             const ran = await runWord(world, row);
             seen.push(`${labelOf(row)}: code ${ran.code}, legacy ${ran.legacy}, said ${ran.err.length}`);
         }
-        assert.deepEqual(seen, ROWS.filter((row) => row.route.kind === 'api').map((row) => `${labelOf(row)}: code ${LEGACY_CODE}, legacy 1, said 0`));
+        assert.deepEqual(seen, ROWS.filter((row) => row.route.kind === 'api').map((row) => (stays(row) ? `${labelOf(row)}: code ${LEGACY_CODE}, legacy 1, said 0` : `${labelOf(row)}: code 1, legacy 0, said 1`)));
         assert.deepEqual(world.commands.calls, []);
     });
 }

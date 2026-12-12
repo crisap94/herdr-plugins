@@ -31,7 +31,7 @@ const discoveryAt = (dir: string): Found => JSON.parse(readFileSync(join(dir, 'a
 
 function ask(found: Found, path: string, over: { readonly host?: string; readonly token?: string; readonly method?: string } = {}): Promise<Answer> {
     return new Promise((resolve, reject) => {
-        const sent = request({ host: '127.0.0.1', port: found.port, method: over.method ?? 'GET', path, agent: false, headers: { host: over.host ?? `127.0.0.1:${found.port}`, authorization: `Bearer ${over.token ?? found.token}` } }, (response) => {
+        const sent = request({ host: '127.0.0.1', port: found.port, method: over.method ?? 'GET', path, agent: false, headers: { host: over.host ?? `127.0.0.1:${found.port}`, 'x-auth-token': over.token ?? found.token } }, (response) => {
             const chunks: Buffer[] = [];
             response.on('data', (chunk: Buffer) => chunks.push(chunk));
             response.on('end', () => { resolve({ status: response.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }); });
@@ -41,7 +41,7 @@ function ask(found: Found, path: string, over: { readonly host?: string; readonl
     });
 }
 
-const epochOf = async (found: Found): Promise<number> => (JSON.parse((await ask(found, '/v1/events?since=0&wait=0')).text) as { epoch: number }).epoch;
+const epochOf = async (found: Found): Promise<number> => (JSON.parse((await ask(found, '/api/v1/events/?since=0&wait=0')).text) as { epoch: number }).epoch;
 
 function reachable(port: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -57,10 +57,8 @@ async function until(ready: () => boolean | Promise<boolean>, what: string): Pro
     assert.ok(await ready(), what);
 }
 
-const ENGINE_ROUTE = '/v1/tabs/t1/compact-message';
-
 describe('the daemon serves the API with the desktop host off', () => {
-    test('health, index and the shut engine routes answer, a wrong Host is refused first, and stopping removes the file and the listener', { timeout: 60_000 }, async () => {
+    test('health and the tab list answer, the old paths are 404, a wrong Host is refused first, and stopping removes the file and the listener', { timeout: 60_000 }, async () => {
         const scratch = mkdtempSync(join(tmpdir(), 'daemon-api-'));
         const gui = join(scratch, 'gui-moved');
         const world = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_GUI_DIR: gui, TAB_RECAP_API: '' }, paced: true });
@@ -70,16 +68,15 @@ describe('the daemon serves the API with the desktop host off', () => {
             const dir = join(gui, 'gui');
             await until(() => existsSync(join(dir, 'api.json')), 'api.json is written at the daemon start');
             const found = discoveryAt(dir);
-            assert.equal((await ask(found, '/v1/health')).status, 200);
-            const index = await ask(found, '/v1/index');
+            assert.equal((await ask(found, '/api/v1/health/')).status, 200);
+            const index = await ask(found, '/api/v1/tabs/');
             assert.equal(index.status, 200);
-            assert.deepEqual(JSON.parse(index.text), { version: 1, tabs: [] });
-            writeFileSync(join(dir, 'index.json'), '{"version":1,"tabs":[{"tab":"t1"}]}');
-            assert.equal((await ask(found, ENGINE_ROUTE)).status, 503);
-            const refused = await ask(found, '/v1/index', { host: 'evil.example:80', token: 'wrong' });
+            assert.deepEqual(JSON.parse(index.text), { results: [] });
+            const refused = await ask(found, '/api/v1/tabs/', { host: 'evil.example:80', token: 'wrong' });
             assert.equal(refused.status, 403);
-            assert.deepEqual(JSON.parse(refused.text), { error: 'bad-host' });
-            assert.equal((await ask(found, '/v1/index', { token: 'wrong' })).status, 401);
+            assert.equal(JSON.parse(refused.text).error, 'bad-host');
+            assert.equal((await ask(found, '/api/v1/tabs/', { token: 'wrong' })).status, 401);
+            assert.equal((await ask(found, '/v1/index')).status, 404);
             await world.stop();
             await until(() => !existsSync(join(dir, 'api.json')), 'api.json is removed at the stop');
             await until(async () => !(await reachable(found.port)), 'the listener is closed at the stop');
@@ -146,7 +143,7 @@ describe('a desktop host that disconnects and connects again', () => {
         process.env['TAB_RECAP_GUI_DIR'] = root;
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, 'index.json'), '{"version":1,"tabs":[{"tab":"t1"}]}');
-        api = startDesktopApi(apiContextOf(link, store.requests, systemNow), () => undefined);
+        api = startDesktopApi(apiContextOf(link, systemNow), () => undefined);
         await until(() => existsSync(join(dir, 'api.json')), 'api.json is written before any host starts');
     });
 
@@ -158,17 +155,13 @@ describe('a desktop host that disconnects and connects again', () => {
         delete process.env['TAB_RECAP_GUI_DIR'];
     });
 
-    test('keeps the port, the token and the epoch, and answers 503 for the engine routes only while it is off', { timeout: 60_000 }, async () => {
+    test('keeps the port, the token and the epoch while the desktop host stops and starts', { timeout: 60_000 }, async () => {
         const found = discoveryAt(dir);
         const epoch = await epochOf(found);
-        assert.equal((await ask(found, ENGINE_ROUTE)).status, 503);
         await hosts.start('desktop');
-        await until(async () => (await ask(found, ENGINE_ROUTE)).status === 400, 'the engine is bound once the desktop host is on');
         await hosts.stop('desktop');
-        await until(async () => (await ask(found, ENGINE_ROUTE)).status === 503, 'the engine slot is cleared when the desktop host is off');
-        assert.equal((await ask(found, '/v1/health')).status, 200);
+        assert.equal((await ask(found, '/api/v1/health/')).status, 200);
         await hosts.start('desktop');
-        await until(async () => (await ask(found, ENGINE_ROUTE)).status === 400, 'the engine is bound again after the reconnect');
         assert.deepEqual(discoveryAt(dir), found);
         assert.equal(await epochOf(found), epoch);
         assert.equal(bus.waiting(), 0);

@@ -153,22 +153,21 @@ test('on TCP the Host is checked before the token (403001 then 401001); the sock
         assert.ok(!health.text.includes(world.tcp.token));
         assert.equal((await world.call('tcp', 'GET', '/api/v1/health/', { token: null, host: 'evil.example:80' })).status, 403);
         assert.equal((await world.call('socket', 'GET', '/api/v1/tabs/', { host: 'evil.example:80' })).status, 200);
-        assert.equal((await world.call('tcp', 'GET', '/v1/index', { headers: { 'x-auth-token': world.tcp.token }, token: null })).status, 401);
+        assert.equal((await world.call('tcp', 'GET', '/api/v1/tabs/', { token: null })).status, 401);
     } finally { await world.close(); }
 });
 
-test('the old /v1 routes keep their old shapes on both listeners', async () => {
+test('the old /v1 routes answer 404 not-found on both listeners, with and without a token', async () => {
     const world = await seeded();
     try {
         for (const listener of LISTENERS) {
-            const index = await world.call(listener, 'GET', '/v1/index', { token: world.tcp.token });
-            assert.equal(index.status, 200);
-            const health = await world.call(listener, 'GET', '/v1/health');
-            assert.deepEqual(Object.keys(health.json() as object).toSorted(), ['ok', 'pid', 'seq', 'startedAt', 'version']);
-            const missing = await world.call(listener, 'GET', '/v1/tabs/tab-9');
-            assert.deepEqual(missing.json(), { error: 'unknown-tab' });
+            for (const path of ['/v1/index', '/v1/health', '/v1/tabs/tab-1']) {
+                const reply = await world.call(listener, 'GET', path);
+                assert.equal(reply.status, 404, path);
+                assert.equal(field(reply.json(), 'error'), 'not-found');
+            }
         }
-        assert.deepEqual((await world.call('tcp', 'GET', '/v1/index', { token: null })).json(), { error: 'unauthorized' });
+        assert.equal((await world.call('tcp', 'GET', '/v1/index', { token: null })).status, 404);
     } finally { await world.close(); }
 });
 
@@ -303,9 +302,7 @@ test('open health and an events answer with nothing new leave no access-log line
     const lines = await logged(async (port, token) => {
         const base = `http://127.0.0.1:${port}`;
         await fetch(`${base}/api/v1/health/`);
-        await fetch(`${base}/v1/health`);
         await fetch(`${base}/api/v1/events/?since=0&wait=0`, { headers: { 'x-auth-token': token } });
-        await fetch(`${base}/v1/events?since=0&wait=0`, { headers: { authorization: `Bearer ${token}` } });
         await fetch(`${base}/api/v1/health/`, { headers: { host: 'evil.example:80' } });
         await fetch(`${base}/api/v1/events/?since=x`, { headers: { 'x-auth-token': token } });
     });

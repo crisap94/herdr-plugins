@@ -106,11 +106,11 @@ test('compact sends again without the pane when the daemon refuses the caller pa
     });
 });
 
-test('compact answered 503 daemon-stopping runs the legacy path, which queues the row for the next daemon', async () => {
+test('compact answered 503 daemon-stopping says the daemon is restarting and queues nothing', async () => {
     await inWorld(async (world) => {
         world.commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'daemon-stopping' as never, detail: null }));
         const done = await runIn(world, ['compact']);
-        assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [7, 1, []]);
+        assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, ['tab-recap: 1 — the daemon is restarting, try again']]);
     });
 });
 
@@ -167,12 +167,12 @@ test('handoff posts the request and follows its resource to the same exit code a
     }
 });
 
-test('a live source the daemon calls unavailable runs the legacy path, and a closed source prints the line', async () => {
+test('a live source the daemon calls unavailable prints the line like a closed source, and runs no previous path', async () => {
     await inWorld(async (world) => {
         const refused = handoffView('answered', { outcome: 'refused', reason: 'source-unavailable', text: String(english.handoff['refused.sourceUnavailable']) });
         world.commands.answer('handoffById', () => Promise.resolve({ kind: 'ok', value: refused }));
         const live = await runIn(world, DELIVER);
-        assert.deepEqual([live.code, live.seen.legacy, live.seen.err], [7, 1, []]);
+        assert.deepEqual([live.code, live.seen.legacy, live.seen.err], [1, 0, [`tab-recap: 1 — ${english.handoff['refused.sourceUnavailable']}`]]);
         const closed = await runIn(world, ['handoff', '--from-closed', 'pane-1', '--tab', 'tab-1', '--closed-at', '1700000000000', '--to', 'pane-2'], { env: {} });
         assert.deepEqual([closed.code, closed.seen.legacy, closed.seen.err], [1, 0, [`tab-recap: 1 — ${english.handoff['refused.sourceUnavailable']}`]]);
     });
@@ -227,18 +227,18 @@ test('handoff --list-closed runs the legacy path until the closed lane carries i
     });
 });
 
-test('a 404 unknown-pane on the create or the preview runs the legacy path, which reads the tab of the pane from the store', async () => {
+test('a 404 unknown-pane on the create or the preview is said, and runs no previous path', async () => {
     await inWorld(async (world) => {
         world.commands.answer('handoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
         world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
         for (const argv of [DELIVER, ['handoff', '--print', '--from', 'pane-1']]) {
             const done = await runIn(world, argv);
-            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [7, 1, []], argv.join(' '));
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, ['tab-recap: 1 — unknown-pane']], argv.join(' '));
         }
     });
 });
 
-test('a handoff whose source is not the pane of the caller, or whose tab the daemon does not hold, runs the legacy path', async () => {
+test('a handoff whose source is not the pane of the caller runs the legacy parser, and an unknown tab is said', async () => {
     await inWorld(async (world) => {
         for (const argv of [['handoff', '--from', 'pane-9', '--to', 'pane-2'], ['handoff', '--print', '--from', 'pane-9']]) {
             const done = await runIn(world, argv);
@@ -248,7 +248,7 @@ test('a handoff whose source is not the pane of the caller, or whose tab the dae
         world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-tab', detail: null }));
         for (const argv of [DELIVER, ['handoff', '--print', '--from', 'pane-1']]) {
             const done = await runIn(world, argv);
-            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [7, 1, []], argv.join(' '));
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, ['tab-recap: 1 — unknown-tab']], argv.join(' '));
         }
     });
 });
@@ -330,9 +330,14 @@ test('the settings output of the api path and of the previous path both pass the
     });
 });
 
-test('an older router that lacks the feature runs the previous path for each word, and the local words do so with no daemon at all', async () => {
+test('an older router that lacks the feature says the daemon must restart for compact and handoff, the local words run their local path, and a held lock says restarting', async () => {
     await inWorld(async (world) => {
-        for (const [argv, cli] of [[['compact'], 'terminal'], [DELIVER, 'terminal'], [['backend', 'claude'], 'terminal'], [['settings'], 'desktop']] as const) {
+        for (const [argv, cli] of [[['compact'], 'terminal'], [DELIVER, 'terminal']] as const) {
+            const done = await runIn(world, argv, { cli });
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err.length], [1, 0, 1], argv.join(' '));
+            assert.match(done.seen.err[0] ?? '', /restart the daemon/u);
+        }
+        for (const [argv, cli] of [[['backend', 'claude'], 'terminal'], [['settings'], 'desktop']] as const) {
             const done = await runIn(world, argv, { cli });
             assert.deepEqual([done.code, done.seen.legacy], [7, 1], argv.join(' '));
         }
@@ -345,7 +350,7 @@ test('an older router that lacks the feature runs the previous path for each wor
         assert.deepEqual([handoff.code, handoff.seen.err], [1, ['tab-recap: 1 — the daemon is not running']]);
         for (const argv of [['compact'], DELIVER]) {
             const held = await runIn(world, argv, { connected: false, holder: true });
-            assert.deepEqual([held.code, held.seen.legacy, held.seen.err], [7, 1, []], argv.join(' '));
+            assert.deepEqual([held.code, held.seen.legacy, held.seen.err], [1, 0, ['tab-recap: 1 — the daemon is restarting, try again']], argv.join(' '));
         }
         for (const [argv, cli] of [[['backend', 'claude'], 'terminal'], [['settings'], 'desktop']] as const) {
             assert.deepEqual([(await runIn(world, argv, { cli, connected: false })).seen.legacy], [1], argv.join(' '));
@@ -387,7 +392,7 @@ test('once the daemon took the handoff, a failed read is retried, and never repo
     assert.deepEqual([silent.code, silent.seen.err, silent.seen.legacy], [1, [`tab-recap: 1 — ${english.handoff['failed.notAnsweredMayDeliver']}`], 0]);
 });
 
-test('a router that answers 404 not-found on a route of an older release falls back to the previous path', async () => {
+test('a router that answers 404 not-found on a route of an older release says the daemon must restart, and only the offline backend word runs its local path', async () => {
     const stub: ApiClient = {
         call: <T>(): Promise<ApiAnswer<T>> => Promise.resolve({ kind: 'refused', status: 404, body: { code: 404001, error: 'not-found', message: 'not-found' }, requestId: '' }),
         health: () => Promise.resolve(null),
@@ -397,7 +402,9 @@ test('a router that answers 404 not-found on a route of an older release falls b
         const seen: Seen = { out: [], err: [], legacy: 0 };
         const io: FallbackIo = { err: (line) => { seen.err.push(line); }, connect: () => Promise.resolve({ client: stub, health }), plugin: () => '3.21.0' };
         const call: GroupCall = { cli: 'terminal', word: argv[0] ?? '', argv, io, legacy: () => { seen.legacy += 1; return Promise.resolve(7); } };
-        assert.equal(await runWork(call, { env: ENV, now: () => 0, pause: () => Promise.resolve(), holder: () => Promise.resolve(false) }), 7, argv.join(' '));
-        assert.equal(seen.legacy, 1, argv.join(' '));
+        const code = await runWork(call, { env: ENV, now: () => 0, pause: () => Promise.resolve(), holder: () => Promise.resolve(false) });
+        const local = argv[0] === 'backend';
+        assert.deepEqual([code, seen.legacy], local ? [7, 1] : [1, 0], argv.join(' '));
+        assert.equal(seen.err.length, local ? 0 : 1, argv.join(' '));
     }
 });
