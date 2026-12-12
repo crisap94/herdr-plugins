@@ -1,5 +1,5 @@
-import { blankRecap, environmentName, failureCauseOf, hasRecap, must, parseThrown, textOf, unknown, type EnvironmentName, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
-import type { DaemonApiPort, SettingsSaveView } from '#src/ports/daemon-commands.ts';
+import { blankRecap, failureCauseOf, hasRecap, must, parseNonEmptyText, parseThrown, textOf, unknown, type EnvironmentName, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import type { DaemonApiPort, SettingView, SettingsSaveView } from '#src/ports/daemon-commands.ts';
 import { appliesOnOf } from '#src/wire/api/index.ts';
 import { changes, initial } from '#src/recap/application/setup-keys.ts';
 import { scopedStore } from '#src/adapters/db/scoped-reads.ts';
@@ -25,11 +25,20 @@ function rewriteTabs(wired: Wired): readonly ScopeId[] {
     return [...new Set(seen)].filter((tab) => hasRecap(knownOr(scoped.records.readRecap(must(parseTabId(String(tab)))), null) ?? blankRecap(must(parseTabId(String(tab))))));
 }
 
+function idsOf(written: ReadonlyMap<EnvironmentName, Text>, listed: readonly SettingView[]): readonly NonEmptyText[] {
+    const idOfEnv = new Map(listed.map((setting): [Text, NonEmptyText] => [textOf(setting.env), setting.id]));
+    return [...written.keys()].flatMap((env): NonEmptyText[] => {
+        const id = idOfEnv.get(textOf(env));
+        if (id !== undefined) { return [id]; }
+        const fallback = parseNonEmptyText(env);
+        return fallback.kind === 'ok' ? [fallback.value] : [];
+    });
+}
+
 function reportOf(written: ReadonlyMap<EnvironmentName, Text>, rejected: readonly Rejected[]): SettingsSaveView {
     const view = viewsOf(load());
-    const saved = view.settings.filter((setting) => written.has(environmentName(textOf(setting.env)))).map((setting): NonEmptyText => setting.id);
-    const restart = view.settings.some((setting) => saved.includes(setting.id) && appliesOnOf(setting.env) === 'restart');
-    return { ...view, saved, rejected, isRewriting: changesLanguage(written), isRestartNeeded: restart ? YES : NO };
+    const restart = [...written.keys()].some((env) => appliesOnOf(env) === 'restart');
+    return { ...view, saved: idsOf(written, view.settings), rejected, isRewriting: changesLanguage(written), isRestartNeeded: restart ? YES : NO };
 }
 
 export const makeSaveSettings: CommandMaker<'saveSettings'> = (deps) => (values): Saved => {

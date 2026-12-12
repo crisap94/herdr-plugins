@@ -14,7 +14,8 @@ import type { DaemonApiPort, SettingView } from '#src/ports/daemon-commands.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { paneIdOf } from '#src/recap/domain/ids.ts';
-import { appliesOnOf, FEATURES } from '#src/wire/api/index.ts';
+import { FEATURES } from '#src/wire/api/index.ts';
+import { settingIds } from '#src/daemon/desktop-settings-model.ts';
 import { cursor, memoryStore, recordOps } from '#test/db/support.ts';
 import { add } from '#test/desktop-engine-world.ts';
 import { apiWorld, type ApiWorld, type Listener } from '#test/support/api-world.ts';
@@ -27,6 +28,17 @@ const AT = instant(1_700_000_000_000);
 const text = (value: string): Text => must(parseText(value));
 const named = (value: string): NonEmptyText => must(parseNonEmptyText(value));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RESTART: readonly string[] = ['TAB_RECAP_HOOKS', 'TAB_RECAP_AGENT_TOOLS', 'TAB_RECAP_SELF_ROLL', 'TAB_RECAP_VIEW_SERVER', 'TAB_RECAP_TIMING_EVENTS', 'TAB_RECAP_SESSION_SCOPES', 'TAB_RECAP_MIN_TAB_COLS', 'TAB_RECAP_CLOSE_GRACE_MS', 'TAB_RECAP_AGENTS', 'TAB_RECAP_SCREEN_AGENTS', 'TAB_RECAP_TABS', 'TAB_RECAP_REMOTE_GUI_DIR', 'TAB_RECAP_CLOSED_LANE_DAYS'];
+const RESTART_SET: ReadonlySet<string> = new Set(RESTART);
+const NOT_READ: ReadonlySet<string> = new Set<string>();
+const TABLE = join('src', 'recap', 'application', 'setting-options.ts');
+const sourcesRead = (): string => [join(ROOT, 'src'), join(ROOT, '..', 'packages', 'session-ledger', 'src')]
+    .flatMap((root) => readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts') && join('src', name) !== TABLE).map((name) => join(root, name)))
+    .map((path) => readFileSync(path, 'utf8')).join('\n');
+function changed(kind: unknown, other: string | undefined): string {
+    if (kind === 'choice') { return other ?? ''; }
+    return kind === 'number' ? '7' : 'x';
+}
 const byText = (left: string, right: string): number => left.localeCompare(right);
 const LISTENERS: readonly Listener[] = ['tcp', 'socket'];
 
@@ -87,7 +99,7 @@ describe('GET /api/v1/settings/', () => {
                 }
                 assert.equal(new Set(idsOf(doc)).size, doc.results.length);
                 for (const each of doc.results) {
-                    assert.equal(each['appliesOn'], appliesOnOf(String(each['env'])), String(each['id']));
+                    assert.equal(each['appliesOn'], RESTART_SET.has(String(each['env'])) ? 'restart' : 'now', String(each['env']));
                     assert.equal(typeof each['isLocked'], 'boolean');
                 }
                 assert.equal(settingOf(doc, 'agentTools')?.['appliesOn'], 'restart');
@@ -98,14 +110,26 @@ describe('GET /api/v1/settings/', () => {
         });
     });
 
-    test('every listed key is a key of config.example.env', async () => {
+    test('every key of config.example.env is listed, every listed key is in it, and the daemon reads each one', async () => {
         const example = readFileSync(join(ROOT, 'config.example.env'), 'utf8');
+        const wanted = [...example.matchAll(/^#?\s*(TAB_RECAP_[A-Z0-9_]+)=/gmu)].map((found) => found[1] ?? '').filter((env) => !NOT_READ.has(env));
+        const reader = sourcesRead();
         await real(async (world) => {
             const doc = asDoc((await world.call('tcp', 'GET', '/api/v1/settings/')).json());
-            for (const each of doc.results) {
-                const env = String(each['env']);
+            const listed = doc.results.map((each) => String(each['env']));
+            assert.deepEqual(wanted.filter((env) => !listed.includes(env)), []);
+            assert.equal(new Set(idsOf(doc)).size, doc.results.length);
+            for (const env of listed) {
                 assert.ok(example.includes(`${env}=`) || env.startsWith('TAB_RECAP_MODEL_'), env);
+                assert.ok(reader.includes(env) || env.startsWith('TAB_RECAP_MODEL_'), `${env} is read by the daemon`);
             }
+            assert.deepEqual(RESTART.filter((env) => !listed.includes(env)), []);
+            assert.deepEqual(doc.results.filter((each) => each['appliesOn'] === 'restart').map((each) => String(each['env'])).toSorted(byText), RESTART.toSorted(byText));
+            assert.equal(settingOf(doc, 'herdrEvents')?.['appliesOn'], 'now');
+            assert.equal(settingOf(doc, 'reviewEffort')?.['appliesOn'], 'now');
+            assert.equal(settingOf(doc, 'width')?.['appliesOn'], 'now');
+            assert.equal(settingOf(doc, 'selfRoll')?.['appliesOn'], 'restart');
+            assert.equal(settingOf(doc, 'closedLaneDays')?.['appliesOn'], 'restart');
         });
     });
 
@@ -146,6 +170,24 @@ describe('PATCH /api/v1/settings/', () => {
             assert.deepEqual(rig.pushed, []);
             assert.deepEqual(rig.store.requests.takeRequests(), []);
             assert.equal(existsSync(join(rig.root, 'state')) ? readdirSync(join(rig.root, 'state')).filter((name) => name.endsWith('.db')).length : 0, 0);
+        });
+    });
+
+    test('saved holds one id for each key written, the keys outside the setup modal included', async () => {
+        await real(async (world, rig) => {
+            const doc = asDoc((await world.call('tcp', 'GET', '/api/v1/settings/')).json());
+            const modal = new Set<unknown>(settingIds);
+            const body: Record<string, string> = {};
+            for (const each of doc.results.filter((one) => !modal.has(one['id']) && one['isLocked'] === false)) {
+                const other = (each['options'] as readonly string[]).find((option) => option !== each['value']);
+                body[String(each['id'])] = changed(each['kind'], other);
+            }
+            const reply = asSaved((await world.call('socket', 'PATCH', '/api/v1/settings/', { body })).json());
+            assert.deepEqual(reply.rejected, []);
+            assert.deepEqual(reply.saved.toSorted(byText), Object.keys(body).toSorted(byText));
+            const file = configOf(rig);
+            assert.equal(file.split('\n').filter((line) => line.startsWith('TAB_RECAP_')).length, Object.keys(body).length);
+            assert.equal(reply.isRestartNeeded, true);
         });
     });
 

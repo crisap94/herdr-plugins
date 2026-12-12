@@ -1,4 +1,4 @@
-import { BACKEND_IDS, COMPACTABLE, countOf, hasModel, HINT_MAX, HINT_MIN, MINIMUM_MAX, MINIMUM_MIN, textOf, windowOf } from '@stateforge-labs/session-ledger';
+import { BACKEND_IDS, COMPACTABLE, KINDS_DEFAULT, countOf, hasModel, HINT_MAX, HINT_MIN, MINIMUM_MAX, MINIMUM_MIN, textOf, windowOf } from '@stateforge-labs/session-ledger';
 import type { BackendChoice, BackendId, Count, Text } from '@stateforge-labs/session-ledger';
 import type { ModelLists } from '#src/ports/model-lists.ts';
 import type { Catalog } from '#src/i18n/messages.ts';
@@ -128,27 +128,69 @@ export const labelOf = (choices: Choices, value: Text): Text => choices.labels.g
 export interface ExtraSetting {
     readonly id: Text;
     readonly env: Text;
-    readonly kind: Extract<ChoiceKind, 'choice' | 'text'>;
+    readonly kind: Extract<ChoiceKind, 'choice' | 'text' | 'number'>;
     readonly options: readonly Text[];
     readonly fallback: Text;
 }
 
-const extra = (id: Text, env: Text, kind: ExtraSetting['kind'], options: readonly Text[], fallback: Text = EMPTY): ExtraSetting => ({ id, env, kind, options, fallback });
+const CHOICE_SETS = {
+    switch: ['on', 'off'],
+    feed: ['', 'on', 'off'],
+    once: ['off', 'once'],
+    answer: ['text', 'schema'],
+    pipeline: ['one', 'enumerate', 'enumerate+gates', 'full'],
+    pacing: ['smart', 'turn'],
+    glow: ['auto', 'on', 'off'],
+    coverage: ['auto', 'jev', 'decider'],
+    effort: ['', 'low', 'medium', 'high', 'default'],
+    review: ['', 'recap', 'auto', ...BACKEND_IDS, 'off'],
+} as const;
 
-export const EXTRA_SETTINGS: readonly ExtraSetting[] = [
-    extra(textOf('agentTools'), textOf('TAB_RECAP_AGENT_TOOLS'), 'choice', ['on', 'off'].map((word) => textOf(word)), textOf('off')),
-    extra(textOf('hooksFeed'), textOf('TAB_RECAP_HOOKS_FEED'), 'choice', ['', 'on', 'off'].map((word) => textOf(word))),
-    extra(textOf('reviewBy'), textOf('TAB_RECAP_REVIEW_BY'), 'choice', ['', 'recap', 'auto', ...BACKEND_IDS, 'off'].map((word) => textOf(word))),
-    extra(textOf('reviewModel'), textOf('TAB_RECAP_REVIEW_MODEL'), 'text', []),
-    extra(textOf('reviewEffort'), textOf('TAB_RECAP_REVIEW_EFFORT'), 'choice', ['', 'low', 'medium', 'high', 'default'].map((word) => textOf(word))),
-    extra(textOf('remoteGuiDir'), textOf('TAB_RECAP_REMOTE_GUI_DIR'), 'text', []),
-];
+const EXTRA_SPECS = {
+    TAB_RECAP_HOOKS: ['switch', 'on'], TAB_RECAP_HOOKS_RESTORE: ['switch', 'on'], TAB_RECAP_HOOKS_FEED: ['feed', ''], TAB_RECAP_AGENT_TOOLS: ['switch', 'off'],
+    TAB_RECAP_SELF_ROLL: ['switch', 'on'], TAB_RECAP_VIEW_SERVER: ['switch', 'on'], TAB_RECAP_TIMING_EVENTS: ['switch', 'on'],
+    TAB_RECAP_SESSION_SHARE: ['switch', 'on'], TAB_RECAP_SESSION_SCOPES: ['switch', 'on'], TAB_RECAP_CLAUDE_POLICY_ACK: ['switch', 'off'],
+    TAB_RECAP_HANDOFF_REQUESTS: ['switch', 'off'], TAB_RECAP_CUSTOM_CMD: ['text', ''],
+    TAB_RECAP_WRITER_PRUNE: ['switch', 'off'], TAB_RECAP_WRITER_KEEP_NEWEST: ['number', '10'], TAB_RECAP_WRITER_NEXT_HOURS: ['number', '24'],
+    TAB_RECAP_WRITER_CLOSE_EVIDENCE: ['switch', 'off'], TAB_RECAP_WRITER_ANSWER: ['answer', 'text'], TAB_RECAP_PIPELINE: ['pipeline', 'one'],
+    TAB_RECAP_RECONCILE_EVERY: ['number', '8'], TAB_RECAP_RUN_DEBOUNCE_MS: ['number', '0'], TAB_RECAP_RUN_PACING: ['pacing', 'smart'],
+    TAB_RECAP_RUN_QUIET_MS: ['number', '45000'], TAB_RECAP_RUN_MAX_WAIT_MS: ['number', '1200000'], TAB_RECAP_TIMEOUT_MS: ['number', '180000'],
+    TAB_RECAP_KEEP_INPUT_DAYS: ['number', '14'], TAB_RECAP_KEEP_BRIEF_DAYS: ['number', '14'], TAB_RECAP_KEEP_DAYS: ['number', '30'], TAB_RECAP_CLOSED_LANE_DAYS: ['number', '14'],
+    TAB_RECAP_AUTOCOMPACT_CEILING_OVERRIDES_CHECK: ['switch', 'on'], TAB_RECAP_AUTOCOMPACT_COVERAGE_BACKOFF_MS: ['number', '0'],
+    TAB_RECAP_AUTOCOMPACT_CEILING: ['number', ''], TAB_RECAP_AUTOCOMPACT_COOLDOWN_MS: ['number', ''], TAB_RECAP_AUTOCOMPACT_SAFE_AT_MOST: ['number', ''],
+    TAB_RECAP_AUTOCOMPACT_CLOSES_AT_LEAST: ['number', ''], TAB_RECAP_AUTOCOMPACT_COVERAGE_AT_LEAST: ['number', ''], TAB_RECAP_AUTOCOMPACT_RECHECK_IDLE_MS: ['number', ''],
+    TAB_RECAP_AUTOCOMPACT_HOLD_IDLE: ['switch', 'on'], TAB_RECAP_AUTOCOMPACT_KINDS: ['text', [...KINDS_DEFAULT].join(',')], TAB_RECAP_AUTOCOMPACT_SHADOW_KINDS: ['text', ''],
+    TAB_RECAP_AUTOCOMPACT_COVERAGE_BY: ['coverage', 'auto'], TAB_RECAP_AUTOCOMPACT_COVERAGE_MODEL: ['text', ''], TAB_RECAP_AUTOCOMPACT_COVERAGE_EFFORT: ['effort', ''],
+    TAB_RECAP_JEV_URL: ['text', 'https://api.typesafe.ai/v1/systemone'], TAB_RECAP_JEV_MODEL: ['text', 'jev-1.13.0'],
+    TAB_RECAP_CURATE_TIMEOUT_MS: ['number', ''], TAB_RECAP_CURATE_ANSWER: ['answer', 'text'], TAB_RECAP_CURATOR_REPAIR: ['once', 'off'],
+    TAB_RECAP_REVIEW_BY: ['review', ''], TAB_RECAP_REVIEW_MODEL: ['text', ''], TAB_RECAP_REVIEW_EFFORT: ['effort', ''],
+    TAB_RECAP_WIDTH: ['number', '0.3'], TAB_RECAP_MIN_COLS: ['number', '36'], TAB_RECAP_MAX_COLS: ['number', '64'], TAB_RECAP_MIN_TAB_COLS: ['number', '110'],
+    TAB_RECAP_CLOSE_GRACE_MS: ['number', '30000'], TAB_RECAP_AGENTS: ['text', 'claude,codex,opencode'], TAB_RECAP_REMOTE_GUI_DIR: ['text', ''],
+    TAB_RECAP_TABS: ['text', ''], TAB_RECAP_GLOW: ['glow', 'auto'],
+} as const;
+
+const PREFIX = 'TAB_RECAP_';
+
+const idOfEnv = (env: Text): Text => textOf(env.slice(PREFIX.length).toLowerCase().split('_').map((word, at) => (at === 0 ? word : `${word.charAt(0).toUpperCase()}${word.slice(1)}`)).join(''));
+
+type Shape = keyof typeof CHOICE_SETS | 'text' | 'number';
+
+function extraOf(env: Text, shape: Shape, fallback: Text): ExtraSetting {
+    const kind = shape === 'text' || shape === 'number' ? shape : 'choice';
+    return { id: idOfEnv(env), env, kind, options: shape === 'text' || shape === 'number' ? [] : CHOICE_SETS[shape].map((word) => textOf(word)), fallback };
+}
+
+export const EXTRA_SETTINGS: readonly ExtraSetting[] = Object.entries(EXTRA_SPECS).map(([env, [shape, fallback]]) => extraOf(textOf(env), shape, textOf(fallback)));
 
 const LINE_BREAK = /[\r\n]/;
+const NUMBER = /^\d+(\.\d+)?$/;
 
-export const extraFit = (setting: ExtraSetting, value: Text): Fit => {
+export function extraFit(setting: ExtraSetting, value: Text): Fit {
     if (LINE_BREAK.test(value)) {
         return REFUSED;
     }
+    if (setting.kind === 'number') {
+        return value === '' || NUMBER.test(value) ? FITS : REFUSED;
+    }
     return setting.kind === 'text' || setting.options.includes(value) ? FITS : REFUSED;
-};
+}
