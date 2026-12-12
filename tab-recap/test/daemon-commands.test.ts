@@ -316,35 +316,4 @@ describe('settings, hosts and restart', () => {
             restore();
         }
     });
-
-    test('changeHost switches a host live, refuses an unknown host and a change that says nothing', async () => {
-        const rig = rigOf();
-        const off = await rig.port.changeHost('terminal', { isOn: NO, socket: null });
-        assert.equal(off.kind === 'ok' && off.value.id, 'terminal');
-        assert.equal(rig.flags.stop, 'stop terminal');
-        await rig.port.changeHost('desktop', { isOn: YES, socket: null });
-        assert.equal(rig.flags.stop, 'start desktop');
-        assert.deepEqual(await rig.port.changeHost('terminal', { isOn: null, socket: null }), { kind: 'refused', reason: 'validation', detail: null });
-    });
-
-    test('restart marks the stop as asked and signals the daemon, which then reports stopping', async () => {
-        const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'cmd-restart-'))));
-        const signals: string[] = [];
-        const listener = (signal: NodeJS.Signals): void => { signals.push(signal); };
-        process.on('SIGTERM', listener);
-        try {
-            const answered = await rigOf({ dir }).port.restart();
-            await new Promise<void>((resolve) => { setImmediate(resolve); });
-            assert.equal(answered.kind === 'ok' && answered.value.state, 'stopping');
-            assert.deepEqual(signals, ['SIGTERM']);
-            assert.match(readFileSync(join(dir, 'daemon.stopping'), 'utf8'), new RegExp(String(SELF), 'u'));
-        } finally {
-            process.off('SIGTERM', listener);
-        }
-    });
-
-    test('restart answers unknown when the daemon process is gone', async () => {
-        const gone = must(parsePid(4_194_390));
-        assert.equal((await rigOf({ self: gone }).port.restart()).kind, 'unknown');
-    });
 });

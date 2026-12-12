@@ -6,32 +6,17 @@ export const defaultOn: Mode = 'on';
 
 export const slot: SlotModule = {
     start: async (context: SlotContext): Promise<Running> => {
-        const children = await import('node:child_process');
         const host = await import('#src/host/install.mjs');
         const plugin = await import('#src/adapters/os/plugin-version.ts');
         const installs = await import('#src/adapters/herdr/active-install.ts');
-        const stops = await import('#src/adapters/os/stop-request.ts');
+        const handover = await import('../shutdown.ts');
         const ledger = await import('@stateforge-labs/session-ledger');
         const pids = await import('#src/recap/domain/pid.ts');
         const slots = await import('../slots.ts');
-        const waiters = await import('#src/adapters/os/roll-waiter.ts');
         const view = await import('../view/roll.ts');
         const own = host.launcherOf(host.installOf());
         const herdr = context.installs ?? new installs.HerdrActiveInstalls();
-        const processes: Processes = context.processes ?? {
-            spawnDetached: (launcher, failed): void => {
-                const waiter = waiters.waiterSpawn((path) => host.handOverLine(path, 'ensure'), ledger.must(pids.parsePid(process.pid)), launcher);
-                const child = children.spawn(waiter.line.command, waiter.line.args, waiter.options);
-                child.on('error', (error: Error): void => {
-                    failed(slots.parseMessage(error));
-                });
-                child.unref();
-            },
-            terminateSelf: (): void => {
-                stops.markStopping(ledger.must(ledger.parseDirectory(context.root)), ledger.must(pids.parsePid(process.pid)));
-                process.kill(process.pid, 'SIGTERM');
-            },
-        };
+        const processes: Processes = context.processes ?? handover.systemProcesses(ledger.must(ledger.parseDirectory(context.root)), ledger.must(pids.parsePid(process.pid)));
         const report = (line: Line): void => {
             context.log(line);
         };

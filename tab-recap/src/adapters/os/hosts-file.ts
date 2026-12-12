@@ -6,6 +6,7 @@ import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { writeAtomically } from './atomic-file.ts';
+import { stopMarkerOf } from './stop-request.ts';
 import { blockingPause, type Pause } from './process-table.ts';
 
 export type HostState = HostShown;
@@ -156,6 +157,30 @@ export function writeHostSocket(root: Directory, host: RecapHostName, socket: Fs
     } finally {
         rmSync(lock, { force: true });
     }
+}
+
+export type HostSwitch = 'on' | 'off';
+
+export function writeHostSwitch(folder: Directory, switching: HostSwitch): void {
+    const path = fsPathOf(join(folder, 'disabled'));
+    if (switching === 'off') {
+        writeAtomically(path, textOf(`${Date.now()}\n`));
+    } else {
+        rmSync(path, { force: true });
+    }
+}
+
+export function clearStopping(root: Directory): void {
+    rmSync(stopMarkerOf(root), { force: true });
+}
+
+export function retargetLiveHost(root: Directory, host: RecapHostName, socket: FsPath, writer: Pid): void {
+    const record = readLiveRecord(root);
+    const entry = record.hosts[host];
+    if (entry === undefined || record.writer !== writer) {
+        return;
+    }
+    writeLiveHosts(root, { ...record.hosts, [host]: { ...entry, socket } }, writer);
 }
 
 export function recordStarterSocket(root: Directory, host: RecapHostName, env: StarterEnv, deps: Partial<HostsLockDeps> = {}): void {
