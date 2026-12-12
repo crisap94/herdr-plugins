@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { must, parseNonEmptyText, parseText, type Directory, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
+import { environmentOf } from '#src/daemon/config.ts';
+import { configOf } from '#src/daemon/config-of.ts';
+import { rawSettingsFrom } from '#src/daemon/desktop-settings-model.ts';
+import { settingGetOf } from '#src/daemon/config.ts';
+import type { PaneIo } from '#src/pane/pane-io.ts';
+import type { SettingView } from '#src/ports/daemon-commands.ts';
+import { entriesOf } from '#src/recap/application/setup-changes.ts';
+import { draftFrom } from '#src/recap/application/setup-keys.ts';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { fsPathOf } from '#src/recap/domain/fs-path.ts';
+import { createClient } from '#src/wire/api/index.ts';
+import { runCompact } from '#src/compact/run-compact.ts';
+import { runSetup } from '#src/setup/run-setup.ts';
+import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
+import type { Connection } from '../bin/api/connect.ts';
+
+type Handler = (chunk: string) => void;
+
+interface Pane {
+    readonly io: PaneIo;
+    readonly keys: () => Handler | null;
+    readonly exited: () => number | null;
+}
+
+const text = (value: string): Text => must(parseText(value));
+const named = (value: string): NonEmptyText => must(parseNonEmptyText(value));
+
+function envOf(home: string): Record<string, string> {
+    return {
+        PATH: process.env['PATH'] ?? '', HOME: join(home, 'home'), TAB_RECAP_STATE: home, HERDR_PLUGIN_STATE_DIR: '', HERDR_PLUGIN_CONFIG_DIR: home, TAB_RECAP_LOCALE: 'en', TAB_RECAP_GUI_DIR: '',
+        HERDR_SOCKET_PATH: join(home, 'no-herdr.sock'), HERDR_SOCKET: join(home, 'no-herdr.sock'), HC_SOCKET: join(home, 'no-hc.sock'), TAB_RECAP_TAB: 'tab-1', TAB_RECAP_PANE: 'pane-1',
+    };
+}
+
+const quiet = (): unknown => undefined;
+
+function paneOf(env: Record<string, string>): Pane {
+    let handler: Handler | null = null;
+    let code: number | null = null;
+    const out = { write: (): boolean => true, columns: 80, rows: 24, hasColors: (): boolean => false, getWindowSize: (): [number, number] => [80, 24], on: quiet };
+    const input = { isTTY: true, setRawMode: quiet, setEncoding: quiet, on: (event: string, listener: Handler): void => { if (event === 'data') { handler = listener; } } };
+    const io = { env, out, err: { write: (): boolean => true }, input, process: { on: quiet }, exit: (status: number | undefined): never => { code = status ?? 0; return undefined as never; } };
+    return { io: io as unknown as PaneIo, keys: () => handler, exited: () => code };
+}
+
+async function until(done: () => boolean): Promise<void> {
+    for (let waited = 0; waited < 3000 && !done(); waited += 5) {
+        await new Promise<void>((resolve) => { setTimeout(resolve, 5); });
+    }
+    assert.ok(done(), 'the popup did not get there');
+}
+
+async function connection(world: ApiWorld): Promise<Connection | null> {
+    const client = createClient({ kind: 'tcp', port: world.tcp.port, token: world.tcp.token });
+    const health = await client.health();
+    return health === null ? null : { client, health };
+}
+
+async function inHome(body: (home: string) => Promise<void>): Promise<void> {
+    const home = mkdtempSync(join(tmpdir(), 'tab-recap-popups-'));
+    mkdirSync(join(home, 'home'));
+    try {
+        await body(home);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+}
+
+function seeded(home: string): void {
+    const store = openStoreAt(databaseFile(home as Directory));
+    if (store.kind === 'ready') {
+        store.close();
+    }
+}
+
+function queued(home: string): readonly unknown[] {
+    const store = openStoreAt(databaseFile(home as Directory));
+    if (store.kind !== 'ready') {
+        return [];
+    }
+    try {
+        const refreshes = store.requests.takeRequests().map(String);
+        return [...refreshes, ...store.requests.takeCompactions().map((ask) => ({ tab: String(ask.tab), pane: String(ask.pane), note: ask.note === null ? null : String(ask.note) }))];
+    } finally {
+        store.close();
+    }
+}
+
+function listingOf(home: string): readonly SettingView[] {
+    const config = configOf(environmentOf(envOf(home)), fsPathOf(home));
+    const draft = draftFrom(config.loadSettings(), rawSettingsFrom(settingGetOf(config)));
+    return entriesOf(draft).map(([field, env, value]): SettingView => ({
+        id: named(field === 'model' ? `model.${env.replace('TAB_RECAP_MODEL_', '').toLowerCase()}` : field), env: named(env), kind: 'choice', value, options: [], labels: null, isOtherAllowed: NO, isLocked: NO, appliesOn: 'now',
+    }));
+}
+
+async function typeNote(pane: Pane, note: string): Promise<void> {
+    await until(() => pane.keys() !== null);
+    for (const key of [...note.split(''), '\r']) {
+        pane.keys()?.(key);
+    }
+}
+
+test('the compaction popup posts the note to the compactions route and opens no store', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            const pane = paneOf(envOf(home));
+            runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => connection(world));
+            await typeNote(pane, 'hi');
+            await until(() => pane.exited() !== null);
+            assert.deepEqual(world.commands.callsOf('compact').map((call) => call.args[0]), [{ tab: 'tab-1', pane: 'pane-1', note: 'hi', origin: 'operator' }]);
+            assert.deepEqual([pane.exited(), queued(home)], [0, []]);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the compaction popup sends an empty note as empty, so the daemon does not ask again, and a cancelled popup sends nothing', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            const sent = paneOf(envOf(home));
+            runCompact(sent.io, configOf(environmentOf(sent.io.env), fsPathOf(home)), () => connection(world));
+            await typeNote(sent, '');
+            await until(() => sent.exited() !== null);
+            const cancelled = paneOf(envOf(home));
+            runCompact(cancelled.io, configOf(environmentOf(cancelled.io.env), fsPathOf(home)), () => connection(world));
+            await until(() => cancelled.keys() !== null);
+            cancelled.keys()?.('\u001b');
+            await until(() => cancelled.exited() !== null);
+            assert.deepEqual(world.commands.callsOf('compact').map((call) => (call.args[0] as { note: string }).note), ['']);
+            assert.deepEqual(queued(home), []);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the compaction popup falls back to the request row with no daemon and with an older daemon', async () => {
+    for (const groups of [undefined, ['health'] as const]) {
+        await inHome(async (home) => {
+            const world = await apiWorld(groups === undefined ? {} : { groups });
+            try {
+                seeded(home);
+                const pane = paneOf(envOf(home));
+                runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => (groups === undefined ? Promise.resolve(null) : connection(world)));
+                await typeNote(pane, 'old');
+                await until(() => pane.exited() !== null);
+                assert.deepEqual([world.commands.callsOf('compact').length, pane.exited(), queued(home)], [0, 0, [{ tab: 'tab-1', pane: 'pane-1', note: 'old' }]]);
+            } finally {
+                await world.close();
+            }
+        });
+    }
+});
+
+const GIT_NOTE = ['j', 'j', 'j', 'j', 'j', '\r', 'j', '\r', 's'];
+const LOCALE = ['j', 'j', '\r', 'j', '\r', 's'];
+
+async function savedBy(home: string, connecting: () => Promise<Connection | null>, keys: readonly string[] = GIT_NOTE): Promise<Pane> {
+    const pane = paneOf(envOf(home));
+    runSetup(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), connecting);
+    await until(() => pane.keys() !== null);
+    for (const key of keys) {
+        pane.keys()?.(key);
+    }
+    return pane;
+}
+
+test('the setup popup reads the settings from the route, saves through the patch, and opens no store', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: listingOf(home), effectiveLocale: text('en') } }));
+            await savedBy(home, () => connection(world));
+            await until(() => world.commands.callsOf('saveSettings').length === 1);
+            const sent = world.commands.callsOf('saveSettings')[0]?.args[0] as Map<string, string>;
+            assert.deepEqual([...sent], [['gitNote', 'off']]);
+            assert.equal(world.commands.callsOf('settings').length, 1);
+            assert.deepEqual(queued(home), []);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the setup popup writes no rewrite request when the language changes: the daemon queues them', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: listingOf(home), effectiveLocale: text('en') } }));
+            await savedBy(home, () => connection(world), LOCALE);
+            await until(() => world.commands.callsOf('saveSettings').length === 1);
+            const sent = world.commands.callsOf('saveSettings')[0]?.args[0] as Map<string, string>;
+            assert.deepEqual([...sent.keys()], ['locale']);
+            assert.deepEqual(queued(home), []);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the setup popup shows a setting the daemon locks as locked, and refuses to edit it', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            const locked = listingOf(home).map((view) => (view.id === 'gitNote' ? Object.assign({}, view, { isLocked: YES }) : view));
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: locked, effectiveLocale: text('en') } }));
+            await savedBy(home, () => connection(world));
+            await new Promise<void>((resolve) => { setTimeout(resolve, 100); });
+            assert.deepEqual([world.commands.callsOf('saveSettings').length, queued(home)], [0, []]);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the setup popup falls back to config.env with no daemon and with an older daemon', async () => {
+    for (const groups of [undefined, ['health'] as const]) {
+        await inHome(async (home) => {
+            const world = await apiWorld(groups === undefined ? {} : { groups });
+            try {
+                writeFileSync(join(home, 'config.env'), 'TAB_RECAP_BACKEND=auto\n');
+                await savedBy(home, () => (groups === undefined ? Promise.resolve(null) : connection(world)));
+                await until(() => /^TAB_RECAP_GIT_NOTE=off$/mu.test(readFileSync(join(home, 'config.env'), 'utf8')));
+                assert.deepEqual([world.commands.callsOf('saveSettings').length, world.commands.callsOf('settings').length], [0, 0]);
+            } finally {
+                await world.close();
+            }
+        });
+    }
+});

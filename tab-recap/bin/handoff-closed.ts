@@ -1,4 +1,6 @@
-import { must } from '@stateforge-labs/session-ledger';
+import { must, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { noteFromRequest } from '#src/recap/application/compact-start.ts';
+import type { DeliverRequest } from '#src/recap/application/handoff-request.ts';
 import type { ClosedLaneIdentity } from '#src/recap/domain/closures.ts';
 import { type SessionKey, type ScopeId, parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
@@ -23,6 +25,13 @@ export interface ListingArguments {
     readonly mode: 'list';
     readonly tab: ScopeId;
 }
+
+export type DeliverArguments = Omit<DeliverRequest, 'refresh'> & { readonly refresh: boolean };
+
+export type HandoffArguments =
+    | { readonly mode: 'print'; readonly from: SessionKey; readonly to: SessionKey | null; readonly note: string | null; readonly closed: ClosedLaneIdentity | null }
+    | ({ readonly mode: 'deliver' } & DeliverArguments)
+    | ListingArguments;
 
 const LATEST_DATE_MS = 8_640_000_000_000_000;
 
@@ -111,4 +120,49 @@ export function listingOf(values: HandoffValues, positionals: readonly string[])
     }
     const clashes = [values.from, values['from-closed'], values.to, values.print, values.note, values.refresh, values['closed-at']].some((value) => value !== undefined);
     return clashes ? problem('--list-closed takes only --tab') : { mode: 'list', tab: must(parseTabId(tab)) };
+}
+
+function shapeProblem(values: HandoffValues, positionals: readonly string[], closed: ClosedLaneIdentity | null): string | null {
+    if (positionals.length > 1) {
+        return 'handoff takes no argument';
+    }
+    return sourceProblem(values.from ?? [], closed) ?? targetProblem(values, closed);
+}
+
+function printOf(values: HandoffValues, from: SessionKey, note: string | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
+    const raw = values.to?.[0];
+    if (raw === undefined) {
+        return { mode: 'print', from, to: null, note, closed };
+    }
+    const to = paneOf(raw);
+    return to === null ? problem('--to needs a pane id') : { mode: 'print', from, to, note, closed };
+}
+
+function deliverOf(values: HandoffValues, from: SessionKey, note: Text | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
+    const raw = values.to?.[0];
+    if (raw === undefined) {
+        return problem('--to is required unless --print');
+    }
+    const to = paneOf(raw);
+    return to === null ? problem('--to needs a pane id') : { mode: 'deliver', from, to, note, refresh: values.refresh === true, closed };
+}
+
+export function handoffArgumentsOf(values: HandoffValues, positionals: readonly string[]): HandoffArguments | HandoffProblem {
+    if (values['list-closed'] === true) {
+        return listingOf(values, positionals);
+    }
+    const selector = closedOf(values);
+    if (selector !== null && 'problem' in selector) {
+        return selector;
+    }
+    const shape = shapeProblem(values, positionals, selector);
+    if (shape !== null) {
+        return problem(shape);
+    }
+    const from = selector === null ? paneOf(values.from?.[0]) : selector.pane;
+    if (from === null) {
+        return problem('--from needs a pane id');
+    }
+    const note = values.note === undefined ? null : noteFromRequest(textOf(values.note));
+    return values.print === true ? printOf(values, from, note, selector) : deliverOf(values, from, note, selector);
 }
