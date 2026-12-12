@@ -24,8 +24,8 @@ const covering = (group: Feature): GroupRoutes => ({
 test('apiWorld answers GET /v1/health on tcp and wires the fake commands into the context', async () => {
     const world = await apiWorld();
     try {
-        assert.deepEqual(world.listeners, ['tcp']);
-        assert.equal(world.socket, null);
+        assert.deepEqual(world.listeners, ['tcp', 'socket']);
+        assert.ok(world.socket !== null);
         const reply = await world.call('tcp', 'GET', '/v1/health', { token: null });
         assert.equal(reply.status, 200);
         assert.equal(field(reply.json(), 'ok'), true);
@@ -33,7 +33,7 @@ test('apiWorld answers GET /v1/health on tcp and wires the fake commands into th
         assert.equal(world.bus.current(), 1);
         assert.equal((await world.call('tcp', 'GET', '/v1/index')).status, 200);
         assert.equal((await world.call('tcp', 'GET', '/v1/index', { token: 'wrong' })).status, 401);
-        await assert.rejects(world.call('socket', 'GET', '/v1/health'));
+        assert.equal((await world.call('socket', 'GET', '/v1/health')).status, 200);
     } finally { await world.close(); }
 });
 
@@ -74,7 +74,7 @@ test('errorReply gives the status and the coded body of a word', () => {
 });
 
 test('servedFeatures lists a group only when its handlers cover every row of the feature', () => {
-    assert.deepEqual(servedFeatures(ROUTE_GROUPS), []);
+    assert.deepEqual(servedFeatures(ROUTE_GROUPS), ['lease', 'needs', 'events']);
     assert.deepEqual(servedFeatures([covering('lease'), covering('columns')]), ['lease', 'columns']);
     const partial: GroupRoutes = { group: 'tabs', legacy: [], handlers: { 'tabs.list': handler } };
     assert.deepEqual(servedFeatures([partial, covering('daemon')]), ['daemon']);

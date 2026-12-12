@@ -13,9 +13,9 @@ export type Claim =
 
 const PROBE_MS = 250;
 
-export async function claimSocket(path: string, options?: { readonly probeMs?: number }): Promise<Claim> {
+export async function claimSocket(path: string, options?: { readonly probeMs?: number; readonly max?: number }): Promise<Claim> {
     const bytes = Buffer.byteLength(path, 'utf8');
-    if (bytes > SOCKET_PATH_MAX) return { kind: 'too-long', bytes };
+    if (bytes > (options?.max ?? SOCKET_PATH_MAX)) return { kind: 'too-long', bytes };
     const probeMs = options?.probeMs ?? PROBE_MS;
     const failure = await new Promise<Error | null>((resolve) => {
         const socket = connect(path);

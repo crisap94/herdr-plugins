@@ -4,7 +4,8 @@ import type { RequestPort } from '#src/ports/requests.ts';
 import type { Feature } from '#src/wire/api/index.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
-import type { Count, Text } from '@stateforge-labs/session-ledger';
+import type { Count, NonEmptyText, Text } from '@stateforge-labs/session-ledger';
+import type { Pid } from '#src/recap/domain/pid.ts';
 import type { DaemonBus } from './bus.ts';
 import type { DesktopEngine } from '../desktop/engine.ts';
 import type { OpenLeases } from '../desktop/lease.ts';
@@ -19,6 +20,23 @@ export interface DesktopSettings {
     save(assignments: ReadonlyMap<Text, Text>): SettingsSave;
 }
 
+export type ListenerKind = 'socket' | 'tcp';
+
+export interface ApiIdentity {
+    readonly pid: Pid;
+    readonly plugin: Text;
+    readonly features: readonly Feature[];
+    startedAt(): Instant;
+}
+
+export interface Exchange {
+    readonly request: IncomingMessage;
+    readonly response: ServerResponse;
+    readonly listener: ListenerKind;
+    readonly requestId: NonEmptyText;
+    readonly gone: AbortSignal;
+}
+
 export interface ApiContext {
     readonly dir: Directory;
     readonly bus: DaemonBus;
@@ -29,6 +47,7 @@ export interface ApiContext {
     readonly settings?: DesktopSettings;
     readonly commands?: DaemonApiPort;
     readonly groups?: readonly (Feature | 'health')[];
+    readonly identity?: ApiIdentity;
 }
 
 export interface ApiCall {

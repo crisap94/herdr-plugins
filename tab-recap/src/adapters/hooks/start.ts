@@ -4,14 +4,15 @@ import { startHookEndpoint } from '#src/adapters/hooks/endpoint.ts';
 import { feedModeOf, promptFeedOf } from '#src/adapters/hooks/prompt-feed.ts';
 import { createRebind } from '#src/adapters/hooks/rebind.ts';
 import { createTurnEnds } from '#src/adapters/hooks/turn-ends.ts';
-import type { Running, SlotContext } from '#src/daemon/slots.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { parseLine, type Running, type SlotContext } from '#src/daemon/slots.ts';
+import { must, parseCount, type Count } from '@stateforge-labs/session-ledger';
 import type { Board } from '#src/recap/domain/board.ts';
 import { lanesOf } from '#src/recap/domain/board.ts';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import type { SessionId } from '#src/recap/domain/ids.ts';
 import type { HookHarness } from '#src/wire/hooks/contract.ts';
 import { hooksSocketPath } from '#src/wire/paths.ts';
+import { socketPathMax } from '#src/host/bun-host.mjs';
 
 const followedOf = (board: Board, harness: HookHarness, session: SessionId): Followed | null => {
     for (const lane of board.lanes.values()) {
@@ -22,7 +23,14 @@ const followedOf = (board: Board, harness: HookHarness, session: SessionId): Fol
     return null;
 };
 
-export async function startHooks(context: SlotContext, agentTools: AgentRoute | null = null): Promise<Running> {
+const NOT_RUNNING: Running = { stop: (): void => undefined };
+
+export async function startHooks(context: SlotContext, agentTools: AgentRoute | null = null, socketMax: Count = must(parseCount(socketPathMax()))): Promise<Running> {
+    const bytes = Buffer.byteLength(hooksSocketPath(context.root));
+    if (bytes > socketMax) {
+        context.log(parseLine(`hook endpoint not started: socket path too long (${bytes} bytes)`));
+        return NOT_RUNNING;
+    }
     const turnEnds = createTurnEnds(context.clock);
     const receiver = createReceiver({
         followed: (harness, session): Followed | null => followedOf(context.board(), harness, session),
