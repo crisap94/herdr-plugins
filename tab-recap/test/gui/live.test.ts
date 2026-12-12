@@ -18,6 +18,7 @@ const SHOP = 'w1:t1';
 const DOWN = 'The recap daemon is not running.';
 const DOC_PATH = '/v1/tabs/w1%3At1';
 const HEALTH = '/v1/health';
+const HEALTHS = new Set([HEALTH, '/api/v1/health/']);
 
 let live: FakeApi[] = [];
 let views: Mounted[] = [];
@@ -90,8 +91,8 @@ test('health is asked without the token, and the token only goes to the daemon t
     api.advertise();
     await brief();
     await until(() => api.holds.length === 1);
-    assert.deepEqual(api.calls.slice(0, 1).map((call) => [call.path, call.auth]), [[HEALTH, '']]);
-    assert.ok(api.calls.filter((call) => call.path !== HEALTH).every((call) => call.auth === `Bearer ${api.token}`));
+    assert.ok(api.calls.slice(0, 2).every((call) => HEALTHS.has(call.path) && call.auth === ''));
+    assert.ok(api.calls.filter((call) => !HEALTHS.has(call.path)).every((call) => call.auth === `Bearer ${api.token}`));
 });
 
 test('an api.json whose pid or startedAt is not the answering daemon is stale: no token is sent, and the mod reads it again later', async () => {
@@ -99,7 +100,7 @@ test('an api.json whose pid or startedAt is not the answering daemon is stale: n
     impostor.advertise(impostor.token, { pid: impostor.pid + 1 });
     const view = await brief();
     await settleSlow();
-    assert.deepEqual(impostor.calls.filter((call) => call.path !== HEALTH), []);
+    assert.deepEqual(impostor.calls.filter((call) => !HEALTHS.has(call.path)), []);
     assert.ok(impostor.calls.every((call) => call.auth === ''));
     impostor.advertise(impostor.token, { startedAt: impostor.startedAt + 1 });
     backoff(view);

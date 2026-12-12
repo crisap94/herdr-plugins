@@ -1,7 +1,7 @@
 import { exec, run } from "herdr";
 import { api, tabRoute } from "./api.js";
 import { compactRoute, replyRoute, typingReason } from "./typing.js";
-import { COMMANDS, HC_SCOPE_PREFIX, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
+import { API, COMMANDS, HC_SCOPE_PREFIX, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
 import { resolve } from "./env.js";
 
 const filed = new Set();
@@ -15,21 +15,33 @@ const desk = async (args) => {
   return exec(env.bin, args).then((r) => r, () => ({ code: 1, stdout: "", stderr: "" }));
 };
 
-export const ensureDaemon = () => desk([COMMANDS.ensure]).then((r) => r.code === 0);
+export async function ensureDaemon() {
+  if (await api.probe()) return true;
+  return (await desk([COMMANDS.ensure])).code === 0;
+}
+
 export async function refreshTab(tab) {
   if (!safe(tab)) return null;
   const sent = await api.post(`${tabRoute(tab)}${ROUTE.refresh}`);
-  return sent?.ok ? sent : desk([COMMANDS.refresh, tab]);
+  if (sent?.ok || (await api.probe())) return sent;
+  return desk([COMMANDS.refresh, tab]);
 }
 
 export async function refreshAll(tabs) {
   for (const tab of tabs) await refreshTab(tab);
 }
 
-export async function restartDaemon() {
+async function restartByCommands() {
   await desk([COMMANDS.stop]);
   await desk([COMMANDS.start]);
-  return ensureDaemon();
+  return (await desk([COMMANDS.ensure])).code === 0;
+}
+
+export async function restartDaemon() {
+  if (!(await api.probe()) || !api.has(API.feature.daemon)) return restartByCommands();
+  const sent = await api.post(ROUTE.restart);
+  if (sent?.ok || (await api.probe())) return true;
+  return restartByCommands();
 }
 
 const markerPath = async (tab) => `${(await resolve()).dir}/${PATHS.marker}${encodeURIComponent(tab)}`;
@@ -37,7 +49,7 @@ const markerPath = async (tab) => `${(await resolve()).dir}/${PATHS.marker}${enc
 export async function touchMarker(tab) {
   if (!safe(tab)) return;
   const leased = await api.put(`${tabRoute(tab)}${ROUTE.open}`);
-  if (leased?.ok) return;
+  if (leased) return;
   filed.add(tab);
   await exec(SYSTEM.touch, [await markerPath(tab)]).then(() => null, () => null);
 }
@@ -45,7 +57,7 @@ export async function touchMarker(tab) {
 export async function clearMarker(tab) {
   if (!safe(tab)) return;
   const released = await api.del(`${tabRoute(tab)}${ROUTE.open}`);
-  if (released?.ok && !filed.delete(tab)) return;
+  if (released && !filed.delete(tab)) return;
   filed.delete(tab);
   await exec(SYSTEM.rm, [SYSTEM.rmForce, await markerPath(tab)]).then(() => null, () => null);
 }

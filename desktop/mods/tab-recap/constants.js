@@ -100,14 +100,15 @@ export const STEP_STATE = { ok: "ok", now: "now", idle: "idle" };
 export const ICON = { working: "working", refresh: "refresh" };
 
 export const MODE = { api: "api", files: "files" };
-export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, bearer: "Bearer" };
-export const HTTP = { get: "GET", post: "POST", put: "PUT", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, json: "application/json" };
+export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, bearer: "Bearer", prefix: "/api/v1/", tokenHeader: "X-Auth-Token", keyHeader: "Idempotency-Key",
+  feature: { daemon: "daemon", tabs: "tabs", lease: "lease", needs: "needs", compactions: "compactions", handoffs: "handoffs", settings: "settings", events: "events" } };
+export const HTTP = { get: "GET", post: "POST", put: "PUT", patch: "PATCH", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, unavailable: 503, json: "application/json" };
 export const ROUTE = { health: "/v1/health", index: "/v1/index", events: "/v1/events", tabs: "/v1/tabs/", refresh: "/refresh", open: "/open",
-  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply", settings: "/v1/settings" };
+  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply", settings: "/v1/settings", healthNew: "/api/v1/health/", restart: "/api/v1/daemon/_/restart/" };
 export const TOPIC = { index: "index", tab: "tab" };
 export const API_TIMEOUT = { health: 2000, call: 10000, pollMargin: 5000 };
 export const LONG_POLL = { wait: 25, backoffBase: 2000, backoffMax: 30000 };
-export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply" };
+export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply", unavailable: "unavailable" };
 export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", busy: "busy", blocked: "blocked", replyTooLong: "replyTooLong", emptyReply: "emptyReply", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed" };
 export const NEED_PHASE = { idle: "idle", confirm: "confirm", pending: "pending" };
 export const GUIDE = { loading: "loading", ready: "ready", error: "error", compact: "compact", handoff: "handoff", kind: { compact: "guidance", handoff: "handoff" } };
