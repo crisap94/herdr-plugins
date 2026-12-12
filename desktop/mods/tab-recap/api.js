@@ -3,6 +3,8 @@ import { API, API_TIMEOUT, ERR, HTTP, LONG_POLL, PATHS, ROUTE } from "./constant
 import { resolve } from "./env.js";
 import { errorCode } from "./reasons.js";
 
+const OLDER_STATUS = [HTTP.notFound, HTTP.unauthorized];
+
 const isPort = (v) => Number.isInteger(v) && v > 0 && v < API.portMax;
 
 function parseDiscovery(text) {
@@ -135,18 +137,18 @@ export class Api {
   async ask(cred, route) {
     try {
       const res = await fetch(`${API.origin}:${cred.port}${route}`, limit(API_TIMEOUT.health));
-      return res.ok ? parseHealth(await res.text()) : null;
+      return { body: res.ok ? parseHealth(await res.text()) : null, status: res.status };
     } catch {
-      return null;
+      return { body: null, status: 0 };
     }
   }
 
   async health(cred) {
     const named = `${cred.pid}:${cred.startedAt}`;
-    const fresh = this.older === named ? null : await this.ask(cred, ROUTE.healthNew);
-    if (fresh) return fresh;
-    const body = await this.ask(cred, ROUTE.health);
-    if (body && matches(body, cred)) this.older = named;
+    const fresh = this.older === named ? { body: null, status: 0 } : await this.ask(cred, ROUTE.healthNew);
+    if (fresh.body) return fresh.body;
+    const { body } = await this.ask(cred, ROUTE.health);
+    if (body && matches(body, cred) && OLDER_STATUS.includes(fresh.status)) this.older = named;
     return body;
   }
 

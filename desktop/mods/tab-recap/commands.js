@@ -40,7 +40,8 @@ async function restartByCommands() {
 export async function restartDaemon() {
   if (!(await api.probe()) || !api.has(API.feature.daemon)) return restartByCommands();
   const sent = await api.post(ROUTE.restart);
-  if (sent?.ok || (await api.probe())) return true;
+  if (sent?.ok) return true;
+  if (await api.probe()) return false;
   return restartByCommands();
 }
 

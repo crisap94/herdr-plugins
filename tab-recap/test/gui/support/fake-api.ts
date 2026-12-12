@@ -103,6 +103,7 @@ export class FakeApi {
     settingsReply: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
     settingsNew: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
     settingsSent: unknown[] = [];
+    healthFailures = 0;
     restarts = 0;
     restartFailure: Failure | null = null;
     compacted: unknown[] = [];
@@ -302,6 +303,11 @@ export class FakeApi {
     }
 
     private plain(res: ServerResponse, path: string): boolean {
+        if (path === NEW_HEALTH && this.healthFailures > 0) {
+            this.healthFailures -= 1;
+            res.writeHead(500, JSON_TYPE).end('{"error":"broken"}');
+            return true;
+        }
         if (path === NEW_HEALTH) {
             res.writeHead(200, JSON_TYPE).end(JSON.stringify({ isOk: true, version: 1, plugin: '0.0.0', pid: this.pid, startedAt: this.startedAt, seq: this.seq, features: this.features }));
             return true;

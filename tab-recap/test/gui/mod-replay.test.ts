@@ -230,11 +230,13 @@ for (const mode of MODES) {
             const view = await mount({ role: 'brief', tab: SHOP });
             views.push(view);
             await until(() => api.holds.length === 1, 'the long poll');
-            const reads = (): number => api.calls.filter((call) => call.method === 'GET' && (call.path === '/v1/index' || call.path === '/api/v1/tabs/')).length;
-            const before = reads();
+            const count = (paths: readonly string[]): number => api.calls.filter((call) => call.method === 'GET' && paths.includes(call.path)).length;
+            const reads = (): number => count(['/v1/index', '/api/v1/tabs/']);
+            const docs = (): number => count([`/v1/tabs/${TAB}`, `/api/v1/tabs/${TAB}/`]);
+            const [before, docsBefore] = [reads(), docs()];
             api.epoch += 1;
             api.publish('notice');
-            await until(() => reads() > before, 'the index read again');
+            await until(() => reads() > before && docs() > docsBefore, 'the index and the open tab read again');
             await until(() => api.holds.length === 1, 'the long poll again');
         });
     });
@@ -249,10 +251,10 @@ describe('restart and ensure', () => {
         assert.deepEqual(desk(), []);
     });
 
-    test('a live daemon that refuses the restart runs no command', async () => {
+    test('a live daemon that refuses the restart runs no command and the mod does not report it running', async () => {
         const api = await serve('new');
         api.restartFailure = { status: 503, error: 'daemon-stopping' };
-        assert.equal(await commands.restartDaemon(), true);
+        assert.equal(await commands.restartDaemon(), false);
         assert.deepEqual(desk(), []);
     });
 
@@ -292,6 +294,19 @@ describe('restart and ensure', () => {
             assert.deepEqual(desk(), [['ensure']]);
         });
     }
+
+    test('one failed probe of the new health does not pin a new daemon to the old paths', async () => {
+        const api = await serve('new', true);
+        api.healthFailures = 1;
+        await client.api.get('/v1/index');
+        assert.equal(client.api.has('tabs'), false);
+        await client.api.get('/v1/index');
+        assert.equal(client.api.has('tabs'), true);
+        assert.deepEqual(seen(api), ['GET /v1/index', 'GET /api/v1/tabs/']);
+        assert.equal(await commands.restartDaemon(), true);
+        assert.equal(api.restarts, 1);
+        assert.deepEqual(desk(), []);
+    });
 
     test('a window opening against a live daemon does not run ensure', async () => {
         const api = await serve('new');
