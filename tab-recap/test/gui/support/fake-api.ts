@@ -1,18 +1,21 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { API_PREFIX, errorJson, FEATURES, type Feature } from '#src/wire/api/index.ts';
+import { API_PREFIX, errorJson, FEATURES, type ErrorWord, type Feature } from '#src/wire/api/index.ts';
 import { GUI_DIR, world } from './herdr.ts';
 
 interface Hold {
     readonly res: ServerResponse;
     readonly since: number;
+    readonly fresh: boolean;
 }
 
 export interface Call {
     readonly method: string;
     readonly path: string;
     readonly auth: string;
+    readonly key: string;
+    body: string;
 }
 
 export interface Failure {
@@ -30,11 +33,7 @@ export type ApiMode = 'old' | 'new';
 
 export interface FakeApiOptions {
     readonly mode?: ApiMode;
-}
-
-interface Mapped {
-    readonly method: string;
-    readonly path: string;
+    readonly aliases?: boolean;
 }
 
 export type Route = 'answer' | 'compact' | 'handoff' | 'compactRun' | 'reply';
@@ -43,27 +42,25 @@ const JSON_TYPE = { 'Content-Type': 'application/json' };
 const DISCOVERY = `${GUI_DIR}/api.json`;
 const WAIT = 5_000;
 const NEW_HEALTH = `${API_PREFIX}health/`;
-const NEW_ROUTES: readonly { readonly method: string; readonly pattern: RegExp; readonly to: (found: RegExpExecArray) => Mapped }[] = [
-    { method: 'GET', pattern: /^\/api\/v1\/tabs\/$/u, to: () => ({ method: 'GET', path: '/v1/index' }) },
-    { method: 'GET', pattern: /^\/api\/v1\/tabs\/([^/]+)\/$/u, to: (found) => ({ method: 'GET', path: `/v1/tabs/${found[1]}` }) },
-    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/_\/refresh\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/refresh` }) },
-    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/lease\/$/u, to: (found) => ({ method: 'PUT', path: `/v1/tabs/${found[1]}/open` }) },
-    { method: 'DELETE', pattern: /^\/api\/v1\/tabs\/([^/]+)\/lease\/$/u, to: (found) => ({ method: 'DELETE', path: `/v1/tabs/${found[1]}/open` }) },
-    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/_\/answer\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/needs/${found[2]}/answer` }) },
-    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/_\/reply\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/needs/${found[2]}/reply` }) },
-    { method: 'GET', pattern: /^\/api\/v1\/settings\/$/u, to: () => ({ method: 'GET', path: '/v1/settings' }) },
-    { method: 'PATCH', pattern: /^\/api\/v1\/settings\/$/u, to: () => ({ method: 'PUT', path: '/v1/settings' }) },
-    { method: 'GET', pattern: /^\/api\/v1\/events\/$/u, to: () => ({ method: 'GET', path: '/v1/events' }) },
-];
+const LEGACY_HEALTH = '/v1/health';
+const NEW_TAB = /^\/api\/v1\/tabs\/([^/]+)\/(.*)$/u;
 
-function mapped(method: string, path: string): Mapped | null {
-    for (const route of NEW_ROUTES) {
-        const found = route.method === method ? route.pattern.exec(path) : null;
-        if (found !== null) { return route.to(found); }
-    }
-    return null;
+function fieldOf(fields: Record<string, unknown>, name: string): string {
+    const value = fields[name];
+    return typeof value === 'string' ? value : '';
 }
 
+function featureOf(path: string): Feature {
+    const rest = path.slice(API_PREFIX.length);
+    const word = rest.split('/')[0] ?? '';
+    if (word === 'tabs' && rest.includes('/lease/')) {
+        return 'lease';
+    }
+    if (word === 'tabs' && rest.includes('/needs/')) {
+        return 'needs';
+    }
+    return (FEATURES as readonly string[]).includes(word) ? (word as Feature) : 'tabs';
+}
 export async function until(done: () => boolean, label = 'condition'): Promise<void> {
     const started = process.hrtime.bigint();
     while (!done()) {
@@ -77,6 +74,7 @@ export async function until(done: () => boolean, label = 'condition'): Promise<v
 export class FakeApi {
     readonly token = randomBytes(32).toString('hex');
     readonly mode: ApiMode;
+    readonly aliases: boolean;
     features: Feature[] = [...FEATURES];
     readonly calls: Call[] = [];
     readonly holds: Hold[] = [];
@@ -103,7 +101,15 @@ export class FakeApi {
     slowHandoff: number[] = [];
     compactText: ((pane: string, note: string) => string) | null = null;
     settingsReply: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
+    settingsNew: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
     settingsSent: unknown[] = [];
+    healthFailures = 0;
+    restarts = 0;
+    restartFailure: Failure | null = null;
+    leaseFailure: Failure | null = null;
+    compacted: unknown[] = [];
+    previews: unknown[] = [];
+    replyKeys: string[] = [];
     inflight = 0;
     peak = 0;
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
@@ -111,13 +117,14 @@ export class FakeApi {
     private compactGate: Promise<void> | null = null;
     private tabGate: Promise<void> | null = null;
 
-    private constructor(mode: ApiMode) {
+    private constructor(mode: ApiMode, aliases: boolean) {
         this.mode = mode;
+        this.aliases = aliases;
         this.server = createServer((req, res) => { this.handle(req, res); });
     }
 
     static async start(options: FakeApiOptions = {}): Promise<FakeApi> {
-        const api = new FakeApi(options.mode ?? 'old');
+        const api = new FakeApi(options.mode ?? 'old', options.aliases ?? (options.mode ?? 'old') === 'old');
         await new Promise<void>((ready) => { api.server.listen(0, '127.0.0.1', ready); });
         return api;
     }
@@ -160,27 +167,27 @@ export class FakeApi {
 
     private release(): void {
         for (const hold of this.holds.splice(0)) {
-            this.answer(hold.res, hold.since);
+            this.answer(hold.res, hold.since, hold.fresh);
         }
     }
 
-    private answer(res: ServerResponse, since: number): void {
-        const fresh = this.events.filter((one) => one.seq > since);
+    private answer(res: ServerResponse, since: number, fresh: boolean): void {
+        const later = this.events.filter((one) => one.seq > since);
         const stale = since > this.seq;
-        const events = stale ? [] : fresh.map((one) => ({ seq: one.seq, topic: one.topic, tab: one.tab, at: 0 }));
+        const events = stale ? [] : later.map((one) => ({ seq: one.seq, topic: one.topic, tab: one.tab, at: 0 }));
         const reset = stale || this.resetNext;
         this.resetNext = false;
-        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ seq: this.seq, epoch: this.epoch, reset, events }));
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify(fresh ? { results: events, seq: this.seq, epoch: this.epoch, isReset: reset } : { seq: this.seq, epoch: this.epoch, reset, events }));
     }
 
-    private poll(res: ServerResponse, query: URLSearchParams): void {
+    private poll(res: ServerResponse, query: URLSearchParams, fresh: boolean): void {
         const since = Number(query.get('since'));
         const waiting = !this.resetNext && since <= this.seq && !this.events.some((one) => one.seq > since);
         if (!waiting) {
-            this.answer(res, since);
+            this.answer(res, since, fresh);
             return;
         }
-        this.holds.push({ res, since });
+        this.holds.push({ res, since, fresh });
         res.on('close', () => { this.holds.splice(0, this.holds.length, ...this.holds.filter((one) => one.res !== res)); });
     }
 
@@ -297,6 +304,11 @@ export class FakeApi {
     }
 
     private plain(res: ServerResponse, path: string): boolean {
+        if (path === NEW_HEALTH && this.healthFailures > 0) {
+            this.healthFailures -= 1;
+            res.writeHead(500, JSON_TYPE).end('{"error":"broken"}');
+            return true;
+        }
         if (path === NEW_HEALTH) {
             res.writeHead(200, JSON_TYPE).end(JSON.stringify({ isOk: true, version: 1, plugin: '0.0.0', pid: this.pid, startedAt: this.startedAt, seq: this.seq, features: this.features }));
             return true;
@@ -312,21 +324,21 @@ export class FakeApi {
         return false;
     }
 
-    private stream(res: ServerResponse, query: URLSearchParams): void {
+    private stream(res: ServerResponse, query: URLSearchParams, fresh = false): void {
         if (this.eventsStatus !== 200) {
             res.writeHead(this.eventsStatus, JSON_TYPE).end('{"error":"broken"}');
             return;
         }
-        this.poll(res, query);
+        this.poll(res, query, fresh);
     }
 
-    private route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): void {
+    private route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams, body: string): void {
         const tab = /^\/v1\/tabs\/([^/]+)$/.exec(path)?.[1];
         if (this.plain(res, path) || this.guided(req, res, path, query) || this.typed(req, res, path, query)) {
             return;
         }
         if (path === '/v1/settings') {
-            this.settingsRoute(req, res);
+            this.settingsRoute(req, res, body);
         } else if (tab !== undefined) {
             this.tab(res, tab);
         } else if (path === '/v1/events') {
@@ -336,18 +348,13 @@ export class FakeApi {
         }
     }
 
-    private settingsRoute(req: IncomingMessage, res: ServerResponse): void {
-        const chunks: Buffer[] = [];
-        req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
-        req.on('end', () => {
-            const raw = Buffer.concat(chunks).toString('utf8');
-            const sent: unknown = raw === '' ? null : JSON.parse(raw);
-            if (req.method === 'PUT') {
-                this.settingsSent.push(sent);
-            }
-            const answer = this.settingsReply?.(req.method ?? '', sent) ?? { status: 404, body: { error: 'not-found' } };
-            res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
-        });
+    private settingsRoute(req: IncomingMessage, res: ServerResponse, raw: string): void {
+        const sent: unknown = raw === '' ? null : JSON.parse(raw);
+        if (req.method === 'PUT') {
+            this.settingsSent.push(sent);
+        }
+        const answer = this.settingsReply?.(req.method ?? '', sent) ?? { status: 404, body: { error: 'not-found' } };
+        res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
     }
 
     private guided(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): boolean {
@@ -373,14 +380,15 @@ export class FakeApi {
         }
     }
 
-    private denied(res: ServerResponse, auth: string): boolean {
-        if (auth !== (this.mode === 'new' ? this.token : `Bearer ${this.token}`)) {
-            res.writeHead(401, JSON_TYPE).end(this.mode === 'new' ? JSON.stringify(errorJson('unauthorized', 'unauthorized')) : '{"error":"unauthorized"}');
+    private denied(res: ServerResponse, auth: string, fresh: boolean): boolean {
+        const refusal = fresh ? JSON.stringify(errorJson('unauthorized', 'unauthorized')) : '{"error":"unauthorized"}';
+        if (auth !== (fresh ? this.token : `Bearer ${this.token}`)) {
+            res.writeHead(401, JSON_TYPE).end(refusal);
         } else if (this.status !== 200) {
             res.writeHead(this.status, JSON_TYPE).end('{"error":"broken"}');
         } else if (this.unauthorizedNext > 0) {
             this.unauthorizedNext -= 1;
-            res.writeHead(401, JSON_TYPE).end('{"error":"unauthorized"}');
+            res.writeHead(401, JSON_TYPE).end(refusal);
         } else {
             return false;
         }
@@ -400,30 +408,241 @@ export class FakeApi {
         return false;
     }
 
-    private authOf(req: IncomingMessage): string {
-        const header = this.mode === 'new' ? req.headers['x-auth-token'] : req.headers.authorization;
+    private authOf(req: IncomingMessage, fresh: boolean): string {
+        const header = fresh ? req.headers['x-auth-token'] : req.headers.authorization;
         return (Array.isArray(header) ? header[0] : header) ?? '';
-    }
-
-    private targetOf(method: string, path: string, open: boolean): Mapped | null {
-        return this.mode === 'new' && !open ? mapped(method, path) : { method, path };
     }
 
     private handle(req: IncomingMessage, res: ServerResponse): void {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        const auth = this.authOf(req);
-        this.calls.push({ method: req.method ?? '', path: `${url.pathname}${url.search}`, auth });
-        req.resume();
-        const open = url.pathname === (this.mode === 'new' ? NEW_HEALTH : '/v1/health');
-        if (!open && (this.denied(res, auth) || this.dropped(req, res))) {
+        const fresh = url.pathname.startsWith(API_PREFIX);
+        const key = req.headers['idempotency-key'];
+        const call: Call = { method: req.method ?? '', path: `${url.pathname}${url.search}`, auth: this.authOf(req, fresh), key: (Array.isArray(key) ? key[0] : key) ?? '', body: '' };
+        this.calls.push(call);
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+        req.on('end', () => {
+            call.body = Buffer.concat(chunks).toString('utf8');
+            this.dispatch(req, res, url, call, fresh);
+        });
+    }
+
+    private dispatch(req: IncomingMessage, res: ServerResponse, url: URL, call: Call, fresh: boolean): void {
+        if (fresh === (this.mode === 'old') && (fresh || !this.aliases)) {
+            res.writeHead(404, JSON_TYPE).end('{"error":"not-found"}');
             return;
         }
-        const target = this.targetOf(req.method ?? '', url.pathname, open);
-        if (target === null) {
-            res.writeHead(404, JSON_TYPE).end(JSON.stringify(errorJson('not-found', 'not-found')));
+        const open = url.pathname === LEGACY_HEALTH || url.pathname === NEW_HEALTH;
+        if (!open && (this.denied(res, call.auth, fresh) || this.dropped(req, res))) {
             return;
         }
-        req.method = target.method;
-        this.route(req, res, target.path, url.searchParams);
+        if (fresh) {
+            this.fresh(req, res, url, call);
+        } else {
+            this.route(req, res, url.pathname, url.searchParams, call.body);
+        }
+    }
+
+    private refuse(res: ServerResponse, status: number, word: ErrorWord, detail?: string): void {
+        res.writeHead(status, JSON_TYPE).end(JSON.stringify(errorJson(word, word, detail)));
+    }
+
+    private failed(res: ServerResponse, route: Route): boolean {
+        const failure = this.failing[route];
+        if (failure === null) {
+            return false;
+        }
+        this.refuse(res, failure.status, failure.error as ErrorWord, failure.detail);
+        return true;
+    }
+
+    private bodyOf(call: Call, res: ServerResponse): Record<string, unknown> | null {
+        try {
+            const parsed: unknown = call.body === '' ? {} : JSON.parse(call.body);
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+                return Object.fromEntries(Object.entries(parsed));
+            }
+        } catch {
+            this.refuse(res, 400, 'bad-request');
+            return null;
+        }
+        this.refuse(res, 400, 'validation');
+        return null;
+    }
+
+    private fresh(req: IncomingMessage, res: ServerResponse, url: URL, call: Call): void {
+        const path = url.pathname;
+        const method = req.method ?? '';
+        if (path === NEW_HEALTH) {
+            this.plain(res, path);
+            return;
+        }
+        const served = this.features.includes(featureOf(path)) && (this.restartFresh(res, path, method) || this.tabsFresh(res, url, method, call) || this.settingsFresh(res, path, method, call) || this.workFresh(res, path, method, call));
+        if (!served) {
+            this.refuse(res, 404, 'not-found');
+        }
+    }
+
+    private restartFresh(res: ServerResponse, path: string, method: string): boolean {
+        if (path !== `${API_PREFIX}daemon/_/restart/` || method !== 'POST') {
+            return false;
+        }
+        const failure = this.restartFailure;
+        if (failure !== null) {
+            this.refuse(res, failure.status, failure.error as ErrorWord, failure.detail);
+            return true;
+        }
+        this.restarts += 1;
+        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ pid: this.pid, plugin: '0.0.0', startedAt: this.startedAt, beatAt: this.startedAt, state: 'stopping', slots: {} }));
+        return true;
+    }
+
+    private rows(): Record<string, unknown>[] {
+        const index = JSON.parse(this.index ?? world.files.get(`${GUI_DIR}/index.json`) ?? '{}') as { tabs?: Record<string, unknown>[] };
+        return (index.tabs ?? []).map((row) => Object.assign({}, row, { id: row['tab'], url: `/api/v1/tabs/${encodeURIComponent(fieldOf(row, 'tab'))}/`, host: 'desktop', isColumnHidden: false, updatedAt: 0 }));
+    }
+
+    private tabsFresh(res: ServerResponse, url: URL, method: string, call: Call): boolean {
+        const path = url.pathname;
+        if (path === `${API_PREFIX}tabs/` && method === 'GET') {
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ results: this.rows() }));
+            return true;
+        }
+        if (path === `${API_PREFIX}events/` && method === 'GET') {
+            this.stream(res, url.searchParams, true);
+            return true;
+        }
+        const found = NEW_TAB.exec(path);
+        return found === null ? false : this.tabFresh(res, decodeURIComponent(found[1] ?? ''), found[2] ?? '', method, call);
+    }
+
+    private tabFresh(res: ServerResponse, tab: string, rest: string, method: string, call: Call): boolean {
+        if (rest === '' && method === 'GET') {
+            this.tab(res, encodeURIComponent(tab));
+        } else if (rest === '_/refresh/' && method === 'POST') {
+            res.writeHead(202, JSON_TYPE).end(JSON.stringify({ tab, isQueued: true }));
+        } else if (rest === 'lease/' && (method === 'POST' || method === 'DELETE')) {
+            this.lease(res, tab, method);
+        } else {
+            return this.needFresh(res, tab, rest, call);
+        }
+        return true;
+    }
+
+    private lease(res: ServerResponse, tab: string, method: string): void {
+        if (method === 'POST' && this.leaseFailure !== null) {
+            this.refuse(res, this.leaseFailure.status, this.leaseFailure.error as ErrorWord);
+            return;
+        }
+        if (method === 'DELETE') {
+            res.writeHead(204).end();
+            return;
+        }
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ tab, expiresAt: 0 }));
+    }
+
+    private needFresh(res: ServerResponse, tab: string, rest: string, call: Call): boolean {
+        const found = /^needs\/([^/]+)\/_\/(answer|reply)\/$/u.exec(rest);
+        if (found === null) {
+            return false;
+        }
+        const id = decodeURIComponent(found[1] ?? '');
+        if (found[2] === 'answer') {
+            this.answerFresh(res, tab, id);
+        } else {
+            this.replyFresh(res, tab, id, call);
+        }
+        return true;
+    }
+
+    private answerFresh(res: ServerResponse, tab: string, id: string): void {
+        if (this.failed(res, 'answer')) {
+            return;
+        }
+        setTimeout(() => {
+            this.answered.push(`${tab}:${id}`);
+            if (this.closeOnAnswer) {
+                this.close(tab, id);
+            }
+            if (this.dropAfterAnswer) {
+                res.socket?.destroy();
+                return;
+            }
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ id, tab, isOpen: false }));
+        }, this.answerDelay);
+    }
+
+    private replyFresh(res: ServerResponse, tab: string, id: string, call: Call): void {
+        if (this.failed(res, 'reply')) {
+            return;
+        }
+        const body = this.bodyOf(call, res);
+        if (body === null) {
+            return;
+        }
+        const text = body['text'];
+        if (typeof text !== 'string' || typeof body['pane'] !== 'string') {
+            this.refuse(res, 400, 'validation');
+            return;
+        }
+        if (text.trim() === '') {
+            this.refuse(res, 400, 'empty-reply');
+            return;
+        }
+        this.replied.push(`${tab}:${id}:${body['pane']}:${text}`);
+        this.replyKeys.push(call.key);
+        this.close(tab, id);
+        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ id, tab, isOpen: false }));
+    }
+
+    private settingsFresh(res: ServerResponse, path: string, method: string, call: Call): boolean {
+        if (path !== `${API_PREFIX}settings/` || (method !== 'GET' && method !== 'PATCH')) {
+            return false;
+        }
+        const sent: unknown = call.body === '' ? null : JSON.parse(call.body);
+        if (method === 'PATCH') {
+            this.settingsSent.push(sent);
+        }
+        const answer = this.settingsNew?.(method, sent) ?? { status: 404, body: errorJson('not-found', 'not-found') };
+        res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
+        return true;
+    }
+
+    private workFresh(res: ServerResponse, path: string, method: string, call: Call): boolean {
+        const route: Route | null = this.workRoute(path);
+        if (route === null || method !== 'POST') {
+            return false;
+        }
+        if (this.failed(res, route)) {
+            return true;
+        }
+        const body = this.bodyOf(call, res);
+        if (body !== null) {
+            this.work(res, route, body, call);
+        }
+        return true;
+    }
+
+    private workRoute(path: string): Route | null {
+        const routes: Record<string, Route> = { [`${API_PREFIX}compactions/`]: 'compactRun', [`${API_PREFIX}compactions/_/preview/`]: 'compact', [`${API_PREFIX}handoffs/_/preview/`]: 'handoff' };
+        return routes[path] ?? null;
+    }
+
+    private work(res: ServerResponse, route: Route, body: Record<string, unknown>, call: Call): void {
+        if (route === 'compactRun') {
+            this.compacted.push(Object.assign({}, body, { key: call.key }));
+            res.writeHead(202, JSON_TYPE).end(JSON.stringify({ results: [], isAskingNote: false, text: 'compaction queued' }));
+            return;
+        }
+        this.previews.push(body);
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify(this.previewOf(route, body)));
+    }
+
+    private previewOf(route: Route, body: Record<string, unknown>): Record<string, unknown> {
+        const [tab, pane, note, to] = [fieldOf(body, 'tab'), fieldOf(body, route === 'compact' ? 'pane' : 'from'), fieldOf(body, 'note'), fieldOf(body, 'to')];
+        if (route === 'compact') {
+            return { tab, pane, laneKind: 'agent', text: this.compactText?.(pane, note) ?? `Guidance for ${pane}: ${note}`, limit: 3000, noteLimit: 280 };
+        }
+        return { tab, from: pane, to, text: `Handoff from ${pane} to ${to}`, info: null };
     }
 }

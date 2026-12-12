@@ -122,7 +122,7 @@ test('a daemon that never answers the health check runs out of time and counts a
     await serve();
     await withTimeouts(async (asked) => {
         assert.equal(await client.api.get(TAB), null);
-        assert.deepEqual(asked, [2000, 2000]);
+        assert.deepEqual(asked, [2000, 2000, 2000, 2000]);
     }, true);
 });
 
