@@ -7,7 +7,7 @@ import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { entriesOf } from '#src/recap/application/setup-changes.ts';
 import { CHOICES, TEXTS } from '#src/recap/application/setup-fields.ts';
 import { draftFrom, FIELDS } from '#src/recap/application/setup-state.ts';
-import { choicesOf, EXTRA_SETTINGS, extraFit, fitOf, modelHarnessOf, recapModelChoices } from '#src/recap/application/setting-options.ts';
+import { choicesOf, EXTRA_SETTINGS, extraFit, READ_ONLY_EXTRAS, fitOf, modelHarnessOf, recapModelChoices } from '#src/recap/application/setting-options.ts';
 import { FALLBACK_LISTS } from '#src/adapters/capability/model-lists.ts';
 import type { Choices, Labels, ModelLists, OptionCatalog } from '#src/recap/application/setting-options.ts';
 import { catalogFor } from '#src/i18n/index.ts';
@@ -197,7 +197,7 @@ export const isExtra = (id: Text): Flag => (EXTRA_SETTINGS.some((extra) => extra
 
 export const extrasOf = (read: SettingReader, environment: SettingReader): readonly SettingView[] => EXTRA_SETTINGS.map((extra) => {
     const env = environmentName(extra.env);
-    return { id: extra.id, env, kind: extra.kind, value: read(env) ?? extra.fallback, options: extra.options, locked: environment(env) === undefined ? NO : YES, labels: new Map(), other: NO };
+    return { id: extra.id, env, kind: extra.kind, value: read(env) ?? extra.fallback, options: extra.options, locked: environment(env) === undefined && !READ_ONLY_EXTRAS.has(extra.env) ? NO : YES, labels: new Map(), other: NO };
 });
 
 export interface AppliedExtras {
@@ -215,7 +215,7 @@ export function applyExtras(assignments: ReadonlyMap<Text, Text>, read: SettingR
         }
         const env = environmentName(extra.env);
         const value = textOf(raw.trim());
-        if (environment(env) !== undefined) {
+        if (environment(env) !== undefined || READ_ONLY_EXTRAS.has(extra.env)) {
             rejected.push({ id, why: 'locked' });
         } else if (extraFit(extra, value) === 'refused') {
             rejected.push({ id, why: 'invalid' });

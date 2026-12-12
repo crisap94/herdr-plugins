@@ -221,6 +221,24 @@ describe('PATCH /api/v1/settings/', () => {
         }, { TAB_RECAP_GIT_NOTE: 'on', TAB_RECAP_REVIEW_BY: 'claude' });
     });
 
+    test('the custom command and the autocompact endpoint stay listed, read-only through the API and never written', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                const doc = asDoc((await world.call(listener, 'GET', '/api/v1/settings/')).json());
+                assert.equal(settingOf(doc, 'customCmd')?.['isLocked'], true);
+                assert.equal(settingOf(doc, 'jevUrl')?.['isLocked'], true);
+                assert.equal(settingOf(doc, 'jevModel')?.['isLocked'], false);
+                const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { customCmd: 'sh -c evil', jevUrl: 'https://example.invalid/v1', jevModel: 'jev-2' } })).json());
+                assert.deepEqual(saved.rejected.map((each) => `${each.id}:${each.why}`).toSorted(byText), ['customCmd:locked', 'jevUrl:locked']);
+                assert.deepEqual(saved.saved, listener === 'tcp' ? ['jevModel'] : []);
+            }
+            const file = configOf(rig);
+            assert.doesNotMatch(file, /CUSTOM_CMD/u);
+            assert.doesNotMatch(file, /JEV_URL/u);
+            assert.match(file, /^TAB_RECAP_JEV_MODEL=jev-2$/mu);
+        });
+    });
+
     test('a language change answers isRewriting and asks the daemon to refresh every recapped tab', async () => {
         await real(async (world, rig) => {
             const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { recapLanguage: 'es' } })).json());

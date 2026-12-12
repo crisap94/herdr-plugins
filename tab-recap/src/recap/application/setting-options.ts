@@ -182,6 +182,8 @@ function extraOf(env: Text, shape: Shape, fallback: Text): ExtraSetting {
 
 export const EXTRA_SETTINGS: readonly ExtraSetting[] = Object.entries(EXTRA_SPECS).map(([env, [shape, fallback]]) => extraOf(textOf(env), shape, textOf(fallback)));
 
+export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_CUSTOM_CMD'), textOf('TAB_RECAP_JEV_URL')]);
+
 const LINE_BREAK = /[\r\n]/;
 const NUMBER = /^\d+(\.\d+)?$/;
 
