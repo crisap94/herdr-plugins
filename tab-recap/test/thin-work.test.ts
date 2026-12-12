@@ -106,6 +106,33 @@ test('compact sends again without the pane when the daemon refuses the caller pa
     });
 });
 
+test('compact answered 503 daemon-stopping runs the legacy path, which queues the row for the next daemon', async () => {
+    await inWorld(async (world) => {
+        world.commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'daemon-stopping' as never, detail: null }));
+        const done = await runIn(world, ['compact']);
+        assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [7, 1, []]);
+    });
+});
+
+test('the lines the client words itself take the locale of the daemon, not of the caller env', async () => {
+    await inWorld(async (world) => {
+        world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: [], effectiveLocale: text('es') } }));
+        world.commands.answer('handoffById', () => Promise.resolve({ kind: 'ok', value: handoffView('taken') }));
+        const done = await runIn(world, DELIVER, { env: { ...ENV, TAB_RECAP_LOCALE: 'en', LANG: 'en_US.UTF-8' } });
+        assert.deepEqual(done.seen.err, [`tab-recap: 1 — ${messagesFor('es').cli.handoff['failed.notAnsweredMayDeliver']}`]);
+    });
+});
+
+test('handoff --print words a refusal of any outcome kind with the catalog line', async () => {
+    const row = HANDOFF_OUTCOME_ROWS.find((each) => each.outcome === 'failed' && each.reason === 'source-unreadable');
+    assert.ok(row !== undefined);
+    await inWorld(async (world) => {
+        world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'handoff-refused', detail: text('source-unreadable') }));
+        const done = await runIn(world, ['handoff', '--print', '--from', 'pane-1']);
+        assert.deepEqual(done.seen.err, [`tab-recap: 1 — ${english.handoff[row.message]}`]);
+    });
+});
+
 test('compact waits the delay of the expanded view before it posts', async () => {
     await inWorld(async (world) => {
         const done = await runIn(world, ['compact'], { env: { ...ENV, TAB_RECAP_COMPACT_DELAY_MS: '400' } });
@@ -125,7 +152,7 @@ test('a compact with no tab, a bad flag or help runs the legacy path, which word
 const DELIVER = ['handoff', '--from', 'pane-1', '--to', 'pane-2', '--note', 'go on'];
 
 test('handoff posts the request and follows its resource to the same exit code and line as the legacy report, for every stored outcome', async () => {
-    for (const row of HANDOFF_OUTCOME_ROWS.filter((each) => each.storable)) {
+    for (const row of HANDOFF_OUTCOME_ROWS.filter((each) => each.storable && each.reason !== 'source-unavailable')) {
         await inWorld(async (world) => {
             const given = handoffView('answered', { outcome: row.outcome, reason: row.reason, text: String(english.handoff[row.message]) });
             const waits: string[] = [];
@@ -138,6 +165,17 @@ test('handoff posts the request and follows its resource to the same exit code a
             assert.deepEqual(waits, ['25000', '25000']);
         });
     }
+});
+
+test('a live source the daemon calls unavailable runs the legacy path, and a closed source prints the line', async () => {
+    await inWorld(async (world) => {
+        const refused = handoffView('answered', { outcome: 'refused', reason: 'source-unavailable', text: String(english.handoff['refused.sourceUnavailable']) });
+        world.commands.answer('handoffById', () => Promise.resolve({ kind: 'ok', value: refused }));
+        const live = await runIn(world, DELIVER);
+        assert.deepEqual([live.code, live.seen.legacy, live.seen.err], [7, 1, []]);
+        const closed = await runIn(world, ['handoff', '--from-closed', 'pane-1', '--tab', 'tab-1', '--closed-at', '1700000000000', '--to', 'pane-2'], { env: {} });
+        assert.deepEqual([closed.code, closed.seen.legacy, closed.seen.err], [1, 0, [`tab-recap: 1 — ${english.handoff['refused.sourceUnavailable']}`]]);
+    });
 });
 
 test('handoff sends the body without note text in the query, and idempotent retries carry a key', async () => {

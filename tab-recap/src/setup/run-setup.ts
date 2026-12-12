@@ -42,6 +42,8 @@ import type { Style } from '@stateforge-labs/recap-view/unstable/wrap.ts';
 import type { PaneIo } from '#src/pane/pane-io.ts';
 
 const GUTTER = 2;
+const SAVE_TIMEOUT_MS = 5000;
+const CLOSING_KEYS: ReadonlySet<string> = new Set(['\u001b', '\u0003']);
 const TITLE = 'tab-recap:setup';
 const NO_VERSION = '0.0.0';
 
@@ -89,15 +91,8 @@ function settingsFromLink(config: Config, listed: SettingsJson): Pick<Draft, 'ba
 }
 
 function patchOf(values: ReadonlyMap<EnvironmentName, Text>, listed: SettingsJson): ReadonlyMap<Text, Text> | null {
-    const patch = new Map<Text, Text>();
-    for (const [env, value] of values) {
-        const id = listed.results.find((each) => each.env === env)?.id;
-        if (id === undefined) {
-            return null;
-        }
-        patch.set(textOf(id), value);
-    }
-    return patch;
+    const pairs = [...values].map(([env, value]) => ({ id: listed.results.find((each) => each.env === env)?.id, value }));
+    return pairs.every((pair) => pair.id !== undefined) ? new Map(pairs.flatMap((pair) => (pair.id === undefined ? [] : [[textOf(pair.id), pair.value] as const]))) : null;
 }
 
 class SetupPane {
@@ -142,15 +137,12 @@ class SetupPane {
         }
     }
 
-    private catalog(): ReturnType<typeof catalogFor> {
-        return catalogFor(this.messages().locale);
-    }
+    private readonly catalog = (): ReturnType<typeof catalogFor> => catalogFor(this.messages().locale);
 
     draw = (): void => {
         const [columns, rows] = this.size();
         const width = Math.max(10, columns - GUTTER);
-        const catalog = catalogFor(this.messages().locale);
-        const lines = setupLines(this.state, catalog, countOf(width), this.style);
+        const lines = setupLines(this.state, this.catalog(), countOf(width), this.style);
         const room = Math.max(3, rows) - 1;
         const focus = Math.max(0, lines.findIndex((line) => stripVTControlCharacters(line).startsWith('▸')));
         const scroll = Math.max(0, Math.min(focus - Math.floor(room / 3), lines.length - room));
@@ -158,7 +150,7 @@ class SetupPane {
         while (shown.length < room) {
             shown.push('');
         }
-        shown.push(setupFooterLine(this.state, catalog, countOf(width), this.style));
+        shown.push(setupFooterLine(this.state, this.catalog(), countOf(width), this.style));
         this.io.out.write(`${FRAME_HOME}${shown.map((line) => ` ${line}${this.reset}${LINE_END}`).join('\r\n')}${FRAME_END}`);
     };
 
@@ -214,10 +206,14 @@ class SetupPane {
     private async saveOver(effect: SaveEffect, link: SettingsLink): Promise<void> {
         this.saving = true;
         const body = patchOf(effect.values, link.listed);
-        const answer = body === null ? null : await link.client.call<SettingsSavedJson>('settings.update', {}, { body: Object.fromEntries(body) });
-        const failure = answer === null ? this.catalog().setup.settingUnknown : this.failureOf(answer);
+        const answer = body === null ? null : await link.client.call<SettingsSavedJson>('settings.update', {}, { body: Object.fromEntries(body), timeoutMs: SAVE_TIMEOUT_MS });
         this.saving = false;
-        this.state = saved(this.state, failure, failure === null ? effect.language : 'kept');
+        const failure = answer === null ? this.catalog().setup.settingUnknown : this.failureOf(answer);
+        if (answer !== null && answer.kind === 'down' && answer.why === 'no-daemon') {
+            this.save(effect);
+        } else {
+            this.state = saved(this.state, failure, failure === null ? effect.language : 'kept');
+        }
         this.draw();
     }
 
@@ -238,6 +234,9 @@ class SetupPane {
 
     onKey(key: Text): void {
         if (this.saving) {
+            if (CLOSING_KEYS.has(key)) {
+                this.io.exit(0);
+            }
             return;
         }
         const stepped = step(this.state, key);

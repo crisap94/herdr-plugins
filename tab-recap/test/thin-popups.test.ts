@@ -64,6 +64,14 @@ async function connection(world: ApiWorld): Promise<Connection | null> {
     return health === null ? null : { client, health };
 }
 
+type Tap = (id: string, options: Parameters<ApiClient['call']>[2]) => Promise<ApiAnswer<unknown>> | null;
+
+function tapped(real: Connection | null, tap: Tap): Connection | null {
+    return real === null ? null : { ...real, client: { health: (): ReturnType<ApiClient['health']> => real.client.health(), call: <T>(id: Parameters<ApiClient['call']>[0], params: Readonly<Record<string, string>>, options?: Parameters<ApiClient['call']>[2]): Promise<ApiAnswer<T>> => (tap(id, options) ?? real.client.call<T>(id, params, options)) as Promise<ApiAnswer<T>> } };
+}
+
+const pending = (): Promise<never> => new Promise<never>(() => undefined);
+
 async function inHome(body: (home: string) => Promise<void>): Promise<void> {
     const home = mkdtempSync(join(tmpdir(), 'tab-recap-popups-'));
     mkdirSync(join(home, 'home'));
@@ -203,6 +211,45 @@ test('the compaction popup queues the request row when the daemon answers 503 or
     }
 });
 
+test('the compaction popup repeats the request without its pane when the daemon refuses the pane, and keeps no row', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            world.commands.answer('compact', (ask) => Promise.resolve(ask.pane === null ? { kind: 'ok', value: { compactions: [], isAskingNote: NO, text: text('queued') } } : { kind: 'refused', reason: 'not-a-lane', detail: null }));
+            const pane = paneOf(envOf(home));
+            runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => connection(world));
+            await typeNote(pane, 'again');
+            await until(() => pane.exited() !== null);
+            assert.deepEqual([pane.exited(), world.commands.callsOf('compact').map((call) => (call.args[0] as { pane: unknown }).pane === null), queued(home)], [0, [false, true], []]);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the compaction popup gives its call a timeout and closes on Esc or Ctrl-C while the call is in flight', async () => {
+    for (const key of ['\u001b', '\u0003']) {
+        await inHome(async (home) => {
+            const world = await apiWorld();
+            try {
+                seeded(home);
+                const timeouts: unknown[] = [];
+                const held = tapped(await connection(world), (id, options) => { timeouts.push(options?.timeoutMs); return id === 'compactions.create' ? pending() : null; });
+                const pane = paneOf(envOf(home));
+                runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => Promise.resolve(held));
+                await typeNote(pane, 'stuck');
+                await until(() => timeouts.length > 0);
+                assert.equal(pane.exited(), null);
+                pane.keys()?.(key);
+                assert.deepEqual([pane.exited(), timeouts], [0, [5000]]);
+            } finally {
+                await world.close();
+            }
+        });
+    }
+});
+
 const GIT_NOTE = ['j', 'j', 'j', 'j', 'j', '\r', 'j', '\r', 's'];
 const LOCALE = ['j', 'j', '\r', 'j', '\r', 's'];
 
@@ -258,6 +305,37 @@ test('the setup popup reads the settings from the route, saves through the patch
             assert.deepEqual([...sent], [['gitNote', 'off']]);
             assert.equal(world.commands.callsOf('settings').length, 1);
             assert.deepEqual(queued(home), []);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
+test('the setup popup gives its save a timeout, closes on Ctrl-C while it is in flight, and saves to config.env when the daemon is gone', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: listingOf(home), effectiveLocale: text('en') } }));
+            const timeouts: unknown[] = [];
+            const held = tapped(await connection(world), (id, options) => { if (id === 'settings.update') { timeouts.push(options?.timeoutMs); return pending(); } return null; });
+            const pane = await savedBy(home, () => Promise.resolve(held));
+            await until(() => timeouts.length > 0);
+            pane.keys()?.('\u0003');
+            assert.deepEqual([pane.exited(), timeouts], [0, [5000]]);
+        } finally {
+            await world.close();
+        }
+    });
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            writeFileSync(join(home, 'config.env'), 'TAB_RECAP_BACKEND=auto\n');
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: listingOf(home), effectiveLocale: text('en') } }));
+            const gone = tapped(await connection(world), (id) => (id === 'settings.update' ? Promise.resolve({ kind: 'down', why: 'no-daemon' }) : null));
+            await savedBy(home, () => Promise.resolve(gone));
+            await until(() => /^TAB_RECAP_GIT_NOTE=off$/mu.test(readFileSync(join(home, 'config.env'), 'utf8')));
         } finally {
             await world.close();
         }

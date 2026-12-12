@@ -3,15 +3,14 @@ import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { messagesFor } from '#src/i18n/index.ts';
-import type { Locale } from '#src/i18n/index.ts';
 import { noteFromRequest } from '#src/recap/application/compact-start.ts';
 import { HANDOFF_WAIT_MS, HANDOFF_WAIT_REFRESH_MS } from '#src/recap/application/handoff-limits.ts';
 import { exitCodeOf, messageKeyOf, parseHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
-import type { ApiAnswer, ApiClient, ApiErrorJson, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson } from '#src/wire/api/index.ts';
-import { callerLocale, callerPane, callerTab, handoffArgumentsOf } from '../handoff-closed.ts';
+import type { ApiAnswer, ApiClient, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson } from '#src/wire/api/index.ts';
+import { callerLocale, callerPane, callerTab, handoffArgumentsOf, lineOfError } from '../handoff-closed.ts';
 import type { HandoffArguments, HandoffValues } from '../handoff-closed.ts';
-import { backendPlan, settingsOver, settingsPlan, TO_LEGACY } from '../set-backend.ts';
+import { backendPlan, daemonLocale, settingsOver, settingsPlan, TO_LEGACY } from '../set-backend.ts';
 import type { Failed, SettingsWork, ThinCtx } from '../set-backend.ts';
 import { locationsOf } from './connect.ts';
 import { NOT_RUNNING, withFallback } from './fallback.ts';
@@ -94,35 +93,17 @@ export function planOf(cli: GroupCall['cli'], argv: readonly string[], env: Env)
     return plans[argv[0] ?? '']?.() ?? null;
 }
 
-function outcomeOfBody(body: ApiErrorJson): HandoffOutcome | null {
-    const detail = typeof body.detail === 'string' ? body.detail : null;
-    const pairs: Readonly<Partial<Record<ApiErrorJson['error'], readonly [string, string | null]>>> = { 'handoff-refused': ['refused', detail], 'source-unavailable': ['refused', 'source-unavailable'], unsupported: ['unsupported', 'no-plan'] };
-    const pair = pairs[body.error];
-    const parsed = pair === undefined ? null : parseHandoffOutcome(pair[0], pair[1]);
-    return parsed !== null && parsed.kind === 'ok' ? parsed.value : null;
-}
-
-function lineOfError(body: ApiErrorJson, locale: Locale, handoff: boolean): string {
-    const outcome = handoff ? outcomeOfBody(body) : null;
-    const key = outcome === null ? null : messageKeyOf(outcome);
-    if (key !== null) {
-        return String(messagesFor(locale).cli.handoff[key]);
-    }
-    const detail = typeof body.detail === 'object' ? Object.entries(body.detail).map(([field, problems]) => `${field} ${problems.join(', ')}`).join('; ') : (body.detail ?? '');
-    return detail === '' ? body.message : `${body.message}: ${detail}`;
-}
-
-function settled(say: Say, locale: Locale, handoff: boolean, answer: Failed): PathResult {
+async function settled(ctx: ThinCtx, handoff: boolean, answer: Failed): Promise<PathResult> {
     if (answer.kind === 'down') {
         return answer;
     }
     if (answer.status === 404 && answer.body.error === 'not-found') {
-        return { kind: 'refused', probe: { status: answer.status, error: answer.body.error } };
+        return TO_LEGACY;
     }
     if (answer.body.error === 'daemon-stopping') {
         return { kind: 'down', why: 'starting' };
     }
-    say.err(`tab-recap: ${FAILED} — ${lineOfError(answer.body, locale, handoff)}`);
+    ctx.say.err(`tab-recap: ${FAILED} — ${lineOfError(answer.body, await ctx.locale(), handoff)}`);
     return done(FAILED);
 }
 
@@ -134,6 +115,9 @@ async function compactVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'co
     if (answer.kind === 'refused' && work.pane !== null && REPEAT_WITHOUT_PANE.has(answer.body.error)) {
         answer = await post(null);
     }
+    if (answer.kind === 'refused' && answer.body.error === 'daemon-stopping') {
+        return TO_LEGACY;
+    }
     if (answer.kind !== 'ok') {
         return ctx.failed(answer);
     }
@@ -141,9 +125,9 @@ async function compactVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'co
     return done(OK);
 }
 
-function reported(ctx: ThinCtx, outcome: HandoffOutcome, text: string | null): PathResult {
+async function reported(ctx: ThinCtx, outcome: HandoffOutcome, text: string | null): Promise<PathResult> {
     const key = messageKeyOf(outcome);
-    const message = text ?? (key === null ? '' : String(messagesFor(ctx.locale).cli.handoff[key]));
+    const message = text ?? (key === null ? '' : String(messagesFor(await ctx.locale()).cli.handoff[key]));
     const exit = exitCodeOf(outcome);
     if (exit === OK) {
         ctx.say.out(`tab-recap: ${message}`);
@@ -160,7 +144,7 @@ function outcomeOfHandoff(view: HandoffJson): HandoffOutcome {
 
 const isFinal = (view: HandoffJson): boolean => view.state === 'answered' || view.state === 'interrupted';
 
-async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number): Promise<PathResult> {
+async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number, isLive: boolean): Promise<PathResult> {
     const stopAt = ctx.now() + budgetMs;
     let current = first;
     while (!isFinal(current)) {
@@ -179,11 +163,12 @@ async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number): Promi
             current = answer.body;
         }
     }
-    return reported(ctx, outcomeOfHandoff(current), current.text);
+    const outcome = outcomeOfHandoff(current);
+    return isLive && outcome.kind === 'refused' && outcome.reason === 'source-unavailable' ? TO_LEGACY : reported(ctx, outcome, current.text);
 }
 
 const closedOf = (closed: Deliver['closed']): object => (closed === null ? {} : { closed: { pane: String(closed.pane), closedAt: Number(closed.closedAt) } });
-function failedHandoff(ctx: ThinCtx, answer: Failed): PathResult {
+function failedHandoff(ctx: ThinCtx, answer: Failed): Promise<PathResult> | PathResult {
     const stale = answer.kind === 'refused' && (answer.body.error === 'unknown-pane' || answer.body.error === 'unknown-tab');
     return stale ? TO_LEGACY : ctx.failed(answer);
 }
@@ -192,7 +177,7 @@ async function deliverVia(ctx: ThinCtx, tab: string, args: Deliver): Promise<Pat
     const note = args.note === null ? {} : { note: String(args.note) };
     const body = { tab, from: String(args.from), to: String(args.to), ...note, ...(args.refresh ? { isRefreshFirst: true } : {}), ...closedOf(args.closed) };
     const made = await ctx.client.call<HandoffJson>('handoffs.create', {}, { body, idempotencyKey: randomUUID() });
-    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS) : failedHandoff(ctx, made);
+    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS, args.closed === null) : failedHandoff(ctx, made);
 }
 
 async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathResult> {
@@ -235,11 +220,13 @@ export async function runWork(call: GroupCall, world: World): Promise<number> {
         return call.legacy();
     }
     const say = sayOf(call.io);
-    const locale = callerLocale(world.env);
     let reached = true;
     const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); reached = found !== null; return found; } };
     const previous = LOCAL_WHEN_DOWN.has(work.kind) ? call.legacy : async (): Promise<number> => (reached || await world.holder() ? call.legacy() : refuseNotRunning(say));
-    const make = (client: ApiClient): Promise<PathResult> => viaOf(work, { client, say, now: world.now, pause: world.pause, locale, failed: (answer) => settled(say, locale, work.kind === 'handoff', answer) });
+    const make = (client: ApiClient): Promise<PathResult> => {
+        const ctx: ThinCtx = { client, say, now: world.now, pause: world.pause, locale: daemonLocale(client, callerLocale(world.env)), failed: (answer) => settled(ctx, work.kind === 'handoff', answer) };
+        return viaOf(work, ctx);
+    };
     return withFallback(io, FEATURES[work.kind], make, previous, 'local');
 }
 

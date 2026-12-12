@@ -4,6 +4,7 @@ import { must } from '@stateforge-labs/session-ledger';
 import { countOf } from '@stateforge-labs/session-ledger';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { fallbackReason } from '#src/wire/api/index.ts';
 import { connect, locationsOf, systemConnectIo } from '../../bin/api/connect.ts';
 import type { Connection } from '../../bin/api/connect.ts';
@@ -42,21 +43,29 @@ function queueRow(config: Config, ask: Asked, note: Text | null): void {
     }
 }
 
-async function postNote(connecting: Connecting, ask: Asked, note: Text | null): Promise<Sent> {
-    const connection = await connecting();
-    const version = codeVersion() ?? NO_VERSION;
-    if (connection === null || fallbackReason(null, connection.health, 'compactions', version) !== null) {
+const SEND_TIMEOUT_MS = 5000;
+const REPEAT_WITHOUT_PANE: ReadonlySet<string> = new Set(['unknown-pane', 'not-a-lane', 'unsupported']);
+const CLOSING_KEYS: ReadonlySet<string> = new Set(['\u001b', '\u0003']);
+
+function usable(connection: Connection | null): Connection | null {
+    return connection === null || fallbackReason(null, connection.health, 'compactions', codeVersion() ?? NO_VERSION) !== null ? null : connection;
+}
+
+async function postNote(connecting: Connecting, ask: Asked, note: Text): Promise<Sent> {
+    const connection = usable(await connecting());
+    if (connection === null) {
         return 'fallback';
     }
-    const body = { tab: ask.tab, ...(ask.pane === '' ? {} : { pane: ask.pane }), note: note ?? '' };
-    const answer = await connection.client.call('compactions.create', {}, { body, idempotencyKey: randomUUID() });
-    if (answer.kind === 'ok') {
-        return 'sent';
+    const kept = { idempotencyKey: randomUUID(), timeoutMs: SEND_TIMEOUT_MS };
+    const withPane = { ...kept, body: { tab: ask.tab, pane: ask.pane, note } };
+    const without = { ...kept, idempotencyKey: randomUUID(), body: { tab: ask.tab, note } };
+    let answered = await connection.client.call('compactions.create', {}, ask.pane === '' ? without : withPane);
+    if (answered.kind === 'refused' && ask.pane !== '' && REPEAT_WITHOUT_PANE.has(answered.body.error)) {
+        answered = await connection.client.call('compactions.create', {}, without);
     }
-    if (answer.kind === 'down' || answer.status === 503) {
-        return 'fallback';
-    }
-    return fallbackReason({ status: answer.status, error: answer.body.error }, connection.health, 'compactions', version) === null ? 'sent' : 'fallback';
+    const answer = answered;
+    const stays = (): Flag => (answer.kind === 'refused' && answer.status !== 503 && fallbackReason({ status: answer.status, error: answer.body.error }, connection.health, 'compactions', codeVersion() ?? NO_VERSION) === null ? YES : NO);
+    return answer.kind === 'ok' || stays() === YES ? 'sent' : 'fallback';
 }
 
 export function runCompact(io: PaneIo, config: Config, connecting: Connecting = () => connect(systemConnectIo(locationsOf(io.env, homedir())))): void {
@@ -77,7 +86,7 @@ export function runCompact(io: PaneIo, config: Config, connecting: Connecting = 
 
     async function deliver(note: Text | null): Promise<void> {
         const ask: Asked = { tab: textOf(tab), pane: textOf(pane) };
-        if (await postNote(connecting, ask, note) === 'fallback') {
+        if (await postNote(connecting, ask, note ?? textOf('')) === 'fallback') {
             queueRow(config, ask, note);
         }
         io.exit(0);
@@ -100,7 +109,7 @@ export function runCompact(io: PaneIo, config: Config, connecting: Connecting = 
         io.input.setRawMode(true);
         io.input.setEncoding('utf8');
         io.input.on('data', (chunk) => {
-            if (sending) {
+            if (sending && !CLOSING_KEYS.has(String(chunk))) {
                 return;
             }
             const stepped = stepNote(state, textOf(String(chunk)));

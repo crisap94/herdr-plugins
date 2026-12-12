@@ -4,6 +4,9 @@ import type { DeliverRequest } from '#src/recap/application/handoff-request.ts';
 import type { ClosedLaneIdentity } from '#src/recap/domain/closures.ts';
 import { type SessionKey, type ScopeId, parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import { messagesFor, type Locale } from '#src/i18n/index.ts';
+import { messageKeyOf, parseHandoffOutcome, type HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
+import type { ApiErrorJson } from '#src/wire/api/index.ts';
 
 export interface HandoffValues {
     readonly from?: readonly string[];
@@ -190,4 +193,36 @@ export const callerPane = (env: CallerEnv): string | null => fromContext(env, ['
 export function callerLocale(env: CallerEnv): 'en' | 'es' {
     const raw = env['TAB_RECAP_LOCALE'] ?? env['LC_ALL'] ?? env['LANG'] ?? '';
     return raw.toLowerCase().startsWith('es') ? 'es' : 'en';
+}
+
+const KINDS = ['refused', 'failed', 'unsupported'] as const;
+
+function candidatesOf(body: ApiErrorJson): readonly (readonly [string, string | null])[] {
+    const detail = typeof body.detail === 'string' ? body.detail : null;
+    const byError: Readonly<Partial<Record<ApiErrorJson['error'], readonly (readonly [string, string | null])[]>>> = {
+        'handoff-refused': KINDS.map((kind) => [kind, detail] as const),
+        'source-unavailable': [['refused', 'source-unavailable']],
+        unsupported: [['unsupported', 'no-plan']],
+    };
+    return byError[body.error] ?? [];
+}
+
+function outcomeOfBody(body: ApiErrorJson): HandoffOutcome | null {
+    for (const [kind, reason] of candidatesOf(body)) {
+        const parsed = parseHandoffOutcome(kind, reason);
+        if (parsed.kind === 'ok') {
+            return parsed.value;
+        }
+    }
+    return null;
+}
+
+export function lineOfError(body: ApiErrorJson, locale: Locale, handoff: boolean): string {
+    const outcome = handoff ? outcomeOfBody(body) : null;
+    const key = outcome === null ? null : messageKeyOf(outcome);
+    if (key !== null) {
+        return String(messagesFor(locale).cli.handoff[key]);
+    }
+    const detail = typeof body.detail === 'object' ? Object.entries(body.detail).map(([field, problems]) => `${field} ${problems.join(', ')}`).join('; ') : (body.detail ?? '');
+    return detail === '' ? body.message : `${body.message}: ${detail}`;
 }

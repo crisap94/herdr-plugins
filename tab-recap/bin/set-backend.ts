@@ -13,8 +13,8 @@ export interface ThinCtx {
     readonly say: { readonly out: (line: string) => void; readonly err: (line: string) => void };
     readonly now: () => number;
     readonly pause: (ms: number) => Promise<void>;
-    readonly locale: Locale;
-    readonly failed: (answer: Failed) => PathResult;
+    readonly locale: () => Promise<Locale>;
+    readonly failed: (answer: Failed) => Promise<PathResult> | PathResult;
 }
 
 export type SettingsWork =
@@ -22,6 +22,16 @@ export type SettingsWork =
     | { readonly kind: 'settings'; readonly sets: Readonly<Record<string, string>> | null };
 
 type Shown = SettingsJson & Partial<SettingsSavedJson>;
+
+const localeOfDaemon = (value: string): Locale => (value === 'es' ? 'es' : 'en');
+
+export function daemonLocale(client: ApiClient, fallback: Locale): () => Promise<Locale> {
+    let found: Promise<Locale> | null = null;
+    return () => {
+        found ??= client.call<SettingsJson>('settings.get', {}).then((answer) => (answer.kind === 'ok' ? localeOfDaemon(answer.body.effectiveLocale) : fallback));
+        return found;
+    };
+}
 
 export const TO_LEGACY: PathResult = { kind: 'refused', probe: { status: 404, error: 'not-found' } };
 
