@@ -117,6 +117,11 @@ describe('the wire client on both listeners', () => {
             assert.deepEqual(result.kind === 'refused' ? [result.status, result.body.error] : result.kind, [502, 'internal']);
         });
 
+        test(`${label}: the promised status with a body that is no JSON is refused 500 internal, not dropped`, async () => {
+            const result = await createClient(endpoint).call('hosts.list', {});
+            assert.deepEqual(result, { kind: 'refused', status: 500, body: errorJson('internal', 'answer is not JSON'), requestId: 'req-7' });
+        });
+
         test(`${label}: a status that the route does not promise is refused, not ok`, async () => {
             const result = await createClient(endpoint).call('daemon.get', {});
             assert.equal(result.kind, 'refused');

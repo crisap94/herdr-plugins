@@ -81,11 +81,6 @@ function checkShape(found: Found, prefix: string, shape: Shape, raw: unknown): v
         }
         checkField(found, `${prefix}${name}`, field, value);
     }
-    for (const name of Object.keys(raw)) {
-        if (!Object.hasOwn(shape, name)) {
-            add(found, `${prefix}${name}`, 'is not a field of this body');
-        }
-    }
 }
 
 function checkPatch(found: Found, raw: unknown): void {

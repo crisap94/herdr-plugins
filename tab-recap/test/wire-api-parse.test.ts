@@ -58,11 +58,11 @@ describe('parseBody answers the 400001 detail map', () => {
         assert.deepEqual(detailOf('handoffs.create', { ...base, closed: { pane: 'p', closedAt: 1.5 } }), { 'closed.closedAt': ['must be a whole number of milliseconds'] });
         assert.deepEqual(detailOf('handoffs.create', { ...base, closed: { pane: 'p', closedAt: -1 } }), { 'closed.closedAt': ['must be a whole number of milliseconds'] });
         assert.deepEqual(detailOf('handoffs.preview', { tab: 't', from: 'a', closed: 'p' }), { closed: ['must be a JSON object'] });
-        assert.deepEqual(detailOf('handoffs.create', { ...base, closed: { pane: 'p', closedAt: 1, extra: 1 } }), { 'closed.extra': ['is not a field of this body'] });
+        assert.equal(parseBody('handoffs.create', { ...base, closed: { pane: 'p', closedAt: 1, extra: 1 } }).kind, 'ok');
     });
 
     test('every bad field is reported at once', () => {
-        assert.deepEqual(detailOf('handoffs.create', { tab: 1, from: '', extra: true }), { tab: ['must be a string'], from: ['must not be empty'], to: ['is required'], extra: ['is not a field of this body'] });
+        assert.deepEqual(detailOf('handoffs.create', { tab: 1, from: '' }), { tab: ['must be a string'], from: ['must not be empty'], to: ['is required'] });
     });
 
     test('a settings patch accepts any id and refuses a value that is no string', () => {
@@ -70,27 +70,22 @@ describe('parseBody answers the 400001 detail map', () => {
     });
 });
 
-describe('parseBody closes the models that main.tsp closes and opens the patch map', () => {
-    test('an unknown field is refused on every closed body', () => {
-        for (const operation of Object.keys(GOOD) as BodyOperation[]) {
-            if (operation === 'settings.update') {
-                continue;
-            }
-            const first = GOOD[operation][0];
-            assert.deepEqual(detailOf(operation, { ...(first as object), surprise: 1 }), { surprise: ['is not a field of this body'] }, operation);
+describe('parseBody keeps the bodies open and the patch map open', () => {
+    test('an unknown field passes on every body but the patch map and comes back untouched', () => {
+        for (const operation of (Object.keys(GOOD) as BodyOperation[]).filter((each) => each !== 'settings.update')) {
+            const body = { ...(GOOD[operation][0] as object), newOptionalField: 1 };
+            assert.deepEqual(parseBody(operation, body), { kind: 'ok', value: body }, operation);
         }
     });
 
-    test('an inherited name is no field of a closed body', () => {
-        for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
-            assert.deepEqual(detailOf('settings.openEditor', { [name]: 'x' }), { [name]: ['is not a field of this body'] });
-        }
+    test('an unknown field does not hide a bad declared field', () => {
+        assert.deepEqual(detailOf('compactions.create', { newOptionalField: 1 }), { tab: ['is required'] });
+        assert.deepEqual(detailOf('handoffs.create', { tab: 1, from: '', extra: true }), { tab: ['must be a string'], from: ['must not be empty'], to: ['is required'] });
     });
 
     test('a settings patch takes any setting id, a prototype name among them, and keeps it as data', () => {
         const patch = JSON.parse('{"__proto__":"x","constructor":"y"}');
-        const parsed = parseBody('settings.update', patch);
-        assert.equal(parsed.kind, 'ok');
+        assert.equal(parseBody('settings.update', patch).kind, 'ok');
         assert.deepEqual(detailOf('settings.update', JSON.parse('{"__proto__":1}')), Object.fromEntries([['__proto__', ['must be a string']]]));
     });
 
@@ -98,8 +93,8 @@ describe('parseBody closes the models that main.tsp closes and opens the patch m
         assert.equal(parseBody('settings.update', { 'not-yet-known': 'x' }).kind, 'ok');
     });
 
-    test('a body that carries a prototype-looking key is named, not trusted', () => {
-        assert.deepEqual(detailOf('compactions.create', JSON.parse('{"tab":"t","__proto__":{"a":1}}')), Object.fromEntries([['__proto__', ['is not a field of this body']]]));
+    test('a body that carries a prototype-looking key passes as data', () => {
+        assert.equal(parseBody('compactions.create', JSON.parse('{"tab":"t","__proto__":{"a":1}}')).kind, 'ok');
     });
 });
 

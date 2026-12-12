@@ -47,7 +47,14 @@ function refusedOf(status: number, raw: string, requestId: string): ApiAnswer<ne
 async function answerOf<T>(response: Response, route: RouteRow): Promise<ApiAnswer<T>> {
     const requestId = response.headers.get('X-Request-Id') ?? '';
     const raw = await response.text();
-    return response.status === route.success ? { kind: 'ok', status: route.success, body: decode<T>(textOf(raw)), requestId } : refusedOf(response.status, raw, requestId);
+    if (response.status !== route.success) {
+        return refusedOf(response.status, raw, requestId);
+    }
+    try {
+        return { kind: 'ok', status: route.success, body: decode<T>(textOf(raw)), requestId };
+    } catch {
+        return refusal(500, requestId, errorJson('internal', 'answer is not JSON'));
+    }
 }
 
 async function send<T>(endpoint: Endpoint, fetcher: typeof fetch, route: RouteRow, url: string, options: CallOptions): Promise<ApiAnswer<T>> {
