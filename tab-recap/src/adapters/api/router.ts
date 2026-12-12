@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { must, parseNonEmptyText, parseText, type Instant, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
-import { YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import { type OperationId, type RouteMatch } from '#src/wire/api/index.ts';
 import type { ApiCall, ApiContext, Exchange, ListenerKind } from './call.ts';
@@ -80,6 +80,12 @@ async function chain(setup: RouterSetup, exchange: Exchange): Promise<void> {
     await serveApi(setup, exchange, url, target.match);
 }
 
+function failed(exchange: Exchange, why: Text, log: (line: NonEmptyText) => void): void {
+    if (isLegacy(pathnameOf(exchange.request)) === NO) { return reportInternal(exchange, why, log); }
+    log(must(parseNonEmptyText(`api: ${exchange.requestId} failed: ${why}`)));
+    sendFailure(exchange.response, 500, 'internal');
+}
+
 export function createRouter(setup: RouterSetup): Router {
     return async (request, response, listener): Promise<void> => {
         const requestId = requestIdOf(request);
@@ -88,11 +94,11 @@ export function createRouter(setup: RouterSetup): Router {
         const gone = new AbortController();
         response.on('close', () => { gone.abort(); });
         const exchange: Exchange = { request, response, listener, requestId, gone: gone.signal };
-        logAccess(exchange, pathnameOf(request), setup.context.now, setup.log);
+        logAccess(exchange, pathnameOf(request), setup.context.now, setup.log, setup.context.bus);
         try {
             await chain(setup, exchange);
         } catch (error) {
-            reportInternal(exchange, must(parseText(error instanceof Error ? error.message : String(error))), setup.log);
+            failed(exchange, must(parseText(error instanceof Error ? error.message : String(error))), setup.log);
         }
     };
 }

@@ -271,3 +271,44 @@ test('the path limit is 103 bytes on macOS and 107 on Linux, and view.sock and h
         assert.equal(existsSync(join(dir, 'view')) || existsSync(join(dir, 'hooks')), false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+async function logged(run: (port: number, token: string) => Promise<void>): Promise<readonly string[]> {
+    const dir = mkdtempSync(join(tmpdir(), 'api-log-'));
+    const { api, lines } = standalone(dir, join(dir, 'api', 'api.sock'));
+    try {
+        await api.listen();
+        const found = JSON.parse(readFileSync(join(dir, 'api.json'), 'utf8'));
+        await run(found.port, found.token);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return lines;
+    } finally { api.close(); rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('the access log holds the method, the path and the request id, never a token, an Authorization value, a query or a body', async () => {
+    const lines = await logged(async (port, token) => {
+        const base = `http://127.0.0.1:${port}`;
+        await fetch(`${base}/v1/tabs/tab-1/needs/n1/reply?pane=p1&text=SECRETQUERY`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: '{"secret":"SECRETBODY"}' });
+        await fetch(`${base}/api/v1/tabs/tab-1/_/refresh/`, { method: 'POST', headers: { 'x-auth-token': token, 'content-type': 'application/json' }, body: '{"secret":"SECRETBODY"}' });
+        await fetch(`${base}/api/v1/tabs/`, { headers: { 'x-auth-token': 'wrong-token-value' } });
+    });
+    assert.equal(lines.length, 3);
+    assert.ok(lines[1]?.includes('POST /api/v1/tabs/tab-1/_/refresh/ '));
+    for (const line of lines) {
+        for (const secret of ['SECRETQUERY', 'SECRETBODY', 'Bearer', 'wrong-token-value', 'x-auth-token']) { assert.ok(!line.includes(secret), `${secret} in ${line}`); }
+        assert.match(line, / [0-9a-f-]{36} tcp$/u);
+    }
+    assert.ok(lines.every((line) => !/[0-9a-f]{64}/u.test(line)));
+});
+
+test('open health and an events answer with nothing new leave no access-log line; a refused health and a refused events call do', async () => {
+    const lines = await logged(async (port, token) => {
+        const base = `http://127.0.0.1:${port}`;
+        await fetch(`${base}/api/v1/health/`);
+        await fetch(`${base}/v1/health`);
+        await fetch(`${base}/api/v1/events/?since=0&wait=0`, { headers: { 'x-auth-token': token } });
+        await fetch(`${base}/v1/events?since=0&wait=0`, { headers: { authorization: `Bearer ${token}` } });
+        await fetch(`${base}/api/v1/health/`, { headers: { host: 'evil.example:80' } });
+        await fetch(`${base}/api/v1/events/?since=x`, { headers: { 'x-auth-token': token } });
+    });
+    assert.deepEqual(lines.map((line) => line.split(' ').slice(1, 4).join(' ')), ['GET /api/v1/health/ 403', 'GET /api/v1/events/ 400']);
+});
