@@ -22,6 +22,9 @@ import { daemonHarness } from '#test/support/daemon-harness.ts';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { boardSeeded } from '#test/support/seen.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
+import { DesktopEngine } from '#src/adapters/desktop/engine.ts';
+import { apiLinkOf } from '#src/adapters/desktop/frontend.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
 import { ExpandedModel, type ExpandedDeps } from '#src/recap/application/expanded-view.ts';
 import { CompactRequestQueue } from '#src/recap/application/compact-requests.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
@@ -217,7 +220,7 @@ describe('the expanded view', () => {
         seed(store, { ...blankRecap(tabId('w1:t1')), at: instant(NOW - 180 * 60_000), sessions: [cursor('w1:p1')], tasks: [{ id: textOf('t1'), name: textOf(''), sessions: [paneIdOf('w1:p1')], sections: null, markdown: textOf('## Goal\n- x') }] });
         const rows: string[] = [];
         const commands = fakeDaemonCommands();
-        const deps: ExpandedDeps = { records: store.records, ledger, stories: store.stories, session: store.session, boundaries: store.boundaries, requests: { requestCurate: (tab) => { rows.push(tab); } }, curate: commands, edits: () => [{ path: textOf('src/a.ts'), count: countOf(3) }] };
+        const deps: ExpandedDeps = { records: store.records, ledger, stories: store.stories, session: store.session, boundaries: store.boundaries, requests: { requestCurate: (tab) => { rows.push(tab); } }, curate: () => commands, edits: () => [{ path: textOf('src/a.ts'), count: countOf(3) }] };
         const model = new ExpandedModel(deps);
         const shown = viewRecord({ tab: 'w1:t1', column: null, at: NOW, lanes: [{ pane: 'w1:p1', agent: 'claude', status: 'idle', title: 'orchestrator', cwd: null }] });
         model.read(tabId('w1:t1'), shown, instant(NOW));
@@ -275,5 +278,41 @@ describe('the request poll', () => {
         } finally {
             await harness.close();
         }
+    });
+});
+
+function engineOf(commands: () => ReturnType<typeof fakeDaemonCommands> | null): { engine: DesktopEngine; rows: unknown[] } {
+    const store = memoryStore();
+    store.views.writeTab(viewRecord({ tab: 'w1:t1', column: null, at: 1, lanes: [{ pane: 'w1:p1', agent: 'claude', status: 'idle', title: 't', cwd: null }] }));
+    const rows: unknown[] = [];
+    const engine = new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: {} as never, now: (): Instant => instant(1000), republish: (): void => undefined, requests: { requestCompact: (row): void => { rows.push(row); } }, commands, agents: {} as never, typing: {} as never });
+    return { engine, rows };
+}
+
+describe('the desktop engine and the api link', () => {
+    test('the engine compacts through the compact command and adds no row', async () => {
+        const commands = fakeDaemonCommands();
+        const { engine, rows } = engineOf(() => commands);
+        const started = engine.compact(tabId('w1:t1'), paneId('w1:p1'), must(parseText('keep the schema')));
+        await settle();
+        assert.equal(started.kind, 'queued');
+        assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep the schema', origin: 'operator' }]]);
+        assert.deepEqual(rows, []);
+    });
+
+    test('with no commands bound the engine still writes its row', () => {
+        const { engine, rows } = engineOf(() => null);
+        engine.compact(tabId('w1:t1'), paneId('w1:p1'), must(parseText('')));
+        assert.equal(rows.length, 1);
+    });
+
+    test('the link hands out the commands it was given until they are released', () => {
+        const link = apiLinkOf(new DaemonBus(() => instant(1000)), () => instant(1000));
+        const commands = fakeDaemonCommands();
+        assert.equal(link.commands(), null);
+        const release = link.useCommands(commands);
+        assert.equal(link.commands(), commands);
+        release();
+        assert.equal(link.commands(), null);
     });
 });

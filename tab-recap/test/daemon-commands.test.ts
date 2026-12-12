@@ -144,21 +144,22 @@ describe('compact', () => {
         assert.deepEqual(rig.store.requests.takeCompactions(), []);
     });
 
-    test('no pane, target focused: one run with no pane, one id, and only the focused lane in the answer', async () => {
+    test('no pane, target focused: only the focused lane gets a run, named, with its own id', async () => {
         const rig = rigOf({ focused: 'w1:p2' });
         const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.deepEqual(views.map((view) => view.pane), [SECOND]);
-        assert.deepEqual(rig.runs.map((run) => [run.pane, run.note, String(run.answer)]), [[null, null, String(answerIdOf(textOf(views[0]?.id ?? '')))]]);
+        assert.deepEqual(rig.runs.map((run) => [run.pane, String(run.answer)]), [[SECOND, String(answerIdOf(textOf(views[0]?.id ?? '')))]]);
     });
 
-    test('no pane, target all: one run with no pane and every lane in the answer under one id', async () => {
+    test('no pane, target all: every lane gets a run, named, and each has its own id', async () => {
         const rig = rigOf({ target: { kind: 'all' } });
         const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.deepEqual(views.map((view) => view.pane).toSorted(byText), [PANE, SECOND]);
-        assert.equal(new Set(views.map((view) => view.id)).size, 1);
-        assert.deepEqual(rig.runs.map((run) => run.pane), [null]);
+        assert.equal(new Set(views.map((view) => view.id)).size, 2);
+        assert.deepEqual(rig.runs.map((run) => String(run.pane)).toSorted(byText), [PANE, SECOND]);
+        assert.deepEqual(rig.runs.map((run) => String(run.answer)).toSorted(byText), views.map((view) => String(answerIdOf(textOf(view.id)))).toSorted(byText));
     });
 
     test('a named pane is compacted alone whatever the target setting says', async () => {

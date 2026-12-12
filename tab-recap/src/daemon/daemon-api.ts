@@ -10,6 +10,7 @@ export interface DaemonApiHandle {
 }
 
 export function startDaemonApi(wired: Wired, link: ApiLink, log: Logger, owner: Presence): DaemonApiHandle {
+    const unbind = link.useCommands(wired.commands);
     const api = startDesktopApi(apiContextOf(link, wired.store.requests, () => wired.clock.now(), wired.commands), log, owner === 'present' ? systemApiPresence() : 'absent');
-    return { close: (): void => { api?.close(); wired.daemonBus.close(); } };
+    return { close: (): void => { api?.close(); unbind(); wired.daemonBus.close(); } };
 }

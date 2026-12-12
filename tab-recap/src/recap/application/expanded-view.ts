@@ -40,7 +40,7 @@ export interface ExpandedDeps {
     readonly autocompact?: Pick<DecisionLedger, 'countsFor'>;
     readonly boundaries: Pick<BoundaryLog, 'breaksOf' | 'chapterCount'>;
     readonly requests: Pick<RequestPort, 'requestCurate'>;
-    readonly curate?: Pick<DaemonCommands, 'curate'>;
+    readonly curate?: () => Pick<DaemonCommands, 'curate'> | null;
     readonly edits: (lanes: readonly SessionCursor[], now: Instant) => readonly FileCount[];
     readonly shared?: SessionHistory;
     readonly messages?: Messages;
@@ -144,9 +144,9 @@ export class ExpandedModel {
     }
 
     private curate(scope: ScopeId): void {
-        const { curate, requests } = this.deps;
-        if (curate === undefined) { requests.requestCurate(scope); return; }
-        void curate.curate(scope, 'force-held-run');
+        const commands = this.deps.curate?.() ?? null;
+        if (commands === null) { this.deps.requests.requestCurate(scope); return; }
+        void commands.curate(scope, 'force-held-run');
     }
 
     read(tab: ScopeId, view: TabViewRecord | null, now: Instant): ExpandedData {

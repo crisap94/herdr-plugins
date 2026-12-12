@@ -48,12 +48,12 @@ async function panesOf(deps: CommandDeps, wired: Wired, ask: CompactionAskIn): P
     return targetsOf(lanes, deps.daemon.deps.config.loadSettings().compaction.target, { pane: null, focused }).map((lane) => lane.pane);
 }
 
-function startRun(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, panes: readonly SessionKey[], offered: Text | null): readonly (CompactionView | null)[] {
+function startOne(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey, offered: Text | null): CompactionView | null {
     const id = textOf(deps.newId());
-    const request: CompactAsk = { tab: ask.tab, pane: ask.pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin, answer: offered ?? answerIdOf(id) };
-    const joined = panes.map((pane) => isActive(wired, ask.tab, pane));
-    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${ask.pane ?? 'all'}`), wired.compaction.run(request));
-    return panes.map((pane, at) => viewOf(deps, ask, pane, joined[at] ?? NO, id));
+    const joined = isActive(wired, ask.tab, pane);
+    const request: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin, answer: offered ?? answerIdOf(id) };
+    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), wired.compaction.run(request));
+    return viewOf(deps, ask, pane, joined, id);
 }
 
 const asksNote = (deps: CommandDeps, ask: CompactionAskIn): Flag => (ask.origin === 'operator' && ask.note === null && deps.daemon.deps.config.loadSettings().compactNote === 'ask' ? YES : NO);
@@ -68,7 +68,8 @@ export const makeCompact: CommandMaker<'compact'> = (deps) => async (ask): Start
         return isUnknown(asked) ? asked : { kind: 'ok', value: started };
     }
     const offered = ask.origin === 'request' && ask.pane !== null ? takeOfferedAnswer(ask.pane) : null;
-    const views = startRun(deps, wired, ask, await panesOf(deps, wired, ask), offered);
+    const panes = await panesOf(deps, wired, ask);
+    const views = panes.map((pane) => startOne(deps, wired, ask, pane, offered));
     if (views.some((view) => view === null)) { return unknown({ why: 'not-found', what: textOf('compaction id') }); }
     return { kind: 'ok', value: { compactions: views.flatMap((view) => (view === null ? [] : [view])), isAskingNote: NO, text: textOf(`${views.length} compaction(s) queued`) } };
 };
