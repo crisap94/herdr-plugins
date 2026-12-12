@@ -16,7 +16,8 @@ import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, type Slots, type SlotKey, type Switch, type Version } from './slots.ts';
 import { failureLog, killDaemon, stopDaemon, type StopParts } from './daemon-stop.ts';
 import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, openedFor, serveHosts, terminalOf, wantedHosts, type Booting, type Opened } from './state.ts';
-import { candidateOf, candidatesOf } from './autocompact.ts';
+import { bindAutocompact, candidateOf, candidatesOf } from './autocompact.ts';
+import { bindViewCommands } from './slots/view.ts';
 import { settingGetOf } from './config.ts';
 import { curated } from './curate.ts';
 import { forgetClosedTabs } from './retention.ts';
@@ -72,6 +73,9 @@ function staged(daemon: DaemonCore, at: Booting, opened: Opened, link: ApiLink):
     const commands = daemonCommands({ wired: held.wired, daemon, bus: link.bus, newId: newIdOf, now: () => deps.clock.now(), log });
     const wired: Wired = { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live, daemonBus: link.bus, commands };
     held.hold(wired);
+    shared.answers.useCommands(commands);
+    bindAutocompact(shared.autocompact, commands);
+    bindViewCommands(shared.store, commands);
     return wired;
 }
 

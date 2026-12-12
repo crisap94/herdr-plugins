@@ -1,3 +1,65 @@
-import { unwired, type CommandMaker } from './deps.ts';
+import { isUnknown, parseText, must, textOf, unknown, type Text } from '@stateforge-labs/session-ledger';
+import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
+import { ACTIVE } from '@stateforge-labs/session-ledger';
+import type { CompactionAskIn, CompactionStarted, CompactionView, DaemonApiPort } from '#src/ports/daemon-commands.ts';
+import { answerIdOf, takeOfferedAnswer } from '#src/recap/application/compact-requests.ts';
+import { compactPreviewOf } from '#src/recap/application/compact-preview.ts';
+import { lanesOf } from '#src/recap/domain/board.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
+import { parseCompactionId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
+import { collapsedText } from '#src/recap/domain/text-collapse.ts';
+import type { CompactAsk } from '#src/ports/requests.ts';
+import type { Wired } from '../wired.ts';
+import { failureLog } from '../daemon-stop.ts';
+import type { CommandDeps, CommandMaker } from './deps.ts';
+import { tabKnown } from './refresh.ts';
 
-export const makeCompact: CommandMaker<'compact'> = () => () => Promise.resolve(unwired());
+type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'not-a-lane';
+type Started = ReturnType<DaemonApiPort['compact']>;
+
+function wholeTabRefusal(wired: Wired, ask: CompactionAskIn): Refusal | null {
+    if (ask.note !== null && Array.from(collapsedText(ask.note, 'remove')).length > NOTE_LIMIT) { return 'note-too-long'; }
+    return lanesOf(wired.router.current, ask.tab).length === 0 ? 'not-a-lane' : null;
+}
+
+function refusalOf(wired: Wired, ask: CompactionAskIn): Refusal | null {
+    if (tabKnown(wired, ask.tab) === NO) { return 'unknown-tab'; }
+    if (ask.pane === null) { return wholeTabRefusal(wired, ask); }
+    const preview = compactPreviewOf({ records: wired.store.records, views: wired.store.views }, ask.tab, ask.pane, ask.note ?? must(parseText('')));
+    if (preview.kind === 'refused') { return preview.reason; }
+    return wired.router.current.lanes.has(ask.pane) ? null : 'not-a-lane';
+}
+
+const isActive = (wired: Wired, tab: ScopeId, pane: SessionKey): Flag => (wired.store.compactions.shownFor(tab).some((record) => record.pane === pane && ACTIVE.has(record.stage)) ? YES : NO);
+
+function viewOf(deps: CommandDeps, ask: CompactionAskIn, pane: SessionKey, joined: Flag, id: Text): CompactionView | null {
+    const parsed = parseCompactionId(id);
+    if (parsed.kind !== 'ok') { return null; }
+    const at = deps.now();
+    return { id: parsed.value, tab: ask.tab, pane, origin: ask.origin, stage: joined === YES ? 'joined' : 'queued', reason: null, createdAt: at, updatedAt: at, text: textOf(joined === YES ? 'joined the compaction running on this lane' : 'compaction queued') };
+}
+
+function startOne(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey): CompactionView | null {
+    const id = textOf(deps.newId());
+    const joined = isActive(wired, ask.tab, pane);
+    const request: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin, answer: (ask.origin === 'request' ? takeOfferedAnswer(pane) : null) ?? answerIdOf(id) };
+    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), wired.compaction.run(request));
+    return viewOf(deps, ask, pane, joined, id);
+}
+
+const asksNote = (deps: CommandDeps, ask: CompactionAskIn): Flag => (ask.origin === 'operator' && ask.note === null && deps.daemon.deps.config.loadSettings().compactNote === 'ask' ? YES : NO);
+
+export const makeCompact: CommandMaker<'compact'> = (deps) => async (ask): Started => {
+    const wired = deps.wired();
+    const refusal = refusalOf(wired, ask);
+    if (refusal !== null) { return { kind: 'refused', reason: refusal, detail: null }; }
+    if (asksNote(deps, ask) === YES) {
+        const asked = await wired.fleet.agents().askNote(ask.tab, ask.pane);
+        const started: CompactionStarted = { compactions: [], isAskingNote: YES, text: textOf('asking for a note') };
+        return isUnknown(asked) ? asked : { kind: 'ok', value: started };
+    }
+    const panes = ask.pane === null ? lanesOf(wired.router.current, ask.tab).map((lane) => lane.pane) : [ask.pane];
+    const views = panes.map((pane) => startOne(deps, wired, ask, pane));
+    if (views.some((view) => view === null)) { return unknown({ why: 'not-found', what: textOf('compaction id') }); }
+    return { kind: 'ok', value: { compactions: views.flatMap((view) => (view === null ? [] : [view])), isAskingNote: NO, text: textOf(`${views.length} compaction(s) queued`) } };
+};

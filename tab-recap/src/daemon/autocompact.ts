@@ -15,6 +15,7 @@ import { parseHarnessKind, parseScopeId, parseSessionKey } from '@stateforge-lab
 import type { Candidate, CompactionActivity, RecapReadiness, SafePointEvent, SessionSignals } from '@stateforge-labs/session-ledger/compaction-timing';
 import { flightReason, unreadable, type Observed } from '@stateforge-labs/session-ledger';
 import { instant, type Clock } from '@stateforge-labs/session-ledger';
+import type { CompactionAskIn, DaemonCommands } from '#src/ports/daemon-commands.ts';
 import { SYSTEM_CLOCK } from '#src/ports/timers.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
@@ -114,15 +115,56 @@ const inFlightOf = (flight: TranscriptInFlight, candidate: Candidate): Promise<O
     return lane === undefined ? Promise.resolve(unreadable(flightReason(textOf('no lane behind the candidate')))) : flightOf(flight, lane);
 };
 
-export function wireAutocompact(parts: AutocompactParts): SafePointWatch {
+type AutoAsk = Pick<CompactionAskIn, 'tab' | 'pane' | 'note'>;
+
+export type AutocompactCommands = Pick<DaemonCommands, 'compact'>;
+
+type CompactAsked = Parameters<ConstructorParameters<typeof SafePointWatch>[0]['request']>[0];
+
+interface Binding { commands: AutocompactCommands | null }
+
+const bindings = new WeakMap<SafePointWatch, Binding>();
+
+export function bindAutocompact(watch: SafePointWatch, commands: AutocompactCommands): void {
+    const binding = bindings.get(watch);
+    if (binding !== undefined) { binding.commands = commands; }
+}
+
+async function compactVia(parts: AutocompactParts, commands: AutocompactCommands, ask: AutoAsk): Promise<void> {
+    const answer = await commands.compact({ ...ask, origin: 'auto' });
+    if (answer.kind === 'ok') { return; }
+    parts.log(textOf(`autocompact ${ask.pane}: compaction not started (${answer.kind === 'refused' ? answer.reason : 'unknown'})`));
+}
+
+function requestVia(parts: AutocompactParts, binding: Binding): (ask: CompactAsked) => void {
+    return (ask): void => {
+        const tab = must(parseTabId(ask.scope));
+        const pane = must(parsePaneId(ask.key));
+        const note = ask.note === null ? null : textOf(ask.note);
+        if (binding.commands === null) {
+            parts.store.requests.requestCompact({ tab, pane, note, origin: 'auto' });
+            return;
+        }
+        void compactVia(parts, binding.commands, { tab, pane, note });
+    };
+}
+
+function watchOf(parts: AutocompactParts, binding: Binding): SafePointWatch {
     const store = scopedStore(parts.store);
     const flight = new TranscriptInFlight(parts.transcripts);
     const read = parts.config ?? loadSettings;
     const clock = parts.clock ?? SYSTEM_CLOCK;
     return new SafePointWatch({
         policy: () => read().autocompact, tuning: (): CompactTuning => read().tuning, idleHold: () => read().holdIdle, decider: parts.decider, contexts: parts.contexts, inFlight: (candidate) => inFlightOf(flight, candidate), awaiting: parts.awaiting ?? awaitingPane, emit: (event) => { emitTo(parts.events, event); }, recent: (candidate) => { const lane = lanesBehind.get(candidate); return lane === undefined ? Promise.resolve([]) : parts.recent.of(lane); }, statusOf: (candidate) => parseSessionStatusAtDecision(lanesBehind.get(candidate)?.status), startedAt: instant(clock.now() - process.uptime() * 1000),
-        ledger: store.ledger, sessions: signalsOf(store), activity: activityOf(parts), decisions: store.decisions, request: (ask) => { store.requests.requestCompact({ tab: must(parseTabId(ask.scope)), pane: must(parsePaneId(ask.key)), note: ask.note === null ? null : textOf(ask.note), origin: 'auto' }); },
+        ledger: store.ledger, sessions: signalsOf(store), activity: activityOf(parts), decisions: store.decisions, request: requestVia(parts, binding),
         recaps: readinessOf(parts, store),
         now: () => clock.now(), log: (line) => { parts.log(line); },
     });
+}
+
+export function wireAutocompact(parts: AutocompactParts): SafePointWatch {
+    const binding: Binding = { commands: null };
+    const watch = watchOf(parts, binding);
+    bindings.set(watch, binding);
+    return watch;
 }

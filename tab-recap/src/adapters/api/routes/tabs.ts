@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { must, parseText, type Directory, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import { saying } from '#src/recap/domain/saying.ts';
 import { guiFileName } from '#src/recap/domain/gui-tab.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { API_FILE, API_NO_INDEX } from '../constants.ts';
@@ -37,9 +38,18 @@ const document: Handler = (call, context, params) => {
     sendJson(call.response, 200, text);
 };
 
-const refresh = withTab((tab, call, context) => {
-    context.requests.request(tab);
-    sendJson(call.response, 202, must(parseText('{"queued":true}')));
+const QUEUED = must(parseText('{"queued":true}'));
+
+const refresh = withTab(async (tab, call, context) => {
+    if (context.commands === undefined) {
+        context.requests.request(tab);
+        sendJson(call.response, 202, QUEUED);
+        return;
+    }
+    const answered = await context.commands.refresh(tab);
+    if (answered.kind === 'ok') { return sendJson(call.response, 202, QUEUED); }
+    if (answered.kind === 'refused') { return sendFailure(call.response, 404, answered.reason); }
+    sendFailure(call.response, 500, 'internal', must(parseText(saying(answered.why))));
 });
 
 export const tabsRoutes: GroupRoutes = {
