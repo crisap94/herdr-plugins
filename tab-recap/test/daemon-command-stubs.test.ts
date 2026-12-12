@@ -8,6 +8,7 @@ import type { DaemonCore } from '#src/daemon/wired.ts';
 import { holderOf, newIdOf } from '#src/daemon/wired.ts';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import { NO } from '#src/recap/domain/gui-tab-parts.ts';
+import { isUuid7 } from '#src/wire/api/index.ts';
 import { parseRecapHostName } from '#src/ports/recap-host.ts';
 import { FAKE_COMPACTION_ID, FAKE_HANDOFF_ID, FAKE_PANE, FAKE_TAB } from './fakes/daemon-commands.ts';
 
@@ -70,9 +71,13 @@ describe('daemon command stubs', () => {
         assert.throws(() => holderOf().wired(), /before the daemon was wired/u);
     });
 
-    test('newId gives a fresh non-empty id each time', () => {
-        const first = newIdOf();
-        assert.notEqual(first, newIdOf());
-        assert.equal(first.length > 0, true);
+    test('newId gives a fresh UUIDv7 each time, in order', () => {
+        const ids = Array.from({ length: 50 }, newIdOf);
+        for (const id of ids) {
+            assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+            assert.equal(isUuid7(id), true);
+        }
+        assert.equal(new Set(ids).size, ids.length);
+        assert.deepEqual(ids, ids.toSorted());
     });
 });

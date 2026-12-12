@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { must, parseNonEmptyText, type NonEmptyText } from '@stateforge-labs/session-ledger';
+import { Uuid7Generator } from '#src/adapters/db/uuid7.ts';
 import type { Pidfile } from '#src/adapters/os/pidfile.ts';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import type { DaemonEvents } from '#src/ports/daemon-events.ts';
@@ -41,4 +41,9 @@ export function holderOf(): WiredHolder {
     };
 }
 
-export const newIdOf = (): NonEmptyText => must(parseNonEmptyText(randomUUID()));
+const GENERATOR = new Uuid7Generator();
+
+export function newIdOf(): NonEmptyText {
+    const hex = Buffer.from(GENERATOR.next()).toString('hex');
+    return must(parseNonEmptyText(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`));
+}
