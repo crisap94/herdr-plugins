@@ -1,6 +1,6 @@
 import { duration, textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
-import { fleetFor, serveDesktopWith, sessionThrough, type DesktopTime } from '#src/adapters/desktop/frontend.ts';
+import { fleetFor, serveDesktopWith, sessionThrough, type ApiLink, type DesktopTime } from '#src/adapters/desktop/frontend.ts';
 import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
 import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
@@ -127,6 +127,7 @@ export interface HostWiring {
     readonly desktop: DesktopEndpoint;
     readonly terminal?: SocketPath;
     readonly time: DesktopTime;
+    readonly api?: ApiLink;
 }
 
 interface HostStage {
@@ -155,7 +156,7 @@ function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
         fresh,
         session: (fleet, pane): Promise<SessionId | null | Unknown> => sessionThrough(fleet)(pane),
         serve: (fleet): (() => Promise<void>) => {
-            stage.gate.serve(serveDesktopWith({ store: stage.owned, fleet, log: wiring.log, flush: wiring.flush, gate: (tab) => stage.gate.owns(tab), time: wiring.time }));
+            stage.gate.serve(serveDesktopWith({ store: stage.owned, fleet, log: wiring.log, flush: wiring.flush, gate: (tab) => stage.gate.owns(tab), time: wiring.time, ...(wiring.api === undefined ? {} : { api: wiring.api }) }));
             return async (): Promise<void> => {
                 stage.gate.close();
                 await fleet.shutdown();
@@ -173,9 +174,7 @@ const SETTLE_MS = 100;
 
 function stateOf(host: RecapHost): HostState {
     const live = host.live();
-    if (live === null) {
-        return 'off';
-    }
+    if (live === null) { return 'off'; }
     return live.informer.listening === 'present' ? 'connected' : 'blind';
 }
 

@@ -101,12 +101,12 @@ export class DesktopApi {
     }
 
     private admit(request: IncomingMessage, response: ServerResponse): Flag {
-        if (this.isHealth(request) === NO && this.bearer(request) === NO) {
-            sendFailure(response, 401, 'unauthorized');
-            return NO;
-        }
         if (this.hostOk(request) === NO) {
             sendFailure(response, 403, 'bad-host');
+            return NO;
+        }
+        if (this.isHealth(request) === NO && this.bearer(request) === NO) {
+            sendFailure(response, 401, 'unauthorized');
             return NO;
         }
         return YES;

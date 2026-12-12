@@ -86,3 +86,15 @@ test('stopping leaves a discovery file that another daemon wrote', async () => {
     rig.api.close();
     assert.equal(JSON.parse(readFileSync(join(rig.dir, 'api.json'), 'utf8')).token, 'someone-else');
 });
+
+test('a wrong Host is refused before the token is checked', async () => {
+    const rig = await startRig();
+    try {
+        const both = await call(rig, 'GET', '/v1/index', { host: 'evil.example:80', token: 'wrong' });
+        assert.equal(both.status, 403);
+        assert.deepEqual(JSON.parse(both.text), { error: 'bad-host' });
+        const health = await call(rig, 'GET', '/v1/health', { host: 'evil.example:80', token: null });
+        assert.equal(health.status, 403);
+        assert.equal((await call(rig, 'GET', '/v1/index', { token: 'wrong' })).status, 401);
+    } finally { rig.api.close(); }
+});
