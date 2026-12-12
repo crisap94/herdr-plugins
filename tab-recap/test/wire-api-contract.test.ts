@@ -102,11 +102,15 @@ describe('the route table', () => {
 });
 
 describe('the word table, settings and ids', () => {
-    test('every word of the terminal and desktop commands is legacy at first', () => {
+    test('every word of the terminal and desktop commands is legacy at first, but the local words', () => {
         assert.deepEqual(Object.keys(TERMINAL_WORDS).toSorted(), ['autocompact', 'backend', 'column', 'columns', 'compact', 'configure', 'ensure', 'eval', 'handoff', 'hooks', 'import-sessions', 'mcp', 'pane', 'refresh', 'rollback', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
         assert.deepEqual(Object.keys(DESKTOP_WORDS).toSorted(), ['doc', 'ensure', 'refresh', 'settings', 'start', 'status', 'stop']);
-        for (const word of [...Object.values(TERMINAL_WORDS), ...Object.values(DESKTOP_WORDS)]) {
-            assert.equal(word.kind, 'legacy');
+        const local = new Set(['autocompact', 'eval', 'hooks', 'import-sessions', 'mcp', 'pane', 'rollback']);
+        for (const [word, route] of Object.entries(TERMINAL_WORDS)) {
+            assert.equal(route.kind, local.has(word) ? 'local' : 'legacy', word);
+        }
+        for (const route of Object.values(DESKTOP_WORDS)) {
+            assert.equal(route.kind, 'legacy');
         }
     });
 
