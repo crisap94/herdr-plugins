@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
@@ -201,9 +201,23 @@ describe('the daemon and hosts commands', () => {
         assert.equal(readFileSync(join(rig.dir, 'daemon.stopping'), 'utf8').trim(), String(SELF));
         assert.equal(stopAskOf(rig.dir, SELF), 'asked');
         assert.deepEqual(rig.calls, ['follow desktop']);
+        rig.timers.forEach((fire) => { fire(); });
+        assert.equal(stopAskOf(rig.dir, SELF), 'asked');
         assert.deepEqual(await rig.port.changeHost('terminal', { isOn: YES, socket: null }), { kind: 'refused', reason: 'daemon-stopping', detail: null });
         assert.deepEqual(await rig.port.restart(), { kind: 'refused', reason: 'daemon-stopping', detail: null });
         assert.equal(valueOf(await rig.port.daemon()).state, 'stopping');
+    });
+
+    test('a stop that does not happen clears the marker: a host switched on again before the confirmation', async () => {
+        isolate();
+        const rig = rigOf();
+        await rig.port.changeHost('terminal', { isOn: NO, socket: null });
+        await rig.port.changeHost('desktop', { isOn: NO, socket: null });
+        assert.equal(stopAskOf(rig.dir, SELF), 'asked');
+        rmSync(join(rig.dir, 'disabled'));
+        rig.timers.forEach((fire) => { fire(); });
+        assert.equal(stopAskOf(rig.dir, SELF), 'unasked');
+        assert.equal(existsSync(join(rig.dir, 'daemon.stopping')), false);
     });
 
     test('switching a host on removes its switch and follows both hosts', async () => {

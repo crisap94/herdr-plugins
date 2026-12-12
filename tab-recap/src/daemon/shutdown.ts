@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { textOf, type Directory } from '@stateforge-labs/session-ledger';
 import { handOverLine, installOf, launcherOf, runtimeOf, type LaunchLine } from '#src/host/install.mjs';
@@ -8,6 +8,7 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { markStopping } from '#src/adapters/os/stop-request.ts';
 import type { ActiveInstalls } from '#src/ports/active-install.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { Pid } from '#src/recap/domain/pid.ts';
 import { parseMessage, parseVersion, type Processes } from './slots.ts';
 import { successorOf, type Successor } from './view/roll.ts';
@@ -64,9 +65,17 @@ export function useOsCalls(calls: OsCalls | null): void {
     SEAM.calls = calls ?? SYSTEM_CALLS;
 }
 
+const namesFlag = (script: FsPath): Flag => {
+    try {
+        return readFileSync(script, 'utf8').includes(EITHER_HOST_FLAG) ? YES : NO;
+    } catch {
+        return NO;
+    }
+};
+
 export function successorLine(launcher: FsPath): LaunchLine {
     const script = join(dirname(dirname(launcher)), ENSURE_SCRIPT);
-    return existsSync(script) ? { command: runtimeOf(installOf()), args: [textOf(script), textOf(EITHER_HOST_FLAG)] } : handOverLine(launcher, 'ensure');
+    return namesFlag(fsPathOf(script)) === YES ? { command: runtimeOf(installOf()), args: [textOf(script), textOf(EITHER_HOST_FLAG)] } : handOverLine(launcher, 'ensure');
 }
 
 export function systemProcesses(root: Directory, self: Pid): Processes {

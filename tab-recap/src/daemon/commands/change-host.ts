@@ -1,11 +1,12 @@
 import { duration, failureCauseOf, parseThrown, textOf, unknown, type Text } from '@stateforge-labs/session-ledger';
 import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
-import { retargetLiveHost, writeHostSocket, writeHostSwitch } from '#src/adapters/os/hosts-file.ts';
+import { clearStopping, retargetLiveHost, writeHostSocket, writeHostSwitch } from '#src/adapters/os/hosts-file.ts';
 import { markStopping } from '#src/adapters/os/stop-request.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { DaemonApiPort, HostChangeIn } from '#src/ports/daemon-commands.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
+import { REQUEST_POLL_MS } from '../timing.ts';
 import { daemonStateOf } from './read-daemon.ts';
 import { hostViewOf, switchFolderOf } from './read-hosts.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
@@ -13,6 +14,7 @@ import type { CommandDeps, CommandMaker } from './deps.ts';
 type Changed = ReturnType<DaemonApiPort['changeHost']>;
 type Answered = Awaited<Changed>;
 
+const CONFIRM_STOP_MS = 2 * REQUEST_POLL_MS;
 const SETTLE_SPINS = 400;
 const SETTLE_POLL_MS = 50;
 const NOT_SERVED = textOf('this daemon does not serve that host');
@@ -55,6 +57,7 @@ async function switchHost(deps: CommandDeps, host: RecapHostName, isOn: Flag): P
     const wanted = wired.wanted();
     if (wanted.length === 0) {
         markStopping(root, self);
+        deps.daemon.deps.timers.after(duration(CONFIRM_STOP_MS), (): void => { if (wired.wanted().length > 0) { clearStopping(root); } });
         return;
     }
     await settle(deps, wanted);

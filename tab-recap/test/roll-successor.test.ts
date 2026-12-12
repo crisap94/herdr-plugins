@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
-import { eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
+import { daemonLineOf, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
+import { readHostSockets, writeHostSocket } from '#src/adapters/os/hosts-file.ts';
 import { markStopping, stopAskOf } from '#src/adapters/os/stop-request.ts';
 import { EITHER_HOST_FLAG, successorLine, systemProcesses, useOsCalls } from '#src/daemon/shutdown.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -28,22 +29,46 @@ describe('the successor starts a daemon when either host is on', () => {
         mkdirSync(join(plugin, 'bin'), { recursive: true });
         const launcher = fsPathOf(`${plugin}/bin/tab-recap.mjs`);
         assert.deepEqual(successorLine(launcher).args.slice(-1), ['ensure']);
-        writeFileSync(join(plugin, 'bin', 'ensure-daemon.ts'), '');
+        writeFileSync(join(plugin, 'bin', 'ensure-daemon.ts'), 'export const ensureDaemon = 1;\n');
+        assert.deepEqual(successorLine(launcher).args.slice(-1), ['ensure']);
+        writeFileSync(join(plugin, 'bin', 'ensure-daemon.ts'), `if (import.meta.main && process.argv.includes('${EITHER_HOST_FLAG}')) {}\n`);
         assert.deepEqual(successorLine(launcher).args, [join(plugin, 'bin', 'ensure-daemon.ts'), EITHER_HOST_FLAG]);
+    });
+
+    test('the daemon starts from the fresh binary when there is one, and from source when there is none or it is stale', () => {
+        const plugin = mkdtempSync(join(tmpdir(), 'roll-binary-'));
+        mkdirSync(join(plugin, 'dist'), { recursive: true });
+        writeFileSync(join(plugin, 'herdr-plugin.toml'), 'version = "1.2.3"\n');
+        assert.notEqual(daemonLineOf({}, plugin).args[0], 'launch');
+        writeFileSync(join(plugin, 'dist', 'tab-recap'), '');
+        chmodSync(join(plugin, 'dist', 'tab-recap'), 0o755);
+        writeFileSync(join(plugin, 'dist', 'tab-recap.stamp'), 'version=1.2.3\n');
+        const later = new Date(Date.now() + 60_000);
+        utimesSync(join(plugin, 'dist', 'tab-recap'), later, later);
+        const fresh = daemonLineOf({}, plugin);
+        assert.deepEqual([fresh.command, fresh.args], [join(plugin, 'dist', 'tab-recap'), ['launch', 'daemon', join(plugin, 'src', 'daemon', 'launch.mjs')]]);
+        assert.notEqual(daemonLineOf({ TAB_RECAP_FROM_SOURCE: '1' }, plugin).command, join(plugin, 'dist', 'tab-recap'));
+        utimesSync(join(plugin, 'herdr-plugin.toml'), new Date(Date.now() + 120_000), new Date(Date.now() + 120_000));
+        assert.notEqual(daemonLineOf({}, plugin).command, join(plugin, 'dist', 'tab-recap'));
+    });
+
+    test('the plans name no starter host, so the waiter environment never overwrites a recorded socket', () => {
+        const root = rootWith();
+        assert.deepEqual(eitherHostPlans(root, { HERDR_SOCKET_PATH: '/run/old.sock' }).map((plan) => plan.host), [undefined]);
     });
 
     test('the plans: terminal on, desktop on, both on, both off, and a blocked merge', () => {
         const terminalOnly = rootWith('desktop/disabled');
-        assert.deepEqual(plansOf(terminalOnly), [[terminalOnly, 'terminal', 'replace']]);
+        assert.deepEqual(plansOf(terminalOnly), [[terminalOnly, undefined, 'replace']]);
         const desktopOnly = rootWith('disabled');
-        assert.deepEqual(plansOf(desktopOnly), [[desktopOnly, 'desktop', 'replace']]);
+        assert.deepEqual(plansOf(desktopOnly), [[desktopOnly, undefined, 'replace']]);
         const both = rootWith();
-        assert.deepEqual(plansOf(both), [[both, 'terminal', 'replace']]);
+        assert.deepEqual(plansOf(both), [[both, undefined, 'replace']]);
         assert.deepEqual(plansOf(rootWith('disabled', 'desktop/disabled')), []);
         const blockedDesktop = rootWith('disabled', MERGE_BLOCKED);
         assert.deepEqual(plansOf(blockedDesktop), [[join(blockedDesktop, 'desktop'), undefined, 'keep']]);
         const blockedBoth = rootWith(MERGE_BLOCKED);
-        assert.deepEqual(plansOf(blockedBoth), [[blockedBoth, 'terminal', 'replace'], [join(blockedBoth, 'desktop'), undefined, 'keep']]);
+        assert.deepEqual(plansOf(blockedBoth), [[blockedBoth, undefined, 'replace'], [join(blockedBoth, 'desktop'), undefined, 'keep']]);
     });
 
     test('terminateSelf marks the stop with the daemon pid before it signals that pid', () => {
@@ -65,6 +90,19 @@ describe('the successor starts a daemon when either host is on', () => {
             assert.equal(world.daemonsIn(world.stateDir).length, 1);
             await world.awaitLog(/daemon \d+ up, state in \S+/);
             assert.equal(world.daemonsIn(world.stateDir).length, 1);
+        } finally {
+            await world.close();
+        }
+    });
+
+    test('a socket recorded for the desktop host survives the either-host ensure', { timeout: 60_000 }, async () => {
+        const world = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'desktop', HC_SOCKET: '/run/old-hc.sock' } });
+        try {
+            const root = must(parseDirectory(world.stateDir));
+            writeFileSync(join(world.stateDir, 'disabled'), '1\n');
+            writeHostSocket(root, 'desktop', fsPathOf('/run/new-hc.sock'));
+            assert.equal(await ensureEither(world.stateDir, { ...world.env, HC_SOCKET: '/run/old-hc.sock' }, world.ensureDeps()), 'started');
+            assert.equal(readHostSockets(root).desktop?.socket, '/run/new-hc.sock');
         } finally {
             await world.close();
         }
