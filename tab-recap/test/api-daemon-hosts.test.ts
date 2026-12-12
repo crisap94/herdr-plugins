@@ -119,7 +119,7 @@ interface Rig {
     readonly spawned: string[][];
     readonly terminated: Pid[];
     readonly lines: string[];
-    readonly flags: { spawnFails: boolean; askedAtSpawn: string };
+    readonly flags: { spawnFails: boolean; askedAtSpawn: string; readonly unserved: string[]; readonly sockets: Record<string, string> };
 }
 
 function rigOf(): Rig {
@@ -129,7 +129,7 @@ function rigOf(): Rig {
     const spawned: string[][] = [];
     const terminated: Pid[] = [];
     const lines: string[] = [];
-    const flags = { spawnFails: false, askedAtSpawn: '' };
+    const flags = { spawnFails: false, askedAtSpawn: '', unserved: [] as string[], sockets: {} as Record<string, string> };
     useOsCalls({
         spawn: (line, failed): void => { if (flags.spawnFails) { failed(new Error('no sh')); throw new Error('no sh'); } flags.askedAtSpawn = stopAskOf(dir, SELF); spawned.push([line.command, ...line.args]); },
         terminate: (pid): void => { terminated.push(pid); },
@@ -140,8 +140,8 @@ function rigOf(): Rig {
         wanted,
         hosts: {
             names: (): readonly string[] => ['terminal', 'desktop'],
-            states: (): ReadonlyMap<string, string> => new Map(wanted().map((name) => [name, 'connected'])),
-            socketOf: (): undefined => undefined,
+            states: (): ReadonlyMap<string, string> => new Map(wanted().filter((name) => !flags.unserved.includes(name)).map((name) => [name, 'connected'])),
+            socketOf: (host: string): string | undefined => flags.sockets[host],
             follow: (next: readonly string[]): void => { calls.push(`follow ${next.join(',')}`); },
             retarget: (host: string, path: string): Promise<void> => { calls.push(`retarget ${host} ${path}`); return Promise.resolve(); },
         },
@@ -190,6 +190,54 @@ describe('the daemon and hosts commands', () => {
         assert.deepEqual(rig.calls, ['follow desktop']);
         assert.equal(stopAskOf(rig.dir, SELF), 'unasked');
         assert.equal(existsSync(join(rig.dir, 'daemon.stopping')), false);
+    });
+
+    test('stopping the terminal host of an install whose desktop host never connected stops the daemon, as tab-recap stop does', async () => {
+        isolate();
+        const rig = rigOf();
+        rig.flags.unserved.push('desktop');
+        const answered = valueOf(await rig.port.changeHost('terminal', { isOn: NO, socket: null }));
+        assert.deepEqual([answered.isOn, answered.daemon], [NO, 'stopping']);
+        assert.equal(stopAskOf(rig.dir, SELF), 'asked');
+        assert.deepEqual(rig.terminated, []);
+        rig.timers.forEach((fire) => { fire(); });
+        assert.deepEqual(rig.terminated, [SELF]);
+    });
+
+    test('switching a host on never stops the daemon, even when no other host is connected', async () => {
+        isolate();
+        const rig = rigOf();
+        rig.flags.unserved.push('desktop', 'terminal');
+        writeFileSync(join(rig.dir, 'disabled'), '1\n');
+        const answered = valueOf(await rig.port.changeHost('terminal', { isOn: YES, socket: null }));
+        assert.equal(answered.daemon, 'serving');
+        assert.equal(stopAskOf(rig.dir, SELF), 'unasked');
+        assert.deepEqual(rig.timers, []);
+    });
+
+    test('a socket the host already uses changes nothing: no retarget, no file, no environment', async () => {
+        isolate();
+        const rig = rigOf();
+        rig.flags.sockets['terminal'] = '/run/user/1/herdr.sock';
+        rig.flags.sockets['desktop'] = '/run/user/1/hc.sock';
+        const before = process.env['HERDR_SOCKET_PATH'];
+        for (const [host, socket] of [['terminal', '/run/user/1/herdr.sock'], ['desktop', '/run/user/1/hc.sock']] as const) {
+            assert.equal((await rig.port.changeHost(host, { isOn: null, socket: text(socket) })).kind, 'ok');
+        }
+        assert.deepEqual(rig.calls, []);
+        assert.deepEqual(readHostSockets(rig.dir), {});
+        assert.equal(process.env['HERDR_SOCKET_PATH'], before);
+    });
+
+    test('a new socket for the terminal host is the socket of the default herdr client too', async () => {
+        isolate();
+        const rig = rigOf();
+        await rig.port.changeHost('terminal', { isOn: null, socket: text('/run/user/1/herdr.sock') });
+        assert.equal(process.env['HERDR_SOCKET_PATH'], '/run/user/1/herdr.sock');
+        const before = process.env['HC_SOCKET'];
+        await rig.port.changeHost('desktop', { isOn: null, socket: text('/run/user/1/hc.sock') });
+        assert.equal(process.env['HERDR_SOCKET_PATH'], '/run/user/1/herdr.sock');
+        assert.equal(process.env['HC_SOCKET'], before);
     });
 
     test('stopping the last host writes daemon.stopping with the daemon pid, answers stopping and refuses every later change and restart', async () => {

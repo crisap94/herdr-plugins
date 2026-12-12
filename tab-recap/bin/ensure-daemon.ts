@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { instant, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
-import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
+import { hostsMatch, MERGE_BLOCKED, readLiveHosts, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
 
 export { MERGE_BLOCKED };
 import { installOf, LAUNCHERS, ownLine, type LaunchLine } from '#src/host/install.mjs';
@@ -265,13 +265,15 @@ export function daemonLineOf(env: Environment, root: string = PLUGIN): LaunchLin
     return binary === null ? ownLine(installOf(), 'daemon') : { command: fsPathOf(binary), args: [textOf('launch'), textOf('daemon'), textOf(join(root, LAUNCHERS.daemon))] };
 }
 
+const desktopWanted = (root: string, desktop: string): boolean => !existsSync(join(desktop, 'disabled')) && (existsSync(desktop) || readLiveHosts(must(parseDirectory(root)))['desktop']?.state === 'connected');
+
 const ownDaemonRoot = (rolled: string, env: Environment): boolean => basename(rolled) === 'desktop' && (env['TAB_RECAP_HOSTS'] === 'desktop' || env['TAB_RECAP_GUI_DIR'] === rolled);
 
 export function eitherHostPlans(rolled: string, env: Environment, line: LaunchLine = daemonLineOf(env)): readonly EnsureOptions[] {
     const isOwn = ownDaemonRoot(rolled, env);
     const root = isOwn ? dirname(rolled) : rolled;
     const desktop = join(root, 'desktop');
-    const [terminalOn, desktopOn, blocked] = [!existsSync(join(root, 'disabled')), !existsSync(join(desktop, 'disabled')), existsSync(join(root, MERGE_BLOCKED))];
+    const [terminalOn, desktopOn, blocked] = [!existsSync(join(root, 'disabled')), desktopWanted(root, desktop), existsSync(join(root, MERGE_BLOCKED))];
     const base = { line, running: 'quiet', makeRoot: true, markers: 'check' } as const;
     const shared: EnsureOptions = { ...base, root, env, mode: 'replace', markerRoots: blocked ? [] : [desktop], wedged: terminalOn ? 'announce' : 'spare' };
     const own: EnsureOptions = { ...base, root: desktop, mode: 'keep', markerRoots: [], wedged: 'spare', env: { ...env, TAB_RECAP_STATE: desktop, TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_GUI_DIR: desktop } };

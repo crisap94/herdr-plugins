@@ -1,4 +1,5 @@
 import { duration, failureCauseOf, parseThrown, textOf, unknown, type Text } from '@stateforge-labs/session-ledger';
+import { resetHerdrClients } from '#src/adapters/herdr/client.ts';
 import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { retargetLiveHost, writeHostSocket, writeHostSwitch } from '#src/adapters/os/hosts-file.ts';
 import { markStopping } from '#src/adapters/os/stop-request.ts';
@@ -32,9 +33,12 @@ function refusalOf(deps: CommandDeps, host: RecapHostName, change: HostChangeIn)
 async function followSocket(deps: CommandDeps, host: RecapHostName, socket: Text): Promise<'followed' | 'invalid'> {
     const parsed = parseSocketPath(fsPathOf(socket));
     if (parsed.kind !== 'ok') { return 'invalid'; }
+    const { hosts } = deps.wired();
+    if (hosts.socketOf(host) === parsed.value) { return 'followed'; }
     const root = deps.daemon.deps.config.stateDirectory();
     writeHostSocket(root, host, fsPathOf(socket));
-    await deps.wired().hosts.retarget(host, parsed.value);
+    if (host === 'terminal') { process.env['HERDR_SOCKET_PATH'] = socket; resetHerdrClients(); }
+    await hosts.retarget(host, parsed.value);
     retargetLiveHost(root, host, fsPathOf(socket), deps.daemon.deps.self);
     return 'followed';
 }
@@ -55,7 +59,8 @@ async function switchHost(deps: CommandDeps, host: RecapHostName, isOn: Flag): P
     const root = config.stateDirectory();
     writeHostSwitch(switchFolderOf(root, wired.storeHost, host), isOn === YES ? 'on' : 'off');
     const wanted = wired.wanted();
-    if (wanted.length === 0) {
+    const states = wired.hosts.states();
+    if (isOn === NO && !wanted.some((name) => states.get(name) === 'connected')) {
         markStopping(root, self);
         deps.daemon.deps.timers.after(duration(ANSWER_FLUSH_MS), systemProcesses(root, self).terminateSelf);
         return;

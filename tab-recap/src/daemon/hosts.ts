@@ -205,7 +205,7 @@ export class Hosts {
 
     async retarget(name: RecapHostName, path: SocketPath): Promise<void> {
         const host = this.hosts.find((each) => each.name === name);
-        if (!(host instanceof LiveHost)) { return; }
+        if (!(host instanceof LiveHost) || host.socket() === path) { return; }
         host.retarget(path);
         if (host.live() !== null) { await this.stop(name); await this.start(name); }
     }
