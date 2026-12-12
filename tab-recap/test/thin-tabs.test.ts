@@ -30,7 +30,7 @@ interface Run {
 
 interface Rig {
     readonly world: ApiWorld | null;
-    thin(cli: 'terminal' | 'desktop', argv: readonly string[], env?: Record<string, string | undefined>, plugin?: string): Promise<Run>;
+    thin(cli: 'terminal' | 'desktop', argv: readonly string[], env?: Record<string, string | undefined>, plugin?: string, holder?: boolean): Promise<Run>;
 }
 
 const open: ApiWorld[] = [];
@@ -49,14 +49,14 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
     }));
     return {
         world,
-        thin: async (cli, argv, env = {}, plugin = CLIENT) => {
+        thin: async (cli, argv, env = {}, plugin = CLIENT, holder = false) => {
             const out: string[] = [];
             const err: string[] = [];
             const slept: number[] = [];
             const state = { legacy: 0 };
             const io: FallbackIo & { readonly out: (line: string) => void } = { connect: connection, plugin: () => plugin, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
             const call: GroupCall = { cli, word: argv[0] ?? '', argv, io, legacy: () => { state.legacy += 1; return Promise.resolve(5); } };
-            const tabs: TabsWorld = { env: { HERDR_TAB_ID: TAB, ...env }, messages: en.cli, sleep: (ms) => { slept.push(ms); return Promise.resolve(); }, backendCommand: '/plugin/bin/tab-recap.mjs' };
+            const tabs: TabsWorld = { env: { HERDR_TAB_ID: TAB, ...env }, messages: en.cli, sleep: (ms) => { slept.push(ms); return Promise.resolve(); }, backendCommand: '/plugin/bin/tab-recap.mjs', holder: () => Promise.resolve(holder), waited: () => undefined };
             const code = await tabsRun(() => tabs)(call);
             return { code, out, err, legacy: state.legacy, slept };
         },
@@ -124,6 +124,24 @@ describe('the terminal tab words', () => {
         for (const word of ['refresh', 'show', 'column', 'columns', 'configure']) {
             const done = await r.thin('terminal', [word]);
             assert.deepEqual([done.code, done.err, done.legacy], [1, [NOT_RUNNING], 0], word);
+        }
+    });
+});
+
+describe('a live daemon lock holder with no endpoint', () => {
+    test('every terminal tab word runs the previous path', async () => {
+        const r = await rig(null);
+        for (const word of ['refresh', 'show', 'column', 'columns', 'configure']) {
+            const done = await r.thin('terminal', [word], {}, CLIENT, true);
+            assert.deepEqual([done.code, done.err, done.legacy], [5, [], 1], word);
+        }
+    });
+
+    test('every desktop tab word runs the previous path', async () => {
+        const r = await rig(null);
+        for (const word of ['refresh', 'doc']) {
+            const done = await r.thin('desktop', [word, TAB], {}, CLIENT, true);
+            assert.deepEqual([done.code, done.err, done.legacy], [5, [], 1], word);
         }
     });
 });

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { isUnknown, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { environmentName, isUnknown, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
@@ -27,6 +27,7 @@ export const pidfileOf = (context: CliContext): Pidfile => new Pidfile(fsPathOf(
 const desktopRoot = (context: CliContext): string => join(context.config.stateDirectory(), 'desktop');
 
 const HEALTH_POLL_MS = 100;
+const API_SETTING = environmentName(textOf('TAB_RECAP_API'));
 
 export interface HealthClock {
     readonly sleep: (ms: number) => Promise<unknown>;
@@ -50,7 +51,8 @@ export async function launch(context: CliContext, running: 'say' | 'quiet' = 'sa
         markerRoots: blocked ? [] : [desktopRoot(context)], wedged: 'announce', makeRoot: false, markers: 'check', deps: { sleep: context.deps.sleep, kill: context.deps.kill, ...context.deps.ensure },
     });
     const clock: HealthClock = { sleep: context.deps.sleep, now: context.deps.ensure.now ?? Date.now };
-    return exitCodeOf(await afterHealth(started, healthAnswers(locationsOf({ ...context.env, TAB_RECAP_STATE: state }, homedir())), clock));
+    const served = !blocked && context.config.settingReader()(API_SETTING) !== 'off';
+    return exitCodeOf(await afterHealth(started, served ? healthAnswers(locationsOf({ ...context.env, TAB_RECAP_STATE: state }, homedir())) : () => Promise.resolve(true), clock));
 }
 
 function desktopServed(context: CliContext): boolean {

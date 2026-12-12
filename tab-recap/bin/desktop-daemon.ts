@@ -19,7 +19,7 @@ const desktopOf = (context: DesktopContext): string => join(context.roots.root, 
 const blocked = (context: DesktopContext): boolean => existsSync(join(context.roots.root, MERGE_BLOCKED));
 const desktopSwitch = (context: DesktopContext): Pidfile => new Pidfile(fsPathOf(desktopOf(context)), { table: context.deps.processes });
 const ensureDeps = (context: DesktopContext): Partial<EnsureDeps> => ({ sleep: context.deps.sleep, kill: context.deps.kill, ...context.deps.ensure });
-const healthyAfter = (context: DesktopContext, locations: Locations) => async (ensured: Ensured): Promise<number> => exitCodeOf(await afterHealth(ensured, healthAnswers(locations), { sleep: context.deps.sleep, now: context.deps.ensure.now ?? Date.now }));
+const healthyAfter = (context: DesktopContext, locations: Locations) => async (ensured: Ensured): Promise<number> => exitCodeOf(await afterHealth(ensured, context.env['TAB_RECAP_API'] === 'off' ? (): Promise<boolean> => Promise.resolve(true) : healthAnswers(locations), { sleep: context.deps.sleep, now: context.deps.ensure.now ?? Date.now }));
 
 type Asked = 'ensure' | 'start';
 

@@ -106,7 +106,7 @@ describe('the word table, settings and ids', () => {
         assert.deepEqual(Object.keys(TERMINAL_WORDS).toSorted(), ['autocompact', 'backend', 'column', 'columns', 'compact', 'configure', 'ensure', 'eval', 'handoff', 'hooks', 'import-sessions', 'mcp', 'pane', 'refresh', 'rollback', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
         assert.deepEqual(Object.keys(DESKTOP_WORDS).toSorted(), ['doc', 'ensure', 'refresh', 'settings', 'start', 'status', 'stop']);
         const local = new Set(['autocompact', 'eval', 'hooks', 'import-sessions', 'mcp', 'pane', 'rollback']);
-        const api = new Set(['column', 'columns', 'configure', 'ensure', 'refresh', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
+        const api = new Set(['backend', 'column', 'columns', 'compact', 'configure', 'ensure', 'handoff', 'refresh', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
         const kindOf = (word: string): string => {
             if (local.has(word)) { return 'local'; }
             return api.has(word) ? 'api' : 'legacy';
@@ -114,7 +114,7 @@ describe('the word table, settings and ids', () => {
         for (const [word, route] of Object.entries(TERMINAL_WORDS)) {
             assert.equal(route.kind, kindOf(word), word);
         }
-        const desktopApi = new Set(['doc', 'ensure', 'refresh', 'start', 'status', 'stop']);
+        const desktopApi = new Set(['doc', 'ensure', 'refresh', 'settings', 'start', 'status', 'stop']);
         for (const [word, route] of Object.entries(DESKTOP_WORDS)) {
             assert.equal(route.kind, desktopApi.has(word) ? 'api' : 'legacy', word);
         }

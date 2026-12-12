@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { must, parseText, type Text } from '@stateforge-labs/session-ledger';
 import { messagesOf } from '#src/daemon/config.ts';
@@ -6,7 +7,7 @@ import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
 import type { ApiAnswer, ApiClient, Feature } from '#src/wire/api/index.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { currentTab, type CliEnv } from '../cli-ports.ts';
-import { withFallback } from './fallback.ts';
+import { NOT_RUNNING, withFallback } from './fallback.ts';
 import type { ExitCode, FallbackIo, GroupCall, GroupRun, PathResult } from './fallback.ts';
 
 export type Printer = (line: string) => void;
@@ -16,6 +17,8 @@ export interface TabsWorld {
     readonly messages: Messages['cli'];
     readonly sleep: (ms: number) => Promise<unknown>;
     readonly backendCommand: string;
+    readonly holder: () => Promise<boolean>;
+    readonly waited: () => void;
 }
 
 interface Printing extends FallbackIo {
@@ -42,18 +45,36 @@ export function resultOf<T>(answer: ApiAnswer<T>, then: (body: T) => ExitCode): 
     return answer.kind === 'ok' ? { kind: 'done', code: then(answer.body) } : { kind: 'down', why: 'dropped' };
 }
 
-export const systemTabsWorld = (): TabsWorld => ({
+async function holderAlive(cli: GroupCall['cli'], env: CliEnv): Promise<boolean> {
+    const [{ Pidfile }, { SYSTEM_PROCESS_TABLE }, { fsPathOf }, { locationsOf }, { desktopRootsOf }] = await Promise.all([import('#src/adapters/os/pidfile.ts'), import('#src/adapters/os/process-table.ts'), import('#src/recap/domain/fs-path.ts'), import('./connect.ts'), import('../desktop-roots.ts')]);
+    const roots = desktopRootsOf(env, () => locationsOf(env, homedir()).stateDir);
+    const states: readonly string[] = cli === 'terminal' ? [locationsOf(env, homedir()).stateDir] : [roots.root, roots.state];
+    return states.some((state) => new Pidfile(fsPathOf(state), { table: SYSTEM_PROCESS_TABLE }).alive() !== null);
+}
+
+export const systemTabsWorld = (cli: GroupCall['cli']): TabsWorld => ({
     env: process.env,
     messages: messagesOf().cli,
     sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     backendCommand: join(installOf().root, 'bin', 'tab-recap.mjs'),
+    holder: () => holderAlive(cli, process.env),
+    waited: () => { process.env['TAB_RECAP_OPEN_DELAY_MS'] = '0'; },
 });
 
 export const textOf = (value: string): Text => must(parseText(value));
 
 const post = (client: ApiClient, id: 'tabs.refresh' | 'tabs.openView' | 'columns.toggle' | 'columns.toggleAll', tab: string): Promise<ApiAnswer<unknown>> => client.call(id, id === 'columns.toggleAll' ? {} : { tab }, { body: {} });
 
-const through = (call: GroupCall, feature: Feature, path: (client: ApiClient) => Promise<PathResult>): Promise<ExitCode> => withFallback(call.io, feature, path, call.legacy);
+async function through(call: GroupCall, world: TabsWorld, feature: Feature, path: (client: ApiClient) => Promise<PathResult>): Promise<ExitCode> {
+    const state = { reached: false };
+    const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); state.reached = found !== null; return found; } };
+    const previous = async (): Promise<ExitCode> => {
+        if (state.reached || await world.holder()) { return call.legacy(); }
+        call.io.err(NOT_RUNNING);
+        return FAILED;
+    };
+    return withFallback(io, feature, path, previous, 'local');
+}
 
 function unknownTab(call: GroupCall, world: TabsWorld, code: ExitCode): ExitCode {
     call.io.err(`tab-recap: ${code} — ${world.messages.tabUnknown}`);
@@ -62,23 +83,24 @@ function unknownTab(call: GroupCall, world: TabsWorld, code: ExitCode): ExitCode
 
 async function refresh(call: GroupCall, world: TabsWorld, tab: string): Promise<ExitCode> {
     const out = printerOf(call.io);
-    return through(call, 'tabs', async (client) => resultOf(await post(client, 'tabs.refresh', tab), () => { out(`tab-recap: ${world.messages.requested(textOf(tab))}`); return OK; }));
+    return through(call, world, 'tabs', async (client) => resultOf(await post(client, 'tabs.refresh', tab), () => { out(`tab-recap: ${world.messages.requested(textOf(tab))}`); return OK; }));
 }
 
-function show(call: GroupCall, tab: string): Promise<ExitCode> {
-    return through(call, 'tabs', async (client) => resultOf(await post(client, 'tabs.openView', tab), () => OK));
+function show(call: GroupCall, world: TabsWorld, tab: string): Promise<ExitCode> {
+    return through(call, world, 'tabs', async (client) => resultOf(await post(client, 'tabs.openView', tab), () => OK));
 }
 
 function column(call: GroupCall, world: TabsWorld, tab: string | null): Promise<ExitCode> {
     const out = printerOf(call.io);
     const line = tab === null ? world.messages.columnsToggled : world.messages.columnToggled(textOf(tab));
-    return through(call, 'columns', async (client) => resultOf(await post(client, tab === null ? 'columns.toggleAll' : 'columns.toggle', tab ?? ''), () => { out(`tab-recap: ${line}`); return OK; }));
+    return through(call, world, 'columns', async (client) => resultOf(await post(client, tab === null ? 'columns.toggleAll' : 'columns.toggle', tab ?? ''), () => { out(`tab-recap: ${line}`); return OK; }));
 }
 
 function configure(call: GroupCall, world: TabsWorld): Promise<ExitCode> {
     const tab = currentTab(world.env);
-    return through(call, 'settings', async (client) => {
+    return through(call, world, 'settings', async (client) => {
         await world.sleep(Number(world.env['TAB_RECAP_OPEN_DELAY_MS'] ?? 0) || 0);
+        world.waited();
         const answer = await client.call('settings.openEditor', {}, { body: tab === null ? {} : { tab } });
         if (answer.kind === 'refused' && answer.body.error === 'setup-busy') {
             call.io.err(`tab-recap: ${world.messages.setupBusy(textOf(`${world.backendCommand} backend`))}`);
@@ -88,9 +110,9 @@ function configure(call: GroupCall, world: TabsWorld): Promise<ExitCode> {
     });
 }
 
-function document(call: GroupCall, tab: string): Promise<ExitCode> {
+function document(call: GroupCall, world: TabsWorld, tab: string): Promise<ExitCode> {
     const out = printerOf(call.io);
-    return through(call, 'tabs', async (client) => {
+    return through(call, world, 'tabs', async (client) => {
         const answer = await client.call('tabs.get', { tab });
         if (answer.kind === 'refused' && answer.body.error === 'unknown-tab') {
             call.io.err(`tab-recap: 1 — no recap for ${tab}`);
@@ -105,16 +127,16 @@ function terminalWord(call: GroupCall, world: TabsWorld): Promise<ExitCode> | Ex
     if (call.word === 'configure') { return configure(call, world); }
     const tab = currentTab(world.env);
     if (tab === null) { return unknownTab(call, world, NOT_COVERED); }
-    if (call.word === 'show') { return show(call, tab); }
+    if (call.word === 'show') { return show(call, world, tab); }
     return call.word === 'column' ? column(call, world, tab) : refresh(call, world, tab);
 }
 
 function desktopWord(call: GroupCall, world: TabsWorld): Promise<ExitCode> | ExitCode {
     const tab = call.argv[1];
     if (tab === undefined) { return unknownTab(call, world, USAGE_EXIT); }
-    return call.word === 'doc' ? document(call, tab) : refresh(call, world, tab);
+    return call.word === 'doc' ? document(call, world, tab) : refresh(call, world, tab);
 }
 
-export const tabsRun = (world: () => TabsWorld): GroupRun => async (call) => (call.cli === 'terminal' ? terminalWord(call, world()) : desktopWord(call, world()));
+export const tabsRun = (world: (cli: GroupCall['cli']) => TabsWorld): GroupRun => async (call) => (call.cli === 'terminal' ? terminalWord(call, world('terminal')) : desktopWord(call, world('desktop')));
 
 export const run: GroupRun = tabsRun(systemTabsWorld);

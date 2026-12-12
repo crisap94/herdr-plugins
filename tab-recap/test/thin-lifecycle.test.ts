@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { instant, must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { messagesOf } from '#src/daemon/config.ts';
 import { en } from '#src/i18n/en.ts';
 import type { DaemonApiPort, DaemonView, HostView, SettingView } from '#src/ports/daemon-commands.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
@@ -12,11 +13,11 @@ import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { FEATURES, errorJson } from '#src/wire/api/index.ts';
 import type { ApiClient, Feature } from '#src/wire/api/index.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
-import { connect, isConnection } from '../bin/api/connect.ts';
-import type { Reached } from '../bin/api/connect.ts';
-import { NOT_RUNNING, RESTARTING, withFallback } from '../bin/api/fallback.ts';
+import { connect, endpointsOf } from '../bin/api/connect.ts';
+import type { Connection } from '../bin/api/connect.ts';
+import { NOT_RUNNING, RESTARTING } from '../bin/api/fallback.ts';
 import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
-import { lifecycleRun } from '../bin/api/lifecycle.ts';
+import { lifecycleRun, lifecycleWorldOf } from '../bin/api/lifecycle.ts';
 import type { LifecycleWorld } from '../bin/api/lifecycle.ts';
 import { afterHealth } from '../bin/cli-actions.ts';
 import type { HealthClock } from '../bin/cli-actions.ts';
@@ -78,15 +79,14 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
         call: (id, params, options) => { calls.push(id); return client.call(id, params, options); },
         health: () => { calls.push('health'); return client.health(); },
     });
-    const connection = async (reach: 'stopping' | undefined): Promise<Reached> => {
+    const connection = async (): Promise<Connection | null> => {
         if (world === null) { return null; }
-        if (reach === 'stopping') { return { kind: 'stopping' }; }
         const reached = await connect({
             locations: { stateDir: '/none', guiDir: '/gui' },
             exists: () => false,
             read: (path) => (path.endsWith('api.json') ? JSON.stringify({ version: 1, port: world.tcp.port, token: world.tcp.token, pid: 1, startedAt: 1 }) : null),
         });
-        return isConnection(reached) ? { ...reached, client: logged(reached.client) } : reached;
+        return reached === null ? null : { ...reached, client: logged(reached.client) };
     };
     const served: unknown = world === null ? null : (await world.call('tcp', 'GET', '/api/v1/health/')).json();
     const pid = must(parsePid(typeof served === 'object' && served !== null ? Reflect.get(served, 'pid') : SELF));
@@ -99,7 +99,7 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
             const out: string[] = [];
             const err: string[] = [];
             const state = { legacy: 0 };
-            const io: FallbackIo & { readonly out: (line: string) => void } = { connect: () => connection(over.reach), plugin: () => over.plugin ?? CLIENT, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
+            const io: FallbackIo & { readonly out: (line: string) => void } = { connect: connection, plugin: () => over.plugin ?? CLIENT, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
             const call: GroupCall = { cli, word, argv: [word], io, legacy: () => { state.legacy += 1; return Promise.resolve(5); } };
             const code = await lifecycleRun(() => lifecycleWorld({ HERDR_SOCKET_PATH: SOCKET, HC_SOCKET: '/run/hc.sock', ...over.env }))(call);
             return { code, out, err, legacy: state.legacy };
@@ -273,14 +273,6 @@ describe('ensure and startup', () => {
         assert.deepEqual(r.changes.map((each) => each.socket), [SOCKET]);
     });
 
-    test('a daemon that is stopping when ensure runs is left to the legacy ensure, which waits for it; every other word says restarting', async () => {
-        const r = await rig({});
-        assert.deepEqual(await r.thin('ensure', 'terminal', { reach: 'stopping' }), { code: 5, out: [], err: [], legacy: 1 });
-        for (const word of ['start', 'stop', 'toggle', 'status']) {
-            assert.deepEqual(await r.thin(word, 'terminal', { reach: 'stopping' }), { code: 1, out: [], err: [RESTARTING], legacy: 0 }, word);
-        }
-        assert.deepEqual(r.changes, []);
-    });
 
     test('an older daemon is replaced by the legacy ensure', async () => {
         const r = await rig({});
@@ -342,45 +334,69 @@ describe('ensure waits for health after a spawn', () => {
 });
 
 const stopping = (response: ServerResponse): void => { response.writeHead(503, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(errorJson('daemon-stopping', 'stopping'))); };
+const hangs = (): void => undefined;
+const drops = (response: ServerResponse): void => { response.destroy(); };
 
-describe('connect tells a stopping daemon from no daemon', () => {
+const LOCAL_WORDS = ['start', 'stop', 'toggle', 'status', 'ensure', 'startup'];
+
+async function runWord(word: string, reach: () => Promise<Connection | null>): Promise<{ readonly code: number; readonly err: string[]; readonly legacy: number }> {
+    const err: string[] = [];
+    const state = { legacy: 0 };
+    const io: FallbackIo & { readonly out: (line: string) => void } = { connect: reach, plugin: () => CLIENT, err: (line) => { err.push(line); }, out: () => undefined };
+    const call: GroupCall = { cli: 'terminal', word, argv: [word], io, legacy: () => { state.legacy += 1; return Promise.resolve(5); } };
+    const code = await lifecycleRun(() => lifecycleWorld({ HERDR_SOCKET_PATH: SOCKET, HC_SOCKET: '/run/hc.sock' }))(call);
+    return { code, err, legacy: state.legacy };
+}
+
+describe('a daemon whose health call fails runs the previous path', () => {
     const folders: string[] = [];
 
     afterEach(() => {
         for (const folder of folders.splice(0)) { rmSync(folder, { recursive: true, force: true }); }
     });
 
-    async function over(answer: (response: ServerResponse) => void): Promise<{ readonly io: FallbackIo; readonly stop: () => void }> {
-        const folder = mkdtempSync(join(tmpdir(), 'thin-stopping-'));
+    async function over(answer: (response: ServerResponse) => void): Promise<{ readonly connect: () => Promise<Connection | null>; readonly stop: () => void }> {
+        const folder = mkdtempSync(join(tmpdir(), 'thin-health-'));
         folders.push(folder);
         const sock = join(folder, 'api.sock');
         const server = createServer((_request, response) => { answer(response); });
         await new Promise<void>((resolve) => { server.listen(sock, resolve); });
-        const reach = (): Promise<Reached> => connect({ locations: { stateDir: folder, guiDir: folder }, exists: (path) => path === sock, read: (path) => (path.endsWith('api.json') ? JSON.stringify({ socket: sock }) : null) });
-        return { io: { connect: reach, plugin: () => CLIENT, err: () => undefined }, stop: () => { server.closeAllConnections(); server.close(); } };
+        const reach = (): Promise<Connection | null> => connect({ locations: { stateDir: folder, guiDir: folder }, exists: (path) => path === sock, read: () => null });
+        return { connect: reach, stop: () => { server.closeAllConnections(); server.close(); } };
     }
 
-    test('a 503 daemon-stopping on health is stopping, and an api word says restarting', async () => {
-        const { io, stop } = await over(stopping);
-        try {
-            assert.deepEqual(await io.connect(), { kind: 'stopping' });
-            const said: string[] = [];
-            const code = await withFallback({ ...io, err: (line) => { said.push(line); } }, 'hosts', () => Promise.reject(new Error('the api path must not run')), () => Promise.reject(new Error('the legacy path must not run')), 'local');
-            assert.deepEqual([code, said], [1, [RESTARTING]]);
-        } finally { stop(); }
-    });
+    for (const [name, answer] of [['times out', hangs], ['drops', drops], ['answers 503 daemon-stopping', stopping]] as const) {
+        test(`a health call that ${name} runs the previous path for every word`, async () => {
+            const served = await over(answer);
+            try {
+                for (const word of LOCAL_WORDS) {
+                    assert.deepEqual(await runWord(word, served.connect), { code: 5, err: [], legacy: 1 }, word);
+                }
+            } finally { served.stop(); }
+        });
+    }
+});
 
-    test('a connection that drops on health is stopping too', async () => {
-        const { io, stop } = await over((response) => { response.destroy(); });
+describe('desktop status takes its folders from the desktop roots', () => {
+    test('TAB_RECAP_STATE set to the desktop folder reads the state, rollback and merge-blocked lines from the root', () => {
+        const root = mkdtempSync(join(tmpdir(), 'thin-roots-'));
         try {
-            assert.deepEqual(await io.connect(), { kind: 'stopping' });
-        } finally { stop(); }
+            const world = lifecycleWorldOf('desktop', { TAB_RECAP_STATE: join(root, 'desktop') }, { stateDirectory: () => root, configDirectory: () => root }, messagesOf());
+            assert.equal(world.stateDirectory, root);
+            assert.ok(world.tail().some((line) => line.includes(root) && !line.includes(join(root, 'desktop'))));
+        } finally { rmSync(root, { recursive: true, force: true }); }
     });
+});
 
-    test('a refusal that is not a stop is no daemon', async () => {
-        const { io, stop } = await over((response) => { response.writeHead(401, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(errorJson('unauthorized', 'no'))); });
-        try {
-            assert.equal(await io.connect(), null);
-        } finally { stop(); }
+const file = JSON.stringify({ port: 4000, token: 't', socket: '/named.sock' });
+
+const at = (path: string): ReturnType<typeof endpointsOf> => endpointsOf({ locations: { stateDir: '/s', guiDir: '/g' }, exists: (each) => each === '/named.sock', read: (each) => (each === path ? file : null) });
+
+describe('the discovery file is read where the daemon writes it', () => {
+    test('the gui folder of the guiDir holds api.json, and the guiDir itself is the second place', () => {
+        for (const path of ['/g/gui/api.json', '/g/api.json']) {
+            assert.deepEqual(at(path).map((endpoint) => endpoint.kind), ['socket', 'tcp'], path);
+        }
+        assert.deepEqual(at('/elsewhere/api.json'), []);
     });
 });

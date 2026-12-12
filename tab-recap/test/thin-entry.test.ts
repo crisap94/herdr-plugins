@@ -50,20 +50,11 @@ test('every terminal word reaches the path its row names: legacy runs the full t
     }
 });
 
-test('every desktop word that is not an api word runs its legacy path with the whole argument list', async () => {
-    for (const word of Object.keys(DESKTOP_WORDS).filter((each) => DESKTOP_WORDS[each as keyof typeof DESKTOP_WORDS].kind !== 'api')) {
-        const { io, seen } = fakeIo();
-        assert.equal(await runEntry('desktop', [word, 'tab-1'], io), 7, word);
-        assert.deepEqual(seen.legacy, [[word, 'tab-1']], word);
-        assert.deepEqual(seen.slotted, [], word);
-    }
-});
-
-test('the local words are marked local, and the api words are the tab and lifecycle words of API-6a', () => {
+test('the local words are marked local, and the api words are the work, tab and lifecycle words', () => {
     const local = Object.entries(TERMINAL_WORDS).filter(([, route]) => route.kind === 'local').map(([word]) => word).toSorted();
     assert.deepEqual(local, ['autocompact', 'eval', 'hooks', 'import-sessions', 'mcp', 'pane', 'rollback']);
-    assert.deepEqual(apiOf(TERMINAL_WORDS), ['column', 'columns', 'configure', 'ensure', 'refresh', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
-    assert.deepEqual(apiOf(DESKTOP_WORDS), ['doc', 'ensure', 'refresh', 'start', 'status', 'stop']);
+    assert.deepEqual(apiOf(TERMINAL_WORDS), ['backend', 'column', 'columns', 'compact', 'configure', 'ensure', 'handoff', 'refresh', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
+    assert.deepEqual(apiOf(DESKTOP_WORDS), ['doc', 'ensure', 'refresh', 'settings', 'start', 'status', 'stop']);
 });
 
 test('a local word that has no module of its own runs on the legacy path', async () => {

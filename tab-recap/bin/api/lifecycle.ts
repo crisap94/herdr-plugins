@@ -9,7 +9,7 @@ import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import type { ApiAnswer, ApiClient, HealthJson, HostChangeJson, HostJson, HostId, ListOf, OldHealthJson, SettingsJson } from '#src/wire/api/index.ts';
 import { backendLine, blockedLine, languageLine, rollbackLine, statusHead, statusTail } from '../commands/status.ts';
 import type { CliEnv } from '../cli-ports.ts';
-import { isConnection } from './connect.ts';
+import { desktopRootsOf } from '../desktop-roots.ts';
 import { withFallback } from './fallback.ts';
 import type { ExitCode, GroupCall, GroupRun, PathResult } from './fallback.ts';
 import { printerOf, resultOf } from './tabs.ts';
@@ -30,20 +30,26 @@ const ENV_LANGUAGE = 'TAB_RECAP_RECAP_LANG';
 
 const herdrConfig = (): Text => herdrConfigPathOf(process.env, must(parseText(process.env['HOME'] ?? homedir())));
 
-export function systemLifecycleWorld(cli: GroupCall['cli']): LifecycleWorld {
-    const config = systemConfig();
-    const state = config.stateDirectory();
-    const messages = messagesOf();
+export interface Configured {
+    readonly stateDirectory: () => string;
+    readonly configDirectory: () => string;
+}
+
+export function lifecycleWorldOf(cli: GroupCall['cli'], env: CliEnv, config: Configured, messages: Messages): LifecycleWorld {
+    const t = messages.cli;
+    const state = cli === 'desktop' ? desktopRootsOf(env, config.stateDirectory).root : config.stateDirectory();
     return {
-        env: process.env,
-        messages: messages.cli,
+        env,
+        messages: t,
         locale: messages.locale,
         stateDirectory: state,
-        head: () => (cli === 'terminal' ? statusHead(messages.cli, herdrConfig()) : []),
-        tail: () => (cli === 'terminal' ? statusTail(messages.cli, state, config.configDirectory()) : desktopTail(messages.cli, state)),
+        head: () => (cli === 'terminal' ? statusHead(t, herdrConfig()) : []),
+        tail: () => (cli === 'terminal' ? statusTail(t, state, config.configDirectory()) : desktopTail(t, state)),
         languageSource: recapLanguageSource,
     };
 }
+
+export const systemLifecycleWorld = (cli: GroupCall['cli']): LifecycleWorld => lifecycleWorldOf(cli, process.env, systemConfig(), messagesOf());
 
 function desktopTail(t: Messages['cli'], state: string): readonly Text[] {
     return [must(parseText(`${t.statusState} ${state}`)), rollbackLine(state, t)];
@@ -115,13 +121,7 @@ async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClien
     return { kind: 'done', code: OK };
 }
 
-const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => {
-    const reach = async (): ReturnType<typeof call.io.connect> => {
-        const reached = await call.io.connect();
-        return isConnection(reached) ? reached : null;
-    };
-    return withFallback({ ...call.io, connect: reach }, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, 'local');
-};
+const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, 'local');
 
 interface Facts {
     readonly daemon: { readonly pid: number; readonly plugin: string };

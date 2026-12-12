@@ -1,7 +1,6 @@
 import { fallbackReason } from '#src/wire/api/index.ts';
 import type { ApiClient, Feature, Probe } from '#src/wire/api/index.ts';
-import { isConnection } from './connect.ts';
-import type { Connection, Reached } from './connect.ts';
+import type { Connection } from './connect.ts';
 
 export type ExitCode = number;
 export type CliName = 'terminal' | 'desktop';
@@ -14,7 +13,7 @@ export type ApiPath = (client: ApiClient) => Promise<PathResult>;
 export type LegacyPath = () => Promise<ExitCode>;
 
 export interface FallbackIo {
-    readonly connect: () => Promise<Reached>;
+    readonly connect: () => Promise<Connection | null>;
     readonly plugin: () => string;
     readonly err: (line: string) => void;
 }
@@ -65,8 +64,8 @@ function settled(io: FallbackIo, connection: Connection, feature: Feature, resul
 
 export async function withFallback(io: FallbackIo, feature: Feature, apiPath: ApiPath, legacy: LegacyPath, whenDown: WhenDown = 'say'): Promise<ExitCode> {
     const connection = await io.connect();
-    if (!isConnection(connection)) {
-        return downOf(io, connection === null ? 'no-daemon' : 'starting', whenDown, legacy);
+    if (connection === null) {
+        return downOf(io, 'no-daemon', whenDown, legacy);
     }
     if (fallbackReason(null, connection.health, feature, io.plugin()) !== null) {
         return legacy();
