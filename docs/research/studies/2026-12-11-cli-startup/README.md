@@ -50,7 +50,7 @@ cd tab-recap && bun install --frozen-lockfile && cd ..
 bun docs/research/studies/2026-12-11-cli-startup/scripts/measure.ts --runs 40
 ```
 
-The script builds `tab-recap/dist/tab-recap` with `bin/build.ts` when the binary is missing or not fresh (`dist/` is git-ignored). It writes `raw.tsv`, `smoke.txt`, `sandbox-files.txt` and `summary.md` to `evidence/run/`. Use `--out <folder>` to write elsewhere, and `--root <tab-recap folder>` to measure another tree.
+The script builds `tab-recap/dist/tab-recap` with `bin/build.ts` when the binary is missing or not fresh (`dist/` is git-ignored). The `build:` line of `summary.md` says which case happened: present and fresh, built, or build step run. It writes `raw.tsv`, `smoke.txt`, `sandbox-files.txt` and `summary.md` to `evidence/run/`. Use `--out <folder>` to write elsewhere, and `--root <tab-recap folder>` to measure another tree.
 
 **Host (measured, from `evidence/run/summary.md`, 2026-12-12 02:37 UTC):** Linux 6.12.121+deb13-cloud-amd64, 16 CPUs (Intel Xeon W-2175 at 2.50 GHz), Bun 1.4.4. Load average 53.10 39.42 23.22 before the run and 52.34 43.38 26.84 after it. Other agents and gates ran on the machine at the same time.
 
@@ -75,7 +75,7 @@ All times are milliseconds to exit, 40 measured rounds per row. Source: `evidenc
 | source-via-run | status | 572.7 | 674.0 | 455.5 | 888.1 |
 | source-via-run | refresh | 586.9 | 795.4 | 448.3 | 921.8 |
 
-1. **Design D8's 190 ms matches the binary alone, not a user's call.** The binary alone has a median of 170 to 184 milliseconds. A call through `bin/run.ts` has a median of 268 to 273 milliseconds. Its p95 is 329 to 333 milliseconds. Confidence: medium.
+1. **Design D8's 190 ms cannot be tied to one candidate.** D8 says "about 190 ms for the whole tree today" and names no candidate. Under this load, the 190 ms is close to the median of `compiled-direct` (170 to 184 milliseconds). It is far from the median of `compiled-via-run` (268 to 273 milliseconds, p95 329 to 333 milliseconds). The match with `compiled-direct` is inferred, and it holds only under this load. On an idle host `compiled-via-run` could also be near 190 ms, and no idle measurement exists (UNMEASURED). Confidence: low.
 2. **The source path is about twice as slow as the compiled path through `run.ts`.** Medians are 573 to 587 ms, against 268 to 273 ms (derived: about 2.1 times). Confidence: medium.
 3. **The word does not change the time.** Within one candidate the three words differ by 4 to 14 ms in the median, which is inside the run-to-run spread (derived from the table). The cost is load of code, not the work of the command. Confidence: medium.
 4. **Where the time goes (derived, from medians of `usage-error`).** Bun alone takes about 49 ms. The `run.ts` launcher and the child spawn add about 100 ms on top of the binary (272 minus 170). The binary takes about 170 ms. Source load adds about 540 ms on top of Bun (586 minus 49). Confidence: low to medium, because each part is a difference of two loaded measurements.
@@ -94,14 +94,14 @@ All times are milliseconds to exit, 40 measured rounds per row. Source: `evidenc
 - **Warm cache (internal).** Round 0 warms the page cache and the Bun runtime cache in the sandbox. A first call after a reboot, or a call with a cold `HOME`, is slower. It is not measured.
 - **Sandbox, not the real home (construct).** The sandbox holds no herdr config and no state store. A real home with a daemon and a store changes what `status` reads and what `refresh` does.
 - **Three words (external).** The result holds for words that need no daemon. Words that talk to the daemon, and words that load more code (`hooks`, `pane`, `eval`), can take longer.
-- **Version (reproducibility).** The result holds for tab-recap 3.21.0 at commit `4d02fc87`, Bun 1.4.4 and the host above. The script ran clean from a fresh worktree on 2026-12-11 (`bun install --frozen-lockfile`, then the command above, with the binary built by the script).
+- **Version (reproducibility).** The result holds for tab-recap 3.21.0 at commit `4d02fc87`, Bun 1.4.4 and the host above. The script ran clean from a fresh worktree on 2026-12-11 (`bun install --frozen-lockfile`, then `bin/build.ts` built the binary, then the command above). The binary was present and fresh before the measured run, so `evidence/run/summary.md` says `build: binary present`. The script did not build it in that run. The script builds the binary only when it is missing or not fresh.
 - **Spawn cost in the timer.** `Bun.spawnSync` adds a small fixed cost to each row. It is the same in each row, so it cancels in the differences.
 
 ## Recommendation
 
 Proceed. Use these numbers as the "before" baseline for the thin client.
 
-- State the baseline for an API command as 268 to 273 ms median through `bin/run.ts` on this host under load. The binary alone takes about 170 to 184 ms. The text of design D8 ("about 190 ms for the whole tree") describes the binary alone. When MR 5 and MR 6 report their gain, they must compare the same candidate, `compiled-via-run`.
+- State the baseline for an API command as 268 to 273 ms median through `bin/run.ts` on this host under load. The binary alone takes about 170 to 184 ms. The text of design D8 ("about 190 ms for the whole tree") names no candidate. Its match with the binary alone is inferred and holds only under this load. When MR 5 and MR 6 report their gain, they must compare the same candidate, `compiled-via-run`, and also report `compiled-direct`.
 - A thin client inside the compiled binary cannot go below the Bun launcher cost of `run.ts` (about 100 ms here). The plugin command must stop going through `bun bin/run.ts` to remove that cost. Design D8 does not say whether it should. API-6v should report the `compiled-via-run` figure and the `compiled-direct` figure side by side. The owner can then see which part the thin client moves.
 - Confidence: medium. The ranking is stable. The absolute numbers are an upper bound.
 

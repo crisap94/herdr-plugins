@@ -122,10 +122,14 @@ async function main(): Promise<number> {
         return 2;
     }
     const commit = Bun.spawnSync(['git', '-C', options.root, 'rev-parse', 'HEAD']).stdout.toString().trim();
-    const buildLine = existsSync(join(options.root, 'dist', 'tab-recap')) ? 'binary present' : build(options.root);
-    const fresh = await binaryIsFresh(options.root);
-    if (!fresh) {
+    let buildLine = 'binary present and fresh';
+    if (!existsSync(join(options.root, 'dist', 'tab-recap'))) {
+        console.log(`building binary: ${build(options.root)}`);
+        buildLine = 'built by this run (binary was missing)';
+    }
+    if (!(await binaryIsFresh(options.root)) && buildLine === 'binary present and fresh') {
         console.log(`rebuilding binary: ${build(options.root)}`);
+        buildLine = 'build step run by this run (binary was not fresh)';
     }
     if (!(await binaryIsFresh(options.root))) {
         console.error('the compiled binary is not fresh after a build; compiled variants cannot be measured');
