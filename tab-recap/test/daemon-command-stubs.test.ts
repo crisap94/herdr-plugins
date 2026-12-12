@@ -49,6 +49,8 @@ const CALLS: Readonly<Record<keyof DaemonApiPort, (port: DaemonApiPort) => Promi
     previewHandoff: (port) => port.previewHandoff({ tab: FAKE_TAB, from: FAKE_PANE, to: null, note: null, closed: null }),
 };
 
+const FILLED: ReadonlySet<string> = new Set(['refresh', 'toggleColumn', 'compact', 'curate', 'handoff', 'answerNeed', 'replyToNeed', 'saveSettings', 'changeHost', 'restart']);
+
 describe('daemon command stubs', () => {
     test('daemonCommands gives every key of DaemonApiPort', () => {
         const port = daemonCommands(deps());
@@ -58,9 +60,9 @@ describe('daemon command stubs', () => {
         }
     });
 
-    test('every member answers kind unknown until its package fills it', async () => {
+    test('every member no package has filled yet answers kind unknown', async () => {
         const port = daemonCommands(deps());
-        for (const [name, call] of Object.entries(CALLS)) {
+        for (const [name, call] of Object.entries(CALLS).filter(([key]) => !FILLED.has(key))) {
             const answer = await call(port);
             assert.equal((answer as { kind: string }).kind, 'unknown', name);
         }

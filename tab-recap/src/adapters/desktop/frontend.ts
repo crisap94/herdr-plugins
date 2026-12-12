@@ -24,7 +24,7 @@ import { desktopPrinter } from './handoff.ts';
 import { OpenLeases } from './lease.ts';
 import { startDesktopApi } from '../api/start.ts';
 import type { ApiContext } from '../api/call.ts';
-import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
+import type { DaemonApiPort, DaemonCommands } from '#src/ports/daemon-commands.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
 import { HcCoreFleet } from '../herdr-core/fleet.ts';
 import type { SocketPath } from '../herdr-core/sdk-core.ts';
@@ -48,15 +48,20 @@ export function sessionThrough(fleet: HcCoreFleet): CurrentSession {
 
 export const guiTree = (): Directory => must(parseDirectory(join(guiDirectory(), 'gui')));
 
+export type LinkCommands = Pick<DaemonCommands, 'compact' | 'curate'>;
+
 export interface ApiLink {
     readonly bus: DaemonBus;
     readonly leases: OpenLeases;
     engine(): DesktopEngine | null;
     bind(engine: DesktopEngine): () => void;
+    commands(): LinkCommands | null;
+    useCommands(commands: LinkCommands): () => void;
 }
 
 export function apiLinkOf(bus: DaemonBus, now: () => Instant): ApiLink {
     const slot: { current: DesktopEngine | null } = { current: null };
+    const given: { current: LinkCommands | null } = { current: null };
     return {
         bus,
         leases: new OpenLeases(now),
@@ -64,6 +69,11 @@ export function apiLinkOf(bus: DaemonBus, now: () => Instant): ApiLink {
         bind: (engine): (() => void) => {
             slot.current = engine;
             return (): void => { if (slot.current === engine) { slot.current = null; } };
+        },
+        commands: (): LinkCommands | null => given.current,
+        useCommands: (commands): (() => void) => {
+            given.current = commands;
+            return (): void => { if (given.current === commands) { given.current = null; } };
         },
     };
 }
@@ -116,7 +126,7 @@ function publisherFor(parts: DesktopServeParts, shared: ApiLink): Publishing {
     const dir = guiTree();
     const later: { publisher: GuiPublisher | null; remote: RemoteRecaps | null } = { publisher: null, remote: null };
     const publish = (tab: ScopeId): void => { if (gate(tab) === 'present' || later.remote?.hasLanes(tab) === 'present' && unlaned(store, tab) === 'present') { later.publisher?.publish(tab); } };
-    const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS });
+    const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS, commands: (): LinkCommands | null => shared.commands() });
     later.remote = remoteFor(parts, publish);
     const deps: GuiPublisherDeps = { dir, records: store.records, views: store.views, now, log, bus: shared.bus, reads: (tab, view): GuiReads => reads.read(tab, view),
         shared: store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare, remote: later.remote };
@@ -132,14 +142,14 @@ function typingOf(fleet: HcCoreFleet, log: (line: NonEmptyText) => void, now: ()
     return (pane): Lease => ({ acquire: (): Promise<Acquired> => lease.acquire(pane, NO_WAIT), release: (): Promise<void> => lease.release(pane) });
 }
 
-function engineFor(parts: DesktopServeParts, publishing: Publishing): DesktopEngine {
+function engineFor(parts: DesktopServeParts, publishing: Publishing, link: ApiLink): DesktopEngine {
     const { store, fleet, flush, log, time } = parts;
     const now = (): Instant => time.clock.now();
     const republish = (tab: ScopeId): void => {
         publishing.forget(tab);
         publishing.publish(tab);
     };
-    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, requests: store.requests, agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
+    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, requests: store.requests, commands: (): LinkCommands | null => link.commands(), agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
 }
 
 export interface DesktopServing {
@@ -154,7 +164,7 @@ export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
     const now = (): Instant => parts.time.clock.now();
     const link = given.api ?? apiLinkOf(new DaemonBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), now);
     const publishing = publisherFor(parts, link);
-    const unbind = link.bind(engineFor(parts, publishing));
+    const unbind = link.bind(engineFor(parts, publishing, link));
     return { publish: publishing.publish, close: (): void => { unbind(); publishing.stop(); } };
 }
 

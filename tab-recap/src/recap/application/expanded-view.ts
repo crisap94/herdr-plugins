@@ -2,6 +2,7 @@ import { knownOr, type GuardedLedger, type GuardedRecapRecords } from '#src/port
 import type { BoundaryLog } from '#src/ports/boundaries.ts';
 import type { SessionCursor } from '@stateforge-labs/session-ledger';
 import type { RequestPort } from '#src/ports/requests.ts';
+import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import type { SessionSourcePort } from '#src/ports/session-source.ts';
 import type { Story } from '@stateforge-labs/session-ledger';
 import type { LegacyStories as Stories } from '@stateforge-labs/session-ledger';
@@ -39,6 +40,7 @@ export interface ExpandedDeps {
     readonly autocompact?: Pick<DecisionLedger, 'countsFor'>;
     readonly boundaries: Pick<BoundaryLog, 'breaksOf' | 'chapterCount'>;
     readonly requests: Pick<RequestPort, 'requestCurate'>;
+    readonly curate?: () => Pick<DaemonCommands, 'curate'> | null;
     readonly edits: (lanes: readonly SessionCursor[], now: Instant) => readonly FileCount[];
     readonly shared?: SessionHistory;
     readonly messages?: Messages;
@@ -141,13 +143,19 @@ export class ExpandedModel {
         };
     }
 
+    private curate(scope: ScopeId): void {
+        const commands = this.deps.curate?.() ?? null;
+        if (commands === null) { this.deps.requests.requestCurate(scope); return; }
+        void commands.curate(scope, 'force-held-run');
+    }
+
     read(tab: ScopeId, view: TabViewRecord | null, now: Instant): ExpandedData {
         const { recap, picks } = this.composed(tab, view, knownOr(this.deps.records.readRecap(tab), null));
         const found = (recap?.tasks ?? []).map((task) => {
             const pick = picks.get(task.id);
             return pick === undefined ? this.taskOf(tab, task, now) : this.sharedTaskOf(tab, pick, task);
         });
-        new Set(found.filter((one) => one.asks === 'asks').map((one) => one.scope)).forEach((scope) => { this.deps.requests.requestCurate(scope); });
+        new Set(found.filter((one) => one.asks === 'asks').map((one) => one.scope)).forEach((scope) => { this.curate(scope); });
         const real = recap?.tasks[0] === undefined ? tab : this.realOf(tab, recap.tasks[0].id).scope;
         const lanes = view?.lanes ?? [];
         const session = sessionFactsFrom({

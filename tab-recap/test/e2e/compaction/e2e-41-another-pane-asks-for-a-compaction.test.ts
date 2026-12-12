@@ -217,6 +217,7 @@ describe('a compaction asked by another pane when the setting goes off before it
     });
 
     test('the compaction ends, and the requester is not told', { timeout: 30_000 }, async () => {
+        await advertises(made, 1);
         askFrom(made, PANE, { 'compact-req-coordinator': 'r5' });
         await made.awaitTyped(3);
         const known = advertised(made);

@@ -1,6 +1,7 @@
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import type { AgentPanes } from '#src/ports/agents.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
+import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import { withTypingLease, type Lease } from '#src/recap/application/typing-scope.ts';
 import { MESSAGE_LIMIT } from '@stateforge-labs/recap-view';
 import type { HandoffPrintService } from '#src/ports/handoff-print.ts';
@@ -22,6 +23,7 @@ export interface EngineParts {
     readonly now: () => Instant;
     readonly republish: (tab: ScopeId) => void;
     readonly requests: Pick<RequestPort, 'requestCompact'>;
+    readonly commands?: () => Pick<DaemonCommands, 'compact'> | null;
     readonly agents: Pick<AgentPanes, 'prompt'>;
     readonly typing: (pane: SessionKey) => Lease;
 }
@@ -55,7 +57,12 @@ export class DesktopEngine {
     compact(tab: ScopeId, pane: SessionKey, note: Text): CompactStart {
         const preview = compactPreviewOf(this.parts, tab, pane, note);
         if (preview.kind === 'refused') { return preview; }
-        this.parts.requests.requestCompact({ tab, pane, note: note === '' ? null : note, origin: 'operator' });
+        const commands = this.parts.commands?.() ?? null;
+        if (commands === null) {
+            this.parts.requests.requestCompact({ tab, pane, note: note === '' ? null : note, origin: 'operator' });
+        } else {
+            void commands.compact({ tab, pane, note, origin: 'operator' });
+        }
         return { kind: 'queued' };
     }
 

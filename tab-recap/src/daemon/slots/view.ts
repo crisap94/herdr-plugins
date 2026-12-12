@@ -1,11 +1,21 @@
 import type { LaunchPort, Mode, Running, SlotContext } from '../slots.ts';
 import type { GlowCache, GlowSpawn } from '../view/glow-cache.ts';
-import type { IntentSink } from '../view/intents.ts';
+import type { IntentCommands, IntentSink } from '../view/intents.ts';
+import type { Store } from '#src/adapters/db/database.ts';
 import type { CompactStart } from '#src/recap/application/compact-start.ts';
 import type { Done } from '#src/ports/columns.ts';
+import type { HiddenState } from '#src/recap/domain/board.ts';
+import type { Text } from '@stateforge-labs/session-ledger';
+import type { Presence } from '#src/recap/domain/presence.ts';
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 
 export const defaultOn: Mode = 'on';
+
+const hiddenIn = (state: HiddenState, tab: Text): Presence => ((state.all ? !state.shown.includes(tab) : state.hidden.includes(tab)) ? 'present' : 'absent');
+
+const commandsOf = new WeakMap<Store, IntentCommands>();
+
+export const bindViewCommands = (store: Store, commands: IntentCommands): void => { commandsOf.set(store, commands); };
 
 export type ViewContext = Pick<SlotContext, 'root' | 'version' | 'store' | 'observe' | 'clock' | 'log' | 'viewers'> & Partial<Pick<SlotContext, 'glow' | 'launch'>>;
 
@@ -72,6 +82,8 @@ const intentsFor = async (context: ViewContext): Promise<IntentSink> => {
     const text = await import('@stateforge-labs/session-ledger');
     const config = await import('../config.ts');
     return intents.runIntent({
+        commands: () => commandsOf.get(context.store) ?? null,
+        isHidden: (tab: ScopeId): Presence => hiddenIn(context.store.visibility.readHidden(), text.textOf(tab)),
         observe: context.observe,
         show: (tab: ScopeId): Promise<Done> => new herdr.HerdrFleetPorts(text.textOf(context.root)).show(tab),
         compact: await compactFor(context),

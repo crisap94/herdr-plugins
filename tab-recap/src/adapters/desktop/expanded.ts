@@ -21,6 +21,7 @@ import type { WorktreeStatus } from '#src/recap/domain/worktree.ts';
 import { codeVersion } from '../os/plugin-version.ts';
 import { modalTranscriptRegistry } from '../transcripts/registry.ts';
 import { EXPANDED_EVERY_MS, OPEN_MARKER_FRESH_MS, OPEN_MARKER_PREFIX, SETTLE_MS, TRAILING_SLACK_MS } from './constants.ts';
+import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import type { Store } from '../db/database.ts';
 import { scopedStore, taskResolver } from '../db/scoped-reads.ts';
 import type { OpenLeases } from './lease.ts';
@@ -35,6 +36,7 @@ export interface DesktopReadsDeps {
     readonly now: () => Instant;
     readonly leases?: OpenLeases;
     readonly timers?: Timers;
+    readonly commands?: () => Pick<DaemonCommands, 'curate'> | null;
 }
 
 interface Held {
@@ -72,7 +74,7 @@ export class DesktopReads {
             edits: deps.mode === 'daemon' ? edits.of.bind(edits) : nobody,
             shared: deps.store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare,
         };
-        this.watching = new ExpandedModel({ ...base, requests: deps.store.requests });
+        this.watching = new ExpandedModel({ ...base, requests: deps.store.requests, ...(deps.commands === undefined ? {} : { curate: deps.commands }) });
         this.quiet = new ExpandedModel({ ...base, requests: { requestCurate: (): void => undefined } });
     }
 
