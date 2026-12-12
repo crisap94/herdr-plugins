@@ -265,8 +265,10 @@ export function daemonLineOf(env: Environment, root: string = PLUGIN): LaunchLin
     return binary === null ? ownLine(installOf(), 'daemon') : { command: fsPathOf(binary), args: [textOf('launch'), textOf('daemon'), textOf(join(root, LAUNCHERS.daemon))] };
 }
 
+const ownDaemonRoot = (rolled: string, env: Environment): boolean => basename(rolled) === 'desktop' && (env['TAB_RECAP_HOSTS'] === 'desktop' || env['TAB_RECAP_GUI_DIR'] === rolled);
+
 export function eitherHostPlans(rolled: string, env: Environment, line: LaunchLine = daemonLineOf(env)): readonly EnsureOptions[] {
-    const isOwn = basename(rolled) === 'desktop';
+    const isOwn = ownDaemonRoot(rolled, env);
     const root = isOwn ? dirname(rolled) : rolled;
     const desktop = join(root, 'desktop');
     const [terminalOn, desktopOn, blocked] = [!existsSync(join(root, 'disabled')), !existsSync(join(desktop, 'disabled')), existsSync(join(root, MERGE_BLOCKED))];

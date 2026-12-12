@@ -70,7 +70,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
 
     socket(): SocketPath | undefined { return this.side.cell.path; }
 
-    retarget(path: SocketPath): void { this.side.cell.path = path; }
+    retarget(path: SocketPath): void { this.side.cell.path = path; if (this.running === null) { this.current = this.side.fresh(); } }
 
     live(): RecapHostLive | null {
         return this.running === null ? null : { fleet: this.running.fleet, informer: this.running.informer };

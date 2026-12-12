@@ -3,6 +3,16 @@ import { chmodSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
+import { createFakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
+import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
+import { openStoreAt } from '#src/adapters/db/database.ts';
+import { SystemClock } from '#src/adapters/os/system-clock.ts';
+import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
+import { stageHosts } from '#src/daemon/hosts.ts';
+import { Informer, type InformerHooks } from '#src/recap/application/informer.ts';
+import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
+import type { Fleet } from '#src/ports/fleet.ts';
+import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { daemonLineOf, EITHER_HOST_WORD, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
 import { readHostSockets, writeHostSocket } from '#src/adapters/os/hosts-file.ts';
@@ -19,7 +29,9 @@ const rootWith = (...files: readonly string[]): string => {
     return root;
 };
 
-const plansOf = (root: string): readonly (readonly [string, string | undefined, string])[] => eitherHostPlans(root, {}).map((plan) => [plan.root, plan.host, plan.mode]);
+const OWN = { TAB_RECAP_HOSTS: 'desktop' };
+
+const plansOf = (root: string, env: Readonly<Record<string, string>> = {}): readonly (readonly [string, string | undefined, string])[] => eitherHostPlans(root, env).map((plan) => [plan.root, plan.host, plan.mode]);
 
 describe('the successor starts a daemon when either host is on', () => {
     afterEach((): void => { useOsCalls(null); });
@@ -67,12 +79,14 @@ describe('the successor starts a daemon when either host is on', () => {
         assert.deepEqual(plansOf(rootWith('disabled', 'desktop/disabled')), []);
         const blockedDesktop = rootWith('disabled', MERGE_BLOCKED);
         assert.deepEqual(plansOf(blockedDesktop), []);
-        assert.deepEqual(plansOf(join(blockedDesktop, 'desktop')), [[join(blockedDesktop, 'desktop'), undefined, 'keep']]);
+        assert.deepEqual(plansOf(join(blockedDesktop, 'desktop'), OWN), [[join(blockedDesktop, 'desktop'), undefined, 'keep']]);
         const blockedBoth = rootWith(MERGE_BLOCKED);
         assert.deepEqual(plansOf(blockedBoth), [[blockedBoth, undefined, 'replace']]);
-        assert.deepEqual(plansOf(join(blockedBoth, 'desktop')), [[join(blockedBoth, 'desktop'), undefined, 'keep']]);
+        assert.deepEqual(plansOf(join(blockedBoth, 'desktop'), OWN), [[join(blockedBoth, 'desktop'), undefined, 'keep']]);
         const ownOff = rootWith(MERGE_BLOCKED, 'desktop/disabled');
-        assert.deepEqual(plansOf(join(ownOff, 'desktop')), []);
+        assert.deepEqual(plansOf(join(ownOff, 'desktop'), OWN), []);
+        assert.deepEqual(plansOf(join(blockedBoth, 'desktop')), [[join(blockedBoth, 'desktop'), undefined, 'replace']]);
+        assert.deepEqual(plansOf(join(blockedBoth, 'desktop'), { TAB_RECAP_GUI_DIR: join(blockedBoth, 'desktop') }), [[join(blockedBoth, 'desktop'), undefined, 'keep']]);
     });
 
     test('the flag the daemon line names is the flag the script answers to, and the real successor line carries both', () => {
@@ -135,6 +149,75 @@ describe('the successor starts a daemon when either host is on', () => {
             assert.notEqual(world.daemonsIn(world.stateDir)[0], first.pid);
         } finally {
             await world.close();
+        }
+    });
+});
+
+const QUIET: InformerHooks = { onIntents: () => Promise.resolve(), onBlind: () => undefined, onUnknownKind: () => undefined, onBeat: () => undefined, sessionIdentity: () => null };
+
+const socketOfFleet = (fleet: Fleet, field: 'wire' | 'path'): unknown => {
+    const held: unknown = Reflect.get(fleet, field);
+    return field === 'wire' ? Reflect.get(held as object, 'socket') : held;
+};
+
+const OLD = '/run/OLD-boot.sock';
+
+interface RetargetRig {
+    readonly fleets: Fleet[];
+    readonly hosts: ReturnType<ReturnType<typeof stageHosts>['hosts']>;
+    readonly close: () => void;
+}
+
+const retargetRigOf = (names: readonly ('terminal' | 'desktop')[], first: string): RetargetRig => {
+    const dir = mkdtempSync(join(tmpdir(), 'retarget-'));
+    mkdirSync(join(dir, 'state'), { recursive: true });
+    const opened = openStoreAt(join(dir, 'state', 'tab-recap.db') as FsPath);
+    if (opened.kind !== 'ready') { throw new Error('store'); }
+    const parsed = parseSocketPath(fsPathOf(first));
+    if (parsed.kind !== 'ok') { throw new Error('socket'); }
+    const fleets: Fleet[] = [];
+    const hosts = stageHosts(opened, { names, storeHost: names[0] ?? 'terminal' }).hosts({
+        root: must(parseDirectory(dir)),
+        time: { clock: new SystemClock() },
+        informerFor: (fleet) => { fleets.push(fleet); return new Informer(fleet, new SystemClock(), DEFAULT_POLICY, QUIET); },
+        log: () => undefined,
+        flush: () => Promise.resolve(),
+        terminal: parsed.value,
+        desktop: { path: parsed.value, claudeHome: must(parseDirectory(join(dir, 'home', '.claude'))) },
+    });
+    return { fleets, hosts, close: (): void => { opened.close(); } };
+};
+
+describe('a retarget of a host that has not started', () => {
+    test('the terminal host takes its first fleet on the new socket', { timeout: 60_000 }, async () => {
+        const socketPath = join(mkdtempSync(join(tmpdir(), 'retarget-herdr-')), 'new.sock');
+        const herdr = await createFakeHerdr({ socketPath });
+        const rig = retargetRigOf(['terminal'], OLD);
+        try {
+            const target = parseSocketPath(fsPathOf(socketPath));
+            if (target.kind !== 'ok') { throw new Error('socket'); }
+            await rig.hosts.retarget('terminal', target.value);
+            await rig.hosts.start('terminal');
+            assert.deepEqual(rig.fleets.map((fleet) => socketOfFleet(fleet, 'wire')), [socketPath]);
+            assert.equal(rig.hosts.socketOf('terminal'), socketPath);
+        } finally {
+            await rig.hosts.stop();
+            rig.close();
+            await herdr.stop();
+        }
+    });
+
+    test('the desktop host takes its first fleet on the new socket', { timeout: 60_000 }, async () => {
+        const core = await FakeHcCore.start();
+        const rig = retargetRigOf(['desktop'], OLD);
+        try {
+            await rig.hosts.retarget('desktop', core.path);
+            await rig.hosts.start('desktop');
+            assert.deepEqual(rig.fleets.map((fleet) => socketOfFleet(fleet, 'path')), [core.path]);
+        } finally {
+            await rig.hosts.stop();
+            rig.close();
+            await core.stop();
         }
     });
 });
