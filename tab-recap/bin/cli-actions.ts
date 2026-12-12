@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isUnknown, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
@@ -12,7 +13,8 @@ import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { saying } from '#src/recap/domain/saying.ts';
 import { installOf, ownLine } from '#src/host/install.mjs';
 import { currentTab, type CliContext, type ExitCode } from './cli-ports.ts';
-import { ensureDaemon, exitCodeOf, MERGE_BLOCKED } from './ensure-daemon.ts';
+import { connect, locationsOf, systemConnectIo, type Locations } from './api/connect.ts';
+import { ensureDaemon, exitCodeOf, MERGE_BLOCKED, STARTING_WAIT_MS, type Ensured } from './ensure-daemon.ts';
 import { markStopping } from './stop-marker.ts';
 
 export const OK = 0;
@@ -24,12 +26,31 @@ export const m = (context: CliContext): Messages => context.config.messagesOf();
 export const pidfileOf = (context: CliContext): Pidfile => new Pidfile(fsPathOf(context.config.stateDirectory()), { table: context.deps.processes });
 const desktopRoot = (context: CliContext): string => join(context.config.stateDirectory(), 'desktop');
 
+const HEALTH_POLL_MS = 100;
+
+export interface HealthClock {
+    readonly sleep: (ms: number) => Promise<unknown>;
+    readonly now: () => number;
+}
+
+export const healthAnswers = (locations: Locations): (() => Promise<boolean>) => async () => (await connect(systemConnectIo(locations))) !== null;
+
+export async function afterHealth(ensured: Ensured, answers: () => Promise<boolean>, clock: HealthClock): Promise<Ensured> {
+    if (ensured !== 'started') { return ensured; }
+    const until = clock.now() + STARTING_WAIT_MS;
+    while (clock.now() < until && !(await answers())) { await clock.sleep(HEALTH_POLL_MS); }
+    return ensured;
+}
+
 export async function launch(context: CliContext, running: 'say' | 'quiet' = 'say'): Promise<ExitCode> {
     const blocked = existsSync(join(context.config.stateDirectory(), MERGE_BLOCKED));
-    return exitCodeOf(await ensureDaemon({
-        root: context.config.stateDirectory(), line: ownLine(install, 'daemon'), mode: 'replace', env: context.env, host: 'terminal', running,
+    const state = context.config.stateDirectory();
+    const started = await ensureDaemon({
+        root: state, line: ownLine(install, 'daemon'), mode: 'replace', env: context.env, host: 'terminal', running,
         markerRoots: blocked ? [] : [desktopRoot(context)], wedged: 'announce', makeRoot: false, markers: 'check', deps: { sleep: context.deps.sleep, kill: context.deps.kill, ...context.deps.ensure },
-    }));
+    });
+    const clock: HealthClock = { sleep: context.deps.sleep, now: context.deps.ensure.now ?? Date.now };
+    return exitCodeOf(await afterHealth(started, healthAnswers(locationsOf({ ...context.env, TAB_RECAP_STATE: state }, homedir())), clock));
 }
 
 function desktopServed(context: CliContext): boolean {

@@ -17,7 +17,7 @@ import { loadSettings, recapLanguageSource, type Config } from '#src/daemon/conf
 import { STORED_NOTES_ID } from '#src/extensions/stored-notes.ts';
 import { bunHost } from '#src/host/bun-host.mjs';
 import { supportOf } from '#src/host/policy.mjs';
-import type { Messages } from '#src/i18n/index.ts';
+import type { LanguageSource, Messages } from '#src/i18n/index.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseText } from '@stateforge-labs/session-ledger';
 
@@ -35,7 +35,7 @@ function hostState(root: Directory, name: RecapHostName, holder: Pid | null): Ho
     return readLiveHosts(root)[name]?.state ?? 'off';
 }
 
-function blockedLine(root: Directory, t: Messages['cli']): Text | null {
+export function blockedLine(root: Directory, t: Messages['cli']): Text | null {
     const path = join(root, MERGE_BLOCKED);
     let text = '';
     try { text = readFileSync(path, 'utf8'); } catch { return null; }
@@ -63,25 +63,45 @@ export function lockedDaemon(at: string, t: Messages['cli'], table: ProcessTable
     return t.statusDaemon(holder?.pid ?? null, 'absent', holder?.version ?? null);
 }
 
-export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text, folders: Pick<Config, 'stateDirectory' | 'configDirectory'>, table: ProcessTable = SYSTEM_PROCESS_TABLE): number {
-    const config = loadSettings();
-    const state = folders.stateDirectory();
-    const running = pidfile.alive();
+export function statusHead(t: Messages['cli'], herdrConfig: Text): readonly Text[] {
     const host = bunHost();
     const support = supportOf(host);
-    console.log([
+    return [
         t.statusVersion(codeVersion()),
         t.statusRuntime(must(parseText(host.execPath)), must(parseText(host.bunVersion))),
         ...(support.ok ? [] : [t.hostRefusal(support, must(parseText(host.execPath)))]),
         t.statusKeys(boundKeysIn(herdrConfig), herdrConfig),
-        t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
-        ...hostLines(state, t, table),
-        t.statusBackend(must(parseText(`${config.backend}${config.backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(config.models[config.backend])}`))),
-        `${t.statusLanguage} ${config.recapLanguage} (${t.statusSources[recapLanguageSource()]})`,
+    ];
+}
+
+export function statusTail(t: Messages['cli'], state: string, configDirectory: string): readonly Text[] {
+    return [
         t.statusExtensions(must(parseText(STORED_NOTES_ID))),
         `${t.statusState} ${state}`,
-        `${t.statusConfig} ${join(folders.configDirectory(), 'config.env')}`,
+        `${t.statusConfig} ${join(configDirectory, 'config.env')}`,
         rollbackLine(state, t),
+    ].map((line) => must(parseText(line)));
+}
+
+export function backendLine(t: Messages['cli'], backend: string, model: string): Text {
+    return t.statusBackend(must(parseText(`${backend}${backend === 'auto' ? ` (${AUTO_ORDER.join(' → ')})` : modelSuffix(model)}`)));
+}
+
+export function languageLine(t: Messages['cli'], language: string, source: LanguageSource): Text {
+    return must(parseText(`${t.statusLanguage} ${language} (${t.statusSources[source]})`));
+}
+
+export function statusCommand(pidfile: Pidfile, t: Messages['cli'], herdrConfig: Text, folders: Pick<Config, 'stateDirectory' | 'configDirectory'>, table: ProcessTable = SYSTEM_PROCESS_TABLE): number {
+    const config = loadSettings();
+    const state = folders.stateDirectory();
+    const running = pidfile.alive();
+    console.log([
+        ...statusHead(t, herdrConfig),
+        t.statusDaemon(running, pidfile.disabled === 'disabled' ? 'present' : 'absent', pidfile.daemonVersion()),
+        ...hostLines(state, t, table),
+        backendLine(t, config.backend, config.backend === 'auto' ? '' : config.models[config.backend]),
+        languageLine(t, config.recapLanguage, recapLanguageSource()),
+        ...statusTail(t, state, folders.configDirectory()),
     ].join('\n'));
     return OK;
 }
