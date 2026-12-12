@@ -5,11 +5,15 @@ message: >-
   tab-recap never types into a lane. It reads transcripts and renders a column; it does not send raw input
   to an agent. The only prompts the operator asks for are the compaction and the handoff, both reached through
   the three entry points named in `recap-prompt-boundary` (the handoff also from a row the enabled handoff exchange queued).
+  The desktop need reply is a third operator path: it pastes the text the operator wrote into a desktop lane, and only
+  because the operator asked.
 note: >-
   The red line is «no send_keys, ever», and it is stricter than that: no raw input of any kind. The three
   entry points are the compaction flow (from the compaction request queue), the handoff flow (from a handoff
   row the operator's command wrote) and the same handoff flow from a row the operator-enabled exchange queued;
-  each starts only because the operator asked, and none sends raw input.
+  each starts only because the operator asked, and none sends raw input. The desktop need reply
+  (POST /api/v1/tabs/{tab}/needs/{id}/_/reply/, desktop tabs only) is the third operator path: it types the operator's
+  own text through the herdr-core methods that `recap-prompt-boundary` names.
 files:
   - "**/src/**"
   - "**/bin/**"

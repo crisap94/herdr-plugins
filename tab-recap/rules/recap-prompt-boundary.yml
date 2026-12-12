@@ -3,11 +3,14 @@ language: typescript
 severity: error
 message: >-
   `agent.prompt`, `pane.send_text` and `pane.send_keys` are named in ONE module, src/adapters/herdr/agents.ts.
-  Three entry points reach it, and nothing else does: the compaction flow, from the compaction request queue
+  The herdr-core methods `terminal.send` and `terminal.keys` are named in ONE module, src/adapters/desktop/constants.ts.
+  Three entry points reach the first module, and nothing else does: the compaction flow, from the compaction request queue
   (the one prompt or typed line of a compaction the operator asked for); the handoff flow, from a handoff row the
   operator's command wrote (the one prompt of a handoff the operator asked for); and the same handoff flow, from a
   row the handoff exchange queued because the operator enabled TAB_RECAP_HANDOFF_REQUESTS. Everything else reaches
-  an agent only through the Agents port, never on its own.
+  an agent only through the Agents port, never on its own. The desktop typing (the desktop compaction and the desktop
+  need reply, POST /api/v1/tabs/{tab}/needs/{id}/_/reply/, desktop tabs only) reaches a lane through the
+  herdr-core methods, and only because the operator asked.
 note: >-
   This keeps «a recap never types into a lane» true in every other file: typing is one adapter, reached only
   through those three entry points, and each starts only because an operator asked (the exchange is asked by the
@@ -19,6 +22,7 @@ files:
   - "**/probes/recap-prompt-boundary/**"
 ignores:
   - "**/src/adapters/herdr/agents.ts"
+  - "**/src/adapters/desktop/constants.ts"
 rule:
   kind: string_fragment
-  regex: "^(agent\\.prompt|pane\\.send_(text|keys))$"
+  regex: "^(agent\\.prompt|pane\\.send_(text|keys)|terminal\\.(send|keys))$"
