@@ -1,6 +1,6 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { instant, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
@@ -13,7 +13,6 @@ import { servicePid, spawnScoped, systemScope, type ScopeLine, type Spawned } fr
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { EITHER_HOST_FLAG } from '#src/daemon/shutdown.ts';
 import { messagesOf, systemConfig } from '#src/daemon/config.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
@@ -247,6 +246,7 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+export const EITHER_HOST_WORD = '--either-host';
 const VERSION = /^version = "([^"]*)"/m;
 
 function freshBinaryOf(root: string, env: Environment): string | null {
@@ -265,13 +265,16 @@ export function daemonLineOf(env: Environment, root: string = PLUGIN): LaunchLin
     return binary === null ? ownLine(installOf(), 'daemon') : { command: fsPathOf(binary), args: [textOf('launch'), textOf('daemon'), textOf(join(root, LAUNCHERS.daemon))] };
 }
 
-export function eitherHostPlans(root: string, env: Environment, line: LaunchLine = daemonLineOf(env)): readonly EnsureOptions[] {
+export function eitherHostPlans(rolled: string, env: Environment, line: LaunchLine = daemonLineOf(env)): readonly EnsureOptions[] {
+    const isOwn = basename(rolled) === 'desktop';
+    const root = isOwn ? dirname(rolled) : rolled;
     const desktop = join(root, 'desktop');
     const [terminalOn, desktopOn, blocked] = [!existsSync(join(root, 'disabled')), !existsSync(join(desktop, 'disabled')), existsSync(join(root, MERGE_BLOCKED))];
     const base = { line, running: 'quiet', makeRoot: true, markers: 'check' } as const;
     const shared: EnsureOptions = { ...base, root, env, mode: 'replace', markerRoots: blocked ? [] : [desktop], wedged: terminalOn ? 'announce' : 'spare' };
     const own: EnsureOptions = { ...base, root: desktop, mode: 'keep', markerRoots: [], wedged: 'spare', env: { ...env, TAB_RECAP_STATE: desktop, TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_GUI_DIR: desktop } };
-    return [...(terminalOn || (desktopOn && !blocked) ? [shared] : []), ...(desktopOn && blocked ? [own] : [])];
+    if (isOwn) { return desktopOn ? [own] : []; }
+    return terminalOn || (desktopOn && !blocked) ? [shared] : [];
 }
 
 export async function ensureEither(root: string, env: Environment, deps?: Partial<EnsureDeps>): Promise<Ensured> {
@@ -280,4 +283,4 @@ export async function ensureEither(root: string, env: Environment, deps?: Partia
     return (['failed', 'stopping', 'started'] as const).find((each) => results.includes(each)) ?? 'running';
 }
 
-if (import.meta.main && process.argv.includes(EITHER_HOST_FLAG)) { process.exitCode = exitCodeOf(await ensureEither(systemConfig().stateDirectory(), process.env)); }
+if (import.meta.main && process.argv.includes(EITHER_HOST_WORD)) { process.exitCode = exitCodeOf(await ensureEither(systemConfig().stateDirectory(), process.env)); }

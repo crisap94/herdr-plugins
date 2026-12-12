@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
-import { daemonLineOf, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
+import { daemonLineOf, EITHER_HOST_WORD, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
 import { readHostSockets, writeHostSocket } from '#src/adapters/os/hosts-file.ts';
 import { markStopping, stopAskOf } from '#src/adapters/os/stop-request.ts';
 import { EITHER_HOST_FLAG, successorLine, systemProcesses, useOsCalls } from '#src/daemon/shutdown.ts';
@@ -66,9 +66,20 @@ describe('the successor starts a daemon when either host is on', () => {
         assert.deepEqual(plansOf(both), [[both, undefined, 'replace']]);
         assert.deepEqual(plansOf(rootWith('disabled', 'desktop/disabled')), []);
         const blockedDesktop = rootWith('disabled', MERGE_BLOCKED);
-        assert.deepEqual(plansOf(blockedDesktop), [[join(blockedDesktop, 'desktop'), undefined, 'keep']]);
+        assert.deepEqual(plansOf(blockedDesktop), []);
+        assert.deepEqual(plansOf(join(blockedDesktop, 'desktop')), [[join(blockedDesktop, 'desktop'), undefined, 'keep']]);
         const blockedBoth = rootWith(MERGE_BLOCKED);
-        assert.deepEqual(plansOf(blockedBoth), [[blockedBoth, undefined, 'replace'], [join(blockedBoth, 'desktop'), undefined, 'keep']]);
+        assert.deepEqual(plansOf(blockedBoth), [[blockedBoth, undefined, 'replace']]);
+        assert.deepEqual(plansOf(join(blockedBoth, 'desktop')), [[join(blockedBoth, 'desktop'), undefined, 'keep']]);
+        const ownOff = rootWith(MERGE_BLOCKED, 'desktop/disabled');
+        assert.deepEqual(plansOf(join(ownOff, 'desktop')), []);
+    });
+
+    test('the flag the daemon line names is the flag the script answers to, and the real successor line carries both', () => {
+        assert.equal(EITHER_HOST_WORD, EITHER_HOST_FLAG);
+        const checkout = join(import.meta.dirname, '..');
+        const line = successorLine(fsPathOf(`${checkout}/bin/tab-recap.mjs`));
+        assert.deepEqual(line.args, [join(checkout, 'bin', 'ensure-daemon.ts'), '--either-host']);
     });
 
     test('terminateSelf marks the stop with the daemon pid before it signals that pid', () => {
