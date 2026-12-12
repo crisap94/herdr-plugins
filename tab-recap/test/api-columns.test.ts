@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { causeOf, must, parseText, textOf, unknown } from '@stateforge-labs/session-ledger';
+import { instant, causeOf, must, parseText, textOf, unknown } from '@stateforge-labs/session-ledger';
 import { makeOpenView } from '#src/daemon/commands/open-view.ts';
 import type { CommandDeps } from '#src/daemon/commands/deps.ts';
-import type { Wired } from '#src/daemon/wired.ts';
+import { daemonCommands } from '#src/daemon/commands/index.ts';
+import { newIdOf, type DaemonCore, type Wired } from '#src/daemon/wired.ts';
 import type { ModalHost } from '#src/ports/modal.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import { YES, NO } from '#src/recap/domain/gui-tab-parts.ts';
@@ -82,4 +83,15 @@ test('open-view shows the popup for a known tab or a scope with a view, refuses 
     assert.deepEqual(shown, ['tab-1', 'ss:claude:s1']);
     const failing: ModalHost = { ...modal, show: async () => unknown({ why: 'unreachable', detail: causeOf(textOf('herdr')) }) };
     assert.equal((await makeOpenView(wiredOf(['tab-1'], []), failing)(must(parseTabId('tab-1')))).kind, 'unknown');
+});
+
+test('toggleColumn accepts a session scope that has a view and refuses an unknown one', async () => {
+    const pushed: unknown[] = [];
+    const wired = { store: { views: { readTab: (): null => null }, scopes: { viewsOf: (scope: string) => (scope === 'ss:claude:s1' ? [{}] : []) } }, router: { current: emptyBoard(), pushTo: (_host: string, observation: unknown): void => { pushed.push(observation); } } } as unknown as Wired;
+    const port = daemonCommands({ wired: () => wired, daemon: {} as unknown as DaemonCore, bus: { publish: (): void => undefined } as never, newId: newIdOf, now: () => instant(1), log: (): void => undefined });
+    const scoped = await port.toggleColumn(must(parseTabId('ss:claude:s1')));
+    assert.equal(scoped.kind, 'ok');
+    assert.equal(pushed.length, 1);
+    assert.deepEqual(await port.toggleColumn(must(parseTabId('ss:claude:s9'))), { kind: 'refused', reason: 'unknown-tab', detail: null });
+    assert.equal(pushed.length, 1);
 });

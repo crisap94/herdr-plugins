@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { instant, must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { announcing } from '#src/daemon/commands/announce.ts';
+import { daemonCommands } from '#src/daemon/commands/index.ts';
+import { followHosts, type Followed } from '#src/daemon/state.ts';
+import { newIdOf, type DaemonCore, type Wired } from '#src/daemon/wired.ts';
 import { announceHosts } from '#src/daemon/host-events.ts';
 import type { DaemonApiPort, SettingsSaveView } from '#src/ports/daemon-commands.ts';
-import { NO } from '#src/recap/domain/gui-tab-parts.ts';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseRecapHostName } from '#src/ports/recap-host.ts';
 import type { HostState } from '#src/adapters/os/hosts-file.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
@@ -87,6 +90,38 @@ test('a host state change publishes hosts once, and the first look publishes not
         states.set('terminal', 'off');
         announceHosts(feed);
         announceHosts(feed);
+        assert.deepEqual(await topics(world), [['hosts', null]]);
+    } finally {
+        await world.close();
+    }
+});
+
+test('daemonCommands puts the hosts topic on its bus after a host change', async () => {
+    const world = await apiWorld();
+    try {
+        const started: string[] = [];
+        const wired = { hosts: { names: (): readonly string[] => ['terminal'], states: (): ReadonlyMap<string, string> => new Map([['terminal', 'connected']]), start: async (name: string): Promise<void> => { started.push(name); } } } as unknown as Wired;
+        const port = daemonCommands({ wired: () => wired, daemon: {} as unknown as DaemonCore, bus: world.bus, newId: newIdOf, now: () => instant(1), log: (): void => undefined });
+        assert.equal((await port.changeHost(host, { isOn: YES, socket: null })).kind, 'ok');
+        assert.deepEqual(started, ['terminal']);
+        assert.deepEqual(await topics(world), [['hosts', null]]);
+        assert.equal((await port.changeHost(host, { isOn: null, socket: null })).kind, 'refused');
+        assert.deepEqual(await topics(world), [['hosts', null]]);
+    } finally {
+        await world.close();
+    }
+});
+
+test('followHosts publishes hosts when a host state changes between two polls', async () => {
+    const world = await apiWorld();
+    try {
+        const states = new Map<RecapHostName, HostState>([['terminal', 'connected']]);
+        const followed = { hosts: { states: (): ReadonlyMap<RecapHostName, HostState> => states, follow: (): void => undefined }, wanted: (): readonly RecapHostName[] => ['terminal'], live: { write: (): void => undefined }, daemonBus: world.bus } as unknown as Followed;
+        followHosts(followed, () => undefined);
+        followHosts(followed, () => undefined);
+        assert.deepEqual(await topics(world), []);
+        states.set('terminal', 'off');
+        followHosts(followed, () => undefined);
         assert.deepEqual(await topics(world), [['hosts', null]]);
     } finally {
         await world.close();

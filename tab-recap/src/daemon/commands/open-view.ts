@@ -12,10 +12,10 @@ type Opened = ReturnType<DaemonApiPort['openView']>;
 
 const popupOf = (deps: CommandDeps): ModalHost => new HerdrFleetPorts(textOf(deps.daemon.deps.config.stateDirectory()));
 
-const known = (wired: Wired, tab: ScopeId): Flag => (tabKnown(wired, tab) === YES || wired.store.scopes.viewsOf(tab).length > 0 ? YES : NO);
+export const scopeKnown = (wired: Wired, tab: ScopeId): Flag => (tabKnown(wired, tab) === YES || wired.store.scopes.viewsOf(tab).length > 0 ? YES : NO);
 
 export const makeOpenView = (deps: CommandDeps, modal?: ModalHost) => async (tab: ScopeId): Opened => {
-    if (known(deps.wired(), tab) === NO) {
+    if (scopeKnown(deps.wired(), tab) === NO) {
         return { kind: 'refused', reason: 'unknown-tab', detail: null };
     }
     const done = await (modal ?? popupOf(deps)).show(tab);
