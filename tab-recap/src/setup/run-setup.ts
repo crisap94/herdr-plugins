@@ -1,7 +1,15 @@
+import { homedir } from 'node:os';
 import { catalogFor } from '#src/i18n/index.ts';
+import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { fallbackReason } from '#src/wire/api/index.ts';
+import type { ApiAnswer, ApiClient, SettingsJson, SettingsSavedJson } from '#src/wire/api/index.ts';
+import { connect, locationsOf, systemConnectIo } from '../../bin/api/connect.ts';
+import type { Connection } from '../../bin/api/connect.ts';
+import { rawSettingsFrom } from '#src/daemon/desktop-settings-model.ts';
+import type { SettingGet } from '#src/daemon/settings.ts';
 import { countOf, type Count } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
-import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { parseText, textOf, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseInstant } from '@stateforge-labs/session-ledger';
 import { parseAgentKind, parsePaneId, uncheckedAgentKind, parseTabId } from '#src/recap/domain/ids.ts';
@@ -19,9 +27,11 @@ import { environmentOf, localeFrom, settingGetOf, parseSettingsFile, type Config
 import { requestRewrites } from '#src/recap/application/setup-changes.ts';
 import { messagesFor } from '#src/i18n/index.ts';
 import { draftFrom, initial, locksOf, saved, step, tested, withAvailable } from '#src/recap/application/setup-keys.ts';
+import { FIELDS } from '#src/recap/application/setup-state.ts';
+import type { Draft, FieldId, Locks } from '#src/recap/application/setup-state.ts';
 import type { Effect, SaveEffect, Setup, TestEffect } from '#src/recap/application/setup-keys.ts';
 import { coloured } from '@stateforge-labs/recap-view/unstable/wrap.ts';
-import { harnessLabels } from '@stateforge-labs/session-ledger';
+import { BACKEND_IDS, environmentName, harnessLabels } from '@stateforge-labs/session-ledger';
 import { setupFooterLine, setupLines } from '#src/recap/render/setup.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
@@ -32,7 +42,17 @@ import type { Style } from '@stateforge-labs/recap-view/unstable/wrap.ts';
 import type { PaneIo } from '#src/pane/pane-io.ts';
 
 const GUTTER = 2;
+const SAVE_TIMEOUT_MS = 5000;
+const CLOSING_KEYS: ReadonlySet<string> = new Set(['\u001b', '\u0003']);
 const TITLE = 'tab-recap:setup';
+const NO_VERSION = '0.0.0';
+
+export type Connecting = () => Promise<Connection | null>;
+
+export interface SettingsLink {
+    readonly client: ApiClient;
+    readonly listed: SettingsJson;
+}
 const TINY: RecapRequest = {
     language: must(parseText('en')), previousLanguage: must(parseText('en')),
     input: {
@@ -43,6 +63,37 @@ const TINY: RecapRequest = {
     },
 };
 
+export async function linkOf(connecting: Connecting): Promise<SettingsLink | null> {
+    const connection = await connecting();
+    if (connection === null || fallbackReason(null, connection.health, 'settings', codeVersion() ?? NO_VERSION) !== null) {
+        return null;
+    }
+    const listed = await connection.client.call<SettingsJson>('settings.get', {});
+    return listed.kind === 'ok' ? { client: connection.client, listed: listed.body } : null;
+}
+
+function locksFromLink(listed: SettingsJson): Locks {
+    const locks: Partial<Record<FieldId, EnvironmentName>> = {};
+    for (const setting of listed.results) {
+        const field = FIELDS.find((each) => each === (setting.id.startsWith('model.') ? 'model' : setting.id));
+        if (field !== undefined && setting.isLocked && locks[field] === undefined) {
+            locks[field] = environmentName(textOf(setting.env));
+        }
+    }
+    return locks;
+}
+
+function settingsFromLink(config: Config, listed: SettingsJson): Pick<Draft, 'backend' | 'models'> {
+    const local = config.loadSettings();
+    const harness = listed.results.find((each) => each.id === 'harness')?.value;
+    const models = Object.fromEntries(BACKEND_IDS.map((id) => [id, textOf(listed.results.find((each) => each.id === `model.${id}`)?.value ?? local.models[id])]));
+    return { backend: BACKEND_IDS.find((id) => id === harness) ?? (harness === 'auto' ? 'auto' : local.backend), models: { ...local.models, ...models } };
+}
+
+function patchOf(values: ReadonlyMap<EnvironmentName, Text>, listed: SettingsJson): ReadonlyMap<Text, Text> | null {
+    const pairs = [...values].map(([env, value]) => ({ id: listed.results.find((each) => each.env === env)?.id, value }));
+    return pairs.every((pair) => pair.id !== undefined) ? new Map(pairs.flatMap((pair) => (pair.id === undefined ? [] : [[textOf(pair.id), pair.value] as const]))) : null;
+}
 
 class SetupPane {
     private readonly style: Style;
@@ -53,19 +104,21 @@ class SetupPane {
 
     private readonly io: PaneIo;
     private readonly config: Config;
+    private readonly link: SettingsLink | null;
+    private saving = false;
 
-    constructor(io: PaneIo, config: Config) {
+    constructor(io: PaneIo, config: Config, link: SettingsLink | null) {
         this.io = io;
         this.config = config;
+        this.link = link;
         this.fleet = new HerdrFleetPorts(textOf(config.stateDirectory()));
         this.style = styleFor(io.out);
         this.reset = this.style === coloured ? RESET_SGR : '';
         this.tab = io.env['TAB_RECAP_TAB'] ?? '';
-        const get = settingGetOf(config);
-        const settings = config.loadSettings();
+        const get: SettingGet = link === null ? settingGetOf(config) : (name) => { const found = link.listed.results.find((each) => each.env === name); return found === undefined ? undefined : textOf(found.value); };
         this.state = initial(
-            draftFrom(settings, { locale: get('TAB_RECAP_LOCALE'), recapLanguage: get('TAB_RECAP_RECAP_LANG'), screenAgents: get('TAB_RECAP_SCREEN_AGENTS'), gitNote: get('TAB_RECAP_GIT_NOTE'), telemetryTags: get('TAB_RECAP_TELEMETRY_TAGS'), effort: get('TAB_RECAP_EFFORT'), compactTarget: get('TAB_RECAP_COMPACT_TARGET'), compactHint: get('TAB_RECAP_COMPACT_HINT'), contextWindow: get('TAB_RECAP_CONTEXT_WINDOW'), compactBy: get('TAB_RECAP_COMPACT_BY'), compactModel: get('TAB_RECAP_COMPACT_MODEL'), compactEffort: get('TAB_RECAP_COMPACT_EFFORT'), judgeBy: get('TAB_RECAP_JUDGE_BY'), judgeModel: get('TAB_RECAP_JUDGE_MODEL'), judgeEffort: get('TAB_RECAP_JUDGE_EFFORT'), curateBy: get('TAB_RECAP_CURATE_BY'), curateModel: get('TAB_RECAP_CURATE_MODEL'), curateEffort: get('TAB_RECAP_CURATE_EFFORT'), autocompact: get('TAB_RECAP_AUTOCOMPACT'), autocompactAt: get('TAB_RECAP_AUTOCOMPACT_AT'), autocompactStyle: get('TAB_RECAP_AUTOCOMPACT_STYLE'), autocompactMissed: get('TAB_RECAP_AUTOCOMPACT_MISSED_FACTS'), decideBy: get('TAB_RECAP_AUTOCOMPACT_BY'), decideModel: get('TAB_RECAP_AUTOCOMPACT_MODEL'), decideEffort: get('TAB_RECAP_AUTOCOMPACT_EFFORT'), herdrEvents: get('TAB_RECAP_HERDR_EVENTS'), compactNote: get('TAB_RECAP_COMPACT_NOTE') }),
-            locksOf(environmentOf(io.env)),
+            draftFrom(link === null ? config.loadSettings() : settingsFromLink(config, link.listed), rawSettingsFrom(get)),
+            link === null ? locksOf(environmentOf(io.env)) : locksFromLink(link.listed),
             modelListsNow(fsPathOf(config.stateDirectory()), io.env),
         );
     }
@@ -84,11 +137,12 @@ class SetupPane {
         }
     }
 
+    private readonly catalog = (): ReturnType<typeof catalogFor> => catalogFor(this.messages().locale);
+
     draw = (): void => {
         const [columns, rows] = this.size();
         const width = Math.max(10, columns - GUTTER);
-        const catalog = catalogFor(this.messages().locale);
-        const lines = setupLines(this.state, catalog, countOf(width), this.style);
+        const lines = setupLines(this.state, this.catalog(), countOf(width), this.style);
         const room = Math.max(3, rows) - 1;
         const focus = Math.max(0, lines.findIndex((line) => stripVTControlCharacters(line).startsWith('▸')));
         const scroll = Math.max(0, Math.min(focus - Math.floor(room / 3), lines.length - room));
@@ -96,7 +150,7 @@ class SetupPane {
         while (shown.length < room) {
             shown.push('');
         }
-        shown.push(setupFooterLine(this.state, catalog, countOf(width), this.style));
+        shown.push(setupFooterLine(this.state, this.catalog(), countOf(width), this.style));
         this.io.out.write(`${FRAME_HOME}${shown.map((line) => ` ${line}${this.reset}${LINE_END}`).join('\r\n')}${FRAME_END}`);
     };
 
@@ -138,18 +192,53 @@ class SetupPane {
         }
     }
 
+    private failureOf(answer: ApiAnswer<SettingsSavedJson>): Text | null {
+        if (answer.kind === 'down') {
+            return this.catalog().setup.daemonSilent;
+        }
+        if (answer.kind === 'refused') {
+            return textOf(answer.body.message);
+        }
+        const { rejected } = answer.body;
+        return rejected.length === 0 ? null : textOf(rejected.map((each) => `${each.id} ${each.why}`).join(', '));
+    }
+
+    private async saveOver(effect: SaveEffect, link: SettingsLink): Promise<void> {
+        this.saving = true;
+        const body = patchOf(effect.values, link.listed);
+        const answer = body === null ? null : await link.client.call<SettingsSavedJson>('settings.update', {}, { body: Object.fromEntries(body), timeoutMs: SAVE_TIMEOUT_MS });
+        this.saving = false;
+        const failure = answer === null ? this.catalog().setup.settingUnknown : this.failureOf(answer);
+        if (answer !== null && answer.kind === 'down' && answer.why === 'no-daemon') {
+            this.save(effect);
+        } else {
+            this.state = saved(this.state, failure, failure === null ? effect.language : 'kept');
+        }
+        this.draw();
+    }
+
     private perform(effect: Effect): void {
         if (effect.kind === 'close') {
             this.io.exit(0);
         }
         if (effect.kind === 'save') {
-            this.save(effect);
+            if (this.link === null) {
+                this.save(effect);
+            } else {
+                void this.saveOver(effect, this.link);
+            }
         } else {
             void this.runTest(effect);
         }
     }
 
     onKey(key: Text): void {
+        if (this.saving) {
+            if (CLOSING_KEYS.has(key)) {
+                this.io.exit(0);
+            }
+            return;
+        }
         const stepped = step(this.state, key);
         this.state = stepped.state;
         stepped.effects.forEach((effect) => { this.perform(effect); });
@@ -157,13 +246,17 @@ class SetupPane {
     }
 }
 
-export function runSetup(io: PaneIo, config: Config): void {
-    const pane = new SetupPane(io, config);
+export function runSetup(io: PaneIo, config: Config, connecting: Connecting = () => connect(systemConnectIo(locationsOf(io.env, homedir())))): void {
     io.out.write(`${SCREEN_ON}${TITLE_OSC}${TITLE}${BEL}`);
     io.process.on('exit', () => { io.out.write(SCREEN_OFF); });
     io.process.on('SIGTERM', () => { io.exit(0); });
     io.process.on('SIGINT', () => { io.exit(0); });
     io.process.on('uncaughtException', (error) => { io.err.write(`${String(error)}\n`); io.exit(1); });
+    void begin(io, config, connecting);
+}
+
+async function begin(io: PaneIo, config: Config, connecting: Connecting): Promise<void> {
+    const pane = new SetupPane(io, config, await linkOf(connecting));
     io.out.on('resize', pane.draw);
     if (io.input.isTTY) {
         io.input.setRawMode(true);

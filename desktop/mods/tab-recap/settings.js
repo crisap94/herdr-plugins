@@ -1,5 +1,5 @@
 import { exec, setShared, shared } from "herdr";
-import { api } from "./api.js";
+import { api, isUnavailable } from "./api.js";
 import { AUTO_LANG, COMMANDS, DEFAULT_LANG, ROUTE, SETTINGS_FAIL, SHARED } from "./constants.js";
 import { resolve, systemLang } from "./env.js";
 import { isLanguage, resolveLanguage } from "./language.js";
@@ -22,7 +22,7 @@ const desk = async (args) => {
 
 async function viaApi(pairs) {
   const res = pairs ? await api.put(ROUTE.settings, { set: Object.fromEntries(pairs) }) : await api.get(ROUTE.settings);
-  if (!res) return { reached: false, body: null };
+  if (!res || isUnavailable(res)) return { reached: false, body: null };
   return { reached: true, body: res.ok ? parse(res.text) : null };
 }
 

@@ -1,7 +1,12 @@
-import { must } from '@stateforge-labs/session-ledger';
+import { must, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { noteFromRequest } from '#src/recap/application/compact-start.ts';
+import type { DeliverRequest } from '#src/recap/application/handoff-request.ts';
 import type { ClosedLaneIdentity } from '#src/recap/domain/closures.ts';
 import { type SessionKey, type ScopeId, parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
+import { messagesFor, type Locale } from '#src/i18n/index.ts';
+import { messageKeyOf, parseHandoffOutcome, type HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
+import type { ApiErrorJson } from '#src/wire/api/index.ts';
 
 export interface HandoffValues {
     readonly from?: readonly string[];
@@ -23,6 +28,13 @@ export interface ListingArguments {
     readonly mode: 'list';
     readonly tab: ScopeId;
 }
+
+export type DeliverArguments = Omit<DeliverRequest, 'refresh'> & { readonly refresh: boolean };
+
+export type HandoffArguments =
+    | { readonly mode: 'print'; readonly from: SessionKey; readonly to: SessionKey | null; readonly note: string | null; readonly closed: ClosedLaneIdentity | null }
+    | ({ readonly mode: 'deliver' } & DeliverArguments)
+    | ListingArguments;
 
 const LATEST_DATE_MS = 8_640_000_000_000_000;
 
@@ -111,4 +123,106 @@ export function listingOf(values: HandoffValues, positionals: readonly string[])
     }
     const clashes = [values.from, values['from-closed'], values.to, values.print, values.note, values.refresh, values['closed-at']].some((value) => value !== undefined);
     return clashes ? problem('--list-closed takes only --tab') : { mode: 'list', tab: must(parseTabId(tab)) };
+}
+
+function shapeProblem(values: HandoffValues, positionals: readonly string[], closed: ClosedLaneIdentity | null): string | null {
+    if (positionals.length > 1) {
+        return 'handoff takes no argument';
+    }
+    return sourceProblem(values.from ?? [], closed) ?? targetProblem(values, closed);
+}
+
+function printOf(values: HandoffValues, from: SessionKey, note: string | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
+    const raw = values.to?.[0];
+    if (raw === undefined) {
+        return { mode: 'print', from, to: null, note, closed };
+    }
+    const to = paneOf(raw);
+    return to === null ? problem('--to needs a pane id') : { mode: 'print', from, to, note, closed };
+}
+
+function deliverOf(values: HandoffValues, from: SessionKey, note: Text | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
+    const raw = values.to?.[0];
+    if (raw === undefined) {
+        return problem('--to is required unless --print');
+    }
+    const to = paneOf(raw);
+    return to === null ? problem('--to needs a pane id') : { mode: 'deliver', from, to, note, refresh: values.refresh === true, closed };
+}
+
+export function handoffArgumentsOf(values: HandoffValues, positionals: readonly string[]): HandoffArguments | HandoffProblem {
+    if (values['list-closed'] === true) {
+        return listingOf(values, positionals);
+    }
+    const selector = closedOf(values);
+    if (selector !== null && 'problem' in selector) {
+        return selector;
+    }
+    const shape = shapeProblem(values, positionals, selector);
+    if (shape !== null) {
+        return problem(shape);
+    }
+    const from = selector === null ? paneOf(values.from?.[0]) : selector.pane;
+    if (from === null) {
+        return problem('--from needs a pane id');
+    }
+    const note = values.note === undefined ? null : noteFromRequest(textOf(values.note));
+    return values.print === true ? printOf(values, from, note, selector) : deliverOf(values, from, note, selector);
+}
+
+type CallerEnv = Readonly<Record<string, string | undefined>>;
+
+function fromContext(env: CallerEnv, names: readonly string[]): string | null {
+    let context: unknown = null;
+    try {
+        context = JSON.parse(env['HERDR_PLUGIN_CONTEXT_JSON'] ?? '{}');
+    } catch { }
+    for (const name of names) {
+        const found: unknown = typeof context === 'object' && context !== null ? Reflect.get(context, name) : undefined;
+        if (typeof found === 'string' && found !== '') {
+            return found;
+        }
+    }
+    return null;
+}
+
+export const callerTab = (env: CallerEnv): string | null => fromContext(env, ['tab_id', 'focused_tab_id']) ?? env['HERDR_TAB_ID'] ?? null;
+
+export const callerPane = (env: CallerEnv): string | null => fromContext(env, ['pane_id', 'focused_pane_id']) ?? env['HERDR_PANE_ID'] ?? null;
+
+export function callerLocale(env: CallerEnv): 'en' | 'es' {
+    const raw = env['TAB_RECAP_LOCALE'] ?? env['LC_ALL'] ?? env['LANG'] ?? '';
+    return raw.toLowerCase().startsWith('es') ? 'es' : 'en';
+}
+
+const KINDS = ['refused', 'failed', 'unsupported'] as const;
+
+function candidatesOf(body: ApiErrorJson): readonly (readonly [string, string | null])[] {
+    const detail = typeof body.detail === 'string' ? body.detail : null;
+    const byError: Readonly<Partial<Record<ApiErrorJson['error'], readonly (readonly [string, string | null])[]>>> = {
+        'handoff-refused': KINDS.map((kind) => [kind, detail] as const),
+        'source-unavailable': [['refused', 'source-unavailable']],
+        unsupported: [['unsupported', 'no-plan']],
+    };
+    return byError[body.error] ?? [];
+}
+
+function outcomeOfBody(body: ApiErrorJson): HandoffOutcome | null {
+    for (const [kind, reason] of candidatesOf(body)) {
+        const parsed = parseHandoffOutcome(kind, reason);
+        if (parsed.kind === 'ok') {
+            return parsed.value;
+        }
+    }
+    return null;
+}
+
+export function lineOfError(body: ApiErrorJson, locale: Locale, handoff: boolean): string {
+    const outcome = handoff ? outcomeOfBody(body) : null;
+    const key = outcome === null ? null : messageKeyOf(outcome);
+    if (key !== null) {
+        return String(messagesFor(locale).cli.handoff[key]);
+    }
+    const detail = typeof body.detail === 'object' ? Object.entries(body.detail).map(([field, problems]) => `${field} ${problems.join(', ')}`).join('; ') : (body.detail ?? '');
+    return detail === '' ? body.message : `${body.message}: ${detail}`;
 }

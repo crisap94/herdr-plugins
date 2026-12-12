@@ -15,6 +15,7 @@ interface Forgetful {
 const client = await loadGui<Forgetful>('api.js');
 const commands = await loadGui<Commands>('commands.js');
 const TAB = 'w1:t2';
+const HEALTHS = new Set(['/v1/health', '/api/v1/health/']);
 const FROM_FILES = 'Drafting posts';
 const FROM_API = 'Headline served by the API';
 const SHOP = 'w1:t1';
@@ -65,7 +66,7 @@ test('with the API up the rows come from it, the files are not watched, and the 
     const view = await open();
     await shows(view, FROM_API);
     assert.equal(parked(), 0);
-    const authed = api.calls.filter((call) => call.path !== '/v1/health');
+    const authed = api.calls.filter((call) => !HEALTHS.has(call.path));
     assert.ok(authed.length > 0 && authed.every((call) => call.auth === `Bearer ${api.token}`));
     await until(() => api.holds.length === 1, 'a held long-poll');
     assert.match(api.calls.at(-1)?.path ?? '', /^\/v1\/events\?since=0&wait=25$/);
@@ -207,7 +208,7 @@ test('with the API up the commands use it and exec nothing', async () => {
     await commands.touchMarker(SHOP);
     await commands.clearMarker(SHOP);
     await commands.refreshTab(SHOP);
-    assert.deepEqual(api.calls.filter((call) => call.path !== '/v1/health').map((call) => `${call.method} ${call.path}`), [`PUT ${OPEN_PATH}`, `DELETE ${OPEN_PATH}`, 'POST /v1/tabs/w1%3At1/refresh']);
+    assert.deepEqual(api.calls.filter((call) => !HEALTHS.has(call.path)).map((call) => `${call.method} ${call.path}`), [`PUT ${OPEN_PATH}`, `DELETE ${OPEN_PATH}`, 'POST /v1/tabs/w1%3At1/refresh']);
     assert.deepEqual(world.execLog.filter((call) => call.command !== 'printenv' && call.argv[0] !== 'settings'), []);
 });
 
