@@ -115,13 +115,12 @@ test('tab-recap-desktop commands are aliases of the one daemon', { timeout: 30_0
     assert.equal(Number(readFileSync(join(state, 'daemon.pid'), 'utf8')), next);
 });
 
-test('refresh queues one refresh request for the tab in the store and says so', { timeout: 30_000 }, async () => {
+test('refresh of a tab the daemon does not hold is refused as unknown and queues no request', { timeout: 30_000 }, async () => {
     const ran = await desktop('refresh', 't-one');
-    assert.equal(ran.code, 0, ran.stderr);
-    assert.match(ran.stdout, /t-one/);
+    assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', 'tab-recap: 1 — unknown-tab\n']);
     const db = new Database(join(state, 'tab-recap.db'), { readonly: true });
     try {
-        assert.deepEqual(db.prepare("SELECT kind, target FROM request WHERE target = 't-one'").all().map((row) => Object.assign({}, row)), [{ kind: 'refresh', target: 't-one' }]);
+        assert.deepEqual(db.prepare("SELECT kind, target FROM request WHERE target = 't-one'").all(), []);
     } finally {
         db.close();
     }

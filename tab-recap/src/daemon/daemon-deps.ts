@@ -166,7 +166,7 @@ export function wire(wiring: Wiring): Shared {
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
-    const exchange = handoffExchangeOf({ store, start: (row: HandoffAskRecord): void => { void shared.handoffs?.take([row]); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
+    const exchange = handoffExchangeOf({ store, start: (row: HandoffAskRecord): void => { queueMicrotask(() => { void shared.handoffs?.take([row]); }); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
     const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now: (): Instant => SYSTEM_CLOCK.now() });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });

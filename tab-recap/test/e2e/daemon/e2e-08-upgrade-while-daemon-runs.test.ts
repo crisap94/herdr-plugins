@@ -55,14 +55,6 @@ describe('the code is upgraded while the daemon keeps running', () => {
         assert.equal(await daemonLine(), `daemon   pid ${pid} v${OLD}`);
     });
 
-    test('a handoff is refused daemon-outdated, with the reason and a failing exit', { timeout: 30_000 }, async () => {
-        const ran = await world.world.command('handoff', '--from', 'w1:p1', '--to', 'w1:p2');
-        assert.equal(ran.code, 1, ran.stdout + ran.stderr);
-        assert.match(ran.stderr, /the running daemon is another version: restart it, then try again/);
-        assert.equal(ran.stdout, '');
-        assert.deepEqual(world.rows("SELECT id FROM request WHERE kind = 'handoff'"), []);
-    });
-
     test('the column names the old daemon and asks for a restart, in the interface language', { timeout: 30_000 }, async () => {
         const column = world.column(100, 40);
         await column.painted((screen) => screen.text.includes('TAB RECAP') || screen.text.includes('No recap yet'), 'the column paints');

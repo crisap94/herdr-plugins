@@ -29,8 +29,8 @@ function planRefusal(wired: Wired, to: SessionKey): Refused | null {
 function refusalOf(wired: Wired, ask: HandoffAskIn): Refused | null {
     if (scopeKnown(wired, ask.tab) === NO) { return refusedFor('unknown-tab'); }
     if (ask.note !== null && Array.from(collapsedText(ask.note, 'remove')).length > NOTE_LIMIT) { return refusedFor('note-too-long'); }
-    const sourceMissing = ask.closed === null && laneListed(wired, ask.tab, ask.from) === NO;
-    if (sourceMissing || laneListed(wired, ask.tab, ask.to) === NO) { return refusedFor('unknown-pane'); }
+    if (ask.closed === null && laneListed(wired, ask.tab, ask.from) === NO) { return refusedFor('unknown-pane'); }
+    if (laneListed(wired, ask.tab, ask.to) === NO) { return refusedFor('handoff-refused', textOf('not-a-lane')); }
     if (ask.closed === null && ask.from === ask.to) { return refusedFor('handoff-refused', textOf('source-equals-target')); }
     return planRefusal(wired, ask.to);
 }

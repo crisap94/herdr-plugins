@@ -233,23 +233,28 @@ test('a 404 unknown-pane on the create or the preview is said, and runs no previ
         world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
         for (const argv of [DELIVER, ['handoff', '--print', '--from', 'pane-1']]) {
             const done = await runIn(world, argv);
-            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, ['tab-recap: 1 — unknown-pane']], argv.join(' '));
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, [`tab-recap: 1 — ${english.handoff['refused.sourceUnavailable']}`]], argv.join(' '));
         }
     });
 });
 
-test('a handoff whose source is not the pane of the caller runs the legacy parser, and an unknown tab is said', async () => {
+test('a handoff whose source is not the pane of the caller goes to the daemon with the tab of the caller, and an unknown tab is said', async () => {
     await inWorld(async (world) => {
         for (const argv of [['handoff', '--from', 'pane-9', '--to', 'pane-2'], ['handoff', '--print', '--from', 'pane-9']]) {
+            const before = world.commands.callsOf('handoff').length + world.commands.callsOf('previewHandoff').length;
             const done = await runIn(world, argv);
-            assert.deepEqual([done.code, done.seen.legacy, world.commands.callsOf('handoff').length, world.commands.callsOf('previewHandoff').length], [7, 1, 0, 0], argv.join(' '));
+            assert.deepEqual([done.seen.legacy, world.commands.callsOf('handoff').length + world.commands.callsOf('previewHandoff').length - before], [0, 1], argv.join(' '));
         }
         world.commands.answer('handoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-tab', detail: null }));
         world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-tab', detail: null }));
         for (const argv of [DELIVER, ['handoff', '--print', '--from', 'pane-1']]) {
             const done = await runIn(world, argv);
-            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, ['tab-recap: 1 — unknown-tab']], argv.join(' '));
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [1, 0, [`tab-recap: 1 — ${english.handoff['refused.sourceUnavailable']}`]], argv.join(' '));
         }
+    });
+    await inWorld(async (world) => {
+        const done = await runIn(world, ['handoff', '--from', 'pane-1', '--to', 'pane-2'], { env: {} });
+        assert.deepEqual([done.code, done.seen.legacy, done.seen.err.length, world.commands.callsOf('handoff').length], [1, 0, 1, 0]);
     });
 });
 

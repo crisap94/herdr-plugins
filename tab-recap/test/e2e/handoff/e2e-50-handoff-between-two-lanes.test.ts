@@ -166,7 +166,7 @@ PRAGMA ignore_check_constraints = OFF;`);
             const printed = await handoff(...args);
             assert.equal(printed.code, 1, args.join(' '));
             assert.equal(printed.stdout, '');
-            assert.match(printed.stderr, /^tab-recap: handoff print: source unreadable \(\w+\)\ntab-recap: 1 — the source transcript could not be read\n$/u, args.join(' '));
+            assert.match(printed.stderr, /^tab-recap: 1 — the source transcript could not be read\n$/u, args.join(' '));
             assert.ok(!printed.stderr.includes(world.recap.world.stateDir));
         }
     });

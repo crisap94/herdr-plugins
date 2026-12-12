@@ -171,10 +171,10 @@ describe('a handoff to a lane the daemon does not follow', () => {
         await world.close();
     });
 
-    test('is refused because the target is not a lane it can hand work to, exits 1, sends nothing and stores the answer', { timeout: 30_000 }, async () => {
+    test('is refused because the target is not a lane it can hand work to, exits 1, sends nothing and stores no answer', { timeout: 30_000 }, async () => {
         const ran = await world.recap.world.command('handoff', '--from', SOURCE, '--to', TARGET);
         assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('the target is not a lane tab-recap can hand work to')]);
         assert.deepEqual(world.prompts(), []);
-        assert.deepEqual(world.recap.rows('SELECT outcome, reason FROM handoff_answer_readable'), [{ outcome: 'refused', reason: 'not-a-lane' }]);
+        assert.deepEqual(world.recap.rows('SELECT outcome, reason FROM handoff_answer_readable'), []);
     });
 });

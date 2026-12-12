@@ -41,7 +41,7 @@ describe('compact on an idle claude lane, with a brief written by the model', ()
         made.world.grow(1);
         const ran = await made.world.world.command('compact', '--note', 'the retry test');
         assert.equal(ran.code, 0, ran.stderr);
-        assert.equal(ran.stdout, 'tab-recap: compaction requested\n');
+        assert.equal(ran.stdout, 'tab-recap: 1 compaction(s) queued\n');
     });
 
     test('the recap is refreshed before anything is typed', { timeout: 30_000 }, async () => {

@@ -50,7 +50,7 @@ describe('handoffs.create and handoffs.get', () => {
         await withRig({}, async (rig) => {
             const code = async (body: object): Promise<unknown> => field((await rig.world.call('tcp', 'POST', '/api/v1/handoffs/', { body })).json(), 'code');
             assert.equal(await code({ ...BODY, tab: 'w9:t9' }), 404002);
-            assert.equal(await code({ ...BODY, to: 'w9:p9' }), 404003);
+            assert.equal(await code({ ...BODY, to: 'w9:p9' }), 409006);
             assert.equal(await code({ ...BODY, note: 'x'.repeat(281) }), 400003);
             assert.equal(await code({ ...BODY, to: String(PANE) }), 409006);
             assert.equal(await code({ tab: String(TAB), from: String(PANE) }), 400001);

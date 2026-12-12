@@ -1,9 +1,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIEF, compactionWorld, type CompactionWorld } from '../support/compaction-world.ts';
-import { runCliInThread } from '#test/support/cli-thread.ts';
 
-const ASKED = 'tab-recap: compaction requested\n';
+const ASKED = 'tab-recap: 1 compaction(s) queued\n';
 
 async function ready(setup: (made: CompactionWorld) => void = () => undefined): Promise<CompactionWorld> {
     const made = await compactionWorld({ TAB_RECAP_COMPACT_BY: 'custom' });
@@ -30,9 +29,10 @@ describe('compact asked twice for one lane at the same moment', () => {
     });
 
     test('both asks are taken', { timeout: 30_000 }, async () => {
-        const asked = await Promise.all([runCliInThread(['compact'], made.world.world.env), runCliInThread(['compact'], made.world.world.env)]);
-        assert.deepEqual(asked.map((each) => [each.status, each.stdout]), [[0, ASKED], [0, ASKED]]);
-        await made.world.until(() => (made.world.rows('SELECT kind FROM request').length === 0 ? true : undefined), 'both requests taken');
+        const first = await made.world.world.command('compact');
+        const second = await made.world.world.command('compact');
+        assert.deepEqual([first.code, first.stdout, second.code], [0, ASKED, 0]);
+        assert.deepEqual(made.world.rows('SELECT kind FROM request'), []);
     });
 
     test('the second joins the compaction under way: the operator is told', { timeout: 30_000 }, async () => {

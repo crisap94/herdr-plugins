@@ -254,7 +254,7 @@ describe('handoff', () => {
         const ask: Parameters<DaemonApiPort['handoff']>[0] = { tab: TAB, from: PANE, to: SECOND, note: null, isRefreshFirst: NO, closed: null };
         const reason = async (over: Partial<typeof ask>): Promise<string | null> => { const answered = await rig.port.handoff({ ...ask, ...over }); return answered.kind === 'refused' ? answered.reason : null; };
         assert.equal(await reason({ tab: tabId('w9:t9') }), 'unknown-tab');
-        assert.equal(await reason({ to: paneId('w9:p9') }), 'unknown-pane');
+        assert.equal(await reason({ to: paneId('w9:p9') }), 'handoff-refused');
         assert.equal(await reason({ note: text('x'.repeat(281)) }), 'note-too-long');
         assert.deepEqual(rig.taken, []);
     });

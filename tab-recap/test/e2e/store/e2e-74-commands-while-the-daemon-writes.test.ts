@@ -61,9 +61,10 @@ describe('commands run while the daemon writes', () => {
         }
     });
 
-    test('no write is lost: every tab that asked is hidden in the store and the queue is empty', { timeout: 30_000 }, async () => {
-        await world.until(() => (world.rows('SELECT kind FROM request').length === 0 && world.rows('SELECT tab_id FROM tab_visibility').length === TABS.length ? true : undefined), 'every ask taken and written');
-        assert.deepEqual(world.rows("SELECT tab_id FROM tab_visibility WHERE state = 'hidden'").map((row) => String(row['tab_id'])).toSorted(), TABS.toSorted());
+    test('no write is lost: every tab that asked has its row in the store, and the daemon takes none of them', { timeout: 30_000 }, async () => {
+        await world.until(() => (world.rows("SELECT target FROM request WHERE kind = 'visibility'").length === TABS.length ? true : undefined), 'every ask written');
+        assert.deepEqual(world.rows("SELECT target FROM request WHERE kind = 'visibility'").map((row) => String(row['target'])).toSorted(), TABS.toSorted());
+        assert.deepEqual(world.rows('SELECT tab_id FROM tab_visibility'), []);
     });
 
     test('the daemon\'s own writes landed too: the turns it was recording are runs, and it logged no lock', { timeout: 30_000 }, async () => {

@@ -22,7 +22,7 @@ type Print = Extract<HandoffArguments, { readonly mode: 'print' }>;
 
 type Work =
     | { readonly kind: 'compact'; readonly tab: string; readonly pane: string | null; readonly note: string | undefined; readonly delayMs: number }
-    | { readonly kind: 'handoff'; readonly args: Exclude<HandoffArguments, { readonly mode: 'list' }>; readonly tab: string }
+    | { readonly kind: 'handoff'; readonly args: Exclude<HandoffArguments, { readonly mode: 'list' }>; readonly tab: string | null }
     | SettingsWork;
 
 type Say = ThinCtx['say'];
@@ -37,6 +37,8 @@ const OK = 0;
 const FAILED = 1;
 const WAIT_SECONDS = 25;
 const GRACE_SECONDS = 5;
+const NO_TAB = 'tab-recap: 1 — the tab of the source lane is not known here: run the command in a herdr pane';
+const UNKNOWN_SOURCE = new Set(['unknown-pane', 'unknown-tab']);
 const RETRY_MS = 500;
 const REPEAT_WITHOUT_PANE = new Set(['unknown-pane', 'not-a-lane', 'unsupported']);
 const OPTIONS = { help: { type: 'boolean', short: 'h' }, note: { type: 'string' }, from: { type: 'string', multiple: true }, to: { type: 'string', multiple: true }, print: { type: 'boolean' }, refresh: { type: 'boolean' }, 'from-closed': { type: 'string', multiple: true }, tab: { type: 'string', multiple: true }, 'closed-at': { type: 'string', multiple: true }, 'list-closed': { type: 'boolean' } } as const;
@@ -72,7 +74,7 @@ function tabOfArguments(args: Exclude<HandoffArguments, { readonly mode: 'list' 
     if (args.closed !== null) {
         return String(args.closed.tab);
     }
-    return String(args.from) === callerPane(env) ? callerTab(env) : null;
+    return callerTab(env);
 }
 
 function handoffPlan(argv: readonly string[], env: Env): Work | null {
@@ -81,8 +83,7 @@ function handoffPlan(argv: readonly string[], env: Env): Work | null {
     if (args === null || 'problem' in args || args.mode === 'list') {
         return null;
     }
-    const tab = tabOfArguments(args, env);
-    return tab === null ? null : { kind: 'handoff', args, tab };
+    return { kind: 'handoff', args, tab: tabOfArguments(args, env) };
 }
 
 export function planOf(cli: GroupCall['cli'], argv: readonly string[], env: Env): Work | null {
@@ -103,7 +104,9 @@ async function settled(ctx: ThinCtx, handoff: boolean, answer: Failed): Promise<
     if (answer.body.error === 'daemon-stopping') {
         return { kind: 'down', why: 'starting' };
     }
-    ctx.say.err(`tab-recap: ${FAILED} — ${lineOfError(answer.body, await ctx.locale(), handoff)}`);
+    const unknown = handoff && UNKNOWN_SOURCE.has(answer.body.error);
+    const messages = messagesFor(await ctx.locale()).cli.handoff;
+    ctx.say.err(`tab-recap: ${FAILED} — ${unknown ? String(messages['refused.sourceUnavailable']) : lineOfError(answer.body, await ctx.locale(), handoff)}`);
     return done(FAILED);
 }
 
@@ -189,6 +192,10 @@ async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathRes
 
 function handoffVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'handoff' }>): Promise<PathResult> {
     const { args, tab } = work;
+    if (tab === null) {
+        ctx.say.err(NO_TAB);
+        return Promise.resolve(done(FAILED));
+    }
     return args.mode === 'print' ? printVia(ctx, tab, args) : deliverVia(ctx, tab, args);
 }
 

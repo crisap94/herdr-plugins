@@ -10,10 +10,13 @@ import { environmentOf } from '#src/daemon/config.ts';
 import { socketsOf } from '#src/daemon/host-sockets.ts';
 import { readHostSockets } from '#src/adapters/os/hosts-file.ts';
 import { resetHerdrClients } from '#src/adapters/herdr/client.ts';
+import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import type { HarnessDirectory } from '#src/ports/harnesses.ts';
 import { runCommand } from '../../bin/run-command.ts';
+import { connect, desktopLocationsOf, locationsOf, systemConnectIo } from '../../bin/api/connect.ts';
+import { runEntry } from '../../bin/entry.ts';
 import { runDesktopCommand } from '../../bin/run-desktop.ts';
 import { desktopRootsOf } from '../../bin/desktop-roots.ts';
 import type { CliDeps, CliIo } from '../../bin/cli-ports.ts';
@@ -95,6 +98,8 @@ function worldEnv(root: string, socket: string, extra: Env): Env {
         ...extra,
     };
 }
+
+const LOCAL_WORDS: ReadonlySet<string> = new Set(['start', 'stop', 'toggle', 'ensure', 'startup', 'status']);
 
 async function inSinkOf(withEnv: Env, run: (io: CliIo) => Promise<number>): Promise<Ran> {
     const sink: Sink = { out: '', err: '' };
@@ -236,13 +241,18 @@ export async function daemonHarness(options: HarnessOptions = {}): Promise<Daemo
 
     const cliDeps = (io: CliIo): CliDeps => ({ ensure: ensureDeps(io), kill, sleep: (ms) => advance(ms), processes });
 
-    const command = (...argv: readonly string[]): Promise<Ran> => inSinkOf(env, (io) => runCommand(argv, env, io, cliDeps(io), configOf(environmentOf(env), fsPathOf(home))));
+    const legacyOf = (io: CliIo) => (argv: readonly string[]): Promise<number> => runCommand(argv, env, io, cliDeps(io), configOf(environmentOf(env), fsPathOf(home)));
+    const thin = (argv: readonly string[], io: CliIo): Promise<number> => runEntry('terminal', argv, { out: io.out, err: io.err, connect: () => connect(systemConnectIo(locationsOf(env, home))), plugin: () => codeVersion() ?? '0.0.0', legacy: legacyOf(io) });
+    const live = (): Pid[] => [...daemons.keys()].filter((pid) => processes.alive(pid) === 'live');
+    const command = (...argv: readonly string[]): Promise<Ran> => inSinkOf({ HERDR_TAB_ID: 'w1:t1', ...env }, (io) => (live().length > 0 && !LOCAL_WORDS.has(argv[0] ?? '') ? thin(argv, io) : legacyOf(io)(argv)));
 
     const desktop = (argv: readonly string[], over: Env = {}): Promise<Ran> => {
         const merged = { ...env, ...over };
         const roots = desktopRootsOf(merged, () => stateDir);
         const desktopEnv: Env = { ...merged, TAB_RECAP_STATE: roots.root, TAB_RECAP_GUI_DIR: roots.state };
-        return inSinkOf(desktopEnv, (io) => runDesktopCommand(argv, { roots, env: desktopEnv, io, deps: cliDeps(io) }));
+        const legacy = (io: CliIo): Promise<number> => runDesktopCommand(argv, { roots, env: desktopEnv, io, deps: cliDeps(io) });
+        const thinDesktop = (io: CliIo): Promise<number> => runEntry('desktop', argv, { out: io.out, err: io.err, connect: () => connect(systemConnectIo(desktopLocationsOf(roots, false))), plugin: () => codeVersion() ?? '0.0.0', legacy: (rest) => runDesktopCommand(rest, { roots, env: desktopEnv, io, deps: cliDeps(io) }) });
+        return inSinkOf(desktopEnv, (io) => (live().length > 0 && !LOCAL_WORDS.has(argv[0] ?? '') ? thinDesktop(io) : legacy(io)));
     };
 
     const close = async (): Promise<void> => {

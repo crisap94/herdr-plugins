@@ -17,7 +17,7 @@ async function lane(agent: string, setup: Setup, env: Readonly<Record<string, st
 async function asked(made: CompactionWorld): Promise<void> {
     const ran = await made.world.world.command('compact');
     assert.equal(ran.code, 0, ran.stderr);
-    assert.equal(ran.stdout, 'tab-recap: compaction requested\n');
+    assert.equal(ran.stdout, 'tab-recap: 1 compaction(s) queued\n');
 }
 
 const told = (made: CompactionWorld, line: string): Promise<true> => made.world.until(() => (made.toasts().includes(line) ? true : undefined), `the toast ${line}; the toasts read ${JSON.stringify(made.toasts())}`);
@@ -231,8 +231,8 @@ describe('compact in a tab with two agents and no focus, asked from a pane that 
     });
 
     test('no agent is guessed: the operator is told, and nothing is typed', { timeout: 30_000 }, async () => {
-        await asked(made);
-        await told(made, 'Compact w1:t1 | No agent here can be compacted');
+        const ran = await made.world.world.command('compact');
+        assert.deepEqual([ran.code, ran.stdout], [0, 'tab-recap: no lane to compact\n']);
         assert.deepEqual([made.typed('w1:p1'), made.typed('w1:p3')], [[], []]);
         assert.equal(made.compactions().length, 0);
     });

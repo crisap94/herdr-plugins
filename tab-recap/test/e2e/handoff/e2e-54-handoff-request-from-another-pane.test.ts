@@ -109,25 +109,12 @@ INSERT INTO request (id, at, kind, target, pane, to_pane, origin, refresh_first,
         assert.deepEqual(stored('SELECT outcome, reason FROM handoff_answer_readable ORDER BY at'), [{ outcome: 'delivered', reason: null }, { outcome: 'refused', reason: 'status-not-ready' }]);
     });
 
-    test('a row taken too late is answered failed-expired on the source pane, and nothing runs', { timeout: 30_000 }, async () => {
+    test('a handoff row written into the table is never taken: nothing is answered, nothing is sent, and the row stays', { timeout: 30_000 }, async () => {
         queuedRow(9, 'h10', 3_600_000, true);
-        await answered('h10:failed-expired');
-        for (const pane of [SOURCE, TARGET]) {
-            await world.recap.until(() => (events(pane).includes('handoff-failed:h10:failed-expired') ? true : undefined), `the failed event on ${pane}`);
-            assert.deepEqual(events(pane).filter((each) => each.includes(':h10')), ['handoff-failed:h10:failed-expired']);
-        }
-        assert.deepEqual(answers().filter((each) => each.includes(' h10:')), [`${SOURCE} h10:failed-expired`]);
-        assert.deepEqual(stored('SELECT outcome, reason FROM handoff_answer_readable ORDER BY at').at(-1), { outcome: 'failed', reason: 'expired' });
-        assert.deepEqual(stored("SELECT id FROM request WHERE kind = 'handoff'"), []);
-        assert.equal(stored("SELECT id FROM ask WHERE id = 'h10' AND outcome IS NOT NULL").length, 1);
-        assert.deepEqual(world.prompts(), [sent]);
-    });
-
-    test('a row whose ask was never recorded is taken and not run: the log says so, and nothing is sent', { timeout: 30_000 }, async () => {
         queuedRow(10, 'h11', 1_000, false);
-        await world.recap.world.awaitLog(/handoff hnd_[0-9a-z]{26}: no ask recorded for it; not run/u);
-        assert.deepEqual(stored("SELECT id FROM request WHERE kind = 'handoff'"), []);
-        assert.equal(answers().filter((each) => each.includes(' h11:')).length, 0);
+        await world.recap.world.advance(5_000);
+        assert.equal(stored("SELECT id FROM request WHERE kind = 'handoff'").length, 2);
+        assert.equal(answers().filter((each) => each.includes(' h10:') || each.includes(' h11:')).length, 0);
         assert.deepEqual(world.prompts(), [sent]);
     });
 
