@@ -1,0 +1,50 @@
+## floor-bun-empty usage-error (exit 0)
+
+
+## compiled-via-run usage-error (exit 2)
+tab-recap: 2 — USAGE: tab-recap show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact|import-sessions|hooks|pane [-h|--help]
+
+## compiled-direct usage-error (exit 2)
+tab-recap: 2 — USAGE: tab-recap show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact|import-sessions|hooks|pane [-h|--help]
+
+## source-via-run usage-error (exit 2)
+tab-recap: 2 — USAGE: tab-recap show|compact|handoff|configure|start|startup|ensure|stop|toggle|status|column|columns|refresh|backend|rollback|eval|autocompact|import-sessions|hooks|pane [-h|--help]
+
+## floor-bun-empty status (exit 0)
+
+
+## compiled-via-run status (exit 0)
+version  3.21.0
+bun      /home/coder/.cache/claude-tmp/claude-1000/-home-coder-Projects-homelab-herdr-plugins-worktrees-API-6v/c575ee6f-fcb0-45b5-a9aa-af064cab7044/scratchpad/before-tree/tab-recap/dist/tab-recap 1.4.4
+keys     no key bound — see README (looked in /tmp/cli-startup-gzUBqt/.config/herdr/config.toml)
+daemon   not running
+terminal off
+desktop  off
+
+## compiled-direct status (exit 0)
+version  3.21.0
+bun      /home/coder/.cache/claude-tmp/claude-1000/-home-coder-Projects-homelab-herdr-plugins-worktrees-API-6v/c575ee6f-fcb0-45b5-a9aa-af064cab7044/scratchpad/before-tree/tab-recap/dist/tab-recap 1.4.4
+keys     no key bound — see README (looked in /tmp/cli-startup-gzUBqt/.config/herdr/config.toml)
+daemon   not running
+terminal off
+desktop  off
+
+## source-via-run status (exit 0)
+version  3.21.0
+bun      /home/coder/.local/share/mise/installs/bun/1.4.4/bin/bun 1.4.4
+keys     no key bound — see README (looked in /tmp/cli-startup-gzUBqt/.config/herdr/config.toml)
+daemon   not running
+terminal off
+desktop  off
+
+## floor-bun-empty refresh (exit 0)
+
+
+## compiled-via-run refresh (exit 1)
+tab-recap: 1 — the state store is at v0, this plugin needs v25 — start the daemon: tab-recap start
+
+## compiled-direct refresh (exit 1)
+tab-recap: 1 — the state store is at v0, this plugin needs v25 — start the daemon: tab-recap start
+
+## source-via-run refresh (exit 1)
+tab-recap: 1 — the state store is at v0, this plugin needs v25 — start the daemon: tab-recap start

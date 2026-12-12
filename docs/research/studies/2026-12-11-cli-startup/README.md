@@ -5,9 +5,9 @@ question: "How long does a tab-recap CLI call that needs no daemon take from pro
 date: 2026-12-11
 owner: "API-6s builder (Claude Sonnet 5.5)"
 method: benchmark
-status: open
+status: concluded
 superseded_by: null
-confidence: medium   # why: 40 rounds per cell and a stable ranking, but the host ran at load average 53 on 16 CPUs, so absolute times are inflated
+confidence: medium   # why: 40 rounds per cell, a stable ranking and paired before and after runs under one host state, but the host was loaded (load 53 at the baseline, slow process start later), so absolute times are inflated and no served call was measured
 informs: [openspec/changes/daemon-api design D8 (190 ms figure), tasks 7.1 and 7.6, API-6v]
 tags: [cli, startup, performance, daemon-api]
 time_box: planned 1h, actual about 1h
@@ -81,6 +81,41 @@ All times are milliseconds to exit, 40 measured rounds per row. Source: `evidenc
 4. **Where the time goes (derived, from medians of `usage-error`).** Bun alone takes about 49 ms. The `run.ts` launcher and the child spawn add about 100 ms on top of the binary (272 minus 170). The binary takes about 170 ms. Source load adds about 540 ms on top of Bun (586 minus 49). Confidence: low to medium, because each part is a difference of two loaded measurements.
 5. **No daemon, no config, no real state was touched.** `evidence/run/sandbox-files.txt` lists only the Bun runtime cache (284 files) in the sandbox. The sandbox holds no daemon pidfile or lock. The smoke output shows `daemon   not running` for `status` and exit 1 for `refresh` because the store did not exist. Confidence: high.
 
+## After the thin client (API-6v)
+
+**What ran.** The same script, unchanged, on the same machine, on 2026-12-12, at tab-recap 3.21.0 and commit `1b2e2287` (branch `track/API-6v-thin-checks`, which holds every package of MR 6). Command: `bun docs/research/studies/2026-12-11-cli-startup/scripts/measure.ts --runs 40 --out <folder>`. No daemon ran in the sandbox, so no word reached the API. See Limits.
+
+**The host changed between the baseline and this run.** The baseline ran at load average 53. An empty Bun call took 48 ms. This run ran at load average 9 to 12. An empty Bun call took 204 ms. Other jobs on the machine (Python processes) slowed every process start. Do not compare the absolute numbers of the two runs. Slow process start is the cause (derived from the floor row).
+
+**Paired run (the fair comparison).** To remove the host change, the script ran twice in a row under the same host state. The first run used the baseline tree (`git archive 4d02fc87`, unpacked in a scratch folder, `bun install --frozen-lockfile`). The second run used the current tree. Both runs show the same floor (205 to 217 ms). Source: `evidence/paired-before/summary.md` and `evidence/paired-after/summary.md`. Median in ms, 40 rounds each.
+
+| candidate | word | before (4d02fc87) | after (1b2e2287) | change |
+| --- | --- | ---: | ---: | ---: |
+| floor-bun-empty | usage-error | 209.5 | 209.9 | 0% |
+| compiled-via-run | usage-error | 520.3 | 524.8 | +1% |
+| compiled-via-run | status | 537.4 | 517.7 | -4% |
+| compiled-via-run | refresh | 533.1 | 492.0 | -8% |
+| compiled-direct | usage-error | 290.8 | 289.7 | 0% |
+| compiled-direct | status | 290.5 | 300.9 | +4% |
+| compiled-direct | refresh | 299.5 | 255.5 | -15% |
+| source-via-run | usage-error | 617.2 | 616.8 | 0% |
+| source-via-run | status | 624.0 | 611.3 | -2% |
+| source-via-run | refresh | 595.5 | 325.7 | -45% |
+
+The change column is derived from the two medians. A change of 5% or less is inside the run-to-run spread (the p95 is 10% to 15% above the median).
+
+**First rerun (not paired).** `evidence/after/summary.md` holds an earlier rerun at the same commit. It agrees with `paired-after` within 5% for every row. The baseline run is in `evidence/run/`. The baseline numbers in the Findings table above stay as the record of the first run.
+
+**Findings after the change.**
+
+1. **A word that now ends in the CLI entry gets faster. Words that still run the old tree do not.** `refresh` without a daemon prints "the daemon is not running" and exits. It no longer loads the old command tree. On the source path it fell from 596 to 326 ms (-45%). The compiled binary gains much less: -15% direct and -8% through `run.ts`. Confidence: medium. Both ends of each pair ran under one host state.
+2. **`usage-error` and `status` did not move.** An unknown word goes to the old path by design. `status` with no daemon also runs the old path, after a failed look for the daemon. Neither word reaches the API in this study. Confidence: medium.
+3. **The compiled binary keeps most of its load cost.** The binary holds the whole tree in one file. A word that skips the old tree saves only 40 to 80 ms of about 500. The thin entry cuts the load only on the source path. Confidence: low to medium. This is inferred from three rows and one host state.
+4. **The `status` module reached the database code, and the fix did not change the number.** The module graph of the six terminal and four desktop lifecycle words reached `src/adapters/db/` through one import in `bin/commands/status.ts` (`pointsIn`). Commit `aa2b44fd` moved the listing to `src/adapters/os/rollback-points.ts`, which has no database import. The import test now passes. A second paired run on the fixed tree (`evidence/fixed-before`, `evidence/fixed-after`, floor 199 to 211 ms) shows `status` at 523 ms before and 547 ms after through `run.ts`. The binary alone took 293 and 299 ms. The source path took 593 and 621 ms. These changes are inside the spread. With no daemon, `status` runs the old path, so the import fix cannot help it. The gain shows only when `status` reaches a running daemon, which this study did not measure. Confidence: medium.
+5. **No number for a call that reaches a running daemon.** The study may not start a daemon. The cost of a served API call is UNMEASURED.
+
+**Against design D8.** D8 sets a target of tens of milliseconds and cites 190 ms. No row reaches either one on this host. The floor of an empty Bun call was 205 ms in the paired run, so the target cannot be tested on this host state. Compare future runs by the floor row.
+
 ## Options rejected and drawbacks
 
 - **hyperfine:** not installed on this machine (checked with `which hyperfine`). A Bun script also lets API-6v rerun it with no new tool.
@@ -107,7 +142,8 @@ Proceed. Use these numbers as the "before" baseline for the thin client.
 
 ## Open questions and follow-ups
 
-- **API-6v (handoff).** After MR 6, run `bun docs/research/studies/2026-12-11-cli-startup/scripts/measure.ts --runs 40 --out docs/research/studies/2026-12-11-cli-startup/evidence/after` on the same commit lineage, add an "After" section with the same table, and then conclude the study. The status stays `open` until then, because the handoff says API-6v adds to this study. Use a quiet host if one is free, and note the load average.
+- **API-6v (done).** The after numbers are in the section above, with the fixed-tree rerun. The status is `concluded`.
+- **A call that reaches a running daemon.** Measure `status` and `refresh` against a daemon in a new study. This study may not start one.
 - A new API word may join the `WORDS` list in `scripts/measure.ts`. The old words must keep their names, so the before and after rows match.
 - What is the cost on an idle host? A rerun on a quiet machine would settle it.
 - Does `bun bin/run.ts` need to stay in `herdr-plugin.toml` for the thin client? This is a design question for the owner, not for this study.
