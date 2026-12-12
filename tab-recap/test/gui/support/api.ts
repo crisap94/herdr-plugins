@@ -8,6 +8,7 @@ export interface RowLane {
     contextPercent: number | null;
     hint: boolean;
     stage: string | null;
+    machine?: string;
 }
 
 export interface TabRow {

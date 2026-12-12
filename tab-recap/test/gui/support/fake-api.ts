@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { API_PREFIX, errorJson, FEATURES, type Feature } from '#src/wire/api/index.ts';
 import { GUI_DIR, world } from './herdr.ts';
 
 interface Hold {
@@ -25,11 +26,43 @@ export interface SettingsAnswer {
     readonly body: unknown;
 }
 
+export type ApiMode = 'old' | 'new';
+
+export interface FakeApiOptions {
+    readonly mode?: ApiMode;
+}
+
+interface Mapped {
+    readonly method: string;
+    readonly path: string;
+}
+
 export type Route = 'answer' | 'compact' | 'handoff' | 'compactRun' | 'reply';
 
 const JSON_TYPE = { 'Content-Type': 'application/json' };
 const DISCOVERY = `${GUI_DIR}/api.json`;
 const WAIT = 5_000;
+const NEW_HEALTH = `${API_PREFIX}health/`;
+const NEW_ROUTES: readonly { readonly method: string; readonly pattern: RegExp; readonly to: (found: RegExpExecArray) => Mapped }[] = [
+    { method: 'GET', pattern: /^\/api\/v1\/tabs\/$/u, to: () => ({ method: 'GET', path: '/v1/index' }) },
+    { method: 'GET', pattern: /^\/api\/v1\/tabs\/([^/]+)\/$/u, to: (found) => ({ method: 'GET', path: `/v1/tabs/${found[1]}` }) },
+    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/_\/refresh\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/refresh` }) },
+    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/lease\/$/u, to: (found) => ({ method: 'PUT', path: `/v1/tabs/${found[1]}/open` }) },
+    { method: 'DELETE', pattern: /^\/api\/v1\/tabs\/([^/]+)\/lease\/$/u, to: (found) => ({ method: 'DELETE', path: `/v1/tabs/${found[1]}/open` }) },
+    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/_\/answer\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/needs/${found[2]}/answer` }) },
+    { method: 'POST', pattern: /^\/api\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/_\/reply\/$/u, to: (found) => ({ method: 'POST', path: `/v1/tabs/${found[1]}/needs/${found[2]}/reply` }) },
+    { method: 'GET', pattern: /^\/api\/v1\/settings\/$/u, to: () => ({ method: 'GET', path: '/v1/settings' }) },
+    { method: 'PATCH', pattern: /^\/api\/v1\/settings\/$/u, to: () => ({ method: 'PUT', path: '/v1/settings' }) },
+    { method: 'GET', pattern: /^\/api\/v1\/events\/$/u, to: () => ({ method: 'GET', path: '/v1/events' }) },
+];
+
+function mapped(method: string, path: string): Mapped | null {
+    for (const route of NEW_ROUTES) {
+        const found = route.method === method ? route.pattern.exec(path) : null;
+        if (found !== null) { return route.to(found); }
+    }
+    return null;
+}
 
 export async function until(done: () => boolean, label = 'condition'): Promise<void> {
     const started = process.hrtime.bigint();
@@ -43,6 +76,8 @@ export async function until(done: () => boolean, label = 'condition'): Promise<v
 
 export class FakeApi {
     readonly token = randomBytes(32).toString('hex');
+    readonly mode: ApiMode;
+    features: Feature[] = [...FEATURES];
     readonly calls: Call[] = [];
     readonly holds: Hold[] = [];
     seq = 0;
@@ -76,12 +111,13 @@ export class FakeApi {
     private compactGate: Promise<void> | null = null;
     private tabGate: Promise<void> | null = null;
 
-    private constructor() {
+    private constructor(mode: ApiMode) {
+        this.mode = mode;
         this.server = createServer((req, res) => { this.handle(req, res); });
     }
 
-    static async start(): Promise<FakeApi> {
-        const api = new FakeApi();
+    static async start(options: FakeApiOptions = {}): Promise<FakeApi> {
+        const api = new FakeApi(options.mode ?? 'old');
         await new Promise<void>((ready) => { api.server.listen(0, '127.0.0.1', ready); });
         return api;
     }
@@ -261,6 +297,10 @@ export class FakeApi {
     }
 
     private plain(res: ServerResponse, path: string): boolean {
+        if (path === NEW_HEALTH) {
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ isOk: true, version: 1, plugin: '0.0.0', pid: this.pid, startedAt: this.startedAt, seq: this.seq, features: this.features }));
+            return true;
+        }
         if (path === '/v1/health') {
             res.writeHead(200, JSON_TYPE).end(JSON.stringify({ ok: true, version: 1, pid: this.pid, startedAt: this.startedAt, seq: this.seq }));
             return true;
@@ -334,8 +374,8 @@ export class FakeApi {
     }
 
     private denied(res: ServerResponse, auth: string): boolean {
-        if (auth !== `Bearer ${this.token}`) {
-            res.writeHead(401, JSON_TYPE).end('{"error":"unauthorized"}');
+        if (auth !== (this.mode === 'new' ? this.token : `Bearer ${this.token}`)) {
+            res.writeHead(401, JSON_TYPE).end(this.mode === 'new' ? JSON.stringify(errorJson('unauthorized', 'unauthorized')) : '{"error":"unauthorized"}');
         } else if (this.status !== 200) {
             res.writeHead(this.status, JSON_TYPE).end('{"error":"broken"}');
         } else if (this.unauthorizedNext > 0) {
@@ -360,14 +400,30 @@ export class FakeApi {
         return false;
     }
 
+    private authOf(req: IncomingMessage): string {
+        const header = this.mode === 'new' ? req.headers['x-auth-token'] : req.headers.authorization;
+        return (Array.isArray(header) ? header[0] : header) ?? '';
+    }
+
+    private targetOf(method: string, path: string, open: boolean): Mapped | null {
+        return this.mode === 'new' && !open ? mapped(method, path) : { method, path };
+    }
+
     private handle(req: IncomingMessage, res: ServerResponse): void {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        const auth = req.headers.authorization ?? '';
+        const auth = this.authOf(req);
         this.calls.push({ method: req.method ?? '', path: `${url.pathname}${url.search}`, auth });
         req.resume();
-        if (url.pathname !== '/v1/health' && (this.denied(res, auth) || this.dropped(req, res))) {
+        const open = url.pathname === (this.mode === 'new' ? NEW_HEALTH : '/v1/health');
+        if (!open && (this.denied(res, auth) || this.dropped(req, res))) {
             return;
         }
-        this.route(req, res, url.pathname, url.searchParams);
+        const target = this.targetOf(req.method ?? '', url.pathname, open);
+        if (target === null) {
+            res.writeHead(404, JSON_TYPE).end(JSON.stringify(errorJson('not-found', 'not-found')));
+            return;
+        }
+        req.method = target.method;
+        this.route(req, res, target.path, url.searchParams);
     }
 }

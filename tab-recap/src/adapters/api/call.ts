@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
+import type { Feature } from '#src/wire/api/index.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
 import type { Count, Text } from '@stateforge-labs/session-ledger';
@@ -25,6 +27,8 @@ export interface ApiContext {
     readonly now: () => Instant;
     readonly engine?: DesktopEngine;
     readonly settings?: DesktopSettings;
+    readonly commands?: DaemonApiPort;
+    readonly groups?: readonly (Feature | 'health')[];
 }
 
 export interface ApiCall {
