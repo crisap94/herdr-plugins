@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { instant, textOf } from '@stateforge-labs/session-ledger';
 import { LOCAL_REQUESTER } from '#src/ports/ask-ledger.ts';
@@ -177,6 +179,54 @@ describe('compaction ids and joined compactions', () => {
             await pause(20);
             const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
             assert.equal(field(read.json(), 'stage'), 'compacted');
+        });
+    });
+
+    test('two creates that overlap before the flow claims the lane: the second is decided joined after the flow and reads the shared row, never failed/no-target', async () => {
+        await withRig({}, async (rig) => {
+            const body = { tab: String(TAB), pane: String(PANE) };
+            rig.hold();
+            const first = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            const second = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            rig.open();
+            await pause(30);
+            const waiting = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.deepEqual([field(waiting.json(), 'stage'), field(waiting.json(), 'reason')], ['joined', null]);
+            const shared = rig.begin(PANE, 'compacting');
+            rig.finish(shared, 'compacted');
+            rig.release(0);
+            await pause(30);
+            for (const id of [first, second]) {
+                const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${id}/`);
+                assert.equal(field(read.json(), 'stage'), 'compacted');
+            }
+            assert.equal(rig.runs.length, 2);
+        });
+    });
+
+    test('a create recorded as joined to a shared row, whose own run later begins a row, reads its own row first', async () => {
+        await withRig({}, async (rig) => {
+            const body = { tab: String(TAB), pane: String(PANE) };
+            await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body });
+            const shared = rig.begin(PANE, 'compacting');
+            const second = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            const own = rig.begin(PANE, 'compacting');
+            rig.finish(shared, 'compacted');
+            rig.finish(own, 'failed');
+            const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.equal(field(read.json(), 'stage'), 'failed');
+        });
+    });
+
+    test('the legacy /v1 compact alias keeps answering 202 for a lane with no compaction plan, and the flow still runs to show its toast', async () => {
+        await withRig({ agent: 'gemini' }, async (rig) => {
+            writeFileSync(join(rig.world.dir, 'index.json'), JSON.stringify({ version: 1, tabs: [{ tab: String(TAB), name: 'one', status: 'idle', at: 5, lanes: [] }] }));
+            const legacy = await rig.world.call('tcp', 'POST', `/v1/tabs/${String(TAB)}/compact?pane=${String(PANE)}`);
+            assert.deepEqual([legacy.status, legacy.text], [202, '{"queued":true}']);
+            assert.equal(rig.runs.length, 1);
+            const made = await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body: { tab: String(TAB), pane: String(PANE) } });
+            assert.deepEqual([made.status, field(made.json(), 'code')], [409, 409008]);
+            assert.equal(rig.runs.length, 1);
         });
     });
 

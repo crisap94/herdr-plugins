@@ -66,6 +66,8 @@ export interface WorkRig {
     advance(id: CompactionId, stage: ActiveStage): void;
     finish(id: CompactionId, stage: EndStage): void;
     release(index: number): void;
+    hold(): void;
+    open(): void;
     answer(id: HandoffId, outcome: StoredHandoffOutcome): void;
     need(): NonEmptyText;
     close(): Promise<void>;
@@ -83,8 +85,17 @@ function seeded(options: WorkOptions): Store {
     return store;
 }
 
-function runOf(claims: LaneClaims, runs: CompactAsk[], releases: (() => void)[], ask: CompactAsk): Promise<void> {
+interface Gate {
+    current: Promise<void>;
+    open: () => void;
+}
+
+function runOf(gate: Gate, claims: LaneClaims, runs: CompactAsk[], releases: (() => void)[], ask: CompactAsk): Promise<void> {
     runs.push(ask);
+    return gate.current.then(() => claimedRun(claims, releases, ask));
+}
+
+function claimedRun(claims: LaneClaims, releases: (() => void)[], ask: CompactAsk): Promise<void> {
     const { pane } = ask;
     if (pane !== null && claims.claim(pane, 'compaction') === 'taken') {
         claims.join(pane, ask);
@@ -93,14 +104,15 @@ function runOf(claims: LaneClaims, runs: CompactAsk[], releases: (() => void)[],
     return new Promise((resolve) => { releases.push(() => { if (pane !== null) { claims.release(pane); } resolve(); }); });
 }
 
-function wiredOf(store: Store, options: WorkOptions, parts: Pick<WorkRig, 'runs' | 'taken' | 'typed' | 'noted' | 'flags'>, releases: (() => void)[], held: Map<string, Map<Text, Text | null>>): Wired {
+function wiredOf(store: Store, options: WorkOptions, parts: Pick<WorkRig, 'runs' | 'taken' | 'typed' | 'noted' | 'flags'>, wiring: { readonly releases: (() => void)[]; readonly gate: Gate }, held: Map<string, Map<Text, Text | null>>): Wired {
+    const { releases, gate } = wiring;
     const claims = new LaneClaims();
     const lanes = options.lanes ?? ['w1:p1', 'w1:p2'];
     const board: Board = { ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map(lanes.map((pane) => [paneId(pane), lane(pane, options.agent ?? 'claude')])) };
     return {
         store, storeHost: 'terminal', router: { current: board, pushTo: (): void => undefined },
         claims,
-        compaction: { run: (ask: CompactAsk): Promise<void> => runOf(claims, parts.runs, releases, ask) },
+        compaction: { run: (ask: CompactAsk): Promise<void> => runOf(gate, claims, parts.runs, releases, ask) },
         handoffs: { take: (rows: readonly HandoffAskRecord[]): Promise<void> => takeOf(store, parts.taken, releases, rows) },
         recaps: { flush: (): Promise<void> => Promise.resolve() }, transcripts: { readerFor: (): undefined => undefined },
         fleet: {
@@ -126,7 +138,8 @@ export async function workRig(options: WorkOptions = {}): Promise<WorkRig> {
     const parts = { runs: [] as CompactAsk[], taken: [] as HandoffAskRecord[], typed: [] as string[], noted: [] as string[], flags: { blocked: false } };
     const lines: string[] = [];
     const releases: (() => void)[] = [];
-    const wired = wiredOf(store, options, parts, releases, new Map());
+    const gate: Gate = { current: Promise.resolve(), open: (): void => undefined };
+    const wired = wiredOf(store, options, parts, { releases, gate }, new Map());
     const dir: Directory = must(parseDirectory(mkdtempSync(join(tmpdir(), 'work-rig-'))));
     const startedAt = options.startedAt ?? STARTED;
     const config = { settingReader: (): (() => undefined) => (): undefined => undefined, loadSettings: (): Loaded => ({ compactNote: options.compactNote ?? 'skip', compaction: { target: options.target ?? { kind: 'focused' } } }), stateDirectory: (): Directory => dir, messagesOf: (): ReturnType<typeof messagesFor> => messagesFor('en') };
@@ -141,6 +154,8 @@ export async function workRig(options: WorkOptions = {}): Promise<WorkRig> {
         advance: (id, stage) => { store.compactions.advance(id, stage, { at: startedAt }); },
         finish: (id, stage) => { store.compactions.finish(id, { stage, at: startedAt }); },
         release: (index) => { releases[index]?.(); },
+        hold: () => { gate.current = new Promise((resolve) => { gate.open = resolve; }); },
+        open: () => { gate.open(); },
         answer: (id, outcome) => { store.handoffs.answerHandoff(id, outcome); },
         need, close: () => world.close(),
     };

@@ -147,13 +147,14 @@ export function rowAnswerOf(id: Text): Text | null {
 
 export function rowFor(wired: Wired, id: Text, note: WorkNote): CompactionRow | null {
     const { compactions } = wired.store;
+    const answer = rowAnswerOf(id);
+    const own = answer === null ? null : compactions.answeredBy(answer);
+    if (own !== null || note.isJoined === NO) { return own; }
     if (note.row !== null) {
         const shared = parseCompactionId(note.row);
         return shared.kind === 'ok' ? compactions.rowOf(shared.value) : null;
     }
-    if (note.isJoined === YES) { return compactions.shownFor(note.tab).find((row) => row.pane === note.pane && row.startedAt >= note.at) ?? null; }
-    const answer = rowAnswerOf(id);
-    return answer === null ? null : compactions.answeredBy(answer);
+    return compactions.shownFor(note.tab).find((row) => row.pane === note.pane && row.startedAt >= note.at) ?? null;
 }
 
 const STAGE_TEXT: Readonly<Record<CompactionStage, Text>> = {

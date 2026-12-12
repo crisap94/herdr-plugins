@@ -61,4 +61,27 @@ describe('needs.reply', () => {
             assert.equal(await code({ pane: String(PANE), text: 'hi' }), 409005);
         });
     });
+
+    test('the tab is republished after a reply and after an answer through the commands', async () => {
+        await withRig({}, async (rig) => {
+            const written: string[] = [];
+            const write = rig.store.views.writeTab.bind(rig.store.views);
+            rig.store.views.writeTab = (view): void => { written.push(String(view.tab)); write(view); };
+            const need = String(rig.need());
+            const sent = await rig.world.call('tcp', 'POST', pathOf(rig, need), { body: { pane: String(PANE), text: 'go' } });
+            assert.equal(sent.status, 202);
+            assert.deepEqual(written, [String(TAB)]);
+            const refused = await rig.world.call('tcp', 'POST', pathOf(rig, need), { body: { pane: String(PANE), text: 'again' } });
+            assert.equal(refused.status, 409);
+            assert.deepEqual(written, [String(TAB)]);
+        });
+        await withRig({}, async (rig) => {
+            const written: string[] = [];
+            const write = rig.store.views.writeTab.bind(rig.store.views);
+            rig.store.views.writeTab = (view): void => { written.push(String(view.tab)); write(view); };
+            const answered = await rig.world.call('tcp', 'POST', `/api/v1/tabs/${String(TAB)}/needs/${String(rig.need())}/_/answer/`);
+            assert.equal(answered.status, 200);
+            assert.deepEqual(written, [String(TAB)]);
+        });
+    });
 });

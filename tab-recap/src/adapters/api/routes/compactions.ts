@@ -34,7 +34,7 @@ const compactStart: Handler = withTab(async (tab, call, context, params) => {
     if (commands === undefined) { return compactStartHandler(call, context, params); }
     const pane = parsePaneId(call.url.searchParams.get(API_PANE_PARAM));
     if (pane.kind !== 'ok') { return sendFailure(call.response, 400, 'bad-request'); }
-    const started = await commands.compact({ tab, pane: pane.value, note: must(parseText(call.url.searchParams.get(API_NOTE_PARAM) ?? '')), origin: 'operator' });
+    const started = await commands.compact({ tab, pane: pane.value, note: must(parseText(call.url.searchParams.get(API_NOTE_PARAM) ?? '')), origin: 'operator', keepsUnsupported: YES });
     if (started.kind === 'ok') { return sendJson(call.response, 202, QUEUED); }
     if (started.kind === 'refused') { return sendFailure(call.response, statusOf(wordOf(started.reason)), wordOf(started.reason)); }
     sendFailure(call.response, 500, 'internal', must(parseText(saying(started.why))));

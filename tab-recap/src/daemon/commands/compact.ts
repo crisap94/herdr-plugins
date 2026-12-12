@@ -17,7 +17,7 @@ import type { CompactAsk } from '#src/ports/requests.ts';
 import type { Wired } from '../wired.ts';
 import { failureLog } from '../daemon-stop.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { API_EXCHANGE, outcomeOfRow, parseWorkNote, recordWork, rowAnswerOf, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
+import { amendWork, API_EXCHANGE, outcomeOfRow, parseWorkNote, recordWork, rowAnswerOf, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
 
 type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'not-a-lane' | 'unsupported';
 type Started = ReturnType<DaemonApiPort['compact']>;
@@ -41,7 +41,7 @@ function refusalOf(wired: Wired, ask: CompactionAskIn): Refused | null {
     if (preview.kind === 'refused') { return refusedFor(preview.reason); }
     if (!wired.router.current.lanes.has(ask.pane)) { return refusedFor('not-a-lane'); }
     const why = unsupportedWhy(wired, ask.pane);
-    return why === null ? null : refusedFor('unsupported', why);
+    return why === null || ask.keepsUnsupported === YES ? null : refusedFor('unsupported', why);
 }
 
 const activeRow = (wired: Wired, tab: ScopeId, pane: SessionKey): CompactionRow | null => wired.store.compactions.shownFor(tab).find((record) => record.pane === pane && ACTIVE.has(record.stage)) ?? null;
@@ -65,7 +65,7 @@ async function ended(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: Wo
     let outcome: AskOutcome | null = null;
     try {
         await running;
-        outcome = note.isJoined === YES ? null : outcomeOfRow(rowFor(wired, textOf(id), note));
+        outcome = afterFlow(deps, wired, id, note);
     } catch (error) {
         deps.daemon.log(textOf(`compaction ${note.tab} ${note.pane}: ${error instanceof Error ? error.message : String(error)}`));
         outcome = { kind: 'failed', reason: COMPACT_FAILURES.error };
@@ -74,12 +74,24 @@ async function ended(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: Wo
     deps.bus.changed('compaction', id);
 }
 
+function afterFlow(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: WorkNote): AskOutcome | null {
+    const own = rowFor(wired, textOf(id), { ...note, isJoined: NO });
+    if (own !== null) { return outcomeOfRow(own); }
+    if (note.isJoined === NO) {
+        const shared = activeRow(wired, note.tab, note.pane);
+        amendWork(wired.store.asks, textOf(id), { ...note, isJoined: YES, row: shared === null ? null : textOf(shared.id) });
+        settleJoined(deps, wired, note.pane);
+    }
+    return null;
+}
+
 function settleJoined(deps: CommandDeps, wired: Wired, pane: SessionKey): void {
     for (const entry of wired.store.asks.unfinished()) {
         const note = entry.exchange === API_EXCHANGE && entry.pane === pane && entry.ref !== null ? parseWorkNote(entry.ref) : null;
         if (note === null || note.kind !== 'compaction' || note.isJoined !== YES) { continue; }
         const row = rowFor(wired, note.id, note);
-        if (row !== null && row.finishedAt === null) { continue; }
+        const running = row === null ? wired.claims.kindOf(pane) === 'compaction' : row.finishedAt === null;
+        if (running) { continue; }
         settleWork(wired.store.asks, note.id, note, outcomeOfRow(row));
         deps.bus.changed('compaction', must(parseNonEmptyText(note.id)));
     }
@@ -87,7 +99,7 @@ function settleJoined(deps: CommandDeps, wired: Wired, pane: SessionKey): void {
 
 function noteFor(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey): WorkNote {
     const shared = activeRow(wired, ask.tab, pane);
-    const isJoined = wired.claims.kindOf(pane) === 'compaction' || shared !== null ? YES : NO;
+    const isJoined = wired.claims.kindOf(pane) === 'compaction' ? YES : NO;
     return { kind: 'compaction', tab: ask.tab, pane, to: null, origin: ask.origin, isJoined, row: shared === null ? null : textOf(shared.id), result: null, at: deps.now() };
 }
 

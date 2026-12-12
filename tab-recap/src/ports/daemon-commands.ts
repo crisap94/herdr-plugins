@@ -15,7 +15,7 @@ export type CurateMode = 'force-held-run' | 'facts-on-hand';
 export interface RefreshView { readonly tab: ScopeId; readonly host: RecapHostName; readonly isQueued: Flag }
 export interface ColumnView { readonly tab: ScopeId | null; readonly isColumnHidden: Flag; readonly text: Text }
 export interface CurateView { readonly tab: ScopeId; readonly outcome: 'ran' | 'joined' }
-export interface CompactionAskIn { readonly tab: ScopeId; readonly pane: SessionKey | null; readonly note: Text | null; readonly origin: CompactionOrigin }
+export interface CompactionAskIn { readonly tab: ScopeId; readonly pane: SessionKey | null; readonly note: Text | null; readonly origin: CompactionOrigin; readonly keepsUnsupported?: Flag }
 export interface CompactionView { readonly id: CompactionId; readonly tab: ScopeId; readonly pane: SessionKey; readonly origin: CompactionOrigin; readonly stage: CompactionStage; readonly reason: Text | null; readonly createdAt: Instant; readonly updatedAt: Instant; readonly text: Text }
 export interface CompactionStarted { readonly compactions: readonly CompactionView[]; readonly isAskingNote: Flag; readonly text: Text }
 export interface CompactionPreviewView { readonly tab: ScopeId; readonly pane: SessionKey; readonly laneKind: Text; readonly text: Text }
