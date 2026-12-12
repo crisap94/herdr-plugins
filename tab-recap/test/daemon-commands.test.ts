@@ -85,7 +85,7 @@ function rigOf(options: RigOptions = {}): Rig {
     } as unknown as Wired;
     const dir = options.dir ?? must(parseDirectory(mkdtempSync(join(tmpdir(), 'cmd-'))));
     const daemon = { log: (line: Text): void => { lines.push(line); }, deps: { self: options.self ?? SELF, startedAt: AT, timers: { sleep: (): Promise<void> => Promise.resolve() }, config: { settingReader: () => (): undefined => undefined, loadSettings: () => ({ compactNote: options.compactNote ?? 'skip', compaction: { target: options.target ?? { kind: 'focused' } } }), stateDirectory: (): Directory => dir } } } as unknown as DaemonCore;
-    const deps: CommandDeps = { wired: () => wired, daemon, bus: { publish: () => undefined } as never, newId: options.newId === undefined ? newIdOf : () => must(parseNonEmptyText(options.newId ?? 'x')), now: () => AT, log: (line) => { lines.push(line); } };
+    const deps: CommandDeps = { wired: () => wired, daemon, bus: { publish: () => undefined, changed: () => undefined } as never, newId: options.newId === undefined ? newIdOf : () => must(parseNonEmptyText(options.newId ?? 'x')), now: () => AT, log: (line) => { lines.push(line); } };
     return { port: daemonCommands(deps), store, pushed, runs, curated, taken, noted, typed, lines, flags };
 }
 

@@ -16,6 +16,10 @@ export class MemoryAskLedger implements AskBook {
         return this.rows.has(keyOf(exchange, requester, id)) ? 'seen' : 'unseen';
     }
 
+    lookup(exchange: ExchangeName, requester: Requester, id: RequestId): AskEntry | null {
+        return this.rows.get(keyOf(exchange, requester, id)) ?? null;
+    }
+
     record(ask: AskDraft): void {
         const key = keyOf(ask.exchange, ask.requester, ask.id);
         if (!this.rows.has(key)) {

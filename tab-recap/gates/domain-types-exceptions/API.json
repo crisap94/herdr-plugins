@@ -663,5 +663,131 @@
     "symbol": "<anonymous>",
     "field": "max",
     "reason": "API-3: max of the options of claimSocket is a plain field of the socket claim rule, the path limit that src/host passes in at the socket edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "createdAt",
+    "reason": "API-5c: createdAt of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "id",
+    "reason": "API-5c: id of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "pane",
+    "reason": "API-5c: pane of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "reason",
+    "reason": "API-5c: reason of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "tab",
+    "reason": "API-5c: tab of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "text",
+    "reason": "API-5c: text of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "updatedAt",
+    "reason": "API-5c: updatedAt of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "CompactionJson",
+    "field": "url",
+    "reason": "API-5c: url of CompactionJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "createdAt",
+    "reason": "API-5c: createdAt of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "from",
+    "reason": "API-5c: from of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "id",
+    "reason": "API-5c: id of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "outcome",
+    "reason": "API-5c: outcome of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "reason",
+    "reason": "API-5c: reason of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "tab",
+    "reason": "API-5c: tab of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "text",
+    "reason": "API-5c: text of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "to",
+    "reason": "API-5c: to of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "updatedAt",
+    "reason": "API-5c: updatedAt of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "HandoffJson",
+    "field": "url",
+    "reason": "API-5c: url of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
   }
 ]

@@ -8,6 +8,7 @@ import { answerHandler, replyHandler } from '../actions.ts';
 import { validated } from '../middleware/body.ts';
 import { fail, json, type SuccessStatus } from '../middleware/errors.ts';
 import { publishedTab, tabParam } from '../middleware/path.ts';
+import { idempotent } from '../middleware/idempotency.ts';
 import type { GroupRoutes, RouteAnswer, RouteHandler, RouteRequest } from './types.ts';
 
 const NEED: NonEmptyText = must(parseNonEmptyText('id'));
@@ -37,19 +38,22 @@ const answer: RouteHandler = (request, context) => {
     return id === null ? Promise.resolve(fail('unknown-need')) : answeredBy(context, found.tab, id);
 };
 
-const reply: RouteHandler = async (request, context) => {
-    const found = publishedTab(request, context.dir);
-    if (found.kind === 'refused') { return found.answer; }
+const PANE: NonEmptyText = must(parseNonEmptyText('pane'));
+
+const reply: RouteHandler = idempotent('needs.reply', async (request, context) => {
+    const { commands } = context;
+    const tab = tabParam(request);
     const id = idOf(request);
+    if (commands === undefined) { return fail('unavailable'); }
+    if (tab === null) { return fail('unknown-tab'); }
+    if (id === null) { return fail('unknown-need'); }
     const body = validated('needs.reply', request.body);
     if (body.kind === 'refused') { return body.answer; }
     const pane = parsePaneId(body.value.pane);
-    if (id === null || pane.kind === 'err') { return fail('bad-request'); }
-    if (context.engine === undefined) { return fail('unavailable'); }
-    const sent = await context.engine.reply(found.tab, pane.value, id, must(parseText(body.value.text)));
-    if (sent.kind === 'replied') { return needOf(id, found.tab, 202); }
-    return sent.kind === 'unknown' ? fail('unavailable') : fail(sent.reason);
-};
+    if (pane.kind === 'err') { return fail('validation', null, new Map([[PANE, [must(parseText('is not a pane id'))]]])); }
+    const sent = await commands.replyToNeed({ tab, need: id, pane: pane.value, text: must(parseText(body.value.text)) });
+    return answerOf(sent, (view) => needOf(view.id, view.tab, 202));
+});
 
 export const needsRoutes: GroupRoutes = {
     group: 'needs',

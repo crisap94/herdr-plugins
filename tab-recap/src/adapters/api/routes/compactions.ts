@@ -1,25 +1,24 @@
-import { must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { must, parseNonEmptyText, parseText, textOf, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
-import { parsePaneId } from '#src/recap/domain/ids.ts';
+import { YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { parseCompactionId, parsePaneId, parseTabId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
+import type { CompactionView } from '#src/ports/daemon-commands.ts';
+import { isUuid7, type CompactionJson, type CompactionStartJson } from '#src/wire/api/index.ts';
 import { compactHandler, compactStartHandler } from '../actions.ts';
 import type { Handler } from '../call.ts';
 import { API_NOTE_PARAM, API_PANE_PARAM } from '../constants.ts';
+import { answerOf } from '../errors.ts';
 import { sendFailure, sendJson, type ApiFailure, type ApiStatus } from '../reply.ts';
 import { withTab } from '../tab.ts';
 import { validated } from '../middleware/body.ts';
 import { fail, json } from '../middleware/errors.ts';
-import { publishedNamed } from '../middleware/path.ts';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { Directory, Text } from '@stateforge-labs/session-ledger';
-import { parseGuiIndex } from '#src/recap/domain/gui-index.ts';
-import type { ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
-import { INDEX_FILE } from '../../desktop/constants.ts';
-import type { GroupRoutes, RouteHandler } from './types.ts';
-
-const UNKNOWN_KIND: Text = must(parseText('unknown'));
+import { idempotent } from '../middleware/idempotency.ts';
+import type { GroupRoutes, RouteAnswer, RouteHandler } from './types.ts';
 
 const QUEUED = must(parseText('{"queued":true}'));
+const ID: NonEmptyText = must(parseNonEmptyText('id'));
+const PREVIEW_LIMIT = 3000;
+const PREVIEW_NOTE_LIMIT = 280;
 
 type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'not-a-lane' | 'unsupported';
 
@@ -41,36 +40,70 @@ const compactStart: Handler = withTab(async (tab, call, context, params) => {
     sendFailure(call.response, 500, 'internal', must(parseText(saying(started.why))));
 });
 
-function laneKindOf(dir: Directory, tab: ScopeId, pane: SessionKey): Text {
-    try {
-        const parsed = parseGuiIndex(JSON.parse(readFileSync(join(dir, INDEX_FILE), 'utf8')));
-        const lanes = parsed.kind === 'ok' ? (parsed.value.find((row) => row.tab === tab)?.lanes ?? []) : [];
-        const agent = lanes.find((lane) => lane.terminal === pane)?.agent;
-        return agent === undefined ? UNKNOWN_KIND : must(parseText(agent));
-    } catch {
-        return UNKNOWN_KIND;
-    }
+export type FieldName = 'tab' | 'pane' | 'from' | 'to' | 'closed.pane' | 'wait';
+
+export type FieldWhy = 'is not a tab id' | 'is not a pane id' | 'is required' | 'must be a whole number';
+
+export const invalid = (field: FieldName, why: FieldWhy): RouteAnswer => fail('validation', null, new Map([[must(parseNonEmptyText(field)), [must(parseText(why))]]]));
+
+export function compactionJson(view: CompactionView): CompactionJson {
+    return { id: view.id, url: `/api/v1/compactions/${view.id}/`, tab: view.tab, pane: view.pane, origin: view.origin, stage: view.stage, reason: view.reason, createdAt: view.createdAt, updatedAt: view.updatedAt, text: view.text };
 }
 
-const PREVIEW_LIMIT = 3000;
-const PREVIEW_NOTE_LIMIT = 280;
+interface Asked {
+    readonly tab: ScopeId;
+    readonly pane: SessionKey | null;
+    readonly note: Text | null;
+}
+
+type Reading = { readonly kind: 'asked'; readonly ask: Asked } | { readonly kind: 'refused'; readonly answer: RouteAnswer };
+
+type AskOperation = 'compactions.create' | 'compactions.preview';
+
+function askedOf(operation: AskOperation, body: Text): Reading {
+    const read = validated(operation, body);
+    if (read.kind === 'refused') { return read; }
+    const tab = parseTabId(read.value.tab);
+    const pane = read.value.pane === undefined ? null : parsePaneId(read.value.pane);
+    if (tab.kind === 'err') { return { kind: 'refused', answer: invalid('tab', 'is not a tab id') }; }
+    if (pane !== null && pane.kind === 'err') { return { kind: 'refused', answer: invalid('pane', 'is not a pane id') }; }
+    return { kind: 'asked', ask: { tab: tab.value, pane: pane === null ? null : pane.value, note: read.value.note === undefined ? null : must(parseText(read.value.note)) } };
+}
+
+const create: RouteHandler = idempotent('compactions.create', async (request, context) => {
+    const { commands } = context;
+    if (commands === undefined) { return fail('unavailable'); }
+    const read = askedOf('compactions.create', request.body);
+    if (read.kind === 'refused') { return read.answer; }
+    const started = await commands.compact({ ...read.ask, origin: 'operator' });
+    return answerOf(started, (value) => {
+        const body: CompactionStartJson = { results: value.compactions.map(compactionJson), isAskingNote: value.isAskingNote === YES, text: value.text };
+        return json(202, textOf(JSON.stringify(body)));
+    });
+});
+
+const get: RouteHandler = async (request, context) => {
+    const { commands } = context;
+    if (commands === undefined) { return fail('unavailable'); }
+    const raw = request.params.get(ID) ?? '';
+    const id = isUuid7(raw) ? parseCompactionId(raw) : null;
+    if (id === null || id.kind === 'err') { return fail('unknown-compaction'); }
+    return answerOf(await commands.compaction(id.value), (view) => json(200, textOf(JSON.stringify(compactionJson(view)))));
+};
 
 const preview: RouteHandler = async (request, context) => {
-    const body = validated('compactions.preview', request.body);
-    if (body.kind === 'refused') { return body.answer; }
-    const found = publishedNamed(must(parseText(body.value.tab)), context.dir);
-    if (found.kind === 'refused') { return found.answer; }
-    const pane = parsePaneId(body.value.pane ?? '');
-    if (pane.kind === 'err') { return fail('validation', null, new Map([[must(parseNonEmptyText('pane')), [must(parseText('is required'))]]])); }
-    if (context.engine === undefined) { return fail('unavailable'); }
-    const made = context.engine.compactMessage(found.tab, pane.value, must(parseText(body.value.note ?? '')));
-    if (made.kind === 'refused') { return fail(made.reason); }
-    return json(200, textOf(JSON.stringify({ tab: found.tab, pane: pane.value, laneKind: laneKindOf(context.dir, found.tab, pane.value), text: made.text, limit: PREVIEW_LIMIT, noteLimit: PREVIEW_NOTE_LIMIT })));
+    const { commands } = context;
+    if (commands === undefined) { return fail('unavailable'); }
+    const read = askedOf('compactions.preview', request.body);
+    if (read.kind === 'refused') { return read.answer; }
+    if (read.ask.pane === null) { return invalid('pane', 'is required'); }
+    const made = await commands.previewCompaction({ ...read.ask, origin: 'operator' });
+    return answerOf(made, (view) => json(200, textOf(JSON.stringify({ tab: view.tab, pane: view.pane, laneKind: view.laneKind, text: view.text, limit: PREVIEW_LIMIT, noteLimit: PREVIEW_NOTE_LIMIT }))));
 };
 
 export const compactionsRoutes: GroupRoutes = {
     group: 'compactions',
-    handlers: { 'compactions.preview': preview },
+    handlers: { 'compactions.create': create, 'compactions.get': get, 'compactions.preview': preview },
     legacy: [
         { pattern: /^\/v1\/tabs\/([^/]+)\/compact$/u, handlers: { POST: compactStart } },
         { pattern: /^\/v1\/tabs\/([^/]+)\/compact-message$/u, handlers: { GET: compactHandler } },

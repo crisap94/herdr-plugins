@@ -44,7 +44,7 @@ const ROWS: readonly Row[] = [
         assert.equal(field(body, 'version'), 1);
         assert.equal(typeof field(body, 'plugin'), 'string');
         assert.equal(typeof field(body, 'pid'), 'number');
-        assert.deepEqual(field(body, 'features'), ['lease', 'needs', 'events']);
+        assert.deepEqual(field(body, 'features'), ['lease', 'needs', 'compactions', 'handoffs', 'events']);
     } },
     { name: 'tabs.list', method: 'GET', path: '/api/v1/tabs/', status: 200, check: (reply) => {
         assert.deepEqual(field(reply.json(), 'results'), [{ tab: 'tab-1', name: 'one', status: 'idle', at: 5, lanes: [], id: 'tab-1', url: '/api/v1/tabs/tab-1/', host: 'desktop', isColumnHidden: false, updatedAt: 5 }]);
@@ -60,11 +60,10 @@ const ROWS: readonly Row[] = [
         assert.equal(typeof field(reply.json(), 'epoch'), 'number');
     } },
     { name: 'events.list with a bad wait', method: 'GET', path: '/api/v1/events/?wait=x', status: 400, check: (reply) => { assert.equal(field(reply.json(), 'code'), 400001); } },
-    { name: 'needs.reply without the desktop engine', method: 'POST', path: '/api/v1/tabs/tab-1/needs/need-1/_/reply/', body: { pane: 'p1', text: 'go' }, status: 503, check: (reply) => { assert.equal(field(reply.json(), 'code'), 503001); } },
+    { name: 'needs.reply', method: 'POST', path: '/api/v1/tabs/tab-1/needs/need-1/_/reply/', body: { pane: 'p1', text: 'go' }, status: 202, check: (reply) => { assert.deepEqual(reply.json(), { id: 'need-1', tab: 'tab-1', isOpen: false }); } },
     { name: 'needs.reply with a bad body', method: 'POST', path: '/api/v1/tabs/tab-1/needs/need-1/_/reply/', body: {}, status: 400, check: (reply) => { assert.deepEqual(field(field(reply.json(), 'detail'), 'pane'), ['is required']); } },
-    { name: 'compactions.preview without the desktop engine', method: 'POST', path: '/api/v1/compactions/_/preview/', body: { tab: 'tab-1', pane: 'p1' }, status: 503, check: (reply) => { assert.equal(field(reply.json(), 'code'), 503001); } },
-    { name: 'compactions.preview of an unknown tab', method: 'POST', path: '/api/v1/compactions/_/preview/', body: { tab: 'tab-9', pane: 'p1' }, status: 404, check: (reply) => { assert.equal(field(reply.json(), 'code'), 404002); } },
-    { name: 'handoffs.preview without the desktop engine', method: 'POST', path: '/api/v1/handoffs/_/preview/', body: { tab: 'tab-1', from: 'p1' }, status: 503, check: (reply) => { assert.equal(field(reply.json(), 'code'), 503001); } },
+    { name: 'compactions.preview', method: 'POST', path: '/api/v1/compactions/_/preview/', body: { tab: 'tab-1', pane: 'p1' }, status: 200, check: (reply) => { assert.deepEqual([field(reply.json(), 'limit'), field(reply.json(), 'noteLimit')], [3000, 280]); } },
+    { name: 'handoffs.preview', method: 'POST', path: '/api/v1/handoffs/_/preview/', body: { tab: 'tab-1', from: 'p1' }, status: 200, check: (reply) => { assert.equal(field(reply.json(), 'text'), 'handoff'); } },
 ];
 
 test('the router serves every route on both listeners with the same answer, id and cache header', async () => {

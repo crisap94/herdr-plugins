@@ -50,6 +50,7 @@ export type AskSighting = 'seen' | 'unseen';
 
 export interface AskBook {
     seen(exchange: ExchangeName, requester: Requester, id: RequestId): AskSighting;
+    lookup(exchange: ExchangeName, requester: Requester, id: RequestId): AskEntry | null;
     record(ask: AskDraft): void;
     attach(match: AskKey, ref: Text): void;
     withdraw(identity: AskIdentity): void;

@@ -32,6 +32,15 @@ export class AskBookRepository implements AskBook {
             .where(and(eq(asks.exchange, exchange), eq(asks.requester, requester), eq(asks.id, id))).get() === undefined ? UNSEEN : SEEN), SEEN);
     }
 
+    lookup(exchange: ExchangeName, requester: Requester, id: RequestId): AskEntry | null {
+        return guarded(() => {
+            const row = this.orm.select({ exchange: asks.exchange, requester: asks.requester, id: asks.id, pane: asks.pane, at: asks.at, ref: asks.ref, outcome: asks.outcome })
+                .from(asks).where(and(eq(asks.exchange, exchange), eq(asks.requester, requester), eq(asks.id, id))).get();
+            const entry = row === undefined ? null : parseAskEntry(row);
+            return entry !== null && entry.kind === 'ok' ? entry.value : null;
+        }, null);
+    }
+
     record(ask: AskDraft): void {
         writeTransaction(this.db, () => {
             this.orm.insert(asks).values({ exchange: ask.exchange, requester: ask.requester, id: ask.id, pane: ask.pane, at: ask.at, ref: ask.ref, outcome: null })
