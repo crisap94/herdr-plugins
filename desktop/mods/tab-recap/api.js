@@ -99,7 +99,7 @@ function reshaped(planned, res) {
   }
 }
 
-const unavailable = (planned, res) => planned.path.startsWith(API.prefix) && res.status === HTTP.unavailable && errorCode(res.text) === ERR.unavailable;
+export const isUnavailable = (res) => res.status === HTTP.unavailable && errorCode(res.text) === ERR.unavailable;
 
 const keyOf = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
@@ -186,7 +186,6 @@ export class Api {
       const res = await fetch(`${API.origin}:${cred.port}${planned.path}`, { ...request(cred, planned), ...limit(ms) });
       if (res.status === HTTP.unauthorized) return { res: null, again: true };
       const got = { status: res.status, ok: res.ok, text: await res.text() };
-      if (unavailable(planned, got)) return { res: null, again: false, kept: true };
       return { res: reshaped(planned, got), again: false };
     } catch {
       return { res: null, again: planned.retry };
@@ -197,7 +196,7 @@ export class Api {
     const cred = await this.trusted();
     if (!cred) return { res: null, again: true };
     const out = await this.once(cred, plan(this.features, method, path, body, key), callLimit(path));
-    if (!out.res && !out.kept && this.cred === cred) this.cred = null;
+    if (!out.res && this.cred === cred) this.cred = null;
     return out;
   }
 

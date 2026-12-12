@@ -1,7 +1,7 @@
 import { exec, run } from "herdr";
 import { api, tabRoute } from "./api.js";
 import { compactRoute, replyRoute, typingReason } from "./typing.js";
-import { API, COMMANDS, HC_SCOPE_PREFIX, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
+import { API, COMMANDS, HC_SCOPE_PREFIX, HTTP, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
 import { resolve } from "./env.js";
 
 const filed = new Set();
@@ -41,7 +41,7 @@ export async function restartDaemon() {
   if (!(await api.probe()) || !api.has(API.feature.daemon)) return restartByCommands();
   const sent = await api.post(ROUTE.restart);
   if (sent?.ok) return true;
-  if (await api.probe()) return false;
+  if (await api.probe()) return true;
   return restartByCommands();
 }
 
@@ -50,7 +50,7 @@ const markerPath = async (tab) => `${(await resolve()).dir}/${PATHS.marker}${enc
 export async function touchMarker(tab) {
   if (!safe(tab)) return;
   const leased = await api.put(`${tabRoute(tab)}${ROUTE.open}`);
-  if (leased) return;
+  if (leased && leased.status !== HTTP.tooMany) return;
   filed.add(tab);
   await exec(SYSTEM.touch, [await markerPath(tab)]).then(() => null, () => null);
 }

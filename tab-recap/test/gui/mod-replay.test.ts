@@ -4,6 +4,7 @@ import { FakeApi, until, type ApiMode } from './support/fake-api.ts';
 import { docPath, fleet, patchDoc, type Json } from './support/fixture.ts';
 import { GUI_DIR, reset, world } from './support/herdr.ts';
 import { mount, type Mounted } from './support/mount.ts';
+import { byId, click, hasId } from './support/tree.ts';
 import { loadGui, settle, settleSlow, storage } from './support/register.ts';
 
 interface Answer {
@@ -251,11 +252,36 @@ describe('restart and ensure', () => {
         assert.deepEqual(desk(), []);
     });
 
-    test('a live daemon that refuses the restart runs no command and the mod does not report it running', async () => {
+    test('a live daemon that refuses the restart runs no command', async () => {
         const api = await serve('new');
         api.restartFailure = { status: 503, error: 'daemon-stopping' };
-        assert.equal(await commands.restartDaemon(), false);
+        assert.equal(await commands.restartDaemon(), true);
         assert.deepEqual(desk(), []);
+    });
+
+    test('a refused restart of a daemon that is up clears the down notice and runs no stop or start', async () => {
+        world.execReply = (command, argv): { code: number; stdout: string; stderr: string } | null => (argv[0] === 'ensure' ? { code: 1, stdout: '', stderr: '' } : null);
+        const view = await mount({ role: 'brief', tab: SHOP });
+        views.push(view);
+        assert.ok(hasId(view.render(), 'n-down'));
+        const api = await serve('new');
+        api.restartFailure = { status: 503, error: 'daemon-stopping' };
+        world.execReply = (): null => null;
+        click(byId(view.render(), 'restart'), view.cx);
+        await until(() => api.restarts === 0 && api.calls.some((call) => call.path === '/api/v1/daemon/_/restart/') && !hasId(view.render(), 'n-down'), 'the notice gone');
+        assert.deepEqual(desk(), [['ensure']]);
+    });
+
+    test('the marker file stands in for the lease only when the daemon has no room for another lease', async () => {
+        const api = await serve('new');
+        api.leaseFailure = { status: 429, error: 'too-many-leases' };
+        await commands.touchMarker(SHOP);
+        assert.equal(world.execLog.filter((call) => call.command === 'touch').length, 1);
+        api.leaseFailure = { status: 404, error: 'unknown-tab' };
+        await commands.touchMarker(SHOP);
+        api.leaseFailure = { status: 500, error: 'internal' };
+        await commands.touchMarker(SHOP);
+        assert.equal(world.execLog.filter((call) => call.command === 'touch').length, 1);
     });
 
     test('a live daemon without the daemon group, an older one and a down one restart through the commands', async () => {
@@ -337,14 +363,25 @@ describe('groups and answers of a new daemon', () => {
         assert.deepEqual(seen(api), ['GET /v1/settings']);
     });
 
-    test('a 503 unavailable of the desktop host is a down daemon for the typing routes, and runs no command', async () => {
+    test('a 503 unavailable keeps its status for the caller, which names a failure, and runs no command', async () => {
         const api = await serve('new');
         api.failing.reply = { status: 503, error: 'unavailable' };
         api.failing.compactRun = { status: 503, error: 'unavailable' };
-        assert.deepEqual(await commands.replyToLane(SHOP, 'w1:p1', 'n1', 'hello'), { ok: false, reason: 'down' });
-        assert.deepEqual(await commands.compactLane(SHOP, 'w1:p1', ''), { ok: false, reason: 'down' });
+        assert.deepEqual(await commands.replyToLane(SHOP, 'w1:p1', 'n1', 'hello'), { ok: false, reason: 'failed' });
+        assert.deepEqual(await commands.compactLane(SHOP, 'w1:p1', ''), { ok: false, reason: 'failed' });
         assert.deepEqual(desk(), []);
         assert.ok(await commands.ensureDaemon());
+    });
+
+    test('only the settings read takes a 503 unavailable as its cue to use the command', async () => {
+        const api = await serve('new');
+        api.settingsNew = (): { status: number; body: unknown } => ({ status: 503, body: { code: 503001, error: 'unavailable', message: 'unavailable' } });
+        const read = await settings.readSettings();
+        assert.deepEqual([read.body, read.failure], [null, 'down']);
+        assert.equal(world.execLog.filter((call) => call.argv[0] === 'settings').length, 1);
+        api.settingsNew = (): { status: number; body: unknown } => ({ status: 500, body: { code: 500001, error: 'internal', message: 'internal' } });
+        const failed = await settings.readSettings();
+        assert.deepEqual([failed.body, failed.failure], [null, 'command']);
     });
 
     test('a daemon that answers 401 for the token is asked again once, and a rolled daemon is found by api.json', async () => {

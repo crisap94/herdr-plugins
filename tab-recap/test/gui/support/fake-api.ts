@@ -106,6 +106,7 @@ export class FakeApi {
     healthFailures = 0;
     restarts = 0;
     restartFailure: Failure | null = null;
+    leaseFailure: Failure | null = null;
     compacted: unknown[] = [];
     previews: unknown[] = [];
     replyKeys: string[] = [];
@@ -529,6 +530,10 @@ export class FakeApi {
     }
 
     private lease(res: ServerResponse, tab: string, method: string): void {
+        if (method === 'POST' && this.leaseFailure !== null) {
+            this.refuse(res, this.leaseFailure.status, this.leaseFailure.error as ErrorWord);
+            return;
+        }
         if (method === 'DELETE') {
             res.writeHead(204).end();
             return;
