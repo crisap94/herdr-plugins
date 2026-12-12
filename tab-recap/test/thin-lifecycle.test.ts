@@ -1,15 +1,20 @@
+import { createServer, type ServerResponse } from 'node:http';
 import { afterEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { instant, must, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { instant, must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { en } from '#src/i18n/en.ts';
-import type { DaemonApiPort, DaemonView, HostView } from '#src/ports/daemon-commands.ts';
+import type { DaemonApiPort, DaemonView, HostView, SettingView } from '#src/ports/daemon-commands.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { FEATURES, errorJson } from '#src/wire/api/index.ts';
-import type { Feature } from '#src/wire/api/index.ts';
+import type { ApiClient, Feature } from '#src/wire/api/index.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
-import { connect } from '../bin/api/connect.ts';
-import { NOT_RUNNING, RESTARTING } from '../bin/api/fallback.ts';
+import { connect, isConnection } from '../bin/api/connect.ts';
+import type { Reached } from '../bin/api/connect.ts';
+import { NOT_RUNNING, RESTARTING, withFallback } from '../bin/api/fallback.ts';
 import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
 import { lifecycleRun } from '../bin/api/lifecycle.ts';
 import type { LifecycleWorld } from '../bin/api/lifecycle.ts';
@@ -38,7 +43,8 @@ interface Rig {
     readonly world: ApiWorld | null;
     readonly pid: Pid;
     readonly changes: { readonly host: string; readonly isOn: unknown; readonly socket: unknown }[];
-    thin(word: string, cli?: 'terminal' | 'desktop', over?: { readonly plugin?: string; readonly env?: Record<string, string> }): Promise<Run>;
+    readonly calls: string[];
+    thin(word: string, cli?: 'terminal' | 'desktop', over?: { readonly plugin?: string; readonly env?: Record<string, string>; readonly reach?: 'stopping' }): Promise<Run>;
 }
 
 const open: ApiWorld[] = [];
@@ -67,22 +73,33 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
     };
     const world = commands === null ? null : await apiWorld({ commands: seeded, ...(groups === undefined ? {} : { groups }), context: { identity: { pid: SELF, plugin: text(CLIENT), features: [...FEATURES], startedAt: () => AT } } });
     if (world !== null) { open.push(world); }
-    const connection = (): Promise<Awaited<ReturnType<typeof connect>>> => (world === null ? Promise.resolve(null) : connect({
-        locations: { stateDir: '/none', guiDir: '/gui' },
-        exists: () => false,
-        read: (path) => (path.endsWith('api.json') ? JSON.stringify({ version: 1, port: world.tcp.port, token: world.tcp.token, pid: 1, startedAt: 1 }) : null),
-    }));
+    const calls: string[] = [];
+    const logged = (client: ApiClient): ApiClient => ({
+        call: (id, params, options) => { calls.push(id); return client.call(id, params, options); },
+        health: () => { calls.push('health'); return client.health(); },
+    });
+    const connection = async (reach: 'stopping' | undefined): Promise<Reached> => {
+        if (world === null) { return null; }
+        if (reach === 'stopping') { return { kind: 'stopping' }; }
+        const reached = await connect({
+            locations: { stateDir: '/none', guiDir: '/gui' },
+            exists: () => false,
+            read: (path) => (path.endsWith('api.json') ? JSON.stringify({ version: 1, port: world.tcp.port, token: world.tcp.token, pid: 1, startedAt: 1 }) : null),
+        });
+        return isConnection(reached) ? { ...reached, client: logged(reached.client) } : reached;
+    };
     const served: unknown = world === null ? null : (await world.call('tcp', 'GET', '/api/v1/health/')).json();
     const pid = must(parsePid(typeof served === 'object' && served !== null ? Reflect.get(served, 'pid') : SELF));
     return {
         world,
         pid,
         changes,
+        calls,
         thin: async (word, cli = 'terminal', over = {}) => {
             const out: string[] = [];
             const err: string[] = [];
             const state = { legacy: 0 };
-            const io: FallbackIo & { readonly out: (line: string) => void } = { connect: connection, plugin: () => over.plugin ?? CLIENT, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
+            const io: FallbackIo & { readonly out: (line: string) => void } = { connect: () => connection(over.reach), plugin: () => over.plugin ?? CLIENT, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
             const call: GroupCall = { cli, word, argv: [word], io, legacy: () => { state.legacy += 1; return Promise.resolve(5); } };
             const code = await lifecycleRun(() => lifecycleWorld({ HERDR_SOCKET_PATH: SOCKET, HC_SOCKET: '/run/hc.sock', ...over.env }))(call);
             return { code, out, err, legacy: state.legacy };
@@ -91,6 +108,8 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
 }
 
 const running = (pid: Rig['pid']): string => `tab-recap: ${en.cli.daemonRunning(pid)}`;
+
+const setting = (env: string, value: string): SettingView => ({ id: must(parseNonEmptyText(env.toLowerCase())), env: must(parseNonEmptyText(env)), kind: 'text', value: text(value), options: [], labels: null, isOtherAllowed: NO, isLocked: NO, appliesOn: 'now' });
 
 describe('start, stop and toggle through the hosts route', () => {
     test('start with a daemon sends isOn true to the terminal host and prints that the daemon runs', async () => {
@@ -107,11 +126,11 @@ describe('start, stop and toggle through the hosts route', () => {
         assert.equal(r.world?.commands.callsOf('changeHost')[0]?.args[0], 'desktop');
     });
 
-    test('start with a daemon on another herdr socket runs the legacy path, which replaces it, and sends no socket', async () => {
+    test('start with a daemon on another herdr socket sends the socket with isOn, and the legacy path stays unused', async () => {
         const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ isOn: NO, socket: text('/run/other.sock') }), desktop()] }) });
         const done = await r.thin('start');
-        assert.deepEqual([done.code, done.legacy], [5, 1]);
-        assert.deepEqual(r.changes, []);
+        assert.deepEqual([done.code, done.legacy], [0, 0]);
+        assert.deepEqual(r.changes, [{ host: 'terminal', isOn: YES, socket: SOCKET }]);
     });
 
     test('stop that leaves the other host serving says the columns are off and the daemon keeps serving', async () => {
@@ -125,6 +144,12 @@ describe('start, stop and toggle through the hosts route', () => {
         const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host(), desktop({ isOn: YES, state: 'connected' })] }) });
         const done = await r.thin('stop', 'desktop');
         assert.deepEqual(done.out, [`tab-recap: ${en.cli.hosts.offDesktopOnly(r.pid)}`]);
+    });
+
+    test('the daemon pid is read before the host change, so the closing line survives a daemon that exits at once', async () => {
+        const r = await rig({});
+        await r.thin('stop');
+        assert.deepEqual(r.calls, ['hosts.list', 'health', 'hosts.update']);
     });
 
     test('stop of the last host says the daemon is closing', async () => {
@@ -181,6 +206,14 @@ describe('status', () => {
         assert.equal(lines.at(-1), 'state   /state');
     });
 
+    test('the backend, its model and the recap language come from the settings the daemon answers', async () => {
+        const settings = [setting('TAB_RECAP_BACKEND', 'codex'), setting('TAB_RECAP_MODEL_CODEX', 'gpt-5'), setting('TAB_RECAP_RECAP_LANG', 'es')];
+        const r = await rig({ settings: () => Promise.resolve({ kind: 'ok', value: { settings, effectiveLocale: text('en') } }) });
+        const lines = ((await r.thin('status')).out[0] ?? '').split('\n');
+        assert.ok(lines.includes('backend  codex/gpt-5'), lines.join('|'));
+        assert.ok(lines.includes(`${en.cli.statusLanguage} es (${en.cli.statusSources.system})`), lines.join('|'));
+    });
+
     test('a terminal host that is switched off shows in the daemon line', async () => {
         const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ isOn: NO, state: 'off' }), desktop()] }) });
         const done = await r.thin('status');
@@ -228,9 +261,24 @@ describe('ensure and startup', () => {
         assert.deepEqual(await r.thin('ensure'), { code: 5, out: [], err: [], legacy: 1 });
     });
 
-    test('ensure with a daemon on another herdr socket runs the legacy ensure instead of sending the socket', async () => {
+    test('ensure with a daemon on another herdr socket sends only the socket, prints nothing and runs no legacy path', async () => {
         const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ socket: text('/run/other.sock') }), desktop()] }) });
-        assert.equal((await r.thin('ensure')).legacy, 1);
+        assert.deepEqual(await r.thin('ensure'), { code: 0, out: [], err: [], legacy: 0 });
+        assert.deepEqual(r.changes, [{ host: 'terminal', isOn: null, socket: SOCKET }]);
+    });
+
+    test('startup with a daemon on another herdr socket sends the socket and says the daemon runs', async () => {
+        const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ socket: text('/run/other.sock') }), desktop()] }) });
+        assert.deepEqual(await r.thin('startup'), { code: 0, out: [running(r.pid)], err: [], legacy: 0 });
+        assert.deepEqual(r.changes.map((each) => each.socket), [SOCKET]);
+    });
+
+    test('a daemon that is stopping when ensure runs is left to the legacy ensure, which waits for it; every other word says restarting', async () => {
+        const r = await rig({});
+        assert.deepEqual(await r.thin('ensure', 'terminal', { reach: 'stopping' }), { code: 5, out: [], err: [], legacy: 1 });
+        for (const word of ['start', 'stop', 'toggle', 'status']) {
+            assert.deepEqual(await r.thin(word, 'terminal', { reach: 'stopping' }), { code: 1, out: [], err: [RESTARTING], legacy: 0 }, word);
+        }
         assert.deepEqual(r.changes, []);
     });
 
@@ -290,5 +338,49 @@ describe('ensure waits for health after a spawn', () => {
             assert.equal(await afterHealth(ensured, () => { state.polls += 1; return Promise.resolve(false); }, clock), ensured);
         }
         assert.deepEqual([state.polls, state.now], [0, 0]);
+    });
+});
+
+const stopping = (response: ServerResponse): void => { response.writeHead(503, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(errorJson('daemon-stopping', 'stopping'))); };
+
+describe('connect tells a stopping daemon from no daemon', () => {
+    const folders: string[] = [];
+
+    afterEach(() => {
+        for (const folder of folders.splice(0)) { rmSync(folder, { recursive: true, force: true }); }
+    });
+
+    async function over(answer: (response: ServerResponse) => void): Promise<{ readonly io: FallbackIo; readonly stop: () => void }> {
+        const folder = mkdtempSync(join(tmpdir(), 'thin-stopping-'));
+        folders.push(folder);
+        const sock = join(folder, 'api.sock');
+        const server = createServer((_request, response) => { answer(response); });
+        await new Promise<void>((resolve) => { server.listen(sock, resolve); });
+        const reach = (): Promise<Reached> => connect({ locations: { stateDir: folder, guiDir: folder }, exists: (path) => path === sock, read: (path) => (path.endsWith('api.json') ? JSON.stringify({ socket: sock }) : null) });
+        return { io: { connect: reach, plugin: () => CLIENT, err: () => undefined }, stop: () => { server.closeAllConnections(); server.close(); } };
+    }
+
+    test('a 503 daemon-stopping on health is stopping, and an api word says restarting', async () => {
+        const { io, stop } = await over(stopping);
+        try {
+            assert.deepEqual(await io.connect(), { kind: 'stopping' });
+            const said: string[] = [];
+            const code = await withFallback({ ...io, err: (line) => { said.push(line); } }, 'hosts', () => Promise.reject(new Error('the api path must not run')), () => Promise.reject(new Error('the legacy path must not run')), 'local');
+            assert.deepEqual([code, said], [1, [RESTARTING]]);
+        } finally { stop(); }
+    });
+
+    test('a connection that drops on health is stopping too', async () => {
+        const { io, stop } = await over((response) => { response.destroy(); });
+        try {
+            assert.deepEqual(await io.connect(), { kind: 'stopping' });
+        } finally { stop(); }
+    });
+
+    test('a refusal that is not a stop is no daemon', async () => {
+        const { io, stop } = await over((response) => { response.writeHead(401, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(errorJson('unauthorized', 'no'))); });
+        try {
+            assert.equal(await io.connect(), null);
+        } finally { stop(); }
     });
 });

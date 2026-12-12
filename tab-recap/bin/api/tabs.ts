@@ -75,10 +75,10 @@ function column(call: GroupCall, world: TabsWorld, tab: string | null): Promise<
     return through(call, 'columns', async (client) => resultOf(await post(client, tab === null ? 'columns.toggleAll' : 'columns.toggle', tab ?? ''), () => { out(`tab-recap: ${line}`); return OK; }));
 }
 
-async function configure(call: GroupCall, world: TabsWorld): Promise<ExitCode> {
+function configure(call: GroupCall, world: TabsWorld): Promise<ExitCode> {
     const tab = currentTab(world.env);
-    await world.sleep(Number(world.env['TAB_RECAP_OPEN_DELAY_MS'] ?? 0) || 0);
     return through(call, 'settings', async (client) => {
+        await world.sleep(Number(world.env['TAB_RECAP_OPEN_DELAY_MS'] ?? 0) || 0);
         const answer = await client.call('settings.openEditor', {}, { body: tab === null ? {} : { tab } });
         if (answer.kind === 'refused' && answer.body.error === 'setup-busy') {
             call.io.err(`tab-recap: ${world.messages.setupBusy(textOf(`${world.backendCommand} backend`))}`);

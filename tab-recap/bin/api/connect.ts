@@ -10,6 +10,14 @@ export interface Connection {
     readonly health: Health;
 }
 
+export interface Stopping {
+    readonly kind: 'stopping';
+}
+
+export type Reached = Connection | Stopping | null;
+
+export const isConnection = (reached: Reached): reached is Connection => reached !== null && 'client' in reached;
+
 export interface Locations {
     readonly stateDir: string;
     readonly guiDir: string;
@@ -27,6 +35,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 const DISCOVERY_FILE = 'api.json';
 const DEFAULT_STATE = join('.local', 'state', 'herdr', 'plugins', 'tab-recap');
 const DESKTOP_FOLDER = 'desktop';
+const HEALTH_TIMEOUT_MS = 2000;
 
 const filled = (value: string | undefined): string | null => (value === undefined || value === '' ? null : value);
 
@@ -77,13 +86,19 @@ export function endpointsOf(io: ConnectIo): readonly Endpoint[] {
     return found.tcp === null ? socket : [...socket, found.tcp];
 }
 
-export async function connect(io: ConnectIo): Promise<Connection | null> {
+const STOPPING: Stopping = { kind: 'stopping' };
+
+export async function connect(io: ConnectIo): Promise<Reached> {
+    let reached: Reached = null;
     for (const endpoint of endpointsOf(io)) {
         const client = createClient(endpoint, io.fetcher);
-        const health = await client.health();
-        if (health !== null) {
-            return { client, health };
+        const answer = await client.call<Health>('health', {}, { timeoutMs: HEALTH_TIMEOUT_MS });
+        if (answer.kind === 'ok') {
+            return { client, health: answer.body };
+        }
+        if (answer.kind === 'down' ? answer.why === 'dropped' : answer.body.error === 'daemon-stopping') {
+            reached = STOPPING;
         }
     }
-    return null;
+    return reached;
 }

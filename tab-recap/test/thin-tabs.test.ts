@@ -180,6 +180,12 @@ describe('fallback on an older router', () => {
         assert.deepEqual(r.world?.commands.calls, []);
     });
 
+    test('configure that falls back does not wait the open delay itself, since the legacy path waits it', async () => {
+        const r = await rig({}, ['health']);
+        const done = await r.thin('terminal', ['configure'], { TAB_RECAP_OPEN_DELAY_MS: '400' });
+        assert.deepEqual([done.code, done.legacy, done.slept], [5, 1, []]);
+    });
+
     test('a daemon older than the client runs the legacy path', async () => {
         const r = await rig({});
         assert.equal((await r.thin('terminal', ['refresh'], {}, '3.22.0')).legacy, 1);

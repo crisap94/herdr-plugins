@@ -9,6 +9,7 @@ import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import type { ApiAnswer, ApiClient, HealthJson, HostChangeJson, HostJson, HostId, ListOf, OldHealthJson, SettingsJson } from '#src/wire/api/index.ts';
 import { backendLine, blockedLine, languageLine, rollbackLine, statusHead, statusTail } from '../commands/status.ts';
 import type { CliEnv } from '../cli-ports.ts';
+import { isConnection } from './connect.ts';
 import { withFallback } from './fallback.ts';
 import type { ExitCode, GroupCall, GroupRun, PathResult } from './fallback.ts';
 import { printerOf, resultOf } from './tabs.ts';
@@ -65,34 +66,40 @@ const notServed = (found: PathResult): boolean => found.kind === 'refused' && fo
 
 const isView = (value: HostJson | PathResult): value is HostJson => 'isOn' in value;
 
-const sameSocket = (call: GroupCall, world: LifecycleWorld, view: HostJson): boolean => {
-    const caller = hostOf(call) === 'terminal' ? herdrSocketOf(world.env) : hcSocketOf(world.env);
-    return caller === null || view.socket === null || view.socket === caller;
+const callerSocket = (call: GroupCall, world: LifecycleWorld): string | null => (hostOf(call) === 'terminal' ? herdrSocketOf(world.env) : hcSocketOf(world.env));
+
+const followsSocket = (call: GroupCall, world: LifecycleWorld, view: HostJson): boolean => {
+    const caller = callerSocket(call, world);
+    return caller === null || view.socket === caller;
 };
 
-async function say(call: GroupCall, client: ApiClient, line: (pid: Pid) => Text): Promise<void> {
-    const pid = pidOf(await client.health());
-    if (pid !== null) { printerOf(call.io)(`tab-recap: ${line(pid)}`); }
+const bodyOf = (call: GroupCall, world: LifecycleWorld, view: HostJson, isOn: boolean | null): HostChangeJson => {
+    const socket = followsSocket(call, world, view) ? null : callerSocket(call, world);
+    return { ...(isOn === null ? {} : { isOn }), ...(socket === null ? {} : { socket }) };
+};
+
+interface Switch {
+    readonly isOn: boolean | null;
+    readonly quiet: boolean;
 }
 
-async function change(call: GroupCall, world: LifecycleWorld, client: ApiClient, view: HostJson, isOn: boolean): Promise<PathResult> {
-    const body: HostChangeJson = { isOn };
-    const answer = await client.call<HostJson>('hosts.update', { host: view.id }, { body });
+async function change(call: GroupCall, world: LifecycleWorld, client: ApiClient, view: HostJson, how: Switch): Promise<PathResult> {
+    const { isOn, quiet } = how;
+    const pid = pidOf(await client.health());
+    const answer = await client.call<HostJson>('hosts.update', { host: view.id }, { body: bodyOf(call, world, view, isOn) });
     const result = resultOf(answer, () => OK);
-    if (result.kind !== 'done' || answer.kind !== 'ok') { return result; }
+    if (quiet || result.kind !== 'done' || answer.kind !== 'ok' || pid === null) { return result; }
     const t = world.messages.hosts;
-    if (isOn) { await say(call, client, world.messages.daemonRunning); return result; }
     const others = view.id === 'terminal' ? t.offTerminalOnly : t.offDesktopOnly;
-    await say(call, client, answer.body.daemon === 'stopping' ? world.messages.offClosing : others);
+    const line = answer.body.daemon === 'stopping' ? world.messages.offClosing : others;
+    printerOf(call.io)(`tab-recap: ${isOn === false ? line(pid) : world.messages.daemonRunning(pid)}`);
     return result;
 }
 
 async function switching(call: GroupCall, world: LifecycleWorld, client: ApiClient, want: 'on' | 'off' | 'opposite'): Promise<PathResult> {
     const found = fresh(await client.call<ListOf<HostJson>>('hosts.list', {}), hostOf(call));
     if (!isView(found)) { return notServed(found) ? { kind: 'done', code: await call.legacy() } : found; }
-    const isOn = want === 'opposite' ? !found.isOn : want === 'on';
-    if (isOn && !sameSocket(call, world, found)) { return { kind: 'done', code: await call.legacy() }; }
-    return change(call, world, client, found, isOn);
+    return change(call, world, client, found, { isOn: want === 'opposite' ? !found.isOn : want === 'on', quiet: false });
 }
 
 const switchWord = (call: GroupCall, world: LifecycleWorld, want: 'on' | 'off' | 'opposite'): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => switching(call, world, client, want), call.legacy, 'local');
@@ -101,14 +108,20 @@ async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClien
     const found = fresh(await client.call<ListOf<HostJson>>('hosts.list', {}), hostOf(call));
     if (!isView(found)) { return notServed(found) ? { kind: 'done', code: await call.legacy() } : found; }
     if (!found.isOn) { return { kind: 'done', code: OK }; }
-    if (found.daemon === 'serving' && found.state !== 'blocked' && sameSocket(call, world, found)) {
-        if (!quiet) { await say(call, client, world.messages.daemonRunning); }
-        return { kind: 'done', code: OK };
-    }
-    return { kind: 'done', code: await call.legacy() };
+    if (found.daemon !== 'serving' || found.state === 'blocked') { return { kind: 'done', code: await call.legacy() }; }
+    if (!followsSocket(call, world, found)) { return change(call, world, client, found, { isOn: null, quiet }); }
+    const pid = quiet ? null : pidOf(await client.health());
+    if (pid !== null) { printerOf(call.io)(`tab-recap: ${world.messages.daemonRunning(pid)}`); }
+    return { kind: 'done', code: OK };
 }
 
-const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, 'local');
+const ensureWord = (call: GroupCall, world: LifecycleWorld, quiet: boolean): Promise<ExitCode> => {
+    const reach = async (): ReturnType<typeof call.io.connect> => {
+        const reached = await call.io.connect();
+        return isConnection(reached) ? reached : null;
+    };
+    return withFallback({ ...call.io, connect: reach }, 'hosts', (client) => ensuring(call, world, client, quiet), call.legacy, 'local');
+};
 
 interface Facts {
     readonly daemon: { readonly pid: number; readonly plugin: string };
