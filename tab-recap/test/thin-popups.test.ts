@@ -21,6 +21,7 @@ import { runCompact } from '#src/compact/run-compact.ts';
 import { runSetup } from '#src/setup/run-setup.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
 import type { Connection } from '../bin/api/connect.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 type Handler = (chunk: string) => void;
 
@@ -95,8 +96,8 @@ function queued(home: string): readonly unknown[] {
         return [];
     }
     try {
-        const refreshes = store.requests.takeRequests().map(String);
-        return [...refreshes, ...store.requests.takeCompactions().map((ask) => ({ tab: String(ask.tab), pane: String(ask.pane), note: ask.note === null ? null : String(ask.note) }))];
+        const refreshes = requestRows(store).refreshes().map(String);
+        return [...refreshes, ...requestRows(store).compactions().map((ask) => ({ tab: String(ask.tab), pane: String(ask.pane), note: ask.note === null ? null : String(ask.note) }))];
     } finally {
         store.close();
     }

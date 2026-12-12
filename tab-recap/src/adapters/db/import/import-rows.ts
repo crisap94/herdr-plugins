@@ -2,7 +2,6 @@ import type { Database, Statement } from 'bun:sqlite';
 import type { HiddenState } from '#src/recap/domain/board.ts';
 import type { Recap } from '@stateforge-labs/session-ledger';
 import type { RecapTask } from '@stateforge-labs/session-ledger';
-import type { VisibilityAsk } from '#src/ports/requests.ts';
 import type { LegacyViewFile } from '#src/ports/legacy-store-files.ts';
 import { parseTabViewRecord } from '#src/ports/tab-views.ts';
 import type { FactId } from '@stateforge-labs/session-ledger';
@@ -10,10 +9,8 @@ import { must } from '@stateforge-labs/session-ledger';
 import { parseFactId, parseRunId } from '#src/recap/domain/run-ids.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
-import { parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
 import { ColumnVisibilityRepository } from '../column-visibility.ts';
 import { LedgerRows } from '../ledger-rows.ts';
-import { RequestsStore } from '../requests.ts';
 import { RunRows } from '../run-write.ts';
 import { TabStore } from '../tab-row.ts';
 import { TabViewRowStore } from '../tab-views.ts';
@@ -86,11 +83,5 @@ export class RowsWriter {
 
     hidden(state: HiddenState): void {
         new ColumnVisibilityRepository(this.db).writeHidden(state);
-    }
-
-    requests(refresh: readonly Text[], visibility: readonly VisibilityAsk[], now: Instant): void {
-        const queue = new RequestsStore(this.db, () => now);
-        refresh.forEach((tab) => { queue.request(must(parseTabId(tab))); });
-        visibility.forEach((asked) => { queue.requestVisibility({ target: must(parsePaneId(asked.target)), visibility: asked.visibility }); });
     }
 }

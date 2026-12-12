@@ -52,6 +52,7 @@ import { LaneTokenPublisher } from '#src/recap/application/lane-tokens.ts';
 import { factsOf } from '#src/recap/application/lane-facts.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import type { HandoffRequests } from '#src/recap/domain/handoff-requests.ts';
+import type { HandoffAskRecord } from '#src/ports/requests.ts';
 import type { TokenValue } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { routePaneTokens, wireWorktrees, type Worktrees } from './worktrees.ts';
 import { wireProposals } from './proposals.ts';
@@ -165,7 +166,8 @@ export function wire(wiring: Wiring): Shared {
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
-    const exchange = handoffExchangeOf({ store, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
+    const handing: { run: (row: HandoffAskRecord) => void } = { run: (): void => undefined };
+    const exchange = handoffExchangeOf({ store, start: (row): void => { handing.run(row); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
     const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now: (): Instant => SYSTEM_CLOCK.now() });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });
@@ -190,6 +192,7 @@ export function wire(wiring: Wiring): Shared {
         typing: new PaneTypingLease({ tokens: fleet, panes: fleet, now, pause: sleep, log }),
     });
     const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
+    handing.run = (row): void => { void handoffs.take([row]); };
     return {
         proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs, claims,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),

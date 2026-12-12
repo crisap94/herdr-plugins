@@ -22,6 +22,7 @@ import { agentKind, paneId } from '#test/support/ids.ts';
 import { sourcePathOf } from '@stateforge-labs/session-ledger';
 import { runningOf } from '@stateforge-labs/session-ledger';
 import { seenLane } from '#test/support/seen.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 interface Scripted {
     readonly store: ReturnType<typeof memoryStore>;
@@ -63,7 +64,7 @@ test('wireAutocompact over fake store, claims and events: a safe lane flushes th
     const world = scripted(new LaneClaims());
     await world.service.consider(candidateFor(world.lane));
     assert.deepEqual(world.flushed, ['w1:t1']);
-    assert.deepEqual(world.store.requests.takeCompactions().map((ask) => [ask.tab, ask.pane, ask.origin]), [['w1:t1', 'w1:p1', 'auto']]);
+    assert.deepEqual(requestRows(world.store).compactions().map((ask) => [ask.tab, ask.pane, ask.origin]), [['w1:t1', 'w1:p1', 'auto']]);
     assert.deepEqual(world.events, ['w1:p1 autocompact-decided compact-62']);
 });
 
@@ -72,7 +73,7 @@ test('wireAutocompact: a claimed lane is skipped as busy through the activity po
     claims.claim(paneId('w1:p1'), 'compaction');
     const world = scripted(claims);
     await world.service.consider(candidateFor(world.lane));
-    assert.deepEqual(world.store.requests.takeCompactions(), []);
+    assert.deepEqual(requestRows(world.store).compactions(), []);
     assert.deepEqual(world.events, ['w1:p1 autocompact-skipped busy']);
 });
 

@@ -83,7 +83,7 @@ const emitTo = (events: LaneEvents, event: SafePointEvent): void => {
 
 const activityOf = (parts: AutocompactParts): Pick<CompactionActivity, 'activeFor' | 'automaticInProgress'> => {
     function activeFor(scope: ScopeId, key: SessionKey): boolean {
-        return parts.store.compactions.shownFor(must(parseTabId(scope))).some((record) => record.pane === must(parsePaneId(key)) && ACTIVE.has(record.stage)) || parts.claims.has(must(parsePaneId(key))) === 'held' || parts.store.requests.compactQueued(must(parseTabId(scope)), must(parsePaneId(key))) === 'queued';
+        return parts.store.compactions.shownFor(must(parseTabId(scope))).some((record) => record.pane === must(parsePaneId(key)) && ACTIVE.has(record.stage)) || parts.claims.has(must(parsePaneId(key))) === 'held';
     }
     function automaticInProgress(): boolean {
         return parts.store.compactions.autoInProgress() === 'auto-in-progress';

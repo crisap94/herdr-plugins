@@ -27,6 +27,7 @@ import { viewRecord } from '#test/support/tab-view-records.ts';
 import { paneIdOf } from '#src/recap/domain/ids.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { usdOf } from '@stateforge-labs/session-ledger';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const TAB = tabId('w1:t1');
 const PANE = paneId('w1:p1');
@@ -106,7 +107,7 @@ describe('refresh', () => {
         const answered = await rig.port.refresh(TAB);
         assert.deepEqual(answered, { kind: 'ok', value: { tab: TAB, host: 'desktop', isQueued: YES } });
         assert.deepEqual(rig.pushed, [{ host: 'desktop', observation: { kind: 'requested', tab: TAB } }]);
-        assert.deepEqual(rig.store.requests.takeRequests(), []);
+        assert.deepEqual(requestRows(rig.store).refreshes(), []);
     });
 
     test('a tab with no owner goes to the store host', async () => {
@@ -132,7 +133,7 @@ describe('toggleColumn', () => {
         assert.equal(all.kind === 'ok' && all.value.tab, null);
         assert.deepEqual(rig.pushed.map((each) => each.observation), [{ kind: 'visibility', target: { tab: TAB }, hidden: 'toggle' }, { kind: 'visibility', target: 'all', hidden: 'toggle' }]);
         assert.deepEqual(await rig.port.toggleColumn(tabId('w9:t9')), { kind: 'refused', reason: 'unknown-tab', detail: null });
-        assert.deepEqual(rig.store.requests.takeVisibility(), []);
+        assert.deepEqual(requestRows(rig.store).visibilities(), []);
     });
 });
 
@@ -144,7 +145,7 @@ describe('compact', () => {
         assert.equal(views.length, 1);
         assert.deepEqual(rig.runs.map((run) => [run.tab, run.pane, run.note, run.origin, apiOf(run.answer)]), [[TAB, PANE, 'keep the schema', 'operator', 'api']]);
         assert.deepEqual([views[0]?.stage, views[0]?.pane, valueOf(answered).isAskingNote], ['queued', PANE, NO]);
-        assert.deepEqual(rig.store.requests.takeCompactions(), []);
+        assert.deepEqual(requestRows(rig.store).compactions(), []);
     });
 
     test('no pane, target focused: only the focused lane gets a run, named, with its own id', async () => {
@@ -225,7 +226,7 @@ describe('curate', () => {
         assert.deepEqual(await rig.port.curate(tabId('w9:t9'), 'facts-on-hand'), { kind: 'refused', reason: 'unknown-tab', detail: null });
         rig.flags.curateFails = true;
         assert.equal((await rig.port.curate(TAB, 'facts-on-hand')).kind, 'unknown');
-        assert.deepEqual(rig.store.requests.takeCurations(), []);
+        assert.deepEqual(requestRows(rig.store).curations(), []);
     });
 });
 
@@ -245,7 +246,7 @@ describe('handoff', () => {
         const handed = valueOf(answered);
         assert.deepEqual(rig.taken.map((row) => [row.tab, row.pane, row.toPane, row.refresh, row.note, row.source.kind]), [[TAB, PANE, SECOND, 'refresh-first', 'go on', 'live']]);
         assert.equal(handed.id, rig.taken[0]?.id);
-        assert.deepEqual(rig.store.requests.takeHandoffs(), []);
+        assert.deepEqual(requestRows(rig.store).handoffs(), []);
     });
 
     test('refusals: unknown tab, unknown pane, note too long', async () => {

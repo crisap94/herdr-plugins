@@ -17,6 +17,7 @@ import { paneId, tabId } from '#test/support/ids.ts';
 import { rid } from '../fakes/ask-ledger.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
 import { scratchDir, shapeOf } from './support.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const unfinishedCompactionAsks = (db: Database): readonly unknown[] => db.prepare("SELECT pane, answer FROM compaction WHERE origin = 'request' AND answer IS NOT NULL AND finished_at IS NULL").all().map((row) => ({ pane: row['pane'], answer: row['answer'] }));
 
@@ -47,8 +48,8 @@ test('migration 13 from a v12 database: an answer id on a compaction, asks remem
         assert.equal(store.asks.seen(COMPACT_EXCHANGE, must(toolName('other')), rid('r7')), 'unseen', 'the same id from another tool is another request');
         store.asks.record(ask);
         store.requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p2'), note: null, origin: 'request', answer: textOf('r8') });
-        assert.deepEqual(store.requests.takeAnswered(), [{ pane: 'w1:p2', answer: 'r8' }]);
-        assert.deepEqual(store.requests.takeAnswered(), []);
+        assert.deepEqual(requestRows(store).answered(), [{ pane: 'w1:p2', answer: 'r8' }]);
+        assert.deepEqual(requestRows(store).answered(), []);
         assert.deepEqual(shapeOf(db), shapeOf(openDatabase(fsPathOf(IN_MEMORY)).db), 'upgraded == fresh');
         assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     } finally {

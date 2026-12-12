@@ -48,6 +48,7 @@ import { countOf } from '@stateforge-labs/session-ledger';
 import { viewRecord } from '#test/support/tab-view-records.ts';
 import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { rid } from '#test/fakes/ask-ledger.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const settle = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 const TAB_PATH = `/v1/tabs/${encodeURIComponent('w1:t1')}`;
@@ -168,7 +169,7 @@ describe('autocompact', () => {
             await watch.consider(candidateFor(lane));
             await settle();
             assert.deepEqual(commands.callsOf('compact').map((each) => (each.args[0] as { origin: string }).origin), ['auto']);
-            assert.deepEqual(world.store.requests.takeCompactions(), []);
+            assert.deepEqual(requestRows(world.store).compactions(), []);
         } finally {
             world.done();
         }
@@ -304,7 +305,7 @@ describe('the request poll', () => {
             opened.requests.request(tabId('w1:t1'));
             opened.requests.requestCurate(tabId('w1:t1'));
             await harness.advance(1_100);
-            assert.deepEqual([opened.requests.takeRequests(), opened.requests.takeCurations()], [[], []]);
+            assert.deepEqual([requestRows(opened).refreshes(), requestRows(opened).curations()], [[], []]);
             opened.close();
         } finally {
             await harness.close();

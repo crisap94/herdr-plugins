@@ -20,6 +20,7 @@ import { en } from '#src/i18n/en.ts';
 import { idleClaudePlans } from '#test/fakes/idle-claude-plans.ts';
 import { blankRecap, NO_SECTIONS, parseText, targetOf, textOf, type Mark } from '@stateforge-labs/session-ledger';
 import { add, api, PANE, seedRun, startWorld, TAB, TASK, type World } from '#test/desktop-engine-world.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const NEED = 'Which database do we use?';
 const SENDING = ['terminal.keys', 'terminal.send', 'terminal.wait'];
@@ -51,9 +52,9 @@ test('Compact queues one operator request for the pane with its note, answers 20
         const reply = await api(world, 'POST', compactPath(query({ pane: PANE, note: 'keep hello.txt' })));
         assert.deepEqual([reply.status, reply.body], [202, { queued: true }]);
         assert.deepEqual(apiProblems(reply.body, 'queued'), []);
-        assert.deepEqual(world.store.requests.takeCompactions().map((ask) => [ask.tab, ask.pane, ask.note, ask.origin]), [[TAB, PANE, 'keep hello.txt', 'operator']]);
+        assert.deepEqual(requestRows(world.store).compactions().map((ask) => [ask.tab, ask.pane, ask.note, ask.origin]), [[TAB, PANE, 'keep hello.txt', 'operator']]);
         assert.equal((await api(world, 'POST', compactPath(query({ pane: PANE })))).status, 202);
-        assert.deepEqual(world.store.requests.takeCompactions().map((ask) => ask.note), [null]);
+        assert.deepEqual(requestRows(world.store).compactions().map((ask) => ask.note), [null]);
         assert.deepEqual(typed(), []);
     } finally { world.close(); }
 });
@@ -68,7 +69,7 @@ test('Compact refuses a note over 280 characters, a pane the tab does not list, 
         assert.deepEqual((await api(world, 'POST', compactPath(''))).body, { error: 'bad-request' });
         assert.equal((await api(world, 'GET', compactPath(query({ pane: PANE })))).status, 405);
         assert.equal((await api(world, 'POST', compactPath(query({ pane: PANE })), null)).status, 401);
-        assert.deepEqual(world.store.requests.takeCompactions(), []);
+        assert.deepEqual(requestRows(world.store).compactions(), []);
     } finally { world.close(); }
 });
 
@@ -229,9 +230,10 @@ test('an operator compaction queued over the API runs on the desktop fleet: the 
         core.on('terminal.keys', () => { stages.push(`keys: ${stageNow(world)}`); return {}; });
         core.on('terminal.send', () => { stages.push(`send: ${stageNow(world)}`); return {}; });
         assert.equal((await api(world, 'POST', compactPath(query({ pane: PANE })))).status, 202);
-        const asked = world.store.requests.takeCompactions();
+        const asked = requestRows(world.store).compactions();
         assert.equal(asked.length, 1);
-        await compaction.run(asked[0]!);
+        const row = asked[0]!;
+        await compaction.run({ tab: tabId(row.tab), pane: row.pane === null ? null : paneId(row.pane), note: row.note === null ? null : textOf(row.note) });
         assert.deepEqual(typed().map((call) => [call.method, call.params]), [
             ['terminal.keys', { terminal: PANE, keys: ['/', 'c', 'o', 'm', 'p', 'a', 'c', 't', 'space'] }],
             ['terminal.send', { terminal: PANE, text: BRIEF }],

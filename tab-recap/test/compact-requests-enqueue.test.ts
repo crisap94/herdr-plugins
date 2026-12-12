@@ -8,7 +8,7 @@ import { CompactRequestQueue } from '#src/recap/application/compact-requests.ts'
 import { wireOf } from './fakes/wire-tokens.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
-import type { AnsweredPane, CompactAsk } from '#src/ports/requests.ts';
+import type { CompactAsk } from '#src/ports/requests.ts';
 import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
@@ -73,8 +73,6 @@ test('a crash between recording the ask and enqueueing leaves an unfinished ask 
     restartAnswers({
         exchanges: REGISTRY.exchanges,
         ledger: asks,
-        withdraw: (): void => undefined,
-        requests: { takeAnswered: (): readonly AnsweredPane[] => [] },
         compactions: { interrupted: (): Count => must(parseCount(0)) },
         tokens,
         enabled: (): Presence => 'present',

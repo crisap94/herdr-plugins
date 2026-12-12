@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
+import { requestRows } from '#test/support/request-rows.ts';
 
 test('a reader on a current file writes a request that the owner reads', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tab-recap-role-'));
@@ -29,7 +30,7 @@ test('a reader on a current file writes a request that the owner reads', () => {
         if (again.kind !== 'ready') {
             assert.fail('the owner reopens the current store');
         }
-        assert.deepEqual(again.requests.takeRequests(), ['tab-1']);
+        assert.deepEqual(requestRows(again).refreshes(), ['tab-1']);
         again.close();
     } finally {
         rmSync(dir, { recursive: true, force: true });

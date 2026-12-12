@@ -22,6 +22,7 @@ import { apiWorld, type ApiWorld, type Listener } from '#test/support/api-world.
 import { overlay } from '#test/support/env-overlay.ts';
 import { tabId } from '#test/support/ids.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const TAB = tabId('w1:t1');
 const AT = instant(1_700_000_000_000);
@@ -178,7 +179,7 @@ describe('PATCH /api/v1/settings/', () => {
             assert.match(file, /^TAB_RECAP_EFFORT=low$/mu);
             assert.match(file, /^TAB_RECAP_REVIEW_MODEL=claude-sonnet-5-5$/mu);
             assert.deepEqual(rig.pushed, []);
-            assert.deepEqual(rig.store.requests.takeRequests(), []);
+            assert.deepEqual(requestRows(rig.store).refreshes(), []);
             assert.equal(existsSync(join(rig.root, 'state')) ? readdirSync(join(rig.root, 'state')).filter((name) => name.endsWith('.db')).length : 0, 0);
         });
     });
@@ -357,7 +358,7 @@ describe('PATCH /api/v1/settings/', () => {
             assert.deepEqual(saved.saved, ['recapLanguage']);
             assert.equal(saved.isRewriting, true);
             assert.deepEqual(rig.pushed, [{ kind: 'requested', tab: TAB }]);
-            assert.deepEqual(rig.store.requests.takeRequests(), []);
+            assert.deepEqual(requestRows(rig.store).refreshes(), []);
         });
     });
 

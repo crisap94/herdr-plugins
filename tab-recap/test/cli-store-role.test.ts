@@ -17,6 +17,7 @@ import { messagesOf } from '#src/daemon/config.ts';
 import { openStateAt } from '#src/daemon/state.ts';
 import type { Store } from '#src/adapters/db/database.ts';
 import { parseText } from '@stateforge-labs/session-ledger';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const KEYS = ['HERDR_PLUGIN_CONFIG_DIR', 'TAB_RECAP_STATE', 'TAB_RECAP_LOCALE'] as const;
 const LATEST = latestVersion(MIGRATIONS);
@@ -114,7 +115,7 @@ test('R5: the CLI on a current store writes a request that the daemon takes', as
         reader.requests.request(tabId('w1:t1'));
         reader.close();
         const again = await daemonStore(state);
-        assert.deepEqual(again.requests.takeRequests(), ['w1:t1']);
+        assert.deepEqual(requestRows(again).refreshes(), ['w1:t1']);
         again.close();
     });
 });

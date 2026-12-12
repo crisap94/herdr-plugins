@@ -8,6 +8,7 @@ import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
 import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const DAEMON_PID = 4242;
 const DAEMON_COMMAND = 'bun /opt/tab-recap/src/daemon/launch.mjs';
@@ -82,7 +83,7 @@ test('a source that is a label rather than a lane is refused source-unavailable 
         assert.match(ran.stderr, /tab-recap does not know the source lane/);
         const store = openStoreAt(databaseFile(ran.state as Directory));
         assert.equal(store.kind, 'ready');
-        assert.deepEqual(store.requests.takeHandoffs(), []);
+        assert.deepEqual(requestRows(store).handoffs(), []);
         store.close();
     }, (state) => {
         const owner = openStoreAt(databaseFile(state as Directory));

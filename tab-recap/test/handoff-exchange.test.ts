@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
-import type { HandoffAsk, Withdrawal } from '#src/ports/requests.ts';
+import type { HandoffAsk } from '#src/ports/requests.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
@@ -12,7 +12,7 @@ import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
 import type { HandoffId } from '#src/recap/domain/ids.ts';
 import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
-import { HandoffExchangeResponder, withdrawAsked, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
+import { HandoffExchangeResponder, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
 import type { HandoffOffer } from '#src/recap/domain/handoff-ask.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
@@ -134,14 +134,6 @@ test('the same id is queued once, also after a restart over the same asks; a rew
     const after = setup('offered', before.asks);
     after.responder.onPaneTokens(paneId('w1:p1'), request('h1:w1:p2'));
     assert.deepEqual([before.queued.length, after.queued.length], [1, 0]);
-});
-
-test('restart withdraws the queued row of an exchange ask, and only one that carries a handoff id', () => {
-    const withdrawn: HandoffId[] = [];
-    const requests = { withdrawHandoff: (id: HandoffId): Withdrawal => { withdrawn.push(id); return 'withdrawn'; } };
-    withdrawAsked(requests, ask(HID));
-    withdrawAsked(requests, ask(null));
-    assert.deepEqual(withdrawn, [HID]);
 });
 
 test('a queue that fails leaves no ask, and the log carries the error name and code, never the message', () => {

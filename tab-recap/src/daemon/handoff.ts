@@ -11,7 +11,7 @@ import type { HandoffAnswerStore } from '#src/ports/handoff-answers.ts';
 import type { TranscriptRegistry, Workplaces } from '@stateforge-labs/session-ledger';
 import { SYSTEM_TIME, SYSTEM_TIMERS, type Time, type Timers } from '#src/ports/timers.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
-import type { HandoffAskRecord, RequestPort } from '#src/ports/requests.ts';
+import type { HandoffAskRecord } from '#src/ports/requests.ts';
 import { requestId, type RequestId } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { must } from '@stateforge-labs/session-ledger';
 import { HandoffFlow, unrendered, type HandoffRun } from '#src/recap/application/handoff-flow.ts';
@@ -191,27 +191,9 @@ export class HandoffRunner {
     }
 }
 
-interface HandoffPollParts {
-    readonly runner: Pick<HandoffRunner, 'take'>;
-    readonly requests: Pick<RequestPort, 'takeHandoffs'>;
-    readonly log: (line: Text) => void;
-}
-
 interface HandoffPruneParts {
     readonly answers: Pick<HandoffAnswerStore, 'prune'>;
     readonly now: () => Instant;
-}
-
-export function pollHandoffs(parts: HandoffPollParts): void {
-    void pollOnce(parts);
-}
-
-async function pollOnce(parts: HandoffPollParts): Promise<void> {
-    try {
-        await parts.runner.take(parts.requests.takeHandoffs());
-    } catch (error) {
-        parts.log(must(parseText(`handoff poll: ${failureCauseOf(parseThrown(error))}`)));
-    }
 }
 
 export function pruneHandoffAnswers(parts: HandoffPruneParts): void {

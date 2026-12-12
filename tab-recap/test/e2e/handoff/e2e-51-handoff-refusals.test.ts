@@ -10,6 +10,7 @@ import type { Ran } from '../support/daemon-world.ts';
 import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
 import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
 import { handoffWorld, SOURCE, TARGET, type HandoffWorld } from '../support/handoff-world.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const refusal = (text: string): string => `tab-recap: 1 — ${text}\n`;
 const database = (world: DaemonWorld): boolean => existsSync(join(world.stateDir, 'tab-recap.db'));
@@ -83,7 +84,7 @@ describe('a handoff the command refuses before a daemon is asked', () => {
         assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('tab-recap does not know the source lane')]);
         const store = openStoreAt(databaseFile(world.stateDir as Directory));
         assert.equal(store.kind, 'ready');
-        assert.deepEqual(store.requests.takeHandoffs(), []);
+        assert.deepEqual(requestRows(store).handoffs(), []);
         store.close();
     });
 

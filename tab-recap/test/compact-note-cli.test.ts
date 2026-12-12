@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { openFixture } from './db/support.ts';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { runCli } from '#test/support/cli-in-process.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const CONTEXT = JSON.stringify({ tab_id: 'w1:t1', pane_id: 'w1:p2' });
 
@@ -30,7 +31,7 @@ async function run(args: readonly string[], setting?: string, newer = false): Pr
     }
     const ran = await runCli(args, { env });
     const store = openStoreAt(databaseFile(state as Directory));
-    const queued = store.kind === 'ready' ? store.requests.takeCompactions().map(({ tab, pane, note }) => ({ tab, pane, note })) : [];
+    const queued = store.kind === 'ready' ? requestRows(store).compactions().map(({ tab, pane, note }) => ({ tab, pane, note })) : [];
     if (store.kind === 'ready') {
         store.close();
     }

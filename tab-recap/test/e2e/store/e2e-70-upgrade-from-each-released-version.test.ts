@@ -22,6 +22,7 @@ import { scratch } from '@stateforge-labs/workplaces-git/testkit';
 import { tabId } from '#test/support/ids.ts';
 import { cursor, must, openFixture, recordOps, shapeOf, storeRead } from '#test/db/support.ts';
 import { ids } from '#src/adapters/db/uuid7.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const FIXTURES = join(import.meta.dirname, '..', '..', 'db', 'fixtures');
 const RELEASES = [
@@ -91,8 +92,8 @@ for (const release of RELEASES) {
 
         if (release.version === 2) {
             test('what was queued before the upgrade is taken once', () => {
-                assert.deepEqual(store.requests.takeRequests().map(String), ['w1:t1']);
-                assert.deepEqual(store.requests.takeRequests(), []);
+                assert.deepEqual(requestRows(store).refreshes().map(String), ['w1:t1']);
+                assert.deepEqual(requestRows(store).refreshes(), []);
             });
         }
 
@@ -181,16 +182,12 @@ describe('the upgraded store carries the curator\'s work', () => {
         assert.deepEqual(view.tasks[0]?.facts.map((each) => each.text).toSorted(), ['Add a retention sweep', 'Keep the guard out', 'Merged !34']);
     });
 
-    test('curate requests are taken once; a tab asked twice is one request, and the other queues are not disturbed', () => {
+    test('a curate row that an older daemon left is never taken, and the other kinds are not disturbed', () => {
         const { requests } = store;
-        requests.takeCurations();
         requests.requestCurate(tabId('w1:t1'));
-        requests.requestCurate(tabId('w1:t1'));
-        requests.requestCurate(tabId('w1:t2'));
         requests.request(tabId('w1:t5'));
-        assert.deepEqual(requests.takeCurations().map(String).toSorted(), ['w1:t1', 'w1:t2']);
-        assert.deepEqual(requests.takeCurations(), []);
-        assert.deepEqual(requests.takeRequests().map(String), ['w1:t5']);
+        assert.deepEqual(requestRows(store).curations(), ['w1:t1']);
+        assert.deepEqual(requestRows(store).refreshes(), ['w1:t5']);
     });
 
     test('session source: first seen, runs by cause (imported apart), and the finished compactions with their tokens', () => {

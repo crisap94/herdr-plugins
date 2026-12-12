@@ -1,4 +1,4 @@
-import { duration, instant, must, textOf, type Instant } from '@stateforge-labs/session-ledger';
+import { duration, instant, textOf, type Instant } from '@stateforge-labs/session-ledger';
 import { modelListFileIn, startModelRefresh } from './model-lists.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
@@ -6,11 +6,9 @@ import { stageHosts, storeHostOf } from './hosts.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { stopAskOf, type StopAsk } from '#src/adapters/os/stop-request.ts';
-import { handoffRestartOf, pollHandoffs, pruneHandoffAnswers } from './handoff.ts';
-import { withdrawAsked } from '#src/recap/application/handoff-exchange.ts';
+import { handoffRestartOf, pruneHandoffAnswers } from './handoff.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 import { SLOT_TABLE } from './slot-table.ts';
 import { contextOf, parseRoot, parseSwitch, parseVersion, startSlots, type Slots, type SlotKey, type Switch, type Version } from './slots.ts';
@@ -19,11 +17,10 @@ import { aliasOf, blockOf, desktopEndpoint, followHosts, hostNamesOf, LiveFile, 
 import { bindAutocompact, candidateOf, candidatesOf } from './autocompact.ts';
 import { bindViewCommands } from './slots/view.ts';
 import { settingGetOf } from './config.ts';
-import { curated } from './curate.ts';
 import { forgetClosedTabs } from './retention.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
-import { ASK_KEEP_MS, CHECKPOINT_EVERY, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
+import { ASK_KEEP_MS, CHECKPOINT_EVERY, BEAT_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
 import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger } from './daemon-deps.ts';
 import { DaemonBus } from '#src/adapters/api/bus.ts';
 import { BUS_RING } from '#src/adapters/api/constants.ts';
@@ -37,24 +34,13 @@ export type { DaemonDeps, ExitCode } from './daemon-deps.ts';
 
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
-function poll({ pidfile, log }: DaemonCore, wired: Wired): void {
-    const { store, router, storeHost, compaction, engine, laneTokens, answers, events, handoffs, alias } = wired;
+function beat({ pidfile }: DaemonCore, wired: Wired): void {
+    const { laneTokens, answers, events, alias } = wired;
     pidfile.beat();
     alias?.beat();
     laneTokens.tick();
     answers.tick();
     events.tick();
-    store.requests.takeRequests().forEach((tab) => { router.pushTo(store.tabHosts.ownerOf(tab) ?? storeHost, { kind: 'requested', tab }); });
-    for (const asked of store.requests.takeCompactions()) {
-        void failureLog(log, textOf(`compaction ${asked.tab}`), compaction.run(asked));
-    }
-    pollHandoffs({ runner: handoffs, requests: store.requests, log });
-    for (const tab of store.requests.takeCurations()) {
-        void failureLog(log, textOf(`curator ${tab}`), curated(engine, tab, log));
-    }
-    for (const asked of store.requests.takeVisibility()) {
-        router.pushTo('terminal', { kind: 'visibility', target: asked.target === 'all' ? 'all' : { tab: must(parseTabId(asked.target)) }, hidden: asked.visibility === 'toggle' ? 'toggle' : asked.visibility === 'hidden' });
-    }
 }
 
 function staged(daemon: DaemonCore, at: Booting, opened: Opened, link: ApiLink): Wired {
@@ -107,9 +93,9 @@ function tick(daemon: DaemonCore, wired: Wired, slots: () => Slots | null): () =
 function restarted({ deps, log }: DaemonCore, wired: Wired): void {
     const { store, fleet, handoffs } = wired;
     const count = restartAnswers({
-        exchanges: REGISTRY.exchanges, ledger: store.asks, requests: store.requests, compactions: store.compactions, tokens: fleet,
+        exchanges: REGISTRY.exchanges, ledger: store.asks, compactions: store.compactions, tokens: fleet,
         enabled: () => deps.config.herdrEventsPresence(), local: (ask): void => { log(textOf(`ask ${ask.id} from ${ask.requester}: interrupted, no local flow answers yet`)); },
-        handoff: handoffRestartOf(handoffs), withdraw: (ask): void => { withdrawAsked(store.requests, ask); },
+        handoff: handoffRestartOf(handoffs),
         log, now: () => deps.clock.now(), restartedWhy: textOf(deps.config.messagesOf().compaction.stage.restarted),
     });
     if (count > 0) { log(textOf(`${count} compaction(s) were in progress when the daemon stopped: not confirmed`)); }
@@ -164,7 +150,7 @@ function serving(daemon: DaemonCore, at: Booting, wired: Wired, link: ApiLink): 
     }
     cancels.push(startDaemonApi(wired, link, log, guiOwnerOf(at)).close);
     restarted(daemon, wired);
-    cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
+    cancels.push(deps.timers.every(duration(BEAT_MS), () => { beat(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
     if (deps.models !== undefined) {
         cancels.push(startModelRefresh(deps.timers, deps.models, modelListFileIn(fsPathOf(at.root)), log));

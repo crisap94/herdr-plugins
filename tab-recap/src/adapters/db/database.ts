@@ -5,7 +5,7 @@ import type { CompactionLog } from '#src/ports/compaction-records.ts';
 import type { BoundaryLog } from '#src/ports/boundaries.ts';
 import type { ColumnVisibility } from '#src/ports/column-visibility.ts';
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
-import type { CompactionAskQueue, RequestPort } from '#src/ports/requests.ts';
+import type { RequestPort } from '#src/ports/requests.ts';
 import type { RunInputReader } from '#src/ports/run-inputs.ts';
 import type { VerdictStore } from '#src/ports/verdicts.ts';
 import type { SessionSourcePort } from '#src/ports/session-source.ts';
@@ -76,7 +76,7 @@ export interface Store {
     readonly ledger: GuardedLedger;
     readonly views: TabViewStore & LiveLanes;
     readonly visibility: ColumnVisibility;
-    readonly requests: RequestPort & CompactionAskQueue;
+    readonly requests: RequestPort;
     readonly handoffs: HandoffAnswerStore;
     readonly compactions: CompactionLog;
     readonly asks: AskBook;
