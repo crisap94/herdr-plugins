@@ -89,6 +89,28 @@ describe('the daemon serves the API with the desktop host off', () => {
     });
 });
 
+describe('a root daemon whose desktop merge is blocked', () => {
+    test('starts no API and leaves the api.json of the desktop-dir daemon alone', { timeout: 60_000 }, async () => {
+        const world = await daemonWorld({ env: { TAB_RECAP_HOSTS: 'terminal' }, paced: true });
+        try {
+            const dir = join(world.stateDir, 'desktop', 'gui');
+            const foreign = JSON.stringify({ version: 1, port: 1, token: 'desktop-dir-daemon', pid: 1, startedAt: 1 });
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, 'api.json'), foreign);
+            writeFileSync(join(world.stateDir, 'merge-blocked'), 'fact\nwhy\n\n2026-01-01T00:00:00.000Z\n');
+            const child = world.daemon();
+            await world.awaitLog(/daemon \d+ up, state in \S+/);
+            await nap(300);
+            assert.equal(readFileSync(join(dir, 'api.json'), 'utf8'), foreign);
+            assert.equal(world.alive(child.pid), true);
+            await world.stop();
+            assert.equal(readFileSync(join(dir, 'api.json'), 'utf8'), foreign);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
 const QUIET: InformerHooks = { onIntents: () => Promise.resolve(), onBlind: () => undefined, onUnknownKind: () => undefined, onBeat: () => undefined, sessionIdentity: () => null };
 
 describe('a desktop host that disconnects and connects again', () => {

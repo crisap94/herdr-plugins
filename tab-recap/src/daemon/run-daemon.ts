@@ -130,6 +130,8 @@ const STOP_LINES = {
 
 const exitOf = (cause: StopCause, ask: StopAsk): ExitCode => (cause === 'signal' && ask === 'unasked' ? 1 : 0);
 
+const guiOwnerOf = (at: Booting): Presence => (at.storeHost === 'terminal' && at.blocked.value === 'blocked' ? 'absent' : 'present');
+
 function serving(daemon: DaemonCore, at: Booting, wired: Wired, link: ApiLink): Promise<ExitCode> {
     const { deps, log, pidfile } = daemon;
     const { hosts, alias, router, fleet, store, events, engine, recaps, transcripts, clock, viewers, statuses, ledger, preCompacts } = wired;
@@ -156,7 +158,7 @@ function serving(daemon: DaemonCore, at: Booting, wired: Wired, link: ApiLink): 
     if (halted() === 'present') {
         return Promise.resolve(1);
     }
-    cancels.push(startDaemonApi(wired, link, log).close);
+    cancels.push(startDaemonApi(wired, link, log, guiOwnerOf(at)).close);
     restarted(daemon, wired);
     cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
