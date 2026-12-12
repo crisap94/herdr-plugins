@@ -24,13 +24,11 @@ import { writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os
 import type { Frontend } from '#src/ports/frontend.ts';
 import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { must, type Clock } from '@stateforge-labs/session-ledger';
 import type { NotifierPort } from '#src/ports/notifier.ts';
-import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Pid } from '#src/recap/domain/pid.ts';
-import { environmentName, parseDirectory, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { environmentName, instant, must, parseDirectory, parseText, textOf, type Clock, type Directory, type Text } from '@stateforge-labs/session-ledger';
 import { MERGE_BLOCKED } from '#src/adapters/os/hosts-file.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import { announceHosts, type HostFeed } from './host-events.ts';
 import { loadSettings, messagesOf, type Config, type SettingReader } from './config.ts';
 import { parseLine, type Line } from './slots.ts';
 
@@ -248,7 +246,7 @@ export async function openedFor(at: Booting, log: (line: Line) => void): Promise
     return { store, frontend, desktop, sockets };
 }
 
-export interface Followed {
+export interface Followed extends HostFeed {
     readonly hosts: Hosts;
     readonly wanted: () => readonly RecapHostName[];
     readonly live: LiveFile;
@@ -262,6 +260,7 @@ export function followHosts(wired: Followed, stop: () => void): void {
     }
     wired.hosts.follow(wanted);
     wired.live.write(wired.hosts);
+    announceHosts(wired);
 }
 
 export async function serveHosts(wired: Followed, stop: () => void): Promise<0> {

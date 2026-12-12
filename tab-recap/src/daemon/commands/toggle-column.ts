@@ -3,7 +3,7 @@ import { isHidden } from '#src/recap/domain/visibility.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { ColumnView, DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import type { CommandMaker } from './deps.ts';
-import { tabKnown } from './refresh.ts';
+import { scopeKnown } from './open-view.ts';
 
 const viewOf = (tab: ColumnView['tab'], hiddenNow: Flag): ColumnView => ({ tab, isColumnHidden: hiddenNow === YES ? NO : YES, text: textOf(hiddenNow === YES ? 'column shown' : 'column hidden') });
 
@@ -16,7 +16,7 @@ export const makeToggleColumn: CommandMaker<'toggleColumn'> = (deps) => (target)
         wired.router.pushTo('terminal', { kind: 'visibility', target: 'all', hidden: 'toggle' });
         return Promise.resolve({ kind: 'ok', value: viewOf(null, board.allHidden ? YES : NO) });
     }
-    if (tabKnown(wired, target) === NO) {
+    if (scopeKnown(wired, target) === NO) {
         return Promise.resolve({ kind: 'refused', reason: 'unknown-tab', detail: null });
     }
     wired.router.pushTo('terminal', { kind: 'visibility', target: { tab: target }, hidden: 'toggle' });

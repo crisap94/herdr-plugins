@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { must, parseText, textOf, type Directory, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import type { TabRowJson } from '#src/wire/api/index.ts';
+import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { saying } from '#src/recap/domain/saying.ts';
 import { guiFileName } from '#src/recap/domain/gui-tab.ts';
 import { isFields } from '#src/recap/domain/fields.ts';
@@ -97,9 +98,16 @@ const queue: RouteHandler = async (request, context) => {
     return queued(found.tab);
 };
 
+const openView: RouteHandler = async (request, context) => {
+    const tab = tabParam(request);
+    if (tab === null) { return fail('unknown-tab'); }
+    if (context.commands === undefined) { return fail('unavailable'); }
+    return answerOf(await context.commands.openView(tab), (view) => json(202, textOf(JSON.stringify({ tab: view.tab, isOpened: view.isOpened === YES }))));
+};
+
 export const tabsRoutes: GroupRoutes = {
     group: 'tabs',
-    handlers: { 'tabs.list': list, 'tabs.get': get, 'tabs.refresh': queue },
+    handlers: { 'tabs.list': list, 'tabs.get': get, 'tabs.refresh': queue, 'tabs.openView': openView },
     legacy: [
         { pattern: /^\/v1\/index$/u, handlers: { GET: index } },
         { pattern: /^\/v1\/tabs\/([^/]+)$/u, handlers: { GET: document } },

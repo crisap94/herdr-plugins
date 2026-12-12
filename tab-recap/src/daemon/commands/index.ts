@@ -1,4 +1,5 @@
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
+import { announcing } from './announce.ts';
 import type { CommandDeps } from './deps.ts';
 import { makeAnswerNeed } from './answer-need.ts';
 import { makeChangeHost } from './change-host.ts';
@@ -22,7 +23,7 @@ import { makeSaveSettings } from './save-settings.ts';
 import { makeToggleColumn } from './toggle-column.ts';
 
 export function daemonCommands(deps: CommandDeps): DaemonApiPort {
-    return {
+    return announcing({
         refresh: makeRefresh(deps),
         toggleColumn: makeToggleColumn(deps),
         compact: makeCompact(deps),
@@ -43,5 +44,5 @@ export function daemonCommands(deps: CommandDeps): DaemonApiPort {
         closedLanes: makeClosedLanes(deps),
         previewCompaction: makePreviewCompaction(deps),
         previewHandoff: makePreviewHandoff(deps),
-    };
+    }, deps.bus);
 }
