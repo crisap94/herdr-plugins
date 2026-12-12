@@ -148,7 +148,8 @@ function terminalSide(root: Directory, socket?: SocketPath): Side<HerdrFleetPort
 function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
     const first: { fleet: HcCoreFleet | null } = { fleet: wiring.desktop.first ?? null };
     const fresh = (): HcCoreFleet => {
-        const given = first.fleet; first.fleet = null;
+        const given = first.fleet;
+        first.fleet = null;
         return given ?? fleetFor(wiring.desktop.path, wiring.desktop.claudeHome);
     };
     return {
@@ -173,9 +174,7 @@ const SETTLE_MS = 100;
 
 function stateOf(host: RecapHost): HostState {
     const live = host.live();
-    if (live === null) {
-        return 'off';
-    }
+    if (live === null) { return 'off'; }
     return live.informer.listening === 'present' ? 'connected' : 'blind';
 }
 
