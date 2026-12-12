@@ -67,6 +67,7 @@ export function runCompact(io: PaneIo, config: Config, connecting: Connecting = 
     const messages = messagesFor(config.loadSettings().locale);
     let state: NoteState = EMPTY_NOTE;
     let agent = 'agent';
+    let sending = false;
 
     function draw(): void {
         const width = Math.max(10, (io.out.columns || 40) - GUTTER);
@@ -84,6 +85,7 @@ export function runCompact(io: PaneIo, config: Config, connecting: Connecting = 
 
     function perform(effect: NoteEffect): void {
         if (effect.kind === 'send') {
+            sending = true;
             void deliver(effect.note);
         } else {
             io.exit(0);
@@ -98,6 +100,9 @@ export function runCompact(io: PaneIo, config: Config, connecting: Connecting = 
         io.input.setRawMode(true);
         io.input.setEncoding('utf8');
         io.input.on('data', (chunk) => {
+            if (sending) {
+                return;
+            }
             const stepped = stepNote(state, textOf(String(chunk)));
             state = stepped.state;
             if (stepped.effect !== null) {

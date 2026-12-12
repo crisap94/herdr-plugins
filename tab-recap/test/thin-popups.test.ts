@@ -125,6 +125,23 @@ test('the compaction popup posts the note to the compactions route and opens no 
     });
 });
 
+test('a second Enter while the first note is being sent posts nothing more', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            const pane = paneOf(envOf(home));
+            runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => connection(world));
+            await until(() => pane.keys() !== null);
+            pane.keys()?.('\r');
+            pane.keys()?.('\r');
+            await until(() => pane.exited() !== null);
+            assert.equal(world.commands.callsOf('compact').length, 1);
+        } finally {
+            await world.close();
+        }
+    });
+});
+
 test('the compaction popup sends an empty note as empty, so the daemon does not ask again, and a cancelled popup sends nothing', async () => {
     await inHome(async (home) => {
         const world = await apiWorld();

@@ -91,6 +91,8 @@ export const spanish: Catalog = {
         saved: must(parseText('guardado — se aplica desde el próximo resumen')),
         nothingToSave: must(parseText('no hay nada que guardar')),
         saveFailed: (why) => must(parseText(`no se pudo guardar: ${why}`)),
+        daemonSilent: must(parseText('el daemon no respondió')),
+        settingUnknown: must(parseText('el daemon no conoce un ajuste')),
         rewriting: must(parseText('se están reescribiendo los resúmenes de todas las pestañas')),
         test: {
             running: must(parseText('probando…')),

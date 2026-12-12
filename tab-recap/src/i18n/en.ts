@@ -90,6 +90,8 @@ export const english: Catalog = {
         saved: must(parseText('saved — applies to the next recap')),
         nothingToSave: must(parseText('nothing to save')),
         saveFailed: (why) => must(parseText(`could not save: ${why}`)),
+        daemonSilent: must(parseText('the daemon did not answer')),
+        settingUnknown: must(parseText('a setting is not known to the daemon')),
         rewriting: must(parseText("every tab's recap is being rewritten")),
         test: {
             running: must(parseText('testing…')),

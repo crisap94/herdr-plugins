@@ -7,7 +7,7 @@ import { noteFromRequest } from '#src/recap/application/compact-start.ts';
 import { HANDOFF_WAIT_MS, HANDOFF_WAIT_REFRESH_MS } from '#src/recap/application/handoff-limits.ts';
 import { exitCodeOf, messageKeyOf, parseHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
-import type { ApiClient, ApiErrorJson, ClosedLaneJson, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson, ListOf } from '#src/wire/api/index.ts';
+import type { ApiClient, ApiErrorJson, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson } from '#src/wire/api/index.ts';
 import { handoffArgumentsOf } from '../handoff-closed.ts';
 import type { HandoffArguments, HandoffValues } from '../handoff-closed.ts';
 import { backendPlan, settingsOver, settingsPlan } from '../set-backend.ts';
@@ -21,7 +21,7 @@ type Print = Extract<HandoffArguments, { readonly mode: 'print' }>;
 
 type Work =
     | { readonly kind: 'compact'; readonly tab: string; readonly pane: string | null; readonly note: string | undefined }
-    | { readonly kind: 'handoff'; readonly args: HandoffArguments; readonly tab: string }
+    | { readonly kind: 'handoff'; readonly args: Exclude<HandoffArguments, { readonly mode: 'list' }>; readonly tab: string }
     | SettingsWork;
 
 type Say = ThinCtx['say'];
@@ -85,17 +85,14 @@ function compactPlan(argv: readonly string[], env: Env): Work | null {
     return !only || tab === null ? null : { kind: 'compact', tab, pane: paneOf(env), note: parsed.values.note };
 }
 
-function tabOfArguments(args: HandoffArguments, env: Env): string | null {
-    if (args.mode === 'list') {
-        return String(args.tab);
-    }
+function tabOfArguments(args: Exclude<HandoffArguments, { readonly mode: 'list' }>, env: Env): string | null {
     return args.closed === null ? tabOf(env) : String(args.closed.tab);
 }
 
 function handoffPlan(argv: readonly string[], env: Env): Work | null {
     const parsed = parsedOf(argv);
     const args = parsed === null ? null : handoffArgumentsOf(parsed.values, parsed.positionals);
-    if (args === null || 'problem' in args) {
+    if (args === null || 'problem' in args || args.mode === 'list') {
         return null;
     }
     const tab = tabOfArguments(args, env);
@@ -191,11 +188,16 @@ async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number): Promi
 }
 
 const closedOf = (closed: Deliver['closed']): object => (closed === null ? {} : { closed: { pane: String(closed.pane), closedAt: Number(closed.closedAt) } });
+function failedHandoff(ctx: ThinCtx, answer: Failed): PathResult {
+    const stale = answer.kind === 'refused' && answer.body.error === 'unknown-pane';
+    return stale ? { kind: 'refused', probe: { status: 404, error: 'not-found' } } : ctx.failed(answer);
+}
+
 async function deliverVia(ctx: ThinCtx, tab: string, args: Deliver): Promise<PathResult> {
     const note = args.note === null ? {} : { note: String(args.note) };
     const body = { tab, from: String(args.from), to: String(args.to), ...note, ...(args.refresh ? { isRefreshFirst: true } : {}), ...closedOf(args.closed) };
     const made = await ctx.client.call<HandoffJson>('handoffs.create', {}, { body, idempotencyKey: randomUUID() });
-    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS) : ctx.failed(made);
+    return made.kind === 'ok' ? follow(ctx, made.body, args.refresh ? HANDOFF_WAIT_REFRESH_MS : HANDOFF_WAIT_MS) : failedHandoff(ctx, made);
 }
 
 async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathResult> {
@@ -203,7 +205,7 @@ async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathRes
     const body = { tab, from: String(args.from), ...(args.to === null ? {} : { to: String(args.to) }), ...note, ...closedOf(args.closed) };
     const answer = await ctx.client.call<HandoffPreviewJson>('handoffs.preview', {}, { body });
     if (answer.kind !== 'ok') {
-        return ctx.failed(answer);
+        return failedHandoff(ctx, answer);
     }
     ctx.say.out(answer.body.text);
     if (answer.body.info !== null) {
@@ -212,23 +214,8 @@ async function printVia(ctx: ThinCtx, tab: string, args: Print): Promise<PathRes
     return done(OK);
 }
 
-async function listVia(ctx: ThinCtx, tab: string): Promise<PathResult> {
-    const answer = await ctx.client.call<ListOf<ClosedLaneJson>>('handoffs.closedLanes', { tab });
-    if (answer.kind !== 'ok') {
-        return ctx.failed(answer);
-    }
-    const text = answer.body.results.map((lane) => [lane.pane, '', String(lane.closedAt), ''].join('\t')).join('\n');
-    if (text !== '') {
-        ctx.say.out(text);
-    }
-    return done(OK);
-}
-
 function handoffVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'handoff' }>): Promise<PathResult> {
     const { args, tab } = work;
-    if (args.mode === 'list') {
-        return listVia(ctx, tab);
-    }
     return args.mode === 'print' ? printVia(ctx, tab, args) : deliverVia(ctx, tab, args);
 }
 

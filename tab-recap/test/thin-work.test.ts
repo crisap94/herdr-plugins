@@ -167,18 +167,27 @@ test('handoff --print posts the preview and prints the text, with the info line 
     });
 });
 
-test('handoff --list-closed reads the closed lanes of the tab, one tab-separated line each', async () => {
+test('handoff --list-closed runs the legacy path until the closed lane carries its agent and name', async () => {
     await inWorld(async (world) => {
         const done = await runIn(world, ['handoff', '--list-closed', '--tab', 'tab-1'], { env: {} });
-        assert.deepEqual([done.code, done.seen.out, world.commands.callsOf('closedLanes').map((call) => call.args[0])], [0, [`pane-1\t\t1700000000000\t`], [FAKE_TAB]]);
-        world.commands.answer('closedLanes', () => Promise.resolve({ kind: 'ok', value: [] }));
-        assert.deepEqual((await runIn(world, ['handoff', '--list-closed', '--tab', 'tab-1'], { env: {} })).seen.out, []);
+        assert.deepEqual([done.code, done.seen.legacy, done.seen.out, world.commands.callsOf('closedLanes').length], [7, 1, [], 0]);
+    });
+});
+
+test('a 404 unknown-pane on the create or the preview runs the legacy path, which reads the tab of the pane from the store', async () => {
+    await inWorld(async (world) => {
+        world.commands.answer('handoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
+        world.commands.answer('previewHandoff', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
+        for (const argv of [DELIVER, ['handoff', '--print', '--from', 'pane-1']]) {
+            const done = await runIn(world, argv);
+            assert.deepEqual([done.code, done.seen.legacy, done.seen.err], [7, 1, []], argv.join(' '));
+        }
     });
 });
 
 test('handoff arguments the legacy parser refuses run the legacy path, which prints the usage and exits 2', async () => {
     await inWorld(async (world) => {
-        for (const argv of [['handoff'], ['handoff', '--from', 'pane-1'], ['handoff', '--from', 'pane-1', '--to', 'pane-2', '--print', '--refresh'], ['handoff', '--list-closed']]) {
+        for (const argv of [['handoff'], ['handoff', '--from', 'pane-1'], ['handoff', '--from', 'pane-1', '--to', 'pane-2', '--print', '--refresh']]) {
             const done = await runIn(world, argv);
             assert.deepEqual([done.seen.legacy, world.commands.callsOf('handoff').length], [1, 0], argv.join(' '));
         }

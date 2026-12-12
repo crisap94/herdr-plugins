@@ -141,6 +141,10 @@ class SetupPane {
         }
     }
 
+    private catalog(): ReturnType<typeof catalogFor> {
+        return catalogFor(this.messages().locale);
+    }
+
     draw = (): void => {
         const [columns, rows] = this.size();
         const width = Math.max(10, columns - GUTTER);
@@ -197,7 +201,7 @@ class SetupPane {
 
     private failureOf(answer: ApiAnswer<SettingsSavedJson>): Text | null {
         if (answer.kind === 'down') {
-            return textOf('the daemon did not answer');
+            return this.catalog().setup.daemonSilent;
         }
         if (answer.kind === 'refused') {
             return textOf(answer.body.message);
@@ -209,7 +213,7 @@ class SetupPane {
     private async saveOver(effect: SaveEffect, link: SettingsLink): Promise<void> {
         const body = patchOf(effect.values, link.listed);
         const answer = body === null ? null : await link.client.call<SettingsSavedJson>('settings.update', {}, { body: Object.fromEntries(body) });
-        const failure = answer === null ? textOf('a setting is not known to the daemon') : this.failureOf(answer);
+        const failure = answer === null ? this.catalog().setup.settingUnknown : this.failureOf(answer);
         this.state = saved(this.state, failure, failure === null ? effect.language : 'kept');
         this.draw();
     }
