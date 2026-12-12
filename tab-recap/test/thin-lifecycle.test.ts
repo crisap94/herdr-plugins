@@ -19,7 +19,7 @@ import { NOT_RUNNING, RESTARTING } from '../bin/api/fallback.ts';
 import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
 import { lifecycleRun, lifecycleWorldOf } from '../bin/api/lifecycle.ts';
 import type { LifecycleWorld } from '../bin/api/lifecycle.ts';
-import { afterHealth } from '../bin/cli-actions.ts';
+import { afterHealth, healthAnswers } from '../bin/cli-actions.ts';
 import type { HealthClock } from '../bin/cli-actions.ts';
 import { STARTING_WAIT_MS } from '../bin/ensure-daemon.ts';
 
@@ -131,6 +131,14 @@ describe('start, stop and toggle through the hosts route', () => {
         const done = await r.thin('start');
         assert.deepEqual([done.code, done.legacy], [0, 0]);
         assert.deepEqual(r.changes, [{ host: 'terminal', isOn: YES, socket: SOCKET }]);
+    });
+
+    test('stop and toggle to off from another herdr socket send isOn false and no socket', async () => {
+        const other = { env: { HERDR_SOCKET_PATH: '/run/b.sock' } };
+        const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ socket: text('/run/a.sock') }), desktop()] }) });
+        await r.thin('stop', 'terminal', other);
+        await r.thin('toggle', 'terminal', other);
+        assert.deepEqual(r.changes, [{ host: 'terminal', isOn: NO, socket: null }, { host: 'terminal', isOn: NO, socket: null }]);
     });
 
     test('stop that leaves the other host serving says the columns are off and the daemon keeps serving', async () => {
@@ -267,6 +275,19 @@ describe('ensure and startup', () => {
         assert.deepEqual(r.changes, [{ host: 'terminal', isOn: null, socket: SOCKET }]);
     });
 
+    test('a socket change that fails runs the previous path for ensure and startup', async () => {
+        const other = host({ socket: text('/run/other.sock') });
+        const listed = (): Promise<{ readonly kind: 'ok'; readonly value: HostView[] }> => Promise.resolve({ kind: 'ok', value: [other, desktop()] });
+        const failing: Partial<DaemonApiPort> = { hosts: listed, changeHost: () => Promise.reject(new Error('boom')) };
+        const stopping: Partial<DaemonApiPort> = { hosts: listed, changeHost: () => Promise.resolve({ kind: 'refused', reason: 'daemon-stopping', detail: null }) };
+        for (const commands of [failing, stopping]) {
+            const r = await rig(commands);
+            for (const word of ['ensure', 'startup']) {
+                assert.deepEqual(await r.thin(word), { code: 5, out: [], err: [], legacy: 1 }, word);
+            }
+        }
+    });
+
     test('startup with a daemon on another herdr socket sends the socket and says the daemon runs', async () => {
         const r = await rig({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ socket: text('/run/other.sock') }), desktop()] }) });
         assert.deepEqual(await r.thin('startup'), { code: 0, out: [running(r.pid)], err: [], legacy: 0 });
@@ -309,6 +330,19 @@ function waiting(): { readonly clock: HealthClock; readonly state: { now: number
     const state = { now: 0, polls: 0 };
     return { state, clock: { sleep: (ms) => { state.now += ms; return Promise.resolve(); }, now: () => state.now } };
 }
+
+describe('the health wait stops when the new daemon blocks the merge', () => {
+    test('a merge-blocked file and a live lock holder count as an answer; either alone does not', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'thin-wait-'));
+        try {
+            const locations = { stateDir: root, guiDir: root };
+            assert.equal(await healthAnswers(locations, () => true)(), false);
+            writeFileSync(join(root, 'merge-blocked'), 'recaps\nwhy\n');
+            assert.equal(await healthAnswers(locations, () => false)(), false);
+            assert.equal(await healthAnswers(locations, () => true)(), true);
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+});
 
 describe('ensure waits for health after a spawn', () => {
     test('it polls health until the daemon answers, then returns started', async () => {

@@ -34,7 +34,11 @@ export interface HealthClock {
     readonly now: () => number;
 }
 
-export const healthAnswers = (locations: Locations): (() => Promise<boolean>) => async () => (await connect(systemConnectIo(locations))) !== null;
+export type Holder = (root: string) => boolean;
+
+const systemHolder: Holder = (root) => new Pidfile(fsPathOf(root)).alive() !== null;
+
+export const healthAnswers = (locations: Locations, holder: Holder = systemHolder): (() => Promise<boolean>) => async () => (await connect(systemConnectIo(locations))) !== null || (existsSync(join(locations.stateDir, MERGE_BLOCKED)) && holder(locations.stateDir));
 
 export async function afterHealth(ensured: Ensured, answers: () => Promise<boolean>, clock: HealthClock): Promise<Ensured> {
     if (ensured !== 'started') { return ensured; }

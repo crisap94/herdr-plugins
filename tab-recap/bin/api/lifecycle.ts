@@ -80,7 +80,7 @@ const followsSocket = (call: GroupCall, world: LifecycleWorld, view: HostJson): 
 };
 
 const bodyOf = (call: GroupCall, world: LifecycleWorld, view: HostJson, isOn: boolean | null): HostChangeJson => {
-    const socket = followsSocket(call, world, view) ? null : callerSocket(call, world);
+    const socket = isOn === false || followsSocket(call, world, view) ? null : callerSocket(call, world);
     return { ...(isOn === null ? {} : { isOn }), ...(socket === null ? {} : { socket }) };
 };
 
@@ -117,7 +117,10 @@ async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClien
     if (!isView(found)) { return { kind: 'done', code: await call.legacy() }; }
     if (!found.isOn) { return { kind: 'done', code: OK }; }
     if (found.daemon !== 'serving' || found.state === 'blocked') { return { kind: 'done', code: await call.legacy() }; }
-    if (!followsSocket(call, world, found)) { return change(call, world, client, found, { isOn: null, quiet }); }
+    if (!followsSocket(call, world, found)) {
+        const changed = await change(call, world, client, found, { isOn: null, quiet });
+        return changed.kind === 'done' ? changed : { kind: 'done', code: await call.legacy() };
+    }
     const pid = quiet ? null : pidOf(await client.health());
     if (pid !== null) { printerOf(call.io)(`tab-recap: ${world.messages.daemonRunning(pid)}`); }
     return { kind: 'done', code: OK };
