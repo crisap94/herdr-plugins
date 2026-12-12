@@ -16,6 +16,7 @@ const SCOPED: Readonly<Record<string, string>> = {
     'src/recap/application/handoff-flow.ts': 'wireHandoffs gets scopedStore',
     'src/recap/application/handoff-source.ts': 'the live resolver reads the scoped records and ledger handed to it',
     'src/daemon/autocompact.ts': 'wireAutocompact gets scopedStore',
+    'src/daemon/commands/save-settings.ts': 'the rewrites after a language change read scopedStore(wired.store)',
     'src/recap/application/lane-facts.ts': 'laneTokens reads scoped records and ledger',
 };
 

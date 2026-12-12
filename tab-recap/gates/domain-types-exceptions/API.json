@@ -789,5 +789,82 @@
     "symbol": "HandoffJson",
     "field": "url",
     "reason": "API-5c: url of HandoffJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "labels",
+    "reason": "API-4, approved as written: labels of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "options",
+    "reason": "API-4, approved as written: options of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "env",
+    "reason": "API-4, approved as written: env of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "id",
+    "reason": "API-4, approved as written: id of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "isLocked",
+    "reason": "API-4, approved as written: isLocked of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingJson",
+    "field": "value",
+    "reason": "API-4, approved as written: value of SettingJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingsJson",
+    "field": "effectiveLocale",
+    "reason": "API-4, approved as written: effectiveLocale of SettingsJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "RejectedJson",
+    "field": "id",
+    "reason": "API-4, approved as written: id of RejectedJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingsSavedJson",
+    "field": "saved",
+    "reason": "API-4, approved as written: saved of SettingsSavedJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingsSavedJson",
+    "field": "isRestartNeeded",
+    "reason": "API-4, approved as written: isRestartNeeded of SettingsSavedJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
+  },
+  {
+    "class": "contract",
+    "file": "src/wire/api/types.ts",
+    "symbol": "SettingsSavedJson",
+    "field": "isRewriting",
+    "reason": "API-4, approved as written: isRewriting of SettingsSavedJson is a plain JSON field of the daemon API wire contract at the HTTP edge"
   }
 ]
