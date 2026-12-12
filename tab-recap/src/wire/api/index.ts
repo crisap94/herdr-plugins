@@ -7,3 +7,6 @@ export * from './ids.ts';
 export * from './fallback.ts';
 export * from './client-types.ts';
 export * from './words/index.ts';
+export * from './match.ts';
+export * from './parse.ts';
+export * from './client.ts';
