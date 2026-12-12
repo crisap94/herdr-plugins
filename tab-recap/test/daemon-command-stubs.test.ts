@@ -49,7 +49,7 @@ const CALLS: Readonly<Record<keyof DaemonApiPort, (port: DaemonApiPort) => Promi
     previewHandoff: (port) => port.previewHandoff({ tab: FAKE_TAB, from: FAKE_PANE, to: null, note: null, closed: null }),
 };
 
-const FILLED: ReadonlySet<string> = new Set(['refresh', 'toggleColumn', 'compact', 'curate', 'handoff', 'answerNeed', 'replyToNeed', 'saveSettings', 'changeHost', 'restart']);
+const FILLED: ReadonlySet<string> = new Set(['refresh', 'toggleColumn', 'compact', 'curate', 'handoff', 'answerNeed', 'replyToNeed', 'saveSettings', 'changeHost', 'restart', 'daemon', 'hosts']);
 
 describe('daemon command stubs', () => {
     test('daemonCommands gives every key of DaemonApiPort', () => {

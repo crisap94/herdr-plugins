@@ -44,7 +44,7 @@ const ROWS: readonly Row[] = [
         assert.equal(field(body, 'version'), 1);
         assert.equal(typeof field(body, 'plugin'), 'string');
         assert.equal(typeof field(body, 'pid'), 'number');
-        assert.deepEqual(field(body, 'features'), ['lease', 'needs', 'events']);
+        assert.deepEqual(field(body, 'features'), ['daemon', 'hosts', 'lease', 'needs', 'events']);
     } },
     { name: 'tabs.list', method: 'GET', path: '/api/v1/tabs/', status: 200, check: (reply) => {
         assert.deepEqual(field(reply.json(), 'results'), [{ tab: 'tab-1', name: 'one', status: 'idle', at: 5, lanes: [], id: 'tab-1', url: '/api/v1/tabs/tab-1/', host: 'desktop', isColumnHidden: false, updatedAt: 5 }]);

@@ -1,35 +1,25 @@
-import { failureCauseOf, parseThrown, textOf, unknown } from '@stateforge-labs/session-ledger';
-import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { duration, failureCauseOf, must, parseDirectory, parseNonEmptyText, parseThrown, unknown } from '@stateforge-labs/session-ledger';
 import { markStopping } from '#src/adapters/os/stop-request.ts';
-import type { DaemonApiPort, DaemonView } from '#src/ports/daemon-commands.ts';
-import type { SlotName } from '#src/wire/api/index.ts';
-import { SLOT_TABLE } from '../slot-table.ts';
-import { parseSwitch } from '../slots.ts';
-import { settingGetOf } from '../config.ts';
-import type { CommandDeps, CommandMaker } from './deps.ts';
+import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
+import { successorLauncher, systemProcesses } from '../shutdown.ts';
+import { daemonStateOf, daemonViewOf } from './read-daemon.ts';
+import type { CommandMaker } from './deps.ts';
 
-function slotsOf(deps: CommandDeps): Readonly<Record<SlotName, 'on' | 'off'>> {
-    const get = settingGetOf(deps.daemon.deps.config);
-    const entries = SLOT_TABLE.map((entry): readonly [SlotName, 'on' | 'off'] => {
-        const set = parseSwitch(get(entry.key));
-        return [entry.name, set === 'unset' ? entry.defaultOn : set];
-    });
-    return { hooks: 'off', view: 'off', roll: 'off', timing: 'off', agent: 'off', ...Object.fromEntries(entries) };
-}
-
-const viewOf = (deps: CommandDeps): DaemonView => ({
-    pid: deps.daemon.deps.self, plugin: textOf(codeVersion() ?? 'unknown'), startedAt: deps.daemon.deps.startedAt, beatAt: deps.now(), state: 'stopping', slots: slotsOf(deps),
-});
+const ANSWER_FLUSH_MS = 100;
 
 type Restarted = ReturnType<DaemonApiPort['restart']>;
 
-export const makeRestart: CommandMaker<'restart'> = (deps) => (): Restarted => {
-    const { deps: daemon } = deps.daemon;
+export const makeRestart: CommandMaker<'restart'> = (deps) => async (): Restarted => {
+    if (daemonStateOf(deps) === 'stopping') { return { kind: 'refused', reason: 'daemon-stopping', detail: null }; }
+    const { config, self, timers } = deps.daemon.deps;
     try {
-        markStopping(daemon.config.stateDirectory(), daemon.self);
-        process.kill(daemon.self, 'SIGTERM');
+        const root = must(parseDirectory(config.stateDirectory()));
+        const processes = systemProcesses(root, self);
+        processes.spawnDetached(await successorLauncher(), (message): void => { deps.log(must(parseNonEmptyText(`restart: waiter ${message}`))); });
+        markStopping(root, self);
+        timers.after(duration(ANSWER_FLUSH_MS), processes.terminateSelf);
     } catch (error) {
-        return Promise.resolve(unknown({ why: 'unreadable', detail: failureCauseOf(parseThrown(error)) }));
+        return unknown({ why: 'unreadable', detail: failureCauseOf(parseThrown(error)) });
     }
-    return Promise.resolve({ kind: 'ok', value: viewOf(deps) });
+    return { kind: 'ok', value: { ...daemonViewOf(deps), state: 'stopping' } };
 };

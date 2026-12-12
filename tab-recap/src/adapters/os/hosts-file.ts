@@ -158,6 +158,26 @@ export function writeHostSocket(root: Directory, host: RecapHostName, socket: Fs
     }
 }
 
+export type HostSwitch = 'on' | 'off';
+
+export function writeHostSwitch(folder: Directory, switching: HostSwitch): void {
+    const path = fsPathOf(join(folder, 'disabled'));
+    if (switching === 'off') {
+        writeAtomically(path, textOf(`${Date.now()}\n`));
+    } else {
+        rmSync(path, { force: true });
+    }
+}
+
+export function retargetLiveHost(root: Directory, host: RecapHostName, socket: FsPath, writer: Pid): void {
+    const record = readLiveRecord(root);
+    const entry = record.hosts[host];
+    if (entry === undefined || record.writer !== writer) {
+        return;
+    }
+    writeLiveHosts(root, { ...record.hosts, [host]: { ...entry, socket } }, writer);
+}
+
 export function recordStarterSocket(root: Directory, host: RecapHostName, env: StarterEnv, deps: Partial<HostsLockDeps> = {}): void {
     const socket = host === 'terminal' ? herdrSocketOf(env) : hcSocketOf(env);
     if (socket !== null) {

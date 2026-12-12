@@ -7,12 +7,12 @@ import { DaemonLock, type LockHolder } from '#src/adapters/os/daemon-lock.ts';
 import { hostsMatch, MERGE_BLOCKED, recordStarterSocket } from '#src/adapters/os/hosts-file.ts';
 
 export { MERGE_BLOCKED };
-import { installOf, type LaunchLine } from '#src/host/install.mjs';
+import { installOf, ownLine, type LaunchLine } from '#src/host/install.mjs';
 import { servicePid, spawnScoped, systemScope, type ScopeLine, type Spawned } from './ensure-scope.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { messagesOf } from '#src/daemon/config.ts';
+import { messagesOf, systemConfig } from '#src/daemon/config.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -80,9 +80,7 @@ export const exitCodeOf = (ensured: Ensured): number => (ensured === 'running' |
 const partsOf = (version: string): number[] => version.split('.').map((part) => Number.parseInt(part, 10) || 0);
 
 export function olderThan(version: string | null, current: string | null): boolean {
-    if (current === null || version === null) {
-        return current !== null;
-    }
+    if (current === null || version === null) { return current !== null; }
     const left = partsOf(version);
     const right = partsOf(current);
     const at = Array.from({ length: Math.max(left.length, right.length) }, (_, index) => index).find((index) => (left[index] ?? 0) !== (right[index] ?? 0));
@@ -128,29 +126,21 @@ class Ensure {
 
     readonly liveAt = (at: string): Target | null => {
         const holder = this.lockAt(at).liveHolder();
-        if (holder !== null) {
-            return { root: at, pid: holder.pid };
-        }
+        if (holder !== null) { return { root: at, pid: holder.pid }; }
         const legacy = namedPid(join(at, 'daemon.pid'));
         return legacy !== null && this.isDaemon(legacy) ? { root: at, pid: legacy } : null;
     };
 
     async stopping(): Promise<boolean> {
-        if (this.options.markers === 'skip') {
-            return false;
-        }
+        if (this.options.markers === 'skip') { return false; }
         for (const at of [this.options.root, ...this.options.markerRoots]) {
-            if (await stillStopping(at, this.isDaemon, this.deps.sleep, this.deps.now)) {
-                return true;
-            }
+            if (await stillStopping(at, this.isDaemon, this.deps.sleep, this.deps.now)) { return true; }
         }
         return false;
     }
 
     unwedged(live: Target | null): Target | null {
-        if (live === null || this.options.wedged === 'spare' || beatAge(this.options.root, this.deps.now()) <= WEDGED_MS) {
-            return live;
-        }
+        if (live === null || this.options.wedged === 'spare' || beatAge(this.options.root, this.deps.now()) <= WEDGED_MS) { return live; }
         if (this.options.wedged === 'announce') {
             this.say(this.t.daemonWedged(live.pid));
         }
@@ -176,9 +166,7 @@ function recordOwnSocket(options: EnsureOptions): void {
 
 export async function ensureDaemon(options: EnsureOptions): Promise<Ensured> {
     const run = new Ensure(options);
-    if (await run.stopping()) {
-        return run.stillClosing();
-    }
+    if (await run.stopping()) { return run.stillClosing(); }
     recordOwnSocket(options);
     const holder = run.lock.liveHolder();
     const live = run.unwedged(holder === null ? run.liveAt(options.root) : { root: options.root, pid: holder.pid });
@@ -192,9 +180,7 @@ export async function ensureDaemon(options: EnsureOptions): Promise<Ensured> {
     if (options.mode === 'replace') {
         const found = options.markerRoots.map(run.liveAt).filter((target): target is Target => target !== null);
         const targets = (live === null ? found : [live, ...found]).filter((target, index, all) => all.findIndex((other) => other.pid === target.pid) === index);
-        if (targets.length > 0 && await takeover(targets, run) === 'stopping') {
-            return run.stillClosing();
-        }
+        if (targets.length > 0 && await takeover(targets, run) === 'stopping') { return run.stillClosing(); }
     }
     return launch(run);
 }
@@ -207,9 +193,7 @@ async function takeover(targets: readonly Target[], run: Ensure): Promise<'done'
     }
     const started = run.deps.now();
     while (signalled.some((target) => run.isDaemon(target.pid))) {
-        if (run.deps.now() - started >= TAKEOVER_WAIT_MS) {
-            return 'stopping';
-        }
+        if (run.deps.now() - started >= TAKEOVER_WAIT_MS) { return 'stopping'; }
         await run.deps.sleep(TAKEOVER_POLL_MS);
     }
     signalled.forEach((target) => { stoppingPid(target.root, run.isDaemon); });
@@ -223,17 +207,13 @@ function createStarting(path: string, self: Pid): 'created' | 'exists' {
         writeFileSync(path, `${self}\n`, { flag: 'wx' });
         return 'created';
     } catch (error) {
-        if (isExisting(error)) {
-            return 'exists';
-        }
+        if (isExisting(error)) { return 'exists'; }
         throw error;
     }
 }
 
 function claimStarting(path: string, deps: EnsureDeps): boolean {
-    if (createStarting(path, deps.self) === 'created') {
-        return true;
-    }
+    if (createStarting(path, deps.self) === 'created') { return true; }
     const owner = namedPid(path);
     if (owner === null || !deps.alive(owner) || deps.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) > STARTING_STALE_MS) {
         rmSync(path, { force: true });
@@ -267,9 +247,7 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     const root = run.options.root;
     if (run.options.makeRoot) { mkdirSync(root, { recursive: true }); }
     const starting = join(root, 'daemon.starting');
-    if (!claimStarting(starting, run.deps)) {
-        return awaitHolder(run, attempt);
-    }
+    if (!claimStarting(starting, run.deps)) { return awaitHolder(run, attempt); }
     try {
         const logPath = new Pidfile(fsPathOf(root)).logPath;
         const out = openSync(logPath, 'a');
@@ -282,3 +260,24 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
         rmSync(starting, { force: true });
     }
 }
+
+export const ENSURE_EITHER_FLAG = '--either-host';
+
+export function eitherHostPlans(root: string, env: Readonly<Record<string, string | undefined>>): readonly EnsureOptions[] {
+    const desktop = join(root, 'desktop');
+    const terminalOn = !existsSync(join(root, 'disabled'));
+    const desktopOn = !existsSync(join(desktop, 'disabled'));
+    const blocked = existsSync(join(root, MERGE_BLOCKED));
+    const base = { line: ownLine(installOf(), 'daemon'), running: 'quiet', makeRoot: true, markers: 'check' } as const;
+    const shared: EnsureOptions = { ...base, root, env, mode: 'replace', host: terminalOn ? 'terminal' : 'desktop', markerRoots: blocked ? [] : [desktop], wedged: terminalOn ? 'announce' : 'spare' };
+    const own: EnsureOptions = { ...base, root: desktop, mode: 'keep', markerRoots: [], wedged: 'spare', env: { ...env, TAB_RECAP_STATE: desktop, TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_GUI_DIR: desktop } };
+    return [...(terminalOn || (desktopOn && !blocked) ? [shared] : []), ...(desktopOn && blocked ? [own] : [])];
+}
+
+export async function ensureEither(root: string, env: Readonly<Record<string, string | undefined>>, deps?: Partial<EnsureDeps>): Promise<Ensured> {
+    const results: Ensured[] = [];
+    for (const plan of eitherHostPlans(root, env)) { results.push(await ensureDaemon(deps === undefined ? plan : { ...plan, deps })); }
+    return (['failed', 'stopping', 'started'] as const).find((each) => results.includes(each)) ?? 'running';
+}
+
+if (import.meta.main && process.argv.includes(ENSURE_EITHER_FLAG)) { process.exitCode = exitCodeOf(await ensureEither(systemConfig().stateDirectory(), process.env)); }
