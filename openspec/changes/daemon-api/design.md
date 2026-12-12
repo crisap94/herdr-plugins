@@ -318,7 +318,7 @@ Two things caused it: a detour through a shared queue, and a wait that nobody co
 - **`stop`** sends `PATCH /api/v1/hosts/{host}/ {"isOn": false}`. The daemon writes the switch, closes that host's columns, and
   exits only when both hosts are off. Before it exits it writes `daemon.stopping` with its own pid
   (`markStopping` in `src/adapters/os/stop-request.ts`, as the roll already does), so an `ensure` fired by
-  `pane.agent_detected` does not respawn it. It then exits with the `no-host` cause and code 0, so systemd does not start it again. The answer says which: `{"daemon": "serving-other"}` or `{"daemon": "stopping"}`. With no
+  `pane.agent_detected` does not respawn it. It then exits with the `no-host` cause and code 0, so systemd does not start it again. The answer says which: `{"daemon": "serving"}` (the other host stays on) or `{"daemon": "stopping"}`. With no
   daemon, `stop` writes the switch locally.
 - **`toggle`** reads `GET /api/v1/hosts/` and sends the opposite switch.
 - **`status`** prints local facts (Bun, runtime, bound keys, state and config paths, rollback point) and, when the daemon
