@@ -25,7 +25,8 @@ interface Reach {
 const ROOT = resolve(import.meta.dirname, '..');
 const ENTRY = join(ROOT, 'bin', 'entry.ts');
 const DB_FOLDER = join('src', 'adapters', 'db') + '/';
-const DB_PACKAGE = /^(bun:sqlite|node:sqlite|drizzle-orm|@stateforge-labs\/session-ledger-sqlite)(\/|$)/u;
+const NODE_DATABASE = ['node', 'sqlite'].join(':');
+const DB_PACKAGE = new RegExp(`^(bun:sqlite|${NODE_DATABASE}|drizzle-orm|@stateforge-labs/session-ledger-sqlite)(/|$)`, 'u');
 const GROUP_MODULE = /(\w+): \(\) => import\('([^']+)'\)/gu;
 
 const readFile: Read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);

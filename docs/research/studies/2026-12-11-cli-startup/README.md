@@ -5,9 +5,9 @@ question: "How long does a tab-recap CLI call that needs no daemon take from pro
 date: 2026-12-11
 owner: "API-6s builder (Claude Sonnet 5.5)"
 method: benchmark
-status: open
+status: concluded
 superseded_by: null
-confidence: medium   # why: 40 rounds per cell and a stable ranking, but the host ran at load average 53 on 16 CPUs, so absolute times are inflated
+confidence: medium   # why: 40 rounds per cell, a stable ranking and paired before and after runs under one host state, but the host was loaded (load 53 at the baseline, slow process start later), so absolute times are inflated and no served call was measured
 informs: [openspec/changes/daemon-api design D8 (190 ms figure), tasks 7.1 and 7.6, API-6v]
 tags: [cli, startup, performance, daemon-api]
 time_box: planned 1h, actual about 1h
@@ -111,7 +111,7 @@ The change column is derived from the two medians. A change of 5% or less is ins
 1. **A word that now ends in the CLI entry gets faster. Words that still run the old tree do not.** `refresh` without a daemon prints "the daemon is not running" and exits. It no longer loads the old command tree. On the source path it fell from 596 to 326 ms (-45%). The compiled binary gains much less: -15% direct and -8% through `run.ts`. Confidence: medium. Both ends of each pair ran under one host state.
 2. **`usage-error` and `status` did not move.** An unknown word goes to the old path by design. `status` with no daemon also runs the old path, after a failed look for the daemon. Neither word reaches the API in this study. Confidence: medium.
 3. **The compiled binary keeps most of its load cost.** The binary holds the whole tree in one file. A word that skips the old tree saves only 40 to 80 ms of about 500. The thin entry cuts the load only on the source path. Confidence: low to medium. This is inferred from three rows and one host state.
-4. **The `status` module reaches the database code.** The module graph of the six terminal and four desktop lifecycle words (`start`, `startup`, `ensure`, `stop`, `toggle`, `status`) reaches `src/adapters/db/`. The one edge is `bin/commands/status.ts` importing `pointsIn` from `src/adapters/db/merge/rollback-point.ts`. With that import hidden, every api word is clean (checked with a throwaway copy of the walk in `test/thin-imports.test.ts`). The `status` row above includes this load. A rerun after the edge goes is needed for the final `status` number. Confidence: high for the edge (read from the code), UNMEASURED for the gain.
+4. **The `status` module reached the database code, and the fix did not change the number.** The module graph of the six terminal and four desktop lifecycle words reached `src/adapters/db/` through one import in `bin/commands/status.ts` (`pointsIn`). Commit `aa2b44fd` moved the listing to `src/adapters/os/rollback-points.ts`, which has no database import. The import test now passes. A second paired run on the fixed tree (`evidence/fixed-before`, `evidence/fixed-after`, floor 199 to 211 ms) shows `status` at 523 ms before and 547 ms after through `run.ts`. The binary alone took 293 and 299 ms. The source path took 593 and 621 ms. These changes are inside the spread. With no daemon, `status` runs the old path, so the import fix cannot help it. The gain shows only when `status` reaches a running daemon, which this study did not measure. Confidence: medium.
 5. **No number for a call that reaches a running daemon.** The study may not start a daemon. The cost of a served API call is UNMEASURED.
 
 **Against design D8.** D8 sets a target of tens of milliseconds and cites 190 ms. No row reaches either one on this host. The floor of an empty Bun call was 205 ms in the paired run, so the target cannot be tested on this host state. Compare future runs by the floor row.
@@ -142,7 +142,8 @@ Proceed. Use these numbers as the "before" baseline for the thin client.
 
 ## Open questions and follow-ups
 
-- **API-6v (done, one part open).** The after numbers are in the section above. The `status` row needs one more run after the lifecycle module stops importing `src/adapters/db/`. Use a quiet host if one is free, and compare the floor rows first. The status stays `open` until then.
+- **API-6v (done).** The after numbers are in the section above, with the fixed-tree rerun. The status is `concluded`.
+- **A call that reaches a running daemon.** Measure `status` and `refresh` against a daemon in a new study. This study may not start one.
 - A new API word may join the `WORDS` list in `scripts/measure.ts`. The old words must keep their names, so the before and after rows match.
 - What is the cost on an idle host? A rerun on a quiet machine would settle it.
 - Does `bun bin/run.ts` need to stay in `herdr-plugin.toml` for the thin client? This is a design question for the owner, not for this study.
