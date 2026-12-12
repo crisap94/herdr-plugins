@@ -1294,7 +1294,7 @@
       "seamsProvided": [
         "bin/entry.ts runEntry(cli, argv, io)",
         "bin/api/connect.ts connect(io): endpoint from api.sock or api.json",
-        "bin/api/fallback.ts withFallback(feature, apiPath, legacyPath)",
+        "bin/api/fallback.ts withFallback(io, feature, apiPath, legacy, whenDown = 'say'), GroupCall {cli, word, argv, io, legacy}, GroupRun = (call: GroupCall) => Promise<ExitCode>; bin/api/connect.ts connect(io): Promise<Connection | null> with Connection {client, health}",
         "bin/api/{tabs,lifecycle,work}.ts group modules that run the legacy path for every word"
       ],
       "inputs": {
