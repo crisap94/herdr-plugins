@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { messagesFor } from '#src/i18n/index.ts';
@@ -7,20 +8,21 @@ import { noteFromRequest } from '#src/recap/application/compact-start.ts';
 import { HANDOFF_WAIT_MS, HANDOFF_WAIT_REFRESH_MS } from '#src/recap/application/handoff-limits.ts';
 import { exitCodeOf, messageKeyOf, parseHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
-import type { ApiClient, ApiErrorJson, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson } from '#src/wire/api/index.ts';
-import { handoffArgumentsOf } from '../handoff-closed.ts';
+import type { ApiAnswer, ApiClient, ApiErrorJson, CompactionStartJson, Feature, HandoffJson, HandoffPreviewJson } from '#src/wire/api/index.ts';
+import { callerLocale, callerPane, callerTab, handoffArgumentsOf } from '../handoff-closed.ts';
 import type { HandoffArguments, HandoffValues } from '../handoff-closed.ts';
-import { backendPlan, settingsOver, settingsPlan } from '../set-backend.ts';
+import { backendPlan, settingsOver, settingsPlan, TO_LEGACY } from '../set-backend.ts';
 import type { Failed, SettingsWork, ThinCtx } from '../set-backend.ts';
-import { withFallback } from './fallback.ts';
-import type { FallbackIo, GroupCall, GroupRun, PathResult, WhenDown } from './fallback.ts';
+import { locationsOf } from './connect.ts';
+import { NOT_RUNNING, withFallback } from './fallback.ts';
+import type { FallbackIo, GroupCall, GroupRun, PathResult } from './fallback.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Deliver = Extract<HandoffArguments, { readonly mode: 'deliver' }>;
 type Print = Extract<HandoffArguments, { readonly mode: 'print' }>;
 
 type Work =
-    | { readonly kind: 'compact'; readonly tab: string; readonly pane: string | null; readonly note: string | undefined }
+    | { readonly kind: 'compact'; readonly tab: string; readonly pane: string | null; readonly note: string | undefined; readonly delayMs: number }
     | { readonly kind: 'handoff'; readonly args: Exclude<HandoffArguments, { readonly mode: 'list' }>; readonly tab: string }
     | SettingsWork;
 
@@ -28,46 +30,28 @@ type Say = ThinCtx['say'];
 export interface World {
     readonly env: Env;
     readonly now: () => number;
+    readonly pause: (ms: number) => Promise<void>;
+    readonly holder: () => Promise<boolean>;
 }
 
 const OK = 0;
 const FAILED = 1;
 const WAIT_SECONDS = 25;
 const GRACE_SECONDS = 5;
+const RETRY_MS = 500;
+const REPEAT_WITHOUT_PANE = new Set(['unknown-pane', 'not-a-lane', 'unsupported']);
 const OPTIONS = { help: { type: 'boolean', short: 'h' }, note: { type: 'string' }, from: { type: 'string', multiple: true }, to: { type: 'string', multiple: true }, print: { type: 'boolean' }, refresh: { type: 'boolean' }, 'from-closed': { type: 'string', multiple: true }, tab: { type: 'string', multiple: true }, 'closed-at': { type: 'string', multiple: true }, 'list-closed': { type: 'boolean' } } as const;
 const FEATURES: Readonly<Record<Work['kind'], Feature>> = { compact: 'compactions', handoff: 'handoffs', backend: 'settings', settings: 'settings' };
 const LOCAL_WHEN_DOWN: ReadonlySet<Work['kind']> = new Set(['backend', 'settings']);
-const SYSTEM: World = { env: process.env, now: Date.now };
+
+async function holderAlive(env: Env): Promise<boolean> {
+    const [{ Pidfile }, { SYSTEM_PROCESS_TABLE }, { fsPathOf }] = await Promise.all([import('#src/adapters/os/pidfile.ts'), import('#src/adapters/os/process-table.ts'), import('#src/recap/domain/fs-path.ts')]);
+    return new Pidfile(fsPathOf(locationsOf(env, homedir()).stateDir), { table: SYSTEM_PROCESS_TABLE }).alive() !== null;
+}
+
+const SYSTEM: World = { env: process.env, now: Date.now, pause: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }), holder: () => holderAlive(process.env) };
 
 const done = (code: number): PathResult => ({ kind: 'done', code });
-
-function contextOf(env: Env): object | null {
-    try {
-        const parsed: unknown = JSON.parse(env['HERDR_PLUGIN_CONTEXT_JSON'] ?? '{}');
-        return typeof parsed === 'object' && parsed !== null ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-function fromContext(env: Env, names: readonly string[]): string | null {
-    const context = contextOf(env);
-    for (const name of names) {
-        const found: unknown = context === null ? undefined : Reflect.get(context, name);
-        if (typeof found === 'string' && found !== '') {
-            return found;
-        }
-    }
-    return null;
-}
-
-const tabOf = (env: Env): string | null => fromContext(env, ['tab_id', 'focused_tab_id']) ?? env['HERDR_TAB_ID'] ?? null;
-const paneOf = (env: Env): string | null => fromContext(env, ['pane_id', 'focused_pane_id']) ?? env['HERDR_PANE_ID'] ?? null;
-
-function localeOf(env: Env): Locale {
-    const raw = env['TAB_RECAP_LOCALE'] ?? env['LC_ALL'] ?? env['LANG'] ?? '';
-    return raw.toLowerCase().startsWith('es') ? 'es' : 'en';
-}
 
 function parsedOf(argv: readonly string[]): { readonly values: HandoffValues; readonly positionals: readonly string[] } | null {
     try {
@@ -80,13 +64,16 @@ function parsedOf(argv: readonly string[]): { readonly values: HandoffValues; re
 
 function compactPlan(argv: readonly string[], env: Env): Work | null {
     const parsed = parsedOf(argv);
-    const tab = tabOf(env);
+    const tab = callerTab(env);
     const only = parsed !== null && parsed.positionals.length === 1 && Object.keys(parsed.values).every((key) => key === 'note');
-    return !only || tab === null ? null : { kind: 'compact', tab, pane: paneOf(env), note: parsed.values.note };
+    return !only || tab === null ? null : { kind: 'compact', tab, pane: callerPane(env), note: parsed.values.note, delayMs: Number(env['TAB_RECAP_COMPACT_DELAY_MS'] ?? 0) || 0 };
 }
 
 function tabOfArguments(args: Exclude<HandoffArguments, { readonly mode: 'list' }>, env: Env): string | null {
-    return args.closed === null ? tabOf(env) : String(args.closed.tab);
+    if (args.closed !== null) {
+        return String(args.closed.tab);
+    }
+    return String(args.from) === callerPane(env) ? callerTab(env) : null;
 }
 
 function handoffPlan(argv: readonly string[], env: Env): Work | null {
@@ -115,8 +102,8 @@ function outcomeOfBody(body: ApiErrorJson): HandoffOutcome | null {
     return parsed !== null && parsed.kind === 'ok' ? parsed.value : null;
 }
 
-function lineOfError(body: ApiErrorJson, locale: Locale): string {
-    const outcome = outcomeOfBody(body);
+function lineOfError(body: ApiErrorJson, locale: Locale, handoff: boolean): string {
+    const outcome = handoff ? outcomeOfBody(body) : null;
     const key = outcome === null ? null : messageKeyOf(outcome);
     if (key !== null) {
         return String(messagesFor(locale).cli.handoff[key]);
@@ -125,7 +112,7 @@ function lineOfError(body: ApiErrorJson, locale: Locale): string {
     return detail === '' ? body.message : `${body.message}: ${detail}`;
 }
 
-function settled(say: Say, locale: Locale, answer: Failed): PathResult {
+function settled(say: Say, locale: Locale, handoff: boolean, answer: Failed): PathResult {
     if (answer.kind === 'down') {
         return answer;
     }
@@ -135,14 +122,18 @@ function settled(say: Say, locale: Locale, answer: Failed): PathResult {
     if (answer.body.error === 'daemon-stopping') {
         return { kind: 'down', why: 'starting' };
     }
-    say.err(`tab-recap: ${FAILED} — ${lineOfError(answer.body, locale)}`);
+    say.err(`tab-recap: ${FAILED} — ${lineOfError(answer.body, locale, handoff)}`);
     return done(FAILED);
 }
 
 async function compactVia(ctx: ThinCtx, work: Extract<Work, { readonly kind: 'compact' }>): Promise<PathResult> {
     const note = work.note === undefined ? {} : { note: noteFromRequest(textOf(work.note)) ?? '' };
-    const body = { tab: work.tab, ...(work.pane === null ? {} : { pane: work.pane }), ...note };
-    const answer = await ctx.client.call<CompactionStartJson>('compactions.create', {}, { body, idempotencyKey: randomUUID() });
+    const post = (pane: string | null): Promise<ApiAnswer<CompactionStartJson>> => ctx.client.call<CompactionStartJson>('compactions.create', {}, { body: { tab: work.tab, ...(pane === null ? {} : { pane }), ...note }, idempotencyKey: randomUUID() });
+    await ctx.pause(work.delayMs);
+    let answer = await post(work.pane);
+    if (answer.kind === 'refused' && work.pane !== null && REPEAT_WITHOUT_PANE.has(answer.body.error)) {
+        answer = await post(null);
+    }
     if (answer.kind !== 'ok') {
         return ctx.failed(answer);
     }
@@ -179,18 +170,22 @@ async function follow(ctx: ThinCtx, first: HandoffJson, budgetMs: number): Promi
         }
         const wait = Math.min(WAIT_SECONDS, Math.ceil(left / 1000));
         const answer = await ctx.client.call<HandoffJson>('handoffs.get', { id: current.id }, { query: { wait: String(wait) }, timeoutMs: (wait + GRACE_SECONDS) * 1000 });
-        if (answer.kind !== 'ok') {
-            return ctx.failed(answer);
+        if (answer.kind === 'down' || (answer.kind === 'refused' && answer.status === 503)) {
+            await ctx.pause(RETRY_MS);
+        } else if (answer.kind === 'refused') {
+            ctx.say.err(`tab-recap: ${FAILED} — ${answer.body.message}`);
+            return done(FAILED);
+        } else {
+            current = answer.body;
         }
-        current = answer.body;
     }
     return reported(ctx, outcomeOfHandoff(current), current.text);
 }
 
 const closedOf = (closed: Deliver['closed']): object => (closed === null ? {} : { closed: { pane: String(closed.pane), closedAt: Number(closed.closedAt) } });
 function failedHandoff(ctx: ThinCtx, answer: Failed): PathResult {
-    const stale = answer.kind === 'refused' && answer.body.error === 'unknown-pane';
-    return stale ? { kind: 'refused', probe: { status: 404, error: 'not-found' } } : ctx.failed(answer);
+    const stale = answer.kind === 'refused' && (answer.body.error === 'unknown-pane' || answer.body.error === 'unknown-tab');
+    return stale ? TO_LEGACY : ctx.failed(answer);
 }
 
 async function deliverVia(ctx: ThinCtx, tab: string, args: Deliver): Promise<PathResult> {
@@ -232,16 +227,20 @@ function viaOf(work: Work, ctx: ThinCtx): Promise<PathResult> {
     return work.kind === 'handoff' ? handoffVia(ctx, work) : settingsOver(ctx, work);
 }
 
+const refuseNotRunning = (say: Say): number => { say.err(NOT_RUNNING); return FAILED; };
+
 export async function runWork(call: GroupCall, world: World): Promise<number> {
     const work = planOf(call.cli, call.argv, world.env);
     if (work === null) {
         return call.legacy();
     }
-    const whenDown: WhenDown = LOCAL_WHEN_DOWN.has(work.kind) ? 'local' : 'say';
     const say = sayOf(call.io);
-    const locale = localeOf(world.env);
-    const make = (client: ApiClient): Promise<PathResult> => viaOf(work, { client, say, now: world.now, locale, failed: (answer) => settled(say, locale, answer) });
-    return withFallback(call.io, FEATURES[work.kind], make, call.legacy, whenDown);
+    const locale = callerLocale(world.env);
+    let reached = true;
+    const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); reached = found !== null; return found; } };
+    const previous = LOCAL_WHEN_DOWN.has(work.kind) ? call.legacy : async (): Promise<number> => (reached || await world.holder() ? call.legacy() : refuseNotRunning(say));
+    const make = (client: ApiClient): Promise<PathResult> => viaOf(work, { client, say, now: world.now, pause: world.pause, locale, failed: (answer) => settled(say, locale, work.kind === 'handoff', answer) });
+    return withFallback(io, FEATURES[work.kind], make, previous, 'local');
 }
 
 export const run: GroupRun = (call) => runWork(call, SYSTEM);

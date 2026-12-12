@@ -110,6 +110,7 @@ class SetupPane {
     private readonly io: PaneIo;
     private readonly config: Config;
     private readonly link: SettingsLink | null;
+    private saving = false;
 
     constructor(io: PaneIo, config: Config, link: SettingsLink | null) {
         this.io = io;
@@ -211,9 +212,11 @@ class SetupPane {
     }
 
     private async saveOver(effect: SaveEffect, link: SettingsLink): Promise<void> {
+        this.saving = true;
         const body = patchOf(effect.values, link.listed);
         const answer = body === null ? null : await link.client.call<SettingsSavedJson>('settings.update', {}, { body: Object.fromEntries(body) });
         const failure = answer === null ? this.catalog().setup.settingUnknown : this.failureOf(answer);
+        this.saving = false;
         this.state = saved(this.state, failure, failure === null ? effect.language : 'kept');
         this.draw();
     }
@@ -234,6 +237,9 @@ class SetupPane {
     }
 
     onKey(key: Text): void {
+        if (this.saving) {
+            return;
+        }
         const stepped = step(this.state, key);
         this.state = stepped.state;
         stepped.effects.forEach((effect) => { this.perform(effect); });

@@ -166,3 +166,28 @@ export function handoffArgumentsOf(values: HandoffValues, positionals: readonly 
     const note = values.note === undefined ? null : noteFromRequest(textOf(values.note));
     return values.print === true ? printOf(values, from, note, selector) : deliverOf(values, from, note, selector);
 }
+
+type CallerEnv = Readonly<Record<string, string | undefined>>;
+
+function fromContext(env: CallerEnv, names: readonly string[]): string | null {
+    let context: unknown = null;
+    try {
+        context = JSON.parse(env['HERDR_PLUGIN_CONTEXT_JSON'] ?? '{}');
+    } catch { }
+    for (const name of names) {
+        const found: unknown = typeof context === 'object' && context !== null ? Reflect.get(context, name) : undefined;
+        if (typeof found === 'string' && found !== '') {
+            return found;
+        }
+    }
+    return null;
+}
+
+export const callerTab = (env: CallerEnv): string | null => fromContext(env, ['tab_id', 'focused_tab_id']) ?? env['HERDR_TAB_ID'] ?? null;
+
+export const callerPane = (env: CallerEnv): string | null => fromContext(env, ['pane_id', 'focused_pane_id']) ?? env['HERDR_PANE_ID'] ?? null;
+
+export function callerLocale(env: CallerEnv): 'en' | 'es' {
+    const raw = env['TAB_RECAP_LOCALE'] ?? env['LC_ALL'] ?? env['LANG'] ?? '';
+    return raw.toLowerCase().startsWith('es') ? 'es' : 'en';
+}

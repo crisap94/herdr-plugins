@@ -12,6 +12,7 @@ export interface ThinCtx {
     readonly client: ApiClient;
     readonly say: { readonly out: (line: string) => void; readonly err: (line: string) => void };
     readonly now: () => number;
+    readonly pause: (ms: number) => Promise<void>;
     readonly locale: Locale;
     readonly failed: (answer: Failed) => PathResult;
 }
@@ -21,6 +22,8 @@ export type SettingsWork =
     | { readonly kind: 'settings'; readonly sets: Readonly<Record<string, string>> | null };
 
 type Shown = SettingsJson & Partial<SettingsSavedJson>;
+
+export const TO_LEGACY: PathResult = { kind: 'refused', probe: { status: 404, error: 'not-found' } };
 
 const OK = 0;
 const FAILED = 1;
@@ -49,21 +52,44 @@ export function backendPlan(positionals: readonly string[] | null, optionCount: 
     return positionals === null || optionCount > 0 || choice === undefined || !modelFits ? null : { kind: 'backend', choice, model };
 }
 
+async function modelListed(ctx: ThinCtx, choice: string, model: string): Promise<PathResult | null> {
+    const listed = await ctx.client.call<SettingsJson>('settings.get', {});
+    if (listed.kind !== 'ok') {
+        return ctx.failed(listed);
+    }
+    const target = listed.body.results.find((each) => each.id === `model.${choice}`);
+    return target !== undefined && (target.isOtherAllowed === true || target.options.includes(model)) ? null : TO_LEGACY;
+}
+
 async function backendVia(ctx: ThinCtx, work: Extract<SettingsWork, { readonly kind: 'backend' }>): Promise<PathResult> {
+    const refused = work.model === undefined ? null : await modelListed(ctx, work.choice, work.model);
+    if (refused !== null) {
+        return refused;
+    }
     const body = { harness: work.choice, ...(work.model === undefined ? {} : { [`model.${work.choice}`]: work.model }) };
     const answer = await ctx.client.call<SettingsSavedJson>('settings.update', {}, { body });
     if (answer.kind !== 'ok') {
         return ctx.failed(answer);
     }
-    const refused = answer.body.rejected;
-    if (refused.length > 0) {
-        ctx.say.err(`tab-recap: ${FAILED} — ${refused.map((each) => `${each.id} ${each.why}`).join(', ')}`);
+    return backendReport(ctx, work.choice, answer.body);
+}
+
+function backendReport(ctx: ThinCtx, choice: string, saved: SettingsSavedJson): PathResult {
+    if (saved.rejected.length > 0) {
+        ctx.say.err(`tab-recap: ${FAILED} — ${saved.rejected.map((each) => `${each.id} ${each.why}`).join(', ')}`);
         return { kind: 'done', code: FAILED };
     }
-    const model = answer.body.results.find((each) => each.id === `model.${work.choice}`)?.value ?? '';
-    const named = work.choice === 'auto' || model === '' ? work.choice : `${work.choice}/${model}`;
-    ctx.say.out(`tab-recap: ${messagesFor(answer.body.effectiveLocale === 'es' ? 'es' : 'en').cli.backendNow(textOf(named))}`);
+    const model = saved.results.find((each) => each.id === `model.${choice}`)?.value ?? '';
+    const named = choice === 'auto' || model === '' ? choice : `${choice}/${model}`;
+    ctx.say.out(`tab-recap: ${messagesFor(saved.effectiveLocale === 'es' ? 'es' : 'en').cli.backendNow(textOf(named))}`);
     return { kind: 'done', code: OK };
+}
+
+function previousDocument(body: Shown): string {
+    const envOf = (id: string): string => body.results.find((each) => each.id === id)?.env ?? id;
+    const settings = body.results.map((each) => ({ id: each.id, env: each.env, kind: each.kind, value: each.value, options: each.options, locked: each.isLocked, ...(each.labels === undefined || Object.keys(each.labels).length === 0 ? {} : { labels: each.labels }), ...(each.isOtherAllowed === true ? { other: true } : {}) }));
+    const outcome = body.saved === undefined || body.rejected === undefined ? {} : { saved: body.saved.map(envOf), rejected: body.rejected };
+    return JSON.stringify({ locale: { setting: body.results.find((each) => each.id === 'locale')?.value ?? 'auto', effective: body.effectiveLocale }, settings, ...outcome });
 }
 
 async function settingsVia(ctx: ThinCtx, work: Extract<SettingsWork, { readonly kind: 'settings' }>): Promise<PathResult> {
@@ -71,7 +97,7 @@ async function settingsVia(ctx: ThinCtx, work: Extract<SettingsWork, { readonly 
     if (answer.kind !== 'ok') {
         return ctx.failed(answer);
     }
-    ctx.say.out(JSON.stringify(answer.body));
+    ctx.say.out(previousDocument(answer.body));
     return { kind: 'done', code: (answer.body.rejected?.length ?? 0) > 0 ? FAILED : OK };
 }
 

@@ -16,6 +16,7 @@ import { draftFrom } from '#src/recap/application/setup-keys.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { createClient } from '#src/wire/api/index.ts';
+import type { ApiAnswer, ApiClient } from '#src/wire/api/index.ts';
 import { runCompact } from '#src/compact/run-compact.ts';
 import { runSetup } from '#src/setup/run-setup.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
@@ -182,6 +183,26 @@ test('the compaction popup falls back to the request row with no daemon and with
     }
 });
 
+test('the compaction popup queues the request row when the daemon answers 503 or drops the connection', async () => {
+    for (const answer of [{ kind: 'refused', status: 503, body: { code: 503001, error: 'daemon-stopping', message: 'stopping' }, requestId: '' }, { kind: 'down', why: 'dropped' }] as const) {
+        await inHome(async (home) => {
+            const world = await apiWorld();
+            try {
+                seeded(home);
+                const real = await connection(world);
+                const lost = real === null ? null : { ...real, client: { call: <T>(): Promise<ApiAnswer<T>> => Promise.resolve(answer), health: (): ReturnType<ApiClient['health']> => real.client.health() } };
+                const pane = paneOf(envOf(home));
+                runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => Promise.resolve(lost));
+                await typeNote(pane, 'keep');
+                await until(() => pane.exited() !== null);
+                assert.deepEqual([pane.exited(), queued(home)], [0, [{ tab: 'tab-1', pane: 'pane-1', note: 'keep' }]], answer.kind);
+            } finally {
+                await world.close();
+            }
+        });
+    }
+});
+
 const GIT_NOTE = ['j', 'j', 'j', 'j', 'j', '\r', 'j', '\r', 's'];
 const LOCALE = ['j', 'j', '\r', 'j', '\r', 's'];
 
@@ -194,6 +215,36 @@ async function savedBy(home: string, connecting: () => Promise<Connection | null
     }
     return pane;
 }
+
+test('the setup popup ignores keys while a save is in flight, so one edit is sent once', async () => {
+    await inHome(async (home) => {
+        const world = await apiWorld();
+        try {
+            seeded(home);
+            world.commands.answer('settings', () => Promise.resolve({ kind: 'ok', value: { settings: listingOf(home), effectiveLocale: text('en') } }));
+            const real = await connection(world);
+            const release: { go: () => void } = { go: () => undefined };
+            const gate = new Promise<void>((resolve) => { release.go = resolve; });
+            const updates: string[] = [];
+            const slow = real === null ? null : { ...real, client: { health: (): ReturnType<ApiClient['health']> => real.client.health(), call: async <T>(id: string, params: Readonly<Record<string, string>>, options?: Parameters<typeof real.client.call>[2]): Promise<ApiAnswer<T>> => {
+                if (id === 'settings.update') {
+                    updates.push(id);
+                    await gate;
+                }
+                return real.client.call<T>(id as 'settings.update', params, options);
+            } } };
+            const pane = await savedBy(home, () => Promise.resolve(slow));
+            pane.keys()?.('s');
+            pane.keys()?.('s');
+            release.go();
+            await until(() => updates.length > 0);
+            await new Promise((resolve) => { setTimeout(resolve, 50); });
+            assert.equal(updates.length, 1);
+        } finally {
+            await world.close();
+        }
+    });
+});
 
 test('the setup popup reads the settings from the route, saves through the patch, and opens no store', async () => {
     await inHome(async (home) => {

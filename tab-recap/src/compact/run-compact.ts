@@ -53,8 +53,8 @@ async function postNote(connecting: Connecting, ask: Asked, note: Text | null): 
     if (answer.kind === 'ok') {
         return 'sent';
     }
-    if (answer.kind === 'down') {
-        return answer.why === 'dropped' ? 'sent' : 'fallback';
+    if (answer.kind === 'down' || answer.status === 503) {
+        return 'fallback';
     }
     return fallbackReason({ status: answer.status, error: answer.body.error }, connection.health, 'compactions', version) === null ? 'sent' : 'fallback';
 }
