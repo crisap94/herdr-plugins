@@ -105,14 +105,16 @@ async function change(call: GroupCall, world: LifecycleWorld, client: ApiClient,
 async function switching(call: GroupCall, world: LifecycleWorld, client: ApiClient, want: 'on' | 'off' | 'opposite'): Promise<PathResult> {
     const found = fresh(await client.call<ListOf<HostJson>>('hosts.list', {}), hostOf(call));
     if (!isView(found)) { return notServed(found) ? { kind: 'done', code: await call.legacy() } : found; }
-    return change(call, world, client, found, { isOn: want === 'opposite' ? !found.isOn : want === 'on', quiet: false });
+    const isOn = want === 'opposite' ? !found.isOn : want === 'on';
+    if (isOn && found.daemon === 'stopping') { return { kind: 'done', code: await call.legacy() }; }
+    return change(call, world, client, found, { isOn, quiet: false });
 }
 
 const switchWord = (call: GroupCall, world: LifecycleWorld, want: 'on' | 'off' | 'opposite'): Promise<ExitCode> => withFallback(call.io, 'hosts', (client) => switching(call, world, client, want), call.legacy, 'local');
 
 async function ensuring(call: GroupCall, world: LifecycleWorld, client: ApiClient, quiet: boolean): Promise<PathResult> {
     const found = fresh(await client.call<ListOf<HostJson>>('hosts.list', {}), hostOf(call));
-    if (!isView(found)) { return notServed(found) ? { kind: 'done', code: await call.legacy() } : found; }
+    if (!isView(found)) { return { kind: 'done', code: await call.legacy() }; }
     if (!found.isOn) { return { kind: 'done', code: OK }; }
     if (found.daemon !== 'serving' || found.state === 'blocked') { return { kind: 'done', code: await call.legacy() }; }
     if (!followsSocket(call, world, found)) { return change(call, world, client, found, { isOn: null, quiet }); }
@@ -135,7 +137,7 @@ function hostLines(world: LifecycleWorld, hosts: readonly HostJson[]): readonly 
     const t = world.messages;
     const order = ['terminal', 'desktop'];
     const lines = [...hosts].toSorted((left, right) => order.indexOf(left.id) - order.indexOf(right.id)).map((host) => t.hosts.status(host.id, host.state, null));
-    const blocked = hosts.some((host) => host.state === 'blocked') ? blockedLine(must(parseDirectory(world.stateDirectory)), t) : null;
+    const blocked = blockedLine(must(parseDirectory(world.stateDirectory)), t);
     return blocked === null ? lines : [...lines, blocked];
 }
 
@@ -173,6 +175,7 @@ function statusWord(call: GroupCall, world: LifecycleWorld): Promise<ExitCode> {
     return withFallback(call.io, 'daemon', async (client) => {
         const found = await factsOf(client);
         if (!isFacts(found)) { return found; }
+        if (!found.hosts.some((host) => host.id === hostOf(call))) { return { kind: 'done', code: await call.legacy() }; }
         out(statusText(call, world, found));
         return { kind: 'done', code: OK };
     }, call.legacy, 'local');

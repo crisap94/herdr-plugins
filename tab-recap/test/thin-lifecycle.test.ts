@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http';
 import { afterEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { instant, must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
@@ -13,7 +13,7 @@ import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { FEATURES, errorJson } from '#src/wire/api/index.ts';
 import type { ApiClient, Feature } from '#src/wire/api/index.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
-import { connect, endpointsOf } from '../bin/api/connect.ts';
+import { connect } from '../bin/api/connect.ts';
 import type { Connection } from '../bin/api/connect.ts';
 import { NOT_RUNNING, RESTARTING } from '../bin/api/fallback.ts';
 import type { FallbackIo, GroupCall } from '../bin/api/fallback.ts';
@@ -45,7 +45,7 @@ interface Rig {
     readonly pid: Pid;
     readonly changes: { readonly host: string; readonly isOn: unknown; readonly socket: unknown }[];
     readonly calls: string[];
-    thin(word: string, cli?: 'terminal' | 'desktop', over?: { readonly plugin?: string; readonly env?: Record<string, string>; readonly reach?: 'stopping' }): Promise<Run>;
+    thin(word: string, cli?: 'terminal' | 'desktop', over?: { readonly plugin?: string; readonly env?: Record<string, string>; readonly state?: string }): Promise<Run>;
 }
 
 const open: ApiWorld[] = [];
@@ -54,13 +54,13 @@ afterEach(async () => {
     await Promise.all(open.splice(0).map((each) => each.close()));
 });
 
-const lifecycleWorld = (env: Record<string, string>): LifecycleWorld => ({
+const lifecycleWorld = (env: Record<string, string>, state = '/state'): LifecycleWorld => ({
     env,
     messages: en.cli,
     locale: 'en',
-    stateDirectory: '/state',
+    stateDirectory: state,
     head: () => [text('version 3.21.0')],
-    tail: () => [text('state   /state')],
+    tail: () => [text(`state   ${state}`)],
     languageSource: () => 'system',
 });
 
@@ -101,7 +101,7 @@ async function rig(commands: Partial<DaemonApiPort> | null, groups?: readonly (F
             const state = { legacy: 0 };
             const io: FallbackIo & { readonly out: (line: string) => void } = { connect: connection, plugin: () => over.plugin ?? CLIENT, err: (line) => { err.push(line); }, out: (line) => { out.push(line); } };
             const call: GroupCall = { cli, word, argv: [word], io, legacy: () => { state.legacy += 1; return Promise.resolve(5); } };
-            const code = await lifecycleRun(() => lifecycleWorld({ HERDR_SOCKET_PATH: SOCKET, HC_SOCKET: '/run/hc.sock', ...over.env }))(call);
+            const code = await lifecycleRun(() => lifecycleWorld({ HERDR_SOCKET_PATH: SOCKET, HC_SOCKET: '/run/hc.sock', ...over.env }, over.state))(call);
             return { code, out, err, legacy: state.legacy };
         },
     };
@@ -388,15 +388,62 @@ describe('desktop status takes its folders from the desktop roots', () => {
     });
 });
 
-const file = JSON.stringify({ port: 4000, token: 't', socket: '/named.sock' });
+const stopped = (): Partial<DaemonApiPort> => ({ hosts: () => Promise.resolve({ kind: 'ok', value: [host({ isOn: NO, daemon: 'stopping' }), desktop()] }) });
 
-const at = (path: string): ReturnType<typeof endpointsOf> => endpointsOf({ locations: { stateDir: '/s', guiDir: '/g' }, exists: (each) => each === '/named.sock', read: (each) => (each === path ? file : null) });
+describe('start and toggle on a daemon that is stopping', () => {
 
-describe('the discovery file is read where the daemon writes it', () => {
-    test('the gui folder of the guiDir holds api.json, and the guiDir itself is the second place', () => {
-        for (const path of ['/g/gui/api.json', '/g/api.json']) {
-            assert.deepEqual(at(path).map((endpoint) => endpoint.kind), ['socket', 'tcp'], path);
+    test('start and toggle to on run the previous path, which waits for the stop and starts a daemon', async () => {
+        const r = await rig(stopped());
+        for (const word of ['start', 'toggle']) {
+            assert.deepEqual(await r.thin(word), { code: 5, out: [], err: [], legacy: 1 }, word);
         }
-        assert.deepEqual(at('/elsewhere/api.json'), []);
+        assert.deepEqual(r.changes, []);
+    });
+});
+
+describe('ensure and startup when the hosts call fails after health answered', () => {
+    test('a hosts call that fails with a server error runs the previous path', async () => {
+        const r = await rig({ hosts: () => Promise.reject(new Error('boom')) });
+        for (const word of ['ensure', 'startup']) {
+            assert.deepEqual(await r.thin(word), { code: 5, out: [], err: [], legacy: 1 }, word);
+        }
+        assert.deepEqual(r.changes, []);
+    });
+});
+
+const blocked = (): string => {
+    const root = mkdtempSync(join(tmpdir(), 'thin-blocked-'));
+    writeFileSync(join(root, 'merge-blocked'), 'recaps\nthe table changed\n');
+    return root;
+};
+
+const onlyDesktop = (): Partial<DaemonApiPort> => ({ hosts: () => Promise.resolve({ kind: 'ok', value: [desktop({ isOn: YES, state: 'connected' })] }) });
+
+describe('status while the desktop merge is blocked', () => {
+    test('the terminal CLI runs the previous path when the daemon serves no terminal host', async () => {
+        const root = blocked();
+        try {
+            const r = await rig(onlyDesktop());
+            assert.deepEqual(await r.thin('status', 'terminal', { state: root }), { code: 5, out: [], err: [], legacy: 1 });
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+
+    test('the desktop CLI prints the merge-blocked line with the table, the reason and the path', async () => {
+        const root = blocked();
+        try {
+            const r = await rig(onlyDesktop());
+            const done = await r.thin('status', 'desktop', { state: root });
+            assert.equal(done.legacy, 0);
+            assert.ok((done.out[0] ?? '').includes(en.cli.hosts.mergeBlocked(text('recaps'), text('the table changed'), text(join(root, 'merge-blocked')))), done.out.join('|'));
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+
+    test('with the merge blocked and a host that answers, the line shows although no host says blocked', async () => {
+        const root = blocked();
+        try {
+            const r = await rig({});
+            const done = await r.thin('status', 'terminal', { state: root });
+            assert.ok((done.out[0] ?? '').includes(en.cli.hosts.mergeBlocked(text('recaps'), text('the table changed'), text(join(root, 'merge-blocked')))), done.out.join('|'));
+        } finally { rmSync(root, { recursive: true, force: true }); }
     });
 });

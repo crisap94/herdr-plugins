@@ -84,8 +84,8 @@ test('an api word imports its group module; its group, not its name, picks the m
     };
     const absent = { connect: (): Promise<null> => Promise.resolve(null) };
     const tabs = fakeIo(absent);
-    assert.equal(await runEntry('terminal', ['configure'], tabs.io, flipped), 1);
-    assert.deepEqual([tabs.seen.legacy, tabs.seen.err], [[], ['tab-recap: 1 — the daemon is not running']]);
+    assert.equal(await runEntry('terminal', ['configure'], tabs.io, flipped), 7);
+    assert.deepEqual(tabs.seen.legacy, [['configure']]);
     const lifecycle = fakeIo(absent);
     assert.equal(await runEntry('terminal', ['stop', 'x'], lifecycle.io, flipped), 7);
     assert.deepEqual(lifecycle.seen.legacy, [['stop', 'x']]);

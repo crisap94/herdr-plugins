@@ -121,10 +121,16 @@ describe('the terminal tab words', () => {
 
     test('with no daemon every tab word says the daemon is not running and exits 1', async () => {
         const r = await rig(null);
-        for (const word of ['refresh', 'show', 'column', 'columns', 'configure']) {
+        for (const word of ['refresh', 'show', 'column', 'columns']) {
             const done = await r.thin('terminal', [word]);
             assert.deepEqual([done.code, done.err, done.legacy], [1, [NOT_RUNNING], 0], word);
         }
+    });
+
+    test('configure with no daemon and no lock holder runs the previous path, which opens the modal through herdr', async () => {
+        const r = await rig(null);
+        const done = await r.thin('terminal', ['configure']);
+        assert.deepEqual([done.code, done.err, done.legacy], [5, [], 1]);
     });
 });
 
@@ -171,10 +177,10 @@ describe('the desktop tab words', () => {
         assert.equal('machine' in (JSON.parse(done.out[0] ?? 'null').lanes[0] as object), false);
     });
 
-    test('doc of a tab that was never published says there is no recap and exits 1', async () => {
+    test('doc of a tab with no published file runs the previous path, which builds the document from the store', async () => {
         const r = await rig({});
         const done = await r.thin('desktop', ['doc', 'tab-missing']);
-        assert.deepEqual([done.code, done.out, done.err, done.legacy], [1, [], ['tab-recap: 1 — no recap for tab-missing'], 0]);
+        assert.deepEqual([done.code, done.out, done.err, done.legacy], [5, [], [], 1]);
     });
 
     test('with no daemon the desktop words say the daemon is not running', async () => {

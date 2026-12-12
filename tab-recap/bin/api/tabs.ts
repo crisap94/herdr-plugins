@@ -65,11 +65,11 @@ export const textOf = (value: string): Text => must(parseText(value));
 
 const post = (client: ApiClient, id: 'tabs.refresh' | 'tabs.openView' | 'columns.toggle' | 'columns.toggleAll', tab: string): Promise<ApiAnswer<unknown>> => client.call(id, id === 'columns.toggleAll' ? {} : { tab }, { body: {} });
 
-async function through(call: GroupCall, world: TabsWorld, feature: Feature, path: (client: ApiClient) => Promise<PathResult>): Promise<ExitCode> {
+async function through(call: GroupCall, world: TabsWorld, feature: Feature, path: (client: ApiClient) => Promise<PathResult>, alone = false): Promise<ExitCode> {
     const state = { reached: false };
     const io: FallbackIo = { ...call.io, connect: async () => { const found = await call.io.connect(); state.reached = found !== null; return found; } };
     const previous = async (): Promise<ExitCode> => {
-        if (state.reached || await world.holder()) { return call.legacy(); }
+        if (alone || state.reached || await world.holder()) { return call.legacy(); }
         call.io.err(NOT_RUNNING);
         return FAILED;
     };
@@ -107,7 +107,7 @@ function configure(call: GroupCall, world: TabsWorld): Promise<ExitCode> {
             return { kind: 'done', code: FAILED };
         }
         return resultOf(answer, () => OK);
-    });
+    }, true);
 }
 
 function document(call: GroupCall, world: TabsWorld, tab: string): Promise<ExitCode> {
@@ -115,8 +115,7 @@ function document(call: GroupCall, world: TabsWorld, tab: string): Promise<ExitC
     return through(call, world, 'tabs', async (client) => {
         const answer = await client.call('tabs.get', { tab });
         if (answer.kind === 'refused' && answer.body.error === 'unknown-tab') {
-            call.io.err(`tab-recap: 1 — no recap for ${tab}`);
-            return { kind: 'done', code: FAILED };
+            return { kind: 'done', code: await call.legacy() };
         }
         return resultOf(answer, (body) => { out(JSON.stringify(body)); return OK; });
     });
