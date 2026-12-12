@@ -6,7 +6,7 @@ import type { Instant } from '@stateforge-labs/session-ledger';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
-import { textOf, type NonEmptyText } from '@stateforge-labs/session-ledger';
+import { textOf, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { API_FILE, API_VERSION } from './constants.ts';
 import { writeAtomically } from '../os/atomic-file.ts';
 
@@ -14,6 +14,7 @@ export interface Discovery {
     readonly port: Count;
     readonly token: NonEmptyText;
     readonly startedAt: Instant;
+    readonly socket?: Text;
 }
 
 export const SYSTEM_PID: Pid = must(parsePid(process.pid));
@@ -21,7 +22,7 @@ export const SYSTEM_PID: Pid = must(parsePid(process.pid));
 const OWNER_ONLY = 0o600;
 
 export function writeDiscovery(dir: Directory, found: Discovery, self: Pid = SYSTEM_PID): void {
-    writeAtomically(fsPathOf(join(dir, API_FILE)), textOf(JSON.stringify({ version: API_VERSION, port: found.port, token: found.token, pid: self, startedAt: found.startedAt })), OWNER_ONLY);
+    writeAtomically(fsPathOf(join(dir, API_FILE)), textOf(JSON.stringify({ version: API_VERSION, port: found.port, token: found.token, pid: self, startedAt: found.startedAt, ...(found.socket === undefined ? {} : { socket: found.socket }) })), OWNER_ONLY);
 }
 
 export function removeDiscovery(dir: Directory, token: NonEmptyText): void {

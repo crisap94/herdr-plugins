@@ -1,5 +1,6 @@
 import { request } from 'node:http';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ApiContext } from '#src/adapters/api/call.ts';
 import type { DaemonEvents } from '#src/ports/daemon-events.ts';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
@@ -55,14 +56,20 @@ function bodyText(body: string | object | undefined): string | undefined {
     return JSON.stringify(body);
 }
 
-function send(port: number, token: string, method: string, path: string, options: WorldCallOptions): Promise<WorldReply> {
+type Target = { readonly port: number } | { readonly socketPath: string };
+
+function headersOf(target: Target, path: string, token: string | null, options: WorldCallOptions, body: string | undefined): Record<string, string> {
+    const headers: Record<string, string> = { host: options.host ?? ('port' in target ? `127.0.0.1:${target.port}` : 'localhost') };
+    if (body !== undefined) { headers['content-length'] = String(Buffer.byteLength(body)); headers['content-type'] = 'application/json'; }
+    if (token !== null) { headers[path.startsWith('/api/') ? 'x-auth-token' : 'authorization'] = path.startsWith('/api/') ? token : `Bearer ${token}`; }
+    return { ...headers, ...options.headers };
+}
+
+function send(target: Target, token: string | null, method: string, path: string, options: WorldCallOptions): Promise<WorldReply> {
     return new Promise((resolve, reject) => {
-        const given = options.token === undefined ? token : options.token;
         const body = bodyText(options.body);
-        const headers: Record<string, string> = { host: options.host ?? `127.0.0.1:${port}`, ...options.headers };
-        if (given !== null) { headers['authorization'] = `Bearer ${given}`; }
-        if (body !== undefined) { headers['content-length'] = String(Buffer.byteLength(body)); }
-        const sent = request({ host: '127.0.0.1', port, method, path, headers, agent: false, ...(options.signal === undefined ? {} : { signal: options.signal }) }, (response) => {
+        const where = 'port' in target ? { host: '127.0.0.1', port: target.port } : { socketPath: target.socketPath };
+        const sent = request({ ...where, method, path, headers: headersOf(target, path, token, options, body), agent: false, ...(options.signal === undefined ? {} : { signal: options.signal }) }, (response) => {
             const chunks: Buffer[] = [];
             response.on('data', (chunk: Buffer) => chunks.push(chunk));
             response.on('end', () => {
@@ -75,22 +82,28 @@ function send(port: number, token: string, method: string, path: string, options
     });
 }
 
+function socketOf(dir: string): string | null {
+    const found: unknown = JSON.parse(readFileSync(join(dir, 'api.json'), 'utf8'));
+    return typeof found === 'object' && found !== null && 'socket' in found && typeof found.socket === 'string' ? found.socket : null;
+}
+
 export async function apiWorld(options: WorldOptions = {}): Promise<ApiWorld> {
     const commands = fakeDaemonCommands(options.commands);
     const groups = options.groups === undefined ? {} : { groups: options.groups };
     const rig = await startRig({ commands, ...groups, ...options.context });
-    const listeners: readonly Listener[] = ['tcp'];
+    const socket = socketOf(rig.dir);
+    const listeners: readonly Listener[] = socket === null ? ['tcp'] : ['tcp', 'socket'];
     return {
         dir: rig.dir,
         bus: rig.bus,
         commands,
         clock: rig.clock,
         tcp: { port: rig.port, token: rig.token },
-        socket: null,
+        socket,
         listeners,
         call: (listener, method, path, extra = {}): Promise<WorldReply> => {
-            if (listener === 'socket') { return Promise.reject(new Error('the socket listener starts with API-3')); }
-            return send(rig.port, rig.token, method, path, extra);
+            if (listener === 'socket') { return socket === null ? Promise.reject(new Error('the socket listener is not served')) : send({ socketPath: socket }, null, method, path, extra); }
+            return send({ port: rig.port }, extra.token === undefined ? rig.token : extra.token, method, path, extra);
         },
         close: async (): Promise<void> => {
             rig.api.close();

@@ -1,76 +1,76 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { err, must, ok, type Result } from '@stateforge-labs/session-ledger';
-import { parseCount, type Count } from '@stateforge-labs/session-ledger';
-import { parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import type { Server } from 'node:http';
+import { err, instant, must, ok, parseCount, parseNonEmptyText, parseText, type Count, type Instant, type NonEmptyText, type Result, type Text } from '@stateforge-labs/session-ledger';
+import { socketPathMax } from '#src/host/bun-host.mjs';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
-import { instant, type Instant } from '@stateforge-labs/session-ledger';
-import { API_BODY_CAP, API_HEALTH_PATH, API_HOST, API_LOCALHOST, API_TOKEN_BYTES } from './constants.ts';
-import type { ApiContext } from './call.ts';
-import { removeDiscovery, writeDiscovery } from './discovery.ts';
-import { sendFailure } from './reply.ts';
-import { dispatch } from './routes.ts';
+import type { Pid } from '#src/recap/domain/pid.ts';
+import { API_SOCKET_DIR, API_SOCKET_FILE } from '#src/wire/api/index.ts';
+import { codeVersion } from '../os/plugin-version.ts';
+import type { DesktopEngine } from '../desktop/engine.ts';
+import type { ApiContext, ApiIdentity } from './call.ts';
+import { API_TOKEN_BYTES } from './constants.ts';
+import { removeDiscovery, SYSTEM_PID, writeDiscovery } from './discovery.ts';
+import { listenSocket, listenTcp, newServer, shut } from './listeners.ts';
+import { createRouter, groupsServed } from './router.ts';
+import { servedFeatures } from './routes/index.ts';
 
-const hash = (text: Text): Text => must(parseText(createHash('sha256').update(text).digest('hex')));
+export interface DesktopApiOptions {
+    readonly socketPath?: Text | null;
+    readonly socketMax?: Count;
+    readonly plugin?: Text;
+    readonly pid?: Pid;
+}
 
-const same = (given: Text, expected: Text): Flag => (timingSafeEqual(Buffer.from(hash(given)), Buffer.from(hash(expected))) ? YES : NO);
+const UNKNOWN_PLUGIN: Text = must(parseText('0.0.0'));
 
-async function bodyWithinCap(request: IncomingMessage): Promise<Text | null> {
-    if (Number(request.headers['content-length'] ?? 0) > API_BODY_CAP) { return null; }
-    const pieces: Buffer[] = [];
-    let size = 0;
-    try {
-        for await (const chunk of request) {
-            const piece: unknown = chunk;
-            if (!Buffer.isBuffer(piece)) { continue; }
-            size += piece.length;
-            if (size > API_BODY_CAP) { return null; }
-            pieces.push(piece);
-        }
-    } catch {
-        return null;
-    }
-    return must(parseText(Buffer.concat(pieces).toString('utf8')));
+function withIdentity(context: ApiContext, identity: ApiIdentity): ApiContext {
+    return { ...context, identity, get engine(): DesktopEngine | undefined { return context.engine; } };
 }
 
 export class DesktopApi {
-    private readonly context: ApiContext;
     private readonly log: (line: NonEmptyText) => void;
+    private readonly context: ApiContext;
     private readonly token: NonEmptyText = must(parseNonEmptyText(randomBytes(API_TOKEN_BYTES).toString('hex')));
-    private readonly server: Server;
+    private readonly tcp: Server;
+    private readonly unix: Server;
+    private readonly socketPath: Text | null;
+    private readonly socketMax: Count;
     private port: Count = must(parseCount(0));
     private started: Instant = instant(0);
     private closed: Flag = NO;
+    private release: (() => Promise<void>) | null = null;
 
-    constructor(context: ApiContext, log: (line: NonEmptyText) => void) {
-        this.context = context;
+    constructor(context: ApiContext, log: (line: NonEmptyText) => void, options: DesktopApiOptions = {}) {
+        const self = options.pid ?? SYSTEM_PID;
         this.log = log;
-        this.server = createServer((request: IncomingMessage, response: ServerResponse): void => { void this.serve(request, response); });
+        this.socketPath = options.socketPath === undefined ? must(parseText(join(context.dir, API_SOCKET_DIR, API_SOCKET_FILE))) : options.socketPath;
+        this.socketMax = options.socketMax ?? must(parseCount(socketPathMax()));
+        const identity: ApiIdentity = { pid: self, plugin: options.plugin ?? codeVersion() ?? UNKNOWN_PLUGIN, features: servedFeatures(groupsServed(context, self)), startedAt: (): Instant => this.started };
+        this.context = withIdentity(context, identity);
+        const router = createRouter({ context: this.context, log, self, credentials: { token: this.token, port: (): Count => this.port }, startedAt: (): Instant => this.started });
+        this.tcp = newServer(router, 'tcp');
+        this.unix = newServer(router, 'socket');
     }
 
-    listen(): Promise<Result<Count, Text>> {
-        return new Promise((resolve) => {
-            this.server.once('error', (error) => { resolve(err(must(parseText(error.message)))); });
-            this.server.listen(0, API_HOST, () => {
-                const address = this.server.address();
-                this.port = must(parseCount(typeof address === 'object' && address !== null ? address.port : 0));
-                if (this.closed === YES) {
-                    this.shutServer();
-                    resolve(err(must(parseText('closed before it was listening'))));
-                    return;
-                }
-                this.started = instant(Date.now());
-                try {
-                    writeDiscovery(this.context.dir, { port: this.port, token: this.token, startedAt: this.started });
-                } catch (failure) {
-                    this.closed = YES;
-                    this.shutServer();
-                    resolve(err(must(parseText(failure instanceof Error ? failure.message : 'api.json not written'))));
-                    return;
-                }
-                resolve(ok(this.port));
-            });
-        });
+    async listen(): Promise<Result<Count, Text>> {
+        const bound = await listenTcp(this.tcp);
+        if (bound.kind === 'err') { return bound; }
+        this.port = bound.value;
+        this.started = instant(Date.now());
+        const socket = await this.openSocket();
+        if (this.closed === YES) {
+            this.shutAll();
+            return err(must(parseText('closed before it was listening')));
+        }
+        try {
+            writeDiscovery(this.context.dir, { port: this.port, token: this.token, startedAt: this.started, ...(socket === null ? {} : { socket }) });
+        } catch (failure) {
+            this.closed = YES;
+            this.shutAll();
+            return err(must(parseText(failure instanceof Error ? failure.message : 'api.json not written')));
+        }
+        return ok(this.port);
     }
 
     close(): void {
@@ -78,53 +78,25 @@ export class DesktopApi {
         this.closed = YES;
         this.context.bus.close();
         removeDiscovery(this.context.dir, this.token);
-        this.shutServer();
+        this.shutAll();
     }
 
-    private shutServer(): void {
-        if (this.server.listening) { this.server.close(); }
-        this.server.closeIdleConnections();
-        setImmediate(() => { this.server.closeAllConnections(); });
-    }
-
-    private bearer(request: IncomingMessage): Flag {
-        return same(must(parseText(request.headers.authorization ?? '')), must(parseText(`Bearer ${this.token}`)));
-    }
-
-    private isHealth(request: IncomingMessage): Flag {
-        return request.method === 'GET' && (request.url ?? '').split('?')[0] === API_HEALTH_PATH ? YES : NO;
-    }
-
-    private hostOk(request: IncomingMessage): Flag {
-        const host = request.headers.host ?? '';
-        return host === `${API_HOST}:${this.port}` || host === `${API_LOCALHOST}:${this.port}` ? YES : NO;
-    }
-
-    private admit(request: IncomingMessage, response: ServerResponse): Flag {
-        if (this.hostOk(request) === NO) {
-            sendFailure(response, 403, 'bad-host');
-            return NO;
+    private async openSocket(): Promise<Text | null> {
+        if (this.socketPath === null) { return null; }
+        const started = await listenSocket(this.unix, this.socketPath, this.socketMax);
+        if (started.kind === 'skipped') {
+            this.log(must(parseNonEmptyText(`api: the socket is not served, tcp only: ${started.why}`)));
+            return null;
         }
-        if (this.isHealth(request) === NO && this.bearer(request) === NO) {
-            sendFailure(response, 401, 'unauthorized');
-            return NO;
-        }
-        return YES;
+        this.release = started.release;
+        return this.socketPath;
     }
 
-    private async serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
-        try {
-            if (this.admit(request, response) === NO) { return; }
-            const body = await bodyWithinCap(request);
-            if (body === null) { return sendFailure(response, 413, 'payload-too-large'); }
-            const gone = new AbortController();
-            response.on('close', () => { gone.abort(); });
-            const url = URL.canParse(request.url ?? '/', `http://${API_HOST}:${this.port}`) ? new URL(request.url ?? '/', `http://${API_HOST}:${this.port}`) : null;
-            if (url === null) { return sendFailure(response, 400, 'bad-request'); }
-            await dispatch({ request, response, url, gone: gone.signal, body, startedAt: this.started }, this.context);
-        } catch (error) {
-            this.log(must(parseNonEmptyText(`api: ${error instanceof Error ? error.message : String(error)}`)));
-            sendFailure(response, 500, 'internal');
-        }
+    private shutAll(): void {
+        shut(this.tcp);
+        shut(this.unix);
+        const release = this.release;
+        this.release = null;
+        if (release !== null) { void release(); }
     }
 }
