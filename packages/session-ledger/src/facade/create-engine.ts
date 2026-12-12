@@ -1,4 +1,4 @@
-import type { Attention, CreateEngine, Engine, FlushWhy } from '#src/contract/engine.ts';
+import type { Attention, CreateEngine, CurateOptions, Engine, FlushWhy } from '#src/contract/engine.ts';
 import type { HistoryFact } from '#src/contract/facts.ts';
 import type { AccomplishmentEstablished, LedgerEvent, TurnRecorded } from '#src/contract/events.ts';
 import { instant } from '#src/contract/kernel.ts';
@@ -179,9 +179,9 @@ export function engineOver(plugs: FacadePlugs): Engine {
             }
             return historyOf(legacy.history(tab, lane));
         },
-        curate: async (scope: ScopeId): Promise<void> => {
+        curate: async (scope: ScopeId, options?: CurateOptions): Promise<void> => {
             const held = tabOf(scope);
-            if (held !== null) {
+            if (held !== null && (options?.held ?? 'force') === 'force') {
                 await legacy.flush(held, 'requested');
             }
             await plugs.curate?.(scope);

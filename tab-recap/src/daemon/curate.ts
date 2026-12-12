@@ -10,6 +10,7 @@ import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { loadSettings } from './config.ts';
 import { scopeOf } from '#src/engine/engine-adapter.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
+import type { CurateMode } from '#src/ports/daemon-commands.ts';
 
 const NO_REPO: sl.RepoResult = { kind: 'no-repo' };
 const FULL_VIEW: sl.WriterView = { kind: 'full' };
@@ -59,11 +60,13 @@ export function curationOf(parts: CurationParts): Curating {
     return curate(plugs, { ledger, readers: transcripts });
 }
 
-export async function curated(engine: sl.Engine, tab: ScopeId, log: (line: Text) => void): Promise<void> {
+const HELD: Readonly<Record<CurateMode, sl.HeldRun>> = { 'force-held-run': 'force', 'facts-on-hand': 'as-facts' };
+
+export async function curated(engine: sl.Engine, tab: ScopeId, log: (line: Text) => void, mode: CurateMode = 'force-held-run'): Promise<void> {
     const scope = scopeOf(tab);
     if (scope === null) {
         log(textOf(`curator ${tab}: skipped, the tab id is not a scope`));
         return;
     }
-    await engine.curate(scope);
+    await engine.curate(scope, { held: HELD[mode] });
 }
