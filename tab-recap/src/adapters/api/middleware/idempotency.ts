@@ -35,16 +35,16 @@ function storeOf(context: ApiContext): Held {
     return held;
 }
 
-const byText = (left: string, right: string): number => left.localeCompare(right);
-
 const scopeOf = (operation: OperationId, request: RouteRequest, key: NonEmptyText): Text => {
-    const params = [...request.params].map(([name, value]) => `${name}=${value}`).toSorted(byText).join('&');
+    const params = [...request.params].toSorted(([left], [right]) => (left < right ? -1 : 1)).map(([name, value]) => `${name}=${value}`).join('&');
     return textOf(`${operation}\u0000${params}\u0000${key}`);
 };
 
 const isFinal = (answer: RouteAnswer): Flag => (answer.kind !== 'error' || errorRow(answer.word).status < 500 ? YES : NO);
 
-export function idempotent(operation: OperationId, handler: RouteHandler): RouteHandler {
+export type ServerFailure = 'keep-5xx' | 'drop-5xx';
+
+export function idempotent(operation: OperationId, handler: RouteHandler, onServerFailure: ServerFailure = 'drop-5xx'): RouteHandler {
     return async (request, context): Promise<RouteAnswer> => {
         const { idempotencyKey: key } = request;
         if (key === null) { return handler(request, context); }
@@ -56,7 +56,7 @@ export function idempotent(operation: OperationId, handler: RouteHandler): Route
         held.set(scope, { body: request.body, at: context.now(), answer });
         try {
             const settled = await answer;
-            if (isFinal(settled) === NO) { held.delete(scope); }
+            if (onServerFailure === 'drop-5xx' && isFinal(settled) === NO) { held.delete(scope); }
             return settled;
         } catch (error) {
             held.delete(scope);

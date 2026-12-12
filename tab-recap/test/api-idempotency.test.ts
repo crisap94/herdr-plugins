@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { TAB, PANE, SECOND, workRig, type WorkRig } from '#test/support/work-rig.ts';
-import type { Listener } from '#test/support/api-world.ts';
+import { apiWorld, type Listener } from '#test/support/api-world.ts';
+import { duration, unknown } from '@stateforge-labs/session-ledger';
 
 const LISTENERS: readonly Listener[] = ['tcp', 'socket'];
 const field = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
@@ -11,6 +12,8 @@ async function withRig(body: (rig: WorkRig) => Promise<void>): Promise<void> {
     const rig = await workRig({ owner: 'desktop' });
     try { await body(rig); } finally { await rig.close(); }
 }
+
+const lost = (): ReturnType<typeof unknown> => unknown({ why: 'timeout', after: duration(5) });
 
 describe('Idempotency-Key', () => {
     for (const listener of LISTENERS) {
@@ -91,5 +94,22 @@ describe('Idempotency-Key', () => {
             const again = await rig.world.call('tcp', 'POST', path, ask);
             assert.deepEqual([first.status, again.status, again.text], [400, 400, first.text]);
         });
+    });
+
+    test('a 503 from the command stays under its key for a reply and a compaction create, so a retry never types twice', async () => {
+        const world = await apiWorld({ commands: { replyToNeed: async () => lost(), compact: async () => lost() } });
+        try {
+            const reply = keyed('r503', { pane: String(PANE), text: 'once' });
+            const path = `/api/v1/tabs/${String(TAB)}/needs/need-1/_/reply/`;
+            const [first, again] = [await world.call('tcp', 'POST', path, reply), await world.call('tcp', 'POST', path, reply)];
+            assert.deepEqual([first.status, again.status, again.text], [503, 503, first.text]);
+            assert.equal(world.commands.callsOf('replyToNeed').length, 1);
+            const compact = keyed('c503', { tab: String(TAB) });
+            await world.call('tcp', 'POST', '/api/v1/compactions/', compact);
+            await world.call('tcp', 'POST', '/api/v1/compactions/', compact);
+            assert.equal(world.commands.callsOf('compact').length, 1);
+        } finally {
+            await world.close();
+        }
     });
 });

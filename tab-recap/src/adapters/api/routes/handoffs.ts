@@ -1,5 +1,5 @@
 import { duration, instant, must, parseNonEmptyText, parseText, textOf, type Duration, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
-import { handoffBytesOf, handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
+import { handoffIdOf, wireIdOf } from '#src/adapters/db/handoff-ids.ts';
 import type { ClosedSourceIn, HandoffAskIn, HandoffPreviewAskIn, HandoffView } from '#src/ports/daemon-commands.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parsePaneId, parseTabId, type HandoffId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
@@ -17,15 +17,10 @@ const ID: NonEmptyText = must(parseNonEmptyText('id'));
 const WAIT: NonEmptyText = must(parseNonEmptyText('wait'));
 const WHOLE = /^\d{1,9}$/u;
 
-export function uuidOf(id: HandoffId): Text {
-    const hex = Buffer.from(handoffBytesOf(id) ?? new Uint8Array(16)).toString('hex');
-    return textOf(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
-}
-
 export const handoffIdFrom = (raw: Text): HandoffId | null => (isUuid7(raw) ? handoffIdOf(Uint8Array.from(Buffer.from(raw.replaceAll('-', ''), 'hex'))) : null);
 
 function handoffJson(view: HandoffView): HandoffJson {
-    const id = uuidOf(view.id);
+    const id = wireIdOf(view.id) ?? must(parseText(''));
     return { id, url: `/api/v1/handoffs/${id}/`, tab: view.tab, from: view.from, to: view.to, state: view.state, outcome: view.outcome, reason: view.reason, createdAt: view.createdAt, updatedAt: view.updatedAt, text: view.text };
 }
 

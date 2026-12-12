@@ -1,12 +1,13 @@
 import { must, parseNonEmptyText, textOf, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
-import { handoffBytesOf, handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
+import { handoffIdOf, wireIdOf } from '#src/adapters/db/handoff-ids.ts';
 import { handoffPlanner } from '#src/adapters/capability/handoff-plans.ts';
 import type { DaemonApiPort, HandoffAskIn, HandoffView } from '#src/ports/daemon-commands.ts';
 import type { HandoffAskRecord } from '#src/ports/requests.ts';
+import type { AskOutcome } from '#src/recap/domain/ask-outcome.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { collapsedText } from '#src/recap/domain/text-collapse.ts';
-import type { HandoffId, SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
+import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { Wired } from '../wired.ts';
 import { failureLog } from '../daemon-stop.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
@@ -18,13 +19,6 @@ interface Refused { readonly reason: Refusal; readonly detail: Text | null }
 const refusedFor = (reason: Refusal, detail: Text | null = null): Refused => ({ reason, detail });
 
 const laneListed = (wired: Wired, tab: ScopeId, pane: SessionKey): Flag => (wired.router.current.lanes.has(pane) || wired.store.views.readTab(tab)?.lanes.some((lane) => lane.pane === pane) === true ? YES : NO);
-
-export function wireIdOf(id: HandoffId): Text | null {
-    const bytes = handoffBytesOf(id);
-    if (bytes === null) { return null; }
-    const hex = Buffer.from(bytes).toString('hex');
-    return textOf(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
-}
 
 function planRefusal(wired: Wired, to: SessionKey): Refused | null {
     const agent = wired.router.current.lanes.get(to)?.agent;
@@ -48,8 +42,14 @@ const rowOf = (deps: CommandDeps, ask: HandoffAskIn): HandoffAskRecord => ({
 });
 
 async function answered(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: WorkNote, running: Promise<void>): Promise<void> {
-    await running;
-    settleWork(wired.store.asks, textOf(id), note, { kind: 'done' });
+    let outcome: AskOutcome = { kind: 'done' };
+    try {
+        await running;
+    } catch (error) {
+        deps.daemon.log(textOf(`handoff ${note.tab} ${note.pane}: ${error instanceof Error ? error.message : String(error)}`));
+        outcome = { kind: 'failed', reason: 'internal-error' };
+    }
+    settleWork(wired.store.asks, textOf(id), note, outcome);
     deps.bus.changed('handoff', id);
 }
 
@@ -61,7 +61,7 @@ export const makeHandoff: CommandMaker<'handoff'> = (deps) => (ask): Handed => {
     if (refusal !== null) { return Promise.resolve({ kind: 'refused', reason: refusal.reason, detail: refusal.detail }); }
     const row = rowOf(deps, ask);
     const key = must(parseNonEmptyText(wireIdOf(row.id) ?? ''));
-    const note: WorkNote = { kind: 'handoff', tab: ask.tab, pane: ask.from, to: ask.to, origin: null, isJoined: NO, at: row.at };
+    const note: WorkNote = { kind: 'handoff', tab: ask.tab, pane: ask.from, to: ask.to, origin: null, isJoined: NO, row: null, at: row.at };
     recordWork(wired.store.asks, textOf(key), note);
     const running = wired.handoffs.take([row]);
     deps.bus.changed('handoff', key);

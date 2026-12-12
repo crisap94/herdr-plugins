@@ -94,6 +94,8 @@ function valueOf<T, R extends ErrorWord>(answered: CommandResult<T, R>): T {
     return answered.value;
 }
 
+const apiOf = (answer: Text | undefined): string => (/^api:[0-9a-f]{12}$/u.test(String(answer)) ? 'api' : String(answer));
+
 const byText = (left: string, right: string): number => left.localeCompare(right);
 
 describe('refresh', () => {
@@ -133,12 +135,12 @@ describe('toggleColumn', () => {
 });
 
 describe('compact', () => {
-    test('one pane: one id minted by newId, passed as the answer, and no row', async () => {
+    test('one pane: one id minted by newId, passed as the api answer, and no row', async () => {
         const rig = rigOf();
         const answered = await rig.port.compact({ tab: TAB, pane: PANE, note: text('keep the schema'), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.equal(views.length, 1);
-        assert.deepEqual(rig.runs.map((run) => [run.tab, run.pane, run.note, run.origin, run.answer]), [[TAB, PANE, 'keep the schema', 'operator', undefined]]);
+        assert.deepEqual(rig.runs.map((run) => [run.tab, run.pane, run.note, run.origin, apiOf(run.answer)]), [[TAB, PANE, 'keep the schema', 'operator', 'api']]);
         assert.deepEqual([views[0]?.stage, views[0]?.pane, valueOf(answered).isAskingNote], ['queued', PANE, NO]);
         assert.deepEqual(rig.store.requests.takeCompactions(), []);
     });
@@ -148,7 +150,7 @@ describe('compact', () => {
         const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.deepEqual(views.map((view) => view.pane), [SECOND]);
-        assert.deepEqual(rig.runs.map((run) => [run.pane, run.answer]), [[SECOND, undefined]]);
+        assert.deepEqual(rig.runs.map((run) => [run.pane, apiOf(run.answer)]), [[SECOND, 'api']]);
     });
 
     test('no pane, target all: every lane gets a run, named, and each has its own id', async () => {
@@ -158,7 +160,7 @@ describe('compact', () => {
         assert.deepEqual(views.map((view) => view.pane).toSorted(byText), [PANE, SECOND]);
         assert.equal(new Set(views.map((view) => view.id)).size, 2);
         assert.deepEqual(rig.runs.map((run) => String(run.pane)).toSorted(byText), [PANE, SECOND]);
-        assert.deepEqual(rig.runs.map((run) => run.answer), [undefined, undefined]);
+        assert.deepEqual(rig.runs.map((run) => String(run.answer).startsWith('api:')), [true, true]);
     });
 
     test('no pane, and the target setting reaches no lane: Compaction.run still gets the ask with no pane, so the operator is told', async () => {

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { instant } from '@stateforge-labs/session-ledger';
+import { instant, textOf } from '@stateforge-labs/session-ledger';
+import { LOCAL_REQUESTER } from '#src/ports/ask-ledger.ts';
+import { parseAskId } from '#src/recap/domain/compact-request.ts';
+import { API_EXCHANGE, askIdOf } from '#src/daemon/commands/read-compaction.ts';
 import { isUuid7 } from '#src/wire/api/index.ts';
 import { PANE, SECOND, STARTED, TAB, workRig, type WorkOptions, type WorkRig } from '#test/support/work-rig.ts';
 import type { Listener } from '#test/support/api-world.ts';
@@ -9,6 +12,8 @@ const LISTENERS: readonly Listener[] = ['tcp', 'socket'];
 const byText = (left: unknown, right: unknown): number => String(left).localeCompare(String(right));
 const field = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 const listOf = (value: unknown, key: string): readonly unknown[] => { const found = field(value, key); return Array.isArray(found) ? found : []; };
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 async function withRig(options: WorkOptions, body: (rig: WorkRig) => Promise<void>): Promise<void> {
     const rig = await workRig(options);
@@ -99,6 +104,79 @@ describe('compactions.create and compactions.get', () => {
             assert.equal(field(read.json(), 'stage'), 'interrupted');
         } finally {
             await second.close();
+            await first.close();
+        }
+    });
+});
+
+const idOf = (made: { json(): unknown }, index = 0): string => String(field(listOf(made.json(), 'results')[index], 'id'));
+
+describe('compaction ids and joined compactions', () => {
+    test('the id travels as the run answer in a form no ask id parses, and the row is found by that answer', async () => {
+        await withRig({}, async (rig) => {
+            const made = await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body: { tab: String(TAB), pane: String(PANE) } });
+            const answer = rig.runs[0]?.answer;
+            assert.match(String(answer), /^api:[0-9a-f]{12}$/u);
+            assert.equal(parseAskId(answer), null);
+            const row = rig.begin(PANE, 'compacting');
+            assert.equal(rig.store.compactions.answeredBy(textOf(String(answer)))?.id, row);
+            assert.equal(String(answer).slice(4), idOf(made).replaceAll('-', '').slice(-12));
+        });
+    });
+
+    test('two compactions on one pane each read their own row, also after the row is dismissed', async () => {
+        await withRig({}, async (rig) => {
+            const body = { tab: String(TAB), pane: String(PANE) };
+            const first = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            const one = rig.begin(PANE, 'compacting');
+            rig.finish(one, 'failed');
+            rig.release(0);
+            await pause(20);
+            const second = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            rig.begin(PANE, 'compacting');
+            const stageOf = async (id: string): Promise<unknown> => field((await rig.world.call('tcp', 'GET', `/api/v1/compactions/${id}/`)).json(), 'stage');
+            assert.deepEqual([await stageOf(first), await stageOf(second)], ['failed', 'compacting']);
+            rig.store.compactions.dismissTurn(TAB, PANE, instant(Number(STARTED) + 10));
+            assert.equal(await stageOf(first), 'failed');
+        });
+    });
+
+    test('a compaction that joined a running one settles from the shared row, so both ids read compacted and the second ask is settled', async () => {
+        await withRig({}, async (rig) => {
+            const body = { tab: String(TAB), pane: String(PANE) };
+            const first = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            const shared = rig.begin(PANE, 'compacting');
+            const second = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            const joined = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.equal(field(joined.json(), 'stage'), 'compacting');
+            rig.finish(shared, 'compacted');
+            rig.release(0);
+            rig.release(1);
+            await pause(20);
+            rig.store.compactions.dismissTurn(TAB, PANE, instant(Number(STARTED) + 10));
+            for (const id of [first, second]) {
+                const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${id}/`);
+                assert.equal(field(read.json(), 'stage'), 'compacted');
+            }
+            const key = askIdOf(textOf(second));
+            assert.ok(key !== null);
+            assert.deepEqual(rig.store.asks.lookup(API_EXCHANGE, LOCAL_REQUESTER, key)?.outcome, { kind: 'done' });
+        });
+    });
+
+    test('a joined compaction asked before a restart reads what its shared row ended as', async () => {
+        const first = await workRig({});
+        const body = { tab: String(TAB), pane: String(PANE) };
+        await first.world.call('tcp', 'POST', '/api/v1/compactions/', { body });
+        const shared = first.begin(PANE, 'compacting');
+        const second = idOf(await first.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+        first.finish(shared, 'compacted');
+        const again = await workRig({ store: first.store, startedAt: instant(Number(STARTED) + 3_600_000) });
+        try {
+            const read = await again.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.equal(field(read.json(), 'stage'), 'compacted');
+        } finally {
+            await again.close();
             await first.close();
         }
     });

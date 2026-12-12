@@ -1,4 +1,5 @@
 import { duration, must, parseNonEmptyText, textOf, type Duration, type Instant, type Text } from '@stateforge-labs/session-ledger';
+import { wireIdOf } from '#src/adapters/db/handoff-ids.ts';
 import { HOLD_CAP_SECONDS } from '#src/wire/api/index.ts';
 import { LOCAL_REQUESTER } from '#src/ports/ask-ledger.ts';
 import type { HandoffAnswerRecord } from '#src/ports/handoff-answers.ts';
@@ -8,7 +9,6 @@ import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
 import { messageKeyOf, parseHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { HandoffId } from '#src/recap/domain/ids.ts';
 import type { HandoffState } from '#src/wire/api/index.ts';
-import { wireIdOf } from './handoff.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
 import { askIdOf, workOf, type Work } from './read-compaction.ts';
 

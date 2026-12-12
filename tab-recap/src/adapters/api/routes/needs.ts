@@ -53,7 +53,7 @@ const reply: RouteHandler = idempotent('needs.reply', async (request, context) =
     if (pane.kind === 'err') { return fail('validation', null, new Map([[PANE, [must(parseText('is not a pane id'))]]])); }
     const sent = await commands.replyToNeed({ tab, need: id, pane: pane.value, text: must(parseText(body.value.text)) });
     return answerOf(sent, (view) => needOf(view.id, view.tab, 202));
-});
+}, 'keep-5xx');
 
 export const needsRoutes: GroupRoutes = {
     group: 'needs',

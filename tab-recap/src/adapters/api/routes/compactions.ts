@@ -80,7 +80,7 @@ const create: RouteHandler = idempotent('compactions.create', async (request, co
         const body: CompactionStartJson = { results: value.compactions.map(compactionJson), isAskingNote: value.isAskingNote === YES, text: value.text };
         return json(202, textOf(JSON.stringify(body)));
     });
-});
+}, 'keep-5xx');
 
 const get: RouteHandler = async (request, context) => {
     const { commands } = context;

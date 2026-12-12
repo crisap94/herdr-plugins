@@ -34,6 +34,11 @@ export const PANE = paneId('w1:p1');
 export const SECOND = paneId('w1:p2');
 export const STARTED: Instant = instant(1_700_000_000_000);
 
+interface Loaded {
+    readonly compactNote: 'ask' | 'skip';
+    readonly compaction: { readonly target: CompactTarget };
+}
+
 export interface WorkOptions {
     readonly store?: Store;
     readonly startedAt?: Instant;
@@ -111,7 +116,7 @@ export async function workRig(options: WorkOptions = {}): Promise<WorkRig> {
     const wired = wiredOf(store, options, parts, releases, new Map());
     const dir: Directory = must(parseDirectory(mkdtempSync(join(tmpdir(), 'work-rig-'))));
     const startedAt = options.startedAt ?? STARTED;
-    const config = { settingReader: (): (() => undefined) => (): undefined => undefined, loadSettings: () => ({ compactNote: options.compactNote ?? 'skip', compaction: { target: options.target ?? { kind: 'focused' } } }), stateDirectory: (): Directory => dir, messagesOf: (): ReturnType<typeof messagesFor> => messagesFor('en') };
+    const config = { settingReader: (): (() => undefined) => (): undefined => undefined, loadSettings: (): Loaded => ({ compactNote: options.compactNote ?? 'skip', compaction: { target: options.target ?? { kind: 'focused' } } }), stateDirectory: (): Directory => dir, messagesOf: (): ReturnType<typeof messagesFor> => messagesFor('en') };
     const daemon = { log: (line: Text): void => { lines.push(line); }, deps: { self: must(parsePid(process.pid)), startedAt, timers: { sleep: (): Promise<void> => Promise.resolve() }, config } } as unknown as DaemonCore;
     const bus = new DaemonBus(() => startedAt);
     const port = daemonCommands({ wired: () => wired, daemon, bus, newId: options.newId ?? newIdOf, now: () => startedAt, log: (line) => { lines.push(line); } });
@@ -119,7 +124,7 @@ export async function workRig(options: WorkOptions = {}): Promise<WorkRig> {
     const need = (): NonEmptyText => must(parseNonEmptyText(String(storeRead(store.ledger.allOf({ scope: TAB, key: textOf('t1') }))[0]?.id)));
     return {
         world, store, bus, port, ...parts, lines,
-        begin: (pane, stage) => store.compactions.begin({ tab: TAB, pane, agent: must(parseAgentKind('claude')), stage, at: startedAt }),
+        begin: (pane, stage) => store.compactions.begin({ tab: TAB, pane, agent: must(parseAgentKind('claude')), stage, at: startedAt, answer: parts.runs.findLast((run) => run.pane === pane)?.answer ?? null }),
         advance: (id, stage) => { store.compactions.advance(id, stage, { at: startedAt }); },
         finish: (id, stage) => { store.compactions.finish(id, { stage, at: startedAt }); },
         release: (index) => { releases[index]?.(); },

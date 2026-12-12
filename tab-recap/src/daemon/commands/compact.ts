@@ -12,11 +12,12 @@ import { lanesOf } from '#src/recap/domain/board.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseCompactionId, type ScopeId, type SessionKey } from '#src/recap/domain/ids.ts';
 import { collapsedText } from '#src/recap/domain/text-collapse.ts';
+import type { CompactionRow } from '#src/ports/compaction-records.ts';
 import type { CompactAsk } from '#src/ports/requests.ts';
 import type { Wired } from '../wired.ts';
 import { failureLog } from '../daemon-stop.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { outcomeOfRow, recordWork, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
+import { outcomeOfRow, recordWork, rowAnswerOf, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
 
 type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'not-a-lane' | 'unsupported';
 type Started = ReturnType<DaemonApiPort['compact']>;
@@ -43,7 +44,7 @@ function refusalOf(wired: Wired, ask: CompactionAskIn): Refused | null {
     return why === null ? null : refusedFor('unsupported', why);
 }
 
-const isActive = (wired: Wired, tab: ScopeId, pane: SessionKey): Flag => (wired.store.compactions.shownFor(tab).some((record) => record.pane === pane && ACTIVE.has(record.stage)) ? YES : NO);
+const activeRow = (wired: Wired, tab: ScopeId, pane: SessionKey): CompactionRow | null => wired.store.compactions.shownFor(tab).find((record) => record.pane === pane && ACTIVE.has(record.stage)) ?? null;
 
 function viewOf(ask: CompactionAskIn, pane: SessionKey, note: WorkNote, id: Text): CompactionView | null {
     const parsed = parseCompactionId(id);
@@ -64,7 +65,7 @@ async function ended(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: Wo
     let outcome: AskOutcome | null = null;
     try {
         await running;
-        outcome = note.isJoined === YES ? null : outcomeOfRow(rowFor(wired, note));
+        outcome = note.isJoined === YES ? null : outcomeOfRow(rowFor(wired, textOf(id), note));
     } catch (error) {
         deps.daemon.log(textOf(`compaction ${note.tab} ${note.pane}: ${error instanceof Error ? error.message : String(error)}`));
         outcome = { kind: 'failed', reason: COMPACT_FAILURES.error };
@@ -75,10 +76,12 @@ async function ended(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: Wo
 
 function startOne(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey, offered: Text | null): CompactionView | null {
     const id = deps.newId();
-    const note: WorkNote = { kind: 'compaction', tab: ask.tab, pane, to: null, origin: ask.origin, isJoined: isActive(wired, ask.tab, pane), at: deps.now() };
+    const shared = activeRow(wired, ask.tab, pane);
+    const note: WorkNote = { kind: 'compaction', tab: ask.tab, pane, to: null, origin: ask.origin, isJoined: shared === null ? NO : YES, row: shared === null ? null : textOf(shared.id), at: deps.now() };
     const base: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin };
-    const request: CompactAsk = offered === null ? base : { ...base, answer: offered };
     const tracked = ask.origin === 'operator';
+    const answer = tracked ? rowAnswerOf(textOf(id)) : offered;
+    const request: CompactAsk = answer === null ? base : { ...base, answer };
     if (tracked) { recordWork(wired.store.asks, textOf(id), note); }
     const running = wired.compaction.run(request);
     void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), tracked ? ended(deps, wired, id, note, running) : running);

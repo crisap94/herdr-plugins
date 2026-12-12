@@ -23,6 +23,7 @@ export interface WorkNote {
     readonly to: SessionKey | null;
     readonly origin: CompactionOrigin | null;
     readonly isJoined: Flag;
+    readonly row: Text | null;
     readonly at: Instant;
 }
 
@@ -67,7 +68,7 @@ function noteOf(raw: Row): WorkNote | null {
     const kind = raw['kind'] === 'compaction' || raw['kind'] === 'handoff' ? raw['kind'] : null;
     if (places === null || at.kind !== 'ok' || kind === null) { return null; }
     const origin = ORIGINS.find((each) => each === raw['origin']) ?? null;
-    return { kind, ...places, origin, isJoined: raw['isJoined'] === YES ? YES : NO, at: at.value };
+    return { kind, ...places, origin, isJoined: raw['isJoined'] === YES ? YES : NO, row: typeof raw['row'] === 'string' ? textOf(raw['row']) : null, at: at.value };
 }
 
 export function parseWorkNote(ref: Text): WorkNote | null {
@@ -104,9 +105,22 @@ export function outcomeOfRow(row: CompactionRow | null): AskOutcome {
     return row.stage === 'unconfirmed' ? { kind: 'settled' } : { kind: 'failed', reason: COMPACT_FAILURES.error };
 }
 
-export function rowFor(wired: Wired, note: WorkNote): CompactionRow | null {
-    const rows = wired.store.compactions.shownFor(note.tab).filter((row) => row.pane === note.pane);
-    return rows.find((row) => note.isJoined === YES || row.startedAt >= note.at) ?? null;
+const ANSWER_PREFIX = 'api:';
+const ANSWER_TAIL = 12;
+
+export function rowAnswerOf(id: Text): Text | null {
+    const hex = id.replaceAll('-', '');
+    return /^[0-9a-f]{32}$/u.test(hex) ? textOf(`${ANSWER_PREFIX}${hex.slice(-ANSWER_TAIL)}`) : null;
+}
+
+export function rowFor(wired: Wired, id: Text, note: WorkNote): CompactionRow | null {
+    const { compactions } = wired.store;
+    if (note.row !== null) {
+        const shared = parseCompactionId(note.row);
+        return shared.kind === 'ok' ? compactions.rowOf(shared.value) : null;
+    }
+    const answer = rowAnswerOf(id);
+    return answer === null ? null : compactions.answeredBy(answer);
 }
 
 const STAGE_TEXT: Readonly<Record<CompactionStage, Text>> = {
@@ -136,22 +150,27 @@ function settledReading(outcome: AskOutcome, note: WorkNote): Reading {
     return { stage: outcome.kind === 'failed' && outcome.reason === COMPACT_FAILURES.skipped ? 'skipped' : 'failed', reason, at: note.at };
 }
 
-function unsettledReading(wired: Wired, note: WorkNote, began: Instant): Reading {
-    if (note.at < began) { return { stage: 'interrupted', reason: null, at: note.at }; }
-    return runningReading(wired, note);
-}
-
-function runningReading(wired: Wired, note: WorkNote): Reading {
-    const row = rowFor(wired, note);
+function runningReading(row: CompactionRow | null, note: WorkNote): Reading {
     if (row === null) { return { stage: note.isJoined === YES ? 'joined' : 'queued', reason: null, at: note.at }; }
     return { stage: row.stage, reason: row.why, at: row.finishedAt ?? row.stageAt };
+}
+
+function unsettledReading(wired: Wired, id: Text, note: WorkNote, began: Instant): Reading {
+    const row = rowFor(wired, id, note);
+    if (note.isJoined === YES && row !== null && row.finishedAt !== null) {
+        const outcome = outcomeOfRow(row);
+        settleWork(wired.store.asks, id, note, outcome);
+        return settledReading(outcome, note);
+    }
+    if (note.at < began) { return { stage: 'interrupted', reason: null, at: note.at }; }
+    return runningReading(row, note);
 }
 
 export function compactionViewOf(wired: Wired, id: Text, work: Work, began: Instant): CompactionView | null {
     const parsed = parseCompactionId(id);
     if (parsed.kind !== 'ok') { return null; }
     const { note, outcome } = work;
-    const reading = outcome === null ? unsettledReading(wired, note, began) : settledReading(outcome, note);
+    const reading = outcome === null ? unsettledReading(wired, id, note, began) : settledReading(outcome, note);
     return { id: parsed.value, tab: note.tab, pane: note.pane, origin: note.origin ?? 'operator', stage: reading.stage, reason: reading.reason, createdAt: note.at, updatedAt: reading.at, text: STAGE_TEXT[reading.stage] };
 }
 
