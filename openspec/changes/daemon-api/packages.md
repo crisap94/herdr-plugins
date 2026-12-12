@@ -502,37 +502,43 @@ Used by API-1, API-2a, API-3, API-4, API-5a, API-5b, API-5c, API-8.
 
 ```ts
 // src/adapters/api/call.ts — ApiContext gains one optional field
-export interface ApiContext { /* today's fields */ readonly commands?: DaemonApiPort }
+export interface ApiContext { /* today's fields */ readonly commands?: DaemonApiPort; readonly groups?: readonly (Feature | 'health')[] }
 
 // src/adapters/api/routes/types.ts
+export type Verb = 'GET' | 'POST' | 'PUT' | 'DELETE';
+export type RouteGroupName = Feature | 'health';
+export type ErrorDetail = Text | ReadonlyMap<NonEmptyText, readonly Text[]>;
+export const isVerb: (method: unknown) => method is Verb;
 export interface RouteRequest {
-    readonly params: Readonly<Record<string, Text>>;
+    readonly params: ReadonlyMap<NonEmptyText, Text>;
     readonly query: URLSearchParams;
-    readonly body: unknown;
+    readonly body: Text;
     readonly requestId: NonEmptyText;
     readonly listener: 'socket' | 'tcp';
     readonly idempotencyKey: NonEmptyText | null;
     readonly gone: AbortSignal;
 }
 export type RouteAnswer =
-    | { readonly kind: 'json'; readonly status: 200 | 202; readonly body: unknown }
+    | { readonly kind: 'json'; readonly status: 200 | 202; readonly body: Text }
     | { readonly kind: 'empty' }
-    | { readonly kind: 'error'; readonly word: ErrorWord; readonly message: Text | null; readonly detail: ApiErrorJson['detail'] | null };
+    | { readonly kind: 'error'; readonly word: ErrorWord; readonly message: Text | null; readonly detail: ErrorDetail | null };
 export type RouteHandler = (request: RouteRequest, context: ApiContext) => Promise<RouteAnswer>;
-export interface LegacyRoute { readonly pattern: RegExp; readonly handlers: Readonly<Partial<Record<'GET' | 'POST' | 'PUT' | 'DELETE', Handler>>> }
+export interface LegacyRoute { readonly pattern: RegExp; readonly handlers: Readonly<Partial<Record<Verb, Handler>>> }
 export interface GroupRoutes {
-    readonly group: Feature | 'health';
+    readonly group: RouteGroupName;
     readonly handlers: Readonly<Partial<Record<OperationId, RouteHandler>>>;
     readonly legacy: readonly LegacyRoute[];
 }
 
 // src/adapters/api/routes/index.ts
-export const ROUTE_GROUPS: readonly GroupRoutes[];
+export const groupsFor: (self: Pid) => readonly GroupRoutes[];
+export const ROUTE_GROUPS: readonly GroupRoutes[]; // groupsFor(SYSTEM_PID)
 export function servedFeatures(groups: readonly GroupRoutes[]): readonly Feature[];
 
 // src/adapters/api/errors.ts
 export function answerOf<T, R extends ErrorWord>(result: CommandResult<T, R>, ok: (value: T) => RouteAnswer): RouteAnswer;
-export function errorReply(word: ErrorWord, message: Text | null, detail: ApiErrorJson['detail'] | null): { readonly status: HttpStatus; readonly body: ApiErrorJson };
+export interface ErrorReply { readonly status: HttpStatus; readonly body: ApiErrorJson }
+export function errorReply(word: ErrorWord, message: Text | null, detail: ErrorDetail | null): ErrorReply;
 ```
 
 The group files are `health.ts`, `daemon.ts`, `hosts.ts`, `tabs.ts`, `lease.ts`, `columns.ts`, `needs.ts`, `compactions.ts`,
@@ -541,6 +547,11 @@ The group files are `health.ts`, `daemon.ts`, `hosts.ts`, `tabs.ts`, `lease.ts`,
 `needs.ts`, compact and compact-message → `compactions.ts`, handoff-message → `handoffs.ts`, settings → `settings.ts`, events →
 `events.ts`. `dispatch` walks the legacy lists of `ROUTE_GROUPS`, so the behavior stays the same. `answerOf` turns `refused`
 into its error word and `unknown` into `unavailable`.
+
+As shipped in API-0d, to pass the domain-types and lint gates: `body` is the raw JSON text in a request and the serialized JSON
+in a `json` answer, so a handler parses its body with a parser from `src/wire/api/` and serializes its answer itself. Path
+parameters are a `ReadonlyMap`. `WorldReply.json()` answers `unknown`: a test narrows it with a parser or an assertion.
+`ApiContext.groups` tells `dispatch` which groups the daemon serves.
 Every package that builds or checks the tab document passes each lane's `machine` field through unchanged: present on a lane from another machine, absent on a local lane.
 
 ### S7. The harness: `test/support/api-world.ts` and the mod's `FakeApi` (API-0d)
@@ -550,7 +561,7 @@ Used by every route package, by API-6e, API-6a, API-6b, API-6v and API-7.
 ```ts
 export type Listener = 'tcp' | 'socket';
 export interface WorldCallOptions { readonly body?: string | object; readonly headers?: Readonly<Record<string, string>>; readonly token?: string | null; readonly host?: string; readonly signal?: AbortSignal }
-export interface WorldReply { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly text: string; json<T>(): T }
+export interface WorldReply { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly text: string; json(): unknown }
 export interface WorldOptions { readonly commands?: Partial<DaemonApiPort>; readonly context?: Partial<ApiContext>; readonly groups?: readonly (Feature | 'health')[] }
 export interface ApiWorld {
     readonly dir: string;
