@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pointsIn } from '#src/adapters/db/merge/rollback-point.ts';
+import { pointsIn } from '#src/adapters/os/rollback-points.ts';
 import { DaemonLock } from '#src/adapters/os/daemon-lock.ts';
 import { MERGE_BLOCKED, readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';

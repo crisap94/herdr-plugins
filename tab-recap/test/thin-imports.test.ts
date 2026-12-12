@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
+import { must, parseDirectory } from '@stateforge-labs/session-ledger';
+import { STORE_FILE_NAME } from '#src/adapters/os/rollback-points.ts';
+import { databaseFile } from '#src/adapters/db/database.ts';
 import { DESKTOP_WORDS, TERMINAL_WORDS } from '#src/wire/api/index.ts';
 import type { WordRoute } from '#src/wire/api/index.ts';
 
@@ -133,4 +136,8 @@ test('the walk follows a dynamic import, a re-export and a #src path, and skips 
     const through = reachFrom(['/f/a.ts'], read, () => true, '/f');
     assert.deepEqual(dbChainsOf(through, '/f').map((chain) => chain.join(' -> ')), ['a.ts -> b.ts -> src/adapters/db/c.ts', 'a.ts -> b.ts -> src/adapters/db/c.ts -> drizzle-orm']);
     assert.deepEqual(dbChainsOf(reachFrom(['/f/d.ts'], read, () => true, '/f'), '/f'), []);
+});
+
+test('the db-free rollback listing names the same store file as the database adapter', () => {
+    assert.equal(STORE_FILE_NAME, basename(databaseFile(must(parseDirectory('/state')))));
 });
