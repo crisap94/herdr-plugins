@@ -2,7 +2,7 @@ import { duration, instant, must, textOf } from '@stateforge-labs/session-ledger
 import { modelListFileIn, startModelRefresh } from './model-lists.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
-import { stageHosts, storeHostOf, type Hosts } from './hosts.ts';
+import { stageHosts, storeHostOf } from './hosts.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { stopAskOf, type StopAsk } from '#src/adapters/os/stop-request.ts';
@@ -23,26 +23,16 @@ import { forgetClosedTabs } from './retention.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 import { ASK_KEEP_MS, CHECKPOINT_EVERY, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
-import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger, type Shared } from './daemon-deps.ts';
+import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger } from './daemon-deps.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
+import { daemonCommands } from './commands/index.ts';
+import { holderOf, newIdOf, type DaemonCore, type Wired } from './wired.ts';
 
 export type { DaemonDeps, ExitCode } from './daemon-deps.ts';
 
-interface Wired extends Shared {
-    readonly hosts: Hosts;
-    readonly wanted: () => readonly RecapHostName[];
-    readonly alias: Pidfile | null;
-    readonly live: LiveFile;
-}
-
-interface Daemon {
-    readonly deps: DaemonDeps;
-    readonly log: Logger;
-    readonly pidfile: Pidfile;
-}
-
 function versionOf(): Version | null { const version = codeVersion(); return version === null ? null : parseVersion(version); }
 
-function poll({ pidfile, log }: Daemon, wired: Wired): void {
+function poll({ pidfile, log }: DaemonCore, wired: Wired): void {
     const { store, router, storeHost, compaction, engine, laneTokens, answers, events, handoffs, alias } = wired;
     pidfile.beat();
     alias?.beat();
@@ -62,7 +52,8 @@ function poll({ pidfile, log }: Daemon, wired: Wired): void {
     }
 }
 
-function staged({ deps, log }: Daemon, at: Booting, opened: Opened): Wired {
+function staged(daemon: DaemonCore, at: Booting, opened: Opened): Wired {
+    const { deps, log } = daemon;
     const flushing: { run: FlushTab | null } = { run: null };
     const flush: FlushTab = (tab, why) => flushing.run === null ? Promise.resolve() : flushing.run(tab, why);
     const names = hostNamesOf(deps.env, deps.config, log);
@@ -73,10 +64,15 @@ function staged({ deps, log }: Daemon, at: Booting, opened: Opened): Wired {
     flushing.run = (tab, why): Promise<void> => shared.recaps.flush(tab, why);
     const live = new LiveFile(at, opened.sockets);
     live.write(hosts);
-    return { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live };
+    const held = holderOf();
+    const daemonBus = new DaemonBus(() => deps.clock.now());
+    const commands = daemonCommands({ wired: held.wired, daemon, bus: daemonBus, newId: newIdOf, now: () => deps.clock.now(), log });
+    const wired: Wired = { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live, daemonBus, commands };
+    held.hold(wired);
+    return wired;
 }
 
-function tick(daemon: Daemon, wired: Wired, slots: () => Slots | null): () => void {
+function tick(daemon: DaemonCore, wired: Wired, slots: () => Slots | null): () => void {
     const { store, router, events, sweep, retention, worktrees, backends } = wired;
     const { log, deps } = daemon;
     let ticks = 0;
@@ -101,7 +97,7 @@ function tick(daemon: Daemon, wired: Wired, slots: () => Slots | null): () => vo
     };
 }
 
-function restarted({ deps, log }: Daemon, wired: Wired): void {
+function restarted({ deps, log }: DaemonCore, wired: Wired): void {
     const { store, fleet, handoffs } = wired;
     const count = restartAnswers({
         exchanges: REGISTRY.exchanges, ledger: store.asks, requests: store.requests, compactions: store.compactions, tokens: fleet,
@@ -131,7 +127,7 @@ const STOP_LINES = {
 
 const exitOf = (cause: StopCause, ask: StopAsk): ExitCode => (cause === 'signal' && ask === 'unasked' ? 1 : 0);
 
-function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
+function serving(daemon: DaemonCore, at: Booting, wired: Wired): Promise<ExitCode> {
     const { deps, log, pidfile } = daemon;
     const { hosts, alias, router, fleet, store, events, engine, recaps, transcripts, clock, viewers, statuses, ledger, preCompacts } = wired;
     let stopping: Presence = 'absent';
@@ -180,7 +176,7 @@ function serving(daemon: Daemon, at: Booting, wired: Wired): Promise<ExitCode> {
 export async function runDaemon(deps: DaemonDeps): Promise<ExitCode> {
     const log = stamped(deps);
     const at = bootingOf(deps);
-    const daemon: Daemon = { deps, log, pidfile: at.pidfile };
+    const daemon: DaemonCore = { deps, log, pidfile: at.pidfile };
     const opened = await openedFor(at, log);
     if (typeof opened === 'number') {
         return opened;
