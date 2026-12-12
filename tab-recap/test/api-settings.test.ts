@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,16 +28,25 @@ const AT = instant(1_700_000_000_000);
 const text = (value: string): Text => must(parseText(value));
 const named = (value: string): NonEmptyText => must(parseNonEmptyText(value));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RESTART: readonly string[] = ['TAB_RECAP_HOOKS', 'TAB_RECAP_AGENT_TOOLS', 'TAB_RECAP_SELF_ROLL', 'TAB_RECAP_VIEW_SERVER', 'TAB_RECAP_TIMING_EVENTS', 'TAB_RECAP_SESSION_SCOPES', 'TAB_RECAP_MIN_TAB_COLS', 'TAB_RECAP_CLOSE_GRACE_MS', 'TAB_RECAP_AGENTS', 'TAB_RECAP_SCREEN_AGENTS', 'TAB_RECAP_TABS', 'TAB_RECAP_REMOTE_GUI_DIR', 'TAB_RECAP_CLOSED_LANE_DAYS'];
+const RESTART: readonly string[] = ['TAB_RECAP_HOOKS', 'TAB_RECAP_AGENT_TOOLS', 'TAB_RECAP_SELF_ROLL', 'TAB_RECAP_VIEW_SERVER', 'TAB_RECAP_TIMING_EVENTS', 'TAB_RECAP_SESSION_SCOPES', 'TAB_RECAP_SESSION_SHARE', 'TAB_RECAP_MIN_TAB_COLS', 'TAB_RECAP_CLOSE_GRACE_MS', 'TAB_RECAP_AGENTS', 'TAB_RECAP_SCREEN_AGENTS', 'TAB_RECAP_TABS', 'TAB_RECAP_REMOTE_GUI_DIR', 'TAB_RECAP_CLOSED_LANE_DAYS'];
 const RESTART_SET: ReadonlySet<string> = new Set(RESTART);
 const NOT_READ: ReadonlySet<string> = new Set<string>();
 const TABLE = join('src', 'recap', 'application', 'setting-options.ts');
 const sourcesRead = (): string => [join(ROOT, 'src'), join(ROOT, '..', 'packages', 'session-ledger', 'src')]
     .flatMap((root) => readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts') && join('src', name) !== TABLE).map((name) => join(root, name)))
     .map((path) => readFileSync(path, 'utf8')).join('\n');
-function changed(kind: unknown, other: string | undefined): string {
+const NUMBERS: Readonly<Record<string, string>> = {
+    writerKeepNewest: '5', writerNextHours: '5', reconcileEvery: '5', runDebounceMs: '5000', runQuietMs: '10000', runMaxWaitMs: '60000', timeoutMs: '1000', curateTimeoutMs: '1000',
+    keepInputDays: '5', keepBriefDays: '5', keepDays: '5', closedLaneDays: '5', autocompactCoverageBackoffMs: '60000', autocompactCeiling: '50', autocompactCooldownMs: '1000',
+    autocompactRecheckIdleMs: '60000', autocompactSafeAtMost: '0.2', autocompactClosesAtLeast: '0.6', autocompactCoverageAtLeast: '0.5', width: '0.2', minCols: '20', maxCols: '80', minTabCols: '100', closeGraceMs: '2000',
+};
+function changed(id: string, kind: unknown, other: string | undefined): string {
     if (kind === 'choice') { return other ?? ''; }
-    return kind === 'number' ? '7' : 'x';
+    return kind === 'number' ? (NUMBERS[id] ?? '') : 'x';
+}
+function hand(rig: Rig): void {
+    mkdirSync(join(rig.root, 'config'), { recursive: true });
+    writeFileSync(join(rig.root, 'config', 'config.env'), 'TAB_RECAP_REVIEW_EFFORT=weird\n');
 }
 const byText = (left: string, right: string): number => left.localeCompare(right);
 const LISTENERS: readonly Listener[] = ['tcp', 'socket'];
@@ -69,10 +78,10 @@ function rigOf(): Rig {
     return { port, store, pushed, root, opened, busy };
 }
 
-async function inWorld(setup: (restore: () => void) => void, run: (world: ApiWorld, rig: Rig) => Promise<void>, env: Readonly<Record<string, string>> = {}): Promise<void> {
+async function inWorld(setup: (rig: Rig) => void, run: (world: ApiWorld, rig: Rig) => Promise<void>, env: Readonly<Record<string, string>> = {}): Promise<void> {
     const rig = rigOf();
     const restore = overlay({ HERDR_PLUGIN_CONFIG_DIR: join(rig.root, 'config'), TAB_RECAP_STATE: join(rig.root, 'state'), XDG_CONFIG_HOME: join(rig.root, 'xdg'), ...env });
-    setup(restore);
+    setup(rig);
     const world = await apiWorld({ commands: { settings: () => rig.port.settings(), saveSettings: (values) => rig.port.saveSettings(values), openSettingsEditor: (tab) => rig.port.openSettingsEditor(tab) } });
     try {
         await run(world, rig);
@@ -180,7 +189,7 @@ describe('PATCH /api/v1/settings/', () => {
             const body: Record<string, string> = {};
             for (const each of doc.results.filter((one) => !modal.has(one['id']) && one['isLocked'] === false)) {
                 const other = (each['options'] as readonly string[]).find((option) => option !== each['value']);
-                body[String(each['id'])] = changed(each['kind'], other);
+                body[String(each['id'])] = changed(String(each['id']), each['kind'], other);
             }
             const reply = asSaved((await world.call('socket', 'PATCH', '/api/v1/settings/', { body })).json());
             assert.deepEqual(reply.rejected, []);
@@ -236,6 +245,85 @@ describe('PATCH /api/v1/settings/', () => {
             assert.doesNotMatch(file, /CUSTOM_CMD/u);
             assert.doesNotMatch(file, /JEV_URL/u);
             assert.match(file, /^TAB_RECAP_JEV_MODEL=jev-2$/mu);
+        });
+    });
+
+    test('an empty agents value is refused and never written', async () => {
+        await real(async (world, rig) => {
+            for (const listener of LISTENERS) {
+                const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { agents: '' } })).json());
+                assert.deepEqual(saved.rejected, [{ id: 'agents', why: 'invalid' }]);
+                assert.deepEqual(saved.saved, []);
+                assert.equal(settingOf(saved, 'agents')?.['value'], 'claude,codex,opencode');
+            }
+            assert.doesNotMatch(configOf(rig), /TAB_RECAP_AGENTS/u);
+        });
+    });
+
+    test('a number outside the range its reader accepts is refused, one row per kind of bound', async () => {
+        const rows: readonly (readonly [id: string, refused: readonly string[], accepted: readonly string[]])[] = [
+            ['writerKeepNewest', ['0', '51', '10.5', '500', '1e1', '-1'], ['1', '50']],
+            ['writerNextHours', ['0', '721'], ['720']],
+            ['runDebounceMs', ['1', '4999', '300001'], ['0', '5000', '300000']],
+            ['autocompactCoverageBackoffMs', ['59999', '86400001'], ['0', '60000']],
+            ['runQuietMs', ['5', '9999', '600001'], ['10000']],
+            ['runMaxWaitMs', ['59999', '3600001'], ['60000']],
+            ['autocompactCeiling', ['9', '96', '50.5'], ['10', '95']],
+            ['autocompactSafeAtMost', ['0.04', '0.51'], ['0.05', '0.5']],
+            ['autocompactClosesAtLeast', ['0.49', '0.96'], ['0.5']],
+            ['width', ['0.04', '0.7', '7'], ['0.05', '0.6']],
+            ['timeoutMs', ['0', '1', '0.5', '999', '86400001'], ['1000']],
+            ['curateTimeoutMs', ['0', '1', '999'], ['', '1000']],
+            ['keepDays', ['99999999999999999999999', '-1'], ['0', '999999999']],
+            ['keepBriefDays', ['61'], ['60']],
+            ['minTabCols', ['0', '1001'], ['110']],
+        ];
+        await real(async (world, rig) => {
+            for (const [id, refused, accepted] of rows) {
+                for (const value of refused) {
+                    const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { [id]: value } })).json());
+                    assert.deepEqual(saved.rejected, [{ id, why: 'invalid' }], `${id}=${value}`);
+                    assert.deepEqual(saved.saved, [], `${id}=${value}`);
+                }
+                for (const value of accepted) {
+                    const saved = asSaved((await world.call('socket', 'PATCH', '/api/v1/settings/', { body: { [id]: value } })).json());
+                    assert.deepEqual(saved.rejected, [], `${id}=${value}`);
+                }
+            }
+            assert.doesNotMatch(configOf(rig), /TAB_RECAP_TIMEOUT_MS=(0|1|0\.5)$/mu);
+        });
+    });
+
+    test('every number setting has an upper bound', async () => {
+        await real(async (world) => {
+            const doc = asDoc((await world.call('tcp', 'GET', '/api/v1/settings/')).json());
+            const numbers = doc.results.filter((each) => each['kind'] === 'number' && each['isLocked'] === false);
+            assert.ok(numbers.length >= 20);
+            const body = Object.fromEntries(numbers.map((each) => [String(each['id']), '123456789012']));
+            const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body })).json());
+            assert.deepEqual(saved.saved, []);
+            assert.deepEqual(saved.rejected.map((each) => each.id).toSorted(byText), Object.keys(body).toSorted(byText));
+        });
+    });
+
+    test('a text value in matching quotes is refused, because the reader would strip the quotes', async () => {
+        await real(async (world, rig) => {
+            for (const value of ['"q"', "'q'"]) {
+                const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { reviewModel: value } })).json());
+                assert.deepEqual(saved.rejected, [{ id: 'reviewModel', why: 'invalid' }]);
+            }
+            assert.doesNotMatch(configOf(rig), /REVIEW_MODEL/u);
+            const kept = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { reviewModel: 'a"b' } })).json());
+            assert.deepEqual(kept.saved, ['reviewModel']);
+        });
+    });
+
+    test('sending back the value in force is accepted even when it is not one of the options', async () => {
+        await inWorld(hand, async (world) => {
+            const saved = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { reviewEffort: 'weird' } })).json());
+            assert.deepEqual([saved.saved, saved.rejected], [[], []]);
+            const refused = asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { reviewEffort: 'other' } })).json());
+            assert.deepEqual(refused.rejected, [{ id: 'reviewEffort', why: 'invalid' }]);
         });
     });
 

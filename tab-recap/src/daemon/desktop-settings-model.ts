@@ -217,10 +217,12 @@ export function applyExtras(assignments: ReadonlyMap<Text, Text>, read: SettingR
         const value = textOf(raw.trim());
         if (environment(env) !== undefined || READ_ONLY_EXTRAS.has(extra.env)) {
             rejected.push({ id, why: 'locked' });
-        } else if (extraFit(extra, value) === 'refused') {
-            rejected.push({ id, why: 'invalid' });
         } else if (value !== (read(env) ?? extra.fallback)) {
-            values.set(env, value);
+            if (extraFit(extra, value) === 'refused') {
+                rejected.push({ id, why: 'invalid' });
+            } else {
+                values.set(env, value);
+            }
         }
     }
     return { values, rejected };

@@ -184,15 +184,49 @@ export const EXTRA_SETTINGS: readonly ExtraSetting[] = Object.entries(EXTRA_SPEC
 
 export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_CUSTOM_CMD'), textOf('TAB_RECAP_JEV_URL')]);
 
+const NUMBER_BOUNDS = {
+    TAB_RECAP_WRITER_KEEP_NEWEST: ['whole', 1, 50], TAB_RECAP_WRITER_NEXT_HOURS: ['whole', 1, 720], TAB_RECAP_RECONCILE_EVERY: ['whole', 1, 10_000],
+    TAB_RECAP_RUN_DEBOUNCE_MS: ['whole', 5_000, 300_000, 'zero'], TAB_RECAP_RUN_QUIET_MS: ['whole', 10_000, 600_000], TAB_RECAP_RUN_MAX_WAIT_MS: ['whole', 60_000, 3_600_000],
+    TAB_RECAP_TIMEOUT_MS: ['whole', 1_000, 86_400_000], TAB_RECAP_CURATE_TIMEOUT_MS: ['whole', 1_000, 86_400_000],
+    TAB_RECAP_KEEP_INPUT_DAYS: ['whole', 0, 999_999_999], TAB_RECAP_KEEP_BRIEF_DAYS: ['whole', 0, 60], TAB_RECAP_KEEP_DAYS: ['whole', 0, 999_999_999], TAB_RECAP_CLOSED_LANE_DAYS: ['whole', 0, 999_999_999],
+    TAB_RECAP_AUTOCOMPACT_COVERAGE_BACKOFF_MS: ['whole', 60_000, 86_400_000, 'zero'], TAB_RECAP_AUTOCOMPACT_CEILING: ['whole', 10, 95],
+    TAB_RECAP_AUTOCOMPACT_COOLDOWN_MS: ['whole', 0, 2_147_483_647], TAB_RECAP_AUTOCOMPACT_RECHECK_IDLE_MS: ['whole', 60_000, 86_400_000],
+    TAB_RECAP_AUTOCOMPACT_SAFE_AT_MOST: ['decimal', 0.05, 0.5], TAB_RECAP_AUTOCOMPACT_CLOSES_AT_LEAST: ['decimal', 0.5, 0.95], TAB_RECAP_AUTOCOMPACT_COVERAGE_AT_LEAST: ['decimal', 0.3, 0.95],
+    TAB_RECAP_WIDTH: ['decimal', 0.05, 0.6], TAB_RECAP_MIN_COLS: ['whole', 1, 500], TAB_RECAP_MAX_COLS: ['whole', 1, 500], TAB_RECAP_MIN_TAB_COLS: ['whole', 1, 1_000],
+    TAB_RECAP_CLOSE_GRACE_MS: ['whole', 1_000, 3_600_000],
+} as const;
+
+const BOUNDS = new Map(Object.entries(NUMBER_BOUNDS).map(([env, bounds]) => [textOf(env), bounds]));
+
+const REQUIRED_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_AGENTS')]);
+
 const LINE_BREAK = /[\r\n]/;
-const NUMBER = /^\d+(\.\d+)?$/;
+const WHOLE_NUMBER = /^\d{1,15}$/;
+const DECIMAL_NUMBER = /^\d+(\.\d+)?$/;
+const QUOTED = /^(["']).*\1$/;
+
+function numberFits(setting: ExtraSetting, value: Text): Fit {
+    const bounds = BOUNDS.get(setting.env);
+    if (value === '') {
+        return FITS;
+    }
+    if (bounds === undefined || !(bounds[0] === 'whole' ? WHOLE_NUMBER : DECIMAL_NUMBER).test(value)) {
+        return REFUSED;
+    }
+    const number = Number(value);
+    const isZero = bounds[3] === 'zero' && number === 0;
+    return isZero || (number >= bounds[1] && number <= bounds[2]) ? FITS : REFUSED;
+}
 
 export function extraFit(setting: ExtraSetting, value: Text): Fit {
-    if (LINE_BREAK.test(value)) {
+    if (LINE_BREAK.test(value) || (value === '' && REQUIRED_EXTRAS.has(setting.env))) {
         return REFUSED;
     }
     if (setting.kind === 'number') {
-        return value === '' || NUMBER.test(value) ? FITS : REFUSED;
+        return numberFits(setting, value);
     }
-    return setting.kind === 'text' || setting.options.includes(value) ? FITS : REFUSED;
+    if (setting.kind === 'text') {
+        return value.length >= 2 && QUOTED.test(value) ? REFUSED : FITS;
+    }
+    return setting.options.includes(value) ? FITS : REFUSED;
 }
