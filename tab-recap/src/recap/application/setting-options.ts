@@ -182,7 +182,7 @@ function extraOf(env: Text, shape: Shape, fallback: Text): ExtraSetting {
 
 export const EXTRA_SETTINGS: readonly ExtraSetting[] = Object.entries(EXTRA_SPECS).map(([env, [shape, fallback]]) => extraOf(textOf(env), shape, textOf(fallback)));
 
-export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_CUSTOM_CMD'), textOf('TAB_RECAP_JEV_URL')]);
+export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_CUSTOM_CMD'), textOf('TAB_RECAP_JEV_URL'), textOf('TAB_RECAP_REMOTE_GUI_DIR')]);
 
 const NUMBER_BOUNDS = {
     TAB_RECAP_WRITER_KEEP_NEWEST: ['whole', 1, 50], TAB_RECAP_WRITER_NEXT_HOURS: ['whole', 1, 720], TAB_RECAP_RECONCILE_EVERY: ['whole', 1, 10_000],
@@ -219,7 +219,7 @@ function numberFits(setting: ExtraSetting, value: Text): Fit {
 }
 
 export function extraFit(setting: ExtraSetting, value: Text): Fit {
-    if (LINE_BREAK.test(value) || (value === '' && REQUIRED_EXTRAS.has(setting.env))) {
+    if (LINE_BREAK.test(value) || (REQUIRED_EXTRAS.has(setting.env) && value.split(',').every((item) => item.trim() === ''))) {
         return REFUSED;
     }
     if (setting.kind === 'number') {

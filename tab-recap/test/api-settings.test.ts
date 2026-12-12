@@ -38,12 +38,13 @@ const sourcesRead = (): string => [join(ROOT, 'src'), join(ROOT, '..', 'packages
 const NUMBERS: Readonly<Record<string, string>> = {
     writerKeepNewest: '5', writerNextHours: '5', reconcileEvery: '5', runDebounceMs: '5000', runQuietMs: '10000', runMaxWaitMs: '60000', timeoutMs: '1000', curateTimeoutMs: '1000',
     keepInputDays: '5', keepBriefDays: '5', keepDays: '5', closedLaneDays: '5', autocompactCoverageBackoffMs: '60000', autocompactCeiling: '50', autocompactCooldownMs: '1000',
-    autocompactRecheckIdleMs: '60000', autocompactSafeAtMost: '0.2', autocompactClosesAtLeast: '0.6', autocompactCoverageAtLeast: '0.5', width: '0.2', minCols: '20', maxCols: '80', minTabCols: '100', closeGraceMs: '2000',
+    autocompactRecheckIdleMs: '60000', autocompactSafeAtMost: '0.2', autocompactClosesAtLeast: '0.7', autocompactCoverageAtLeast: '0.5', width: '0.2', minCols: '20', maxCols: '80', minTabCols: '100', closeGraceMs: '2000',
 };
 function changed(id: string, kind: unknown, other: string | undefined): string {
     if (kind === 'choice') { return other ?? ''; }
     return kind === 'number' ? (NUMBERS[id] ?? '') : 'x';
 }
+const send = async (world: ApiWorld, body: Record<string, string>): Promise<Saved> => asSaved((await world.call('tcp', 'PATCH', '/api/v1/settings/', { body })).json());
 function hand(rig: Rig): void {
     mkdirSync(join(rig.root, 'config'), { recursive: true });
     writeFileSync(join(rig.root, 'config', 'config.env'), 'TAB_RECAP_REVIEW_EFFORT=weird\n');
@@ -230,31 +231,36 @@ describe('PATCH /api/v1/settings/', () => {
         }, { TAB_RECAP_GIT_NOTE: 'on', TAB_RECAP_REVIEW_BY: 'claude' });
     });
 
-    test('the custom command and the autocompact endpoint stay listed, read-only through the API and never written', async () => {
+    test('the custom command, the autocompact endpoint and the remote gui directory stay listed, read-only through the API and never written', async () => {
         await real(async (world, rig) => {
             for (const listener of LISTENERS) {
                 const doc = asDoc((await world.call(listener, 'GET', '/api/v1/settings/')).json());
                 assert.equal(settingOf(doc, 'customCmd')?.['isLocked'], true);
                 assert.equal(settingOf(doc, 'jevUrl')?.['isLocked'], true);
                 assert.equal(settingOf(doc, 'jevModel')?.['isLocked'], false);
-                const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { customCmd: 'sh -c evil', jevUrl: 'https://example.invalid/v1', jevModel: 'jev-2' } })).json());
-                assert.deepEqual(saved.rejected.map((each) => `${each.id}:${each.why}`).toSorted(byText), ['customCmd:locked', 'jevUrl:locked']);
+                assert.equal(settingOf(doc, 'remoteGuiDir')?.['isLocked'], true);
+                assert.equal(settingOf(doc, 'remoteGuiDir')?.['appliesOn'], 'restart');
+                const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { customCmd: 'sh -c evil', jevUrl: 'https://example.invalid/v1', jevModel: 'jev-2', remoteGuiDir: 'some/other/dir' } })).json());
+                assert.deepEqual(saved.rejected.map((each) => `${each.id}:${each.why}`).toSorted(byText), ['customCmd:locked', 'jevUrl:locked', 'remoteGuiDir:locked']);
                 assert.deepEqual(saved.saved, listener === 'tcp' ? ['jevModel'] : []);
             }
             const file = configOf(rig);
             assert.doesNotMatch(file, /CUSTOM_CMD/u);
             assert.doesNotMatch(file, /JEV_URL/u);
+            assert.doesNotMatch(file, /REMOTE_GUI_DIR/u);
             assert.match(file, /^TAB_RECAP_JEV_MODEL=jev-2$/mu);
         });
     });
 
-    test('an empty agents value is refused and never written', async () => {
+    test('an agents value with no item is refused and never written', async () => {
         await real(async (world, rig) => {
             for (const listener of LISTENERS) {
-                const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { agents: '' } })).json());
-                assert.deepEqual(saved.rejected, [{ id: 'agents', why: 'invalid' }]);
-                assert.deepEqual(saved.saved, []);
-                assert.equal(settingOf(saved, 'agents')?.['value'], 'claude,codex,opencode');
+                for (const value of ['', ',', ' , ', ',,']) {
+                    const saved = asSaved((await world.call(listener, 'PATCH', '/api/v1/settings/', { body: { agents: value } })).json());
+                    assert.deepEqual(saved.rejected, [{ id: 'agents', why: 'invalid' }], `agents=${value}`);
+                    assert.deepEqual(saved.saved, []);
+                    assert.equal(settingOf(saved, 'agents')?.['value'], 'claude,codex,opencode');
+                }
             }
             assert.doesNotMatch(configOf(rig), /TAB_RECAP_AGENTS/u);
         });
@@ -268,15 +274,17 @@ describe('PATCH /api/v1/settings/', () => {
             ['autocompactCoverageBackoffMs', ['59999', '86400001'], ['0', '60000']],
             ['runQuietMs', ['5', '9999', '600001'], ['10000']],
             ['runMaxWaitMs', ['59999', '3600001'], ['60000']],
-            ['autocompactCeiling', ['9', '96', '50.5'], ['10', '95']],
-            ['autocompactSafeAtMost', ['0.04', '0.51'], ['0.05', '0.5']],
-            ['autocompactClosesAtLeast', ['0.49', '0.96'], ['0.5']],
+            ['autocompactCeiling', ['9', '96', '50.5', '10'], ['11', '95']],
+            ['autocompactSafeAtMost', ['0.04', '0.51', '0.35', '0.5'], ['0.05', '0.34']],
+            ['autocompactClosesAtLeast', ['0.49', '0.96', '0.5', '0.65'], ['0.66', '0.95']],
             ['width', ['0.04', '0.7', '7'], ['0.05', '0.6']],
             ['timeoutMs', ['0', '1', '0.5', '999', '86400001'], ['1000']],
             ['curateTimeoutMs', ['0', '1', '999'], ['', '1000']],
             ['keepDays', ['99999999999999999999999', '-1'], ['0', '999999999']],
             ['keepBriefDays', ['61'], ['60']],
             ['minTabCols', ['0', '1001'], ['110']],
+            ['minCols', ['0', '501', '65'], ['1', '30']],
+            ['maxCols', ['0', '29'], ['36', '500']],
         ];
         await real(async (world, rig) => {
             for (const [id, refused, accepted] of rows) {
@@ -291,6 +299,22 @@ describe('PATCH /api/v1/settings/', () => {
                 }
             }
             assert.doesNotMatch(configOf(rig), /TAB_RECAP_TIMEOUT_MS=(0|1|0\.5)$/mu);
+        });
+    });
+
+    test('a number the reader would drop because of a neighbour is refused, the same save counted', async () => {
+        await real(async (world) => {
+            assert.deepEqual((await send(world, { autocompactCeiling: '10' })).rejected, [{ id: 'autocompactCeiling', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { autocompactAt: '30', autocompactCeiling: '25' })).rejected, [{ id: 'autocompactCeiling', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { autocompactAt: '30', autocompactCeiling: '50' })).rejected, []);
+            assert.deepEqual((await send(world, { autocompactSafeAtMost: '0.4' })).rejected, [{ id: 'autocompactSafeAtMost', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { autocompactStyle: 'eager', autocompactSafeAtMost: '0.4', autocompactClosesAtLeast: '0.6' })).rejected, []);
+            assert.deepEqual((await send(world, { autocompactClosesAtLeast: '0.5' })).rejected, [{ id: 'autocompactClosesAtLeast', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { minCols: '500' })).rejected, [{ id: 'minCols', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { maxCols: '20' })).rejected, [{ id: 'maxCols', why: 'invalid' }]);
+            assert.deepEqual((await send(world, { minCols: '40', maxCols: '30' })).rejected.map((each) => each.id).toSorted(byText), ['maxCols', 'minCols']);
+            const both = await send(world, { minCols: '20', maxCols: '30' });
+            assert.deepEqual([both.rejected, both.saved.toSorted(byText)], [[], ['maxCols', 'minCols']]);
         });
     });
 
