@@ -21,10 +21,7 @@ import type { Instant } from '@stateforge-labs/session-ledger';
 const ANSWER_TTL = uncheckedMilliseconds(ANSWER_TTL_MS);
 const PENDING_MAX = 200;
 const BAD_MAX = 500;
-const ANSWER_ID_LENGTH = 16;
 const offered = new Map<SessionKey, Text>();
-
-export const answerIdOf = (id: Text): Text => textOf(id.replaceAll('-', '').slice(-ANSWER_ID_LENGTH));
 
 export const takeOfferedAnswer = (pane: SessionKey): Text | null => {
     const answer = offered.get(pane) ?? null;
@@ -104,8 +101,13 @@ export class CompactRequestQueue {
             this.finish(id, pane, must(wireText(COMPACT_STAGES.queued)));
             return;
         }
+        if (answered.kind === 'refused') {
+            const notALane = answered.reason === 'not-a-lane' || answered.reason === 'unknown-pane';
+            this.finish(id, pane, must(wireText(failureStage(notALane ? COMPACT_FAILURES.notALane : COMPACT_FAILURES.error))));
+            return;
+        }
         this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
-        this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (${answered.kind === 'refused' ? answered.reason : 'unknown'})`)));
+        this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (unknown)`)));
     }
 
     answer(id: RequestId, pane: SessionKey, stage: WireText): void {

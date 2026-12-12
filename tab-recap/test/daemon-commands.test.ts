@@ -7,7 +7,6 @@ import { instant, must, parseDirectory, parseNonEmptyText, parseText, textOf, ty
 import type { CompactTarget } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { CommandDeps } from '#src/daemon/commands/deps.ts';
-import { answerIdOf } from '#src/recap/application/compact-requests.ts';
 import { daemonCommands } from '#src/daemon/commands/index.ts';
 import type { DaemonCore, Wired } from '#src/daemon/wired.ts';
 import type { ErrorWord } from '#src/wire/api/index.ts';
@@ -139,7 +138,7 @@ describe('compact', () => {
         const answered = await rig.port.compact({ tab: TAB, pane: PANE, note: text('keep the schema'), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.equal(views.length, 1);
-        assert.deepEqual(rig.runs.map((run) => [run.tab, run.pane, run.note, run.origin, run.answer]), [[TAB, PANE, 'keep the schema', 'operator', answerIdOf(textOf(String(views[0]?.id)))]]);
+        assert.deepEqual(rig.runs.map((run) => [run.tab, run.pane, run.note, run.origin, run.answer]), [[TAB, PANE, 'keep the schema', 'operator', undefined]]);
         assert.deepEqual([views[0]?.stage, views[0]?.pane, valueOf(answered).isAskingNote], ['queued', PANE, NO]);
         assert.deepEqual(rig.store.requests.takeCompactions(), []);
     });
@@ -149,7 +148,7 @@ describe('compact', () => {
         const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.deepEqual(views.map((view) => view.pane), [SECOND]);
-        assert.deepEqual(rig.runs.map((run) => [run.pane, String(run.answer)]), [[SECOND, String(answerIdOf(textOf(views[0]?.id ?? '')))]]);
+        assert.deepEqual(rig.runs.map((run) => [run.pane, run.answer]), [[SECOND, undefined]]);
     });
 
     test('no pane, target all: every lane gets a run, named, and each has its own id', async () => {
@@ -159,7 +158,31 @@ describe('compact', () => {
         assert.deepEqual(views.map((view) => view.pane).toSorted(byText), [PANE, SECOND]);
         assert.equal(new Set(views.map((view) => view.id)).size, 2);
         assert.deepEqual(rig.runs.map((run) => String(run.pane)).toSorted(byText), [PANE, SECOND]);
-        assert.deepEqual(rig.runs.map((run) => String(run.answer)).toSorted(byText), views.map((view) => String(answerIdOf(textOf(view.id)))).toSorted(byText));
+        assert.deepEqual(rig.runs.map((run) => run.answer), [undefined, undefined]);
+    });
+
+    test('no pane, and the target setting reaches no lane: Compaction.run still gets the ask with no pane, so the operator is told', async () => {
+        const rig = rigOf({ focused: 'w1:zz' });
+        const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
+        assert.deepEqual(valueOf(answered).compactions, []);
+        assert.deepEqual(rig.runs.map((run) => [run.pane, run.origin]), [[null, 'operator']]);
+    });
+
+    test('no pane, and the tab has no lane: Compaction.run still gets the ask with no pane', async () => {
+        const rig = rigOf({ lanes: [] });
+        const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
+        assert.deepEqual(valueOf(answered).compactions, []);
+        assert.deepEqual(rig.runs.map((run) => run.pane), [null]);
+    });
+
+    test('an auto compaction with a 400-character note reaches Compaction.run, and a request one with an unlisted pane too', async () => {
+        const rig = rigOf();
+        const long = text('n'.repeat(400));
+        assert.equal((await rig.port.compact({ tab: TAB, pane: PANE, note: long, origin: 'auto' })).kind, 'ok');
+        assert.equal((await rig.port.compact({ tab: TAB, pane: PANE, note: null, origin: 'request' })).kind, 'ok');
+        assert.deepEqual(rig.runs.map((run) => [run.origin, run.note?.length ?? null]), [['auto', 400], ['request', null]]);
+        const refused = await rig.port.compact({ tab: TAB, pane: PANE, note: long, origin: 'operator' });
+        assert.deepEqual(refused.kind === 'refused' && refused.reason, 'note-too-long');
     });
 
     test('a named pane is compacted alone whatever the target setting says', async () => {

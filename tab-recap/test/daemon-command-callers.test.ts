@@ -179,13 +179,14 @@ describe('the pane-token compaction exchange', () => {
     const lane = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }));
     const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[lane.pane, lane]]) });
 
-    function queueOf(): { queue: CompactRequestQueue; commands: ReturnType<typeof fakeDaemonCommands>; tokens: RecordingTokens; rows: unknown[] } {
+    function queueOf(): { queue: CompactRequestQueue; commands: ReturnType<typeof fakeDaemonCommands>; tokens: RecordingTokens; rows: unknown[]; asks: MemoryAskLedger } {
+        const asks = new MemoryAskLedger();
         const tokens = new RecordingTokens();
         const rows: unknown[] = [];
-        const queue = new CompactRequestQueue({ enabled: (): Presence => 'present', board, requests: { requestCompact: (row): void => { rows.push(row); } }, asks: new MemoryAskLedger(), tokens, now: (): Instant => instant(1000), log: (): void => undefined });
+        const queue = new CompactRequestQueue({ enabled: (): Presence => 'present', board, requests: { requestCompact: (row): void => { rows.push(row); } }, asks, tokens, now: (): Instant => instant(1000), log: (): void => undefined });
         const commands = fakeDaemonCommands();
         queue.useCommands(commands);
-        return { queue, commands, tokens, rows };
+        return { queue, commands, tokens, rows, asks };
     }
 
     test('a request reaches the compact command with the request origin, adds no row, and answers queued', async () => {
@@ -195,6 +196,18 @@ describe('the pane-token compaction exchange', () => {
         assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: null, origin: 'request' }]]);
         assert.deepEqual(rows, []);
         assert.ok(tokens.reports.some((report) => JSON.stringify(report.tokens).includes('queued')));
+    });
+
+    test('a refused compaction keeps the ask and answers the requester with a failure stage', async () => {
+        const { queue, commands, tokens, asks } = queueOf();
+        commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'not-a-lane', detail: null }));
+        queue.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
+        await settle();
+        assert.ok(tokens.reports.some((report) => JSON.stringify(report.tokens).includes('r7:failed-')));
+        assert.equal(asks.seen(COMPACT_EXCHANGE, must(toolName('coordinator')), rid('r7')), 'seen');
+        queue.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
+        await settle();
+        assert.equal(commands.callsOf('compact').length, 1);
     });
 
     test('the stages of the compaction come back on the exchange id', async () => {
@@ -259,6 +272,24 @@ describe('a second compaction for a lane joins the first', () => {
         const once = await typedAfter(1);
         assert.ok(once > 0);
         assert.equal(await typedAfter(2), once);
+    });
+});
+
+describe('a request compaction that an operator ask joins', () => {
+    test('still ends with its own done as the last answer, and the operator ask writes no answer', async () => {
+        const world = typingFleet({ 'w1:p1': 'idle' });
+        world.store.views.writeTab(viewRecord({ tab: 'w1:t1', column: null, at: 1, lanes: [{ pane: 'w1:p1', agent: 'claude', status: 'idle', title: 't', cwd: null }] }));
+        const wired = wiredOver(world);
+        const daemon = { log: (): void => undefined, deps: { config: { loadSettings: () => ({ compactNote: 'skip', compaction: { target: { kind: 'focused' } } }) } } } as unknown as DaemonCore;
+        const port = daemonCommands({ wired: () => wired, daemon, bus: { publish: () => undefined } as never, newId: newIdOf, now: () => instant(1), log: () => undefined });
+        const queue = new CompactRequestQueue({ enabled: (): Presence => 'present', board: (): Board => wired.router.current, requests: { requestCompact: (): void => undefined }, asks: new MemoryAskLedger(), tokens: new RecordingTokens(), now: (): Instant => instant(1000), log: (): void => undefined });
+        queue.useCommands(port);
+        queue.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
+        assert.equal((await port.compact(ask)).kind, 'ok');
+        for (let round = 0; round < 40; round += 1) { await settle(); }
+        assert.ok(world.answered.length > 0);
+        assert.ok(world.answered.every((line) => line.startsWith('r7 ')));
+        assert.ok(world.answered.at(-1)?.startsWith('r7 w1:p1 done') ?? false);
     });
 });
 
