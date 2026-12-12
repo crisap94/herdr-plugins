@@ -9,7 +9,8 @@ import { NO } from '#src/recap/domain/gui-tab-parts.ts';
 import type { SessionKey } from '#src/recap/domain/ids.ts';
 import type { Wired } from '../wired.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { tabKnown } from './refresh.ts';
+import { republishTab } from './answer-need.ts';
+import { scopeKnown } from './read-compaction.ts';
 
 type Refusal = 'unknown-tab' | 'unknown-need' | 'not-a-need' | 'not-open' | 'unknown-pane' | 'reply-too-long' | 'empty-reply' | 'typing-busy' | 'blocked' | 'unsupported';
 type Reply = { readonly kind: 'ok'; readonly value: NeedView } | { readonly kind: 'refused'; readonly reason: Refusal; readonly detail: null } | Unknown;
@@ -24,7 +25,7 @@ function leaseOf(deps: CommandDeps, wired: Wired, pane: SessionKey): Lease {
 }
 
 function checkOf(deps: CommandDeps, wired: Wired, ask: ReplyAskIn): Refusal | null {
-    if (tabKnown(wired, ask.tab) === NO) { return 'unknown-tab'; }
+    if (scopeKnown(wired, ask.tab) === NO) { return 'unknown-tab'; }
     if (wired.store.tabHosts.ownerOf(ask.tab) !== 'desktop') { return 'unsupported'; }
     if (wired.store.views.readTab(ask.tab)?.lanes.some((lane) => lane.pane === ask.pane) !== true) { return 'unknown-pane'; }
     if (ask.text.trim() === '') { return 'empty-reply'; }
@@ -47,7 +48,10 @@ export const makeReplyToNeed: CommandMaker<'replyToNeed'> = (deps) => {
         if (leased.value.kind === 'unknown') { return leased.value; }
         const scoped = scopedStore(wired.store);
         const answered = new AnsweredByHand({ ledger: scoped.ledger, stories: scoped.stories, now: deps.now }).answer(ask.tab, ask.need);
-        if (answered.kind === 'answered') { return { kind: 'ok', value: { id: ask.need, tab: ask.tab, isOpen: NO } }; }
+        if (answered.kind === 'answered') {
+            republishTab(wired, ask.tab);
+            return { kind: 'ok', value: { id: ask.need, tab: ask.tab, isOpen: NO } };
+        }
         return answered.kind === 'unknown' ? answered : refuse(answered.reason);
     };
 };

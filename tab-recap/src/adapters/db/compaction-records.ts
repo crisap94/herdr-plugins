@@ -24,6 +24,14 @@ const RETRIED = 1;
 const ACTIVE: CompactionActivity = 'auto-in-progress';
 const IDLE: CompactionActivity = 'idle';
 
+const COLUMNS = sql.raw(`SELECT id, tab_id AS tab, pane, agent, stage, brief, writer, template_why AS templateWhy, why, origin, retried, queued,
+  started_at AS startedAt, stage_at AS stageAt, finished_at AS finishedAt, tokens_before AS tokensBefore, tokens_after AS tokensAfter, took_ms AS tookMs`);
+
+function parsedRow(row: Row): readonly CompactionRow[] {
+    const parsed = parseCompactionRow({ ...row, id: typeIdOf('compaction', blob(row, 'id')), retried: row['retried'] === 1, queued: row['queued'] === 1 });
+    return parsed.kind === 'ok' ? [parsed.value] : [];
+}
+
 export class CompactionLogRepository implements CompactionLog {
     private readonly db: Database;
     private readonly orm: Orm;
@@ -93,12 +101,17 @@ export class CompactionLogRepository implements CompactionLog {
     }
 
     shownFor(tab: ScopeId): readonly CompactionRow[] {
-        return guarded(() => this.orm.all<Row>(sql`SELECT id, tab_id AS tab, pane, agent, stage, brief, writer, template_why AS templateWhy, why, origin, retried, queued,
-  started_at AS startedAt, stage_at AS stageAt, finished_at AS finishedAt, tokens_before AS tokensBefore, tokens_after AS tokensAfter, took_ms AS tookMs
-  FROM compaction c WHERE tab_id = ${tab} AND dismissed_at IS NULL AND id = (
-  SELECT id FROM compaction WHERE tab_id = c.tab_id AND pane = c.pane ORDER BY started_at DESC, id DESC LIMIT 1) ORDER BY started_at, id`).flatMap((row) => {
-            const parsed = parseCompactionRow({ ...row, id: typeIdOf('compaction', blob(row, 'id')), retried: row['retried'] === 1, queued: row['queued'] === 1 });
-            return parsed.kind === 'ok' ? [parsed.value] : [];
-        }), []);
+        return guarded(() => this.orm.all<Row>(sql`${COLUMNS} FROM compaction c WHERE tab_id = ${tab} AND dismissed_at IS NULL AND id = (
+  SELECT id FROM compaction WHERE tab_id = c.tab_id AND pane = c.pane ORDER BY started_at DESC, id DESC LIMIT 1) ORDER BY started_at, id`).flatMap(parsedRow), []);
+    }
+
+    answeredBy(answer: Text): CompactionRow | null {
+        return guarded(() => this.orm.all<Row>(sql`${COLUMNS} FROM compaction WHERE answer = ${answer} ORDER BY started_at DESC, id DESC LIMIT 1`).flatMap(parsedRow)[0] ?? null, null);
+    }
+
+    rowOf(id: CompactionId): CompactionRow | null {
+        const key = idOf('compaction', uncheckedTypeId(id));
+        if (key === null) { return null; }
+        return guarded(() => this.orm.all<Row>(sql`${COLUMNS} FROM compaction WHERE id = ${key} LIMIT 1`).flatMap(parsedRow)[0] ?? null, null);
     }
 }

@@ -12,6 +12,11 @@ interface Waiter {
     readonly release: (read: EventRead) => void;
 }
 
+interface Wake {
+    readonly heard: () => void;
+    readonly leave: () => void;
+}
+
 export class DaemonBus implements DaemonEvents {
     private readonly now: () => Instant;
     private readonly size: Count;
@@ -20,7 +25,7 @@ export class DaemonBus implements DaemonEvents {
     private readonly waiters = new Set<Waiter>();
     private last: Count = must(parseCount(0));
     private shut: Flag = NO;
-    private readonly wakes: Record<WakeKind, Map<NonEmptyText, Set<() => void>>> = { handoff: new Map(), compaction: new Map() };
+    private readonly wakes: Record<WakeKind, Map<NonEmptyText, Set<Wake>>> = { handoff: new Map(), compaction: new Map() };
 
     constructor(now: () => Instant, size: Count = BUS_RING, timers: Timers = DETACHED_TIMERS) {
         this.now = now;
@@ -73,26 +78,27 @@ export class DaemonBus implements DaemonEvents {
     changed(kind: WakeKind, id: NonEmptyText): void {
         const listeners = this.wakes[kind].get(id);
         if (listeners === undefined) { return; }
-        for (const listener of listeners) { listener(); }
+        for (const listener of listeners) { listener.heard(); }
     }
 
     waitFor(kind: WakeKind, id: NonEmptyText, hold: Duration, gone: AbortSignal): Promise<Flag> {
         if (this.shut === YES || gone.aborted) { return Promise.resolve(NO); }
         const table = this.wakes[kind];
         return new Promise((resolve) => {
-            const listeners = table.get(id) ?? new Set<() => void>();
+            const listeners = table.get(id) ?? new Set<Wake>();
             const finish = (answer: Flag): void => {
                 cancel();
                 gone.removeEventListener('abort', leave);
-                listeners.delete(heard);
+                listeners.delete(wake);
                 if (listeners.size === 0) { table.delete(id); }
                 resolve(answer);
             };
             const heard = (): void => { finish(YES); };
             const leave = (): void => { finish(NO); };
+            const wake: Wake = { heard, leave };
             const cancel = this.timers.after(hold, leave);
             gone.addEventListener('abort', leave, { once: true });
-            listeners.add(heard);
+            listeners.add(wake);
             table.set(id, listeners);
         });
     }
@@ -100,7 +106,7 @@ export class DaemonBus implements DaemonEvents {
     close(): void {
         this.shut = YES;
         this.wake();
-        for (const table of Object.values(this.wakes)) { for (const listeners of table.values()) { for (const listener of listeners) { listener(); } } }
+        for (const table of Object.values(this.wakes)) { for (const listeners of table.values()) { for (const listener of listeners) { listener.leave(); } } }
     }
 
     private wake(): void {

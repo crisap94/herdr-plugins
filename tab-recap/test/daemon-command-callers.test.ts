@@ -74,7 +74,7 @@ describe('the legacy Desktop API routes', () => {
             publishIndex(rig, ['w1:t1']);
             const reply = await call(rig, 'POST', `${TAB_PATH}/compact?pane=w1%3Ap1&note=keep`);
             assert.equal(reply.status, 202);
-            assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep', origin: 'operator' }]]);
+            assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep', origin: 'operator', keepsUnsupported: 'yes' }]]);
             assert.deepEqual(rig.asked, []);
             commands.answer('compact', () => Promise.resolve({ kind: 'refused', reason: 'unknown-pane', detail: null }));
             assert.equal((await call(rig, 'POST', `${TAB_PATH}/compact?pane=w1%3Ap1`)).status, 404);
@@ -247,7 +247,7 @@ describe('the expanded view', () => {
 function wiredOver(world: Fleet): Wired {
     const flow = compactionFlow(world, 'focused', 'w1:p1', [[compacted]]);
     const lanes = new Map([[paneId('w1:p1'), laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }))]]);
-    return { store: world.store, storeHost: 'terminal', router: { current: { ...emptyBoard(), seeded: boardSeeded(true), lanes } }, compaction: flow, fleet: { agents: () => world.agents } } as unknown as Wired;
+    return { store: world.store, storeHost: 'terminal', router: { current: { ...emptyBoard(), seeded: boardSeeded(true), lanes } }, compaction: flow, claims: world.claims, fleet: { agents: () => world.agents } } as unknown as Wired;
 }
 const portOf = (world: Fleet): ReturnType<typeof daemonCommands> => {
     const wired = wiredOver(world);
@@ -327,7 +327,7 @@ describe('the desktop engine and the api link', () => {
         const started = engine.compact(tabId('w1:t1'), paneId('w1:p1'), must(parseText('keep the schema')));
         await settle();
         assert.equal(started.kind, 'queued');
-        assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep the schema', origin: 'operator' }]]);
+        assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: 'w1:t1', pane: 'w1:p1', note: 'keep the schema', origin: 'operator', keepsUnsupported: 'yes' }]]);
         assert.deepEqual(rows, []);
     });
 

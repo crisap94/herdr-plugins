@@ -13,6 +13,7 @@ import { AnsweredByHand, type NeedAnswer, type NeedRefusal } from '#src/recap/ap
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { NonEmptyText, Text, Unknown } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
+import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 
 export interface EngineParts {
     readonly ledger: Pick<GuardedLedger, 'keysOf' | 'allOf'>;
@@ -61,7 +62,7 @@ export class DesktopEngine {
         if (commands === null) {
             this.parts.requests.requestCompact({ tab, pane, note: note === '' ? null : note, origin: 'operator' });
         } else {
-            void commands.compact({ tab, pane, note, origin: 'operator' });
+            void commands.compact({ tab, pane, note, origin: 'operator', keepsUnsupported: YES });
         }
         return { kind: 'queued' };
     }
