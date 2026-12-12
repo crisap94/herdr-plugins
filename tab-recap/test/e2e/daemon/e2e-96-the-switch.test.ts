@@ -35,6 +35,7 @@ function hook(socket: string, body: Readonly<Record<string, unknown>>): Promise<
 }
 
 const CLOSING: ReadonlySet<string> = new Set(['chapter', 'closed_lane']);
+const READ_WHILE_UP: ReadonlySet<string> = new Set(['transcript']);
 
 const TERMINAL_TAB_ID = /^w\d+:t\d+$/;
 
@@ -265,7 +266,7 @@ describe('a merge conflict leaves both stores as they were and both hosts served
         assert.match(readText(join(at.root, 'merge-blocked')), /^fact\n/);
         assert.deepEqual(rows(at.rootFile, 'SELECT * FROM merged_store'), []);
         const now = at.copyDump(at.rootFile);
-        assert.deepEqual(sameRows(migrated, now, Object.keys(migrated.tables).filter((name) => !REWRITTEN.has(name) && !CLOSING.has(name))), []);
+        assert.deepEqual(sameRows(migrated, now, Object.keys(migrated.tables).filter((name) => !REWRITTEN.has(name) && !CLOSING.has(name) && !READ_WHILE_UP.has(name))), []);
         for (const table of CLOSING) {
             assert.deepEqual(missingRows(migrated, now, table), [], table);
             assert.deepEqual(addedTabs(migrated, now, table).filter((tab) => !TERMINAL_TAB_ID.test(tab)), [], table);

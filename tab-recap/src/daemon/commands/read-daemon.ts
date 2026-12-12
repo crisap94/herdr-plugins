@@ -22,8 +22,10 @@ export const daemonStateOf = (deps: CommandDeps): DaemonState => {
     return stopAskOf(config.stateDirectory(), self) === 'asked' ? 'stopping' : 'serving';
 };
 
+const STARTED_WITH = textOf(codeVersion() ?? 'unknown');
+
 export const daemonViewOf = (deps: CommandDeps): DaemonView => ({
-    pid: deps.daemon.deps.self, plugin: textOf(codeVersion() ?? 'unknown'), startedAt: deps.daemon.deps.startedAt, beatAt: deps.now(), state: daemonStateOf(deps), slots: slotsOf(deps),
+    pid: deps.daemon.deps.self, plugin: STARTED_WITH, startedAt: deps.daemon.deps.startedAt, beatAt: deps.now(), state: daemonStateOf(deps), slots: slotsOf(deps),
 });
 
 export const makeDaemon: CommandMaker<'daemon'> = (deps) => (): ReturnType<DaemonApiPort['daemon']> => Promise.resolve({ kind: 'ok', value: daemonViewOf(deps) });

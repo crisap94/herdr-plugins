@@ -1,14 +1,14 @@
 import type { WordRoute } from '../types.ts';
 
 export const TABS_TERMINAL = {
-    show: { kind: 'legacy', group: 'tabs', feature: null },
-    column: { kind: 'legacy', group: 'tabs', feature: null },
-    columns: { kind: 'legacy', group: 'tabs', feature: null },
-    refresh: { kind: 'legacy', group: 'tabs', feature: null },
-    configure: { kind: 'legacy', group: 'tabs', feature: null },
+    show: { kind: 'api', group: 'tabs', feature: 'tabs' },
+    column: { kind: 'api', group: 'tabs', feature: 'columns' },
+    columns: { kind: 'api', group: 'tabs', feature: 'columns' },
+    refresh: { kind: 'api', group: 'tabs', feature: 'tabs' },
+    configure: { kind: 'api', group: 'tabs', feature: 'settings' },
 } as const satisfies Readonly<Record<string, WordRoute>>;
 
 export const TABS_DESKTOP = {
-    refresh: { kind: 'legacy', group: 'tabs', feature: null },
-    doc: { kind: 'legacy', group: 'tabs', feature: null },
+    refresh: { kind: 'api', group: 'tabs', feature: 'tabs' },
+    doc: { kind: 'api', group: 'tabs', feature: 'tabs' },
 } as const satisfies Readonly<Record<string, WordRoute>>;

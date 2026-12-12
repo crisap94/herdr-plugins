@@ -17,6 +17,7 @@ interface Seen {
     readonly err: string[];
 }
 
+const apiOf = (table: Readonly<Record<string, WordRoute>>): string[] => Object.entries(table).filter(([, route]) => route.kind === 'api').map(([word]) => word).toSorted();
 const SLOTTED = new Set(['hooks', 'mcp', 'pane']);
 
 function fakeIo(over: Partial<EntryIo> = {}): { readonly io: EntryIo; readonly seen: Seen } {
@@ -34,7 +35,7 @@ function fakeIo(over: Partial<EntryIo> = {}): { readonly io: EntryIo; readonly s
 }
 
 test('every terminal word reaches the path its row names: legacy runs the full tree, hooks, mcp and pane run their own module', async () => {
-    for (const word of Object.keys(TERMINAL_WORDS)) {
+    for (const word of Object.keys(TERMINAL_WORDS).filter((each) => TERMINAL_WORDS[each as keyof typeof TERMINAL_WORDS].kind !== 'api')) {
         const { io, seen } = fakeIo();
         const status = await runEntry('terminal', [word, 'one'], io);
         if (SLOTTED.has(word)) {
@@ -49,20 +50,11 @@ test('every terminal word reaches the path its row names: legacy runs the full t
     }
 });
 
-test('every desktop word runs its legacy path with the whole argument list', async () => {
-    for (const word of Object.keys(DESKTOP_WORDS)) {
-        const { io, seen } = fakeIo();
-        assert.equal(await runEntry('desktop', [word, 'tab-1'], io), 7, word);
-        assert.deepEqual(seen.legacy, [[word, 'tab-1']], word);
-        assert.deepEqual(seen.slotted, [], word);
-    }
-});
-
-test('the six local words and import-sessions are marked local, and the work words are the api words so far', () => {
+test('the local words are marked local, and the api words are the work, tab and lifecycle words', () => {
     const local = Object.entries(TERMINAL_WORDS).filter(([, route]) => route.kind === 'local').map(([word]) => word).toSorted();
     assert.deepEqual(local, ['autocompact', 'eval', 'hooks', 'import-sessions', 'mcp', 'pane', 'rollback']);
-    const all: readonly WordRoute[] = [...Object.values(TERMINAL_WORDS), ...Object.values(DESKTOP_WORDS)];
-    assert.deepEqual(all.filter((route) => route.kind === 'api').map((route) => route.group), ['work', 'work', 'work', 'work']);
+    assert.deepEqual(apiOf(TERMINAL_WORDS), ['backend', 'column', 'columns', 'compact', 'configure', 'ensure', 'handoff', 'refresh', 'show', 'start', 'startup', 'status', 'stop', 'toggle']);
+    assert.deepEqual(apiOf(DESKTOP_WORDS), ['doc', 'ensure', 'refresh', 'settings', 'start', 'status', 'stop']);
 });
 
 test('a local word that has no module of its own runs on the legacy path', async () => {
@@ -85,16 +77,21 @@ test('no word, a flag first, an unknown word and a prototype name all run the le
     }
 });
 
-test('an api word imports its group module, which runs the legacy path; its group, not its name, picks the module', async () => {
+test('an api word imports its group module; its group, not its name, picks the module', async () => {
     const flipped: WordTables = {
-        terminal: { show: { kind: 'api', group: 'tabs', feature: 'tabs' }, stop: { kind: 'api', group: 'lifecycle', feature: 'hosts' }, compact: { kind: 'api', group: 'work', feature: 'compactions' } },
+        terminal: { configure: { kind: 'api', group: 'tabs', feature: 'settings' }, stop: { kind: 'api', group: 'lifecycle', feature: 'hosts' }, compact: { kind: 'api', group: 'work', feature: 'compactions' } },
         desktop: {},
     };
-    for (const word of ['show', 'stop', 'compact']) {
-        const { io, seen } = fakeIo();
-        assert.equal(await runEntry('terminal', [word, 'x'], io, flipped), 7, word);
-        assert.deepEqual(seen.legacy, [[word, 'x']], word);
-    }
+    const absent = { connect: (): Promise<null> => Promise.resolve(null) };
+    const tabs = fakeIo(absent);
+    assert.equal(await runEntry('terminal', ['configure'], tabs.io, flipped), 7);
+    assert.deepEqual(tabs.seen.legacy, [['configure']]);
+    const lifecycle = fakeIo(absent);
+    assert.equal(await runEntry('terminal', ['stop', 'x'], lifecycle.io, flipped), 7);
+    assert.deepEqual(lifecycle.seen.legacy, [['stop', 'x']]);
+    const work = fakeIo();
+    assert.equal(await runEntry('terminal', ['compact', 'x'], work.io, flipped), 7);
+    assert.deepEqual(work.seen.legacy, [['compact', 'x']]);
 });
 
 test('an api word whose group is local runs the legacy path', async () => {
