@@ -119,7 +119,7 @@ interface Rig {
     readonly spawned: string[][];
     readonly terminated: Pid[];
     readonly lines: string[];
-    readonly flags: { spawnFails: boolean };
+    readonly flags: { spawnFails: boolean; askedAtSpawn: string };
 }
 
 function rigOf(): Rig {
@@ -129,9 +129,9 @@ function rigOf(): Rig {
     const spawned: string[][] = [];
     const terminated: Pid[] = [];
     const lines: string[] = [];
-    const flags = { spawnFails: false };
+    const flags = { spawnFails: false, askedAtSpawn: '' };
     useOsCalls({
-        spawn: (line, failed): void => { if (flags.spawnFails) { failed(new Error('no sh')); throw new Error('no sh'); } spawned.push([line.command, ...line.args]); },
+        spawn: (line, failed): void => { if (flags.spawnFails) { failed(new Error('no sh')); throw new Error('no sh'); } flags.askedAtSpawn = stopAskOf(dir, SELF); spawned.push([line.command, ...line.args]); },
         terminate: (pid): void => { terminated.push(pid); },
     });
     const wanted = (): readonly ('terminal' | 'desktop')[] => [...(existsSync(join(dir, 'disabled')) ? [] : ['terminal' as const]), ...(existsSync(join(dir, 'desktop', 'disabled')) ? [] : ['desktop' as const])];
@@ -245,6 +245,7 @@ describe('the daemon and hosts commands', () => {
         const answered = valueOf(await rig.port.restart());
         assert.equal(answered.state, 'stopping');
         assert.equal(rig.spawned.length, 1);
+        assert.equal(rig.flags.askedAtSpawn, 'asked');
         const [command, flag, script, pid, ...successor] = rig.spawned[0] ?? [];
         assert.deepEqual([command, flag], ['sh', '-c']);
         assert.match(script ?? '', /kill -0 "\$1"/u);

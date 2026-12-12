@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
-import { ENSURE_EITHER_FLAG, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
+import { eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
 import { markStopping, stopAskOf } from '#src/adapters/os/stop-request.ts';
 import { EITHER_HOST_FLAG, successorLine, systemProcesses, useOsCalls } from '#src/daemon/shutdown.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
@@ -27,10 +27,9 @@ describe('the successor starts a daemon when either host is on', () => {
         const plugin = mkdtempSync(join(tmpdir(), 'roll-plugin-'));
         mkdirSync(join(plugin, 'bin'), { recursive: true });
         const launcher = fsPathOf(`${plugin}/bin/tab-recap.mjs`);
-        assert.equal(EITHER_HOST_FLAG, ENSURE_EITHER_FLAG);
         assert.deepEqual(successorLine(launcher).args.slice(-1), ['ensure']);
         writeFileSync(join(plugin, 'bin', 'ensure-daemon.ts'), '');
-        assert.deepEqual(successorLine(launcher).args, [join(plugin, 'bin', 'ensure-daemon.ts'), ENSURE_EITHER_FLAG]);
+        assert.deepEqual(successorLine(launcher).args, [join(plugin, 'bin', 'ensure-daemon.ts'), EITHER_HOST_FLAG]);
     });
 
     test('the plans: terminal on, desktop on, both on, both off, and a blocked merge', () => {

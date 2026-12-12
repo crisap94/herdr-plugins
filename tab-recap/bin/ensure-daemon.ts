@@ -12,6 +12,7 @@ import { servicePid, spawnScoped, systemScope, type ScopeLine, type Spawned } fr
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { EITHER_HOST_FLAG } from '#src/daemon/shutdown.ts';
 import { messagesOf, systemConfig } from '#src/daemon/config.ts';
 import type { Messages } from '#src/i18n/index.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
@@ -261,8 +262,6 @@ async function launch(run: Ensure, attempt: Attempt = 'first'): Promise<Ensured>
     }
 }
 
-export const ENSURE_EITHER_FLAG = '--either-host';
-
 export function eitherHostPlans(root: string, env: Readonly<Record<string, string | undefined>>): readonly EnsureOptions[] {
     const desktop = join(root, 'desktop');
     const terminalOn = !existsSync(join(root, 'disabled'));
@@ -280,4 +279,4 @@ export async function ensureEither(root: string, env: Readonly<Record<string, st
     return (['failed', 'stopping', 'started'] as const).find((each) => results.includes(each)) ?? 'running';
 }
 
-if (import.meta.main && process.argv.includes(ENSURE_EITHER_FLAG)) { process.exitCode = exitCodeOf(await ensureEither(systemConfig().stateDirectory(), process.env)); }
+if (import.meta.main && process.argv.includes(EITHER_HOST_FLAG)) { process.exitCode = exitCodeOf(await ensureEither(systemConfig().stateDirectory(), process.env)); }
