@@ -132,7 +132,7 @@ describe('the switch to one daemon', () => {
         assert.ok(at.alive(daemon));
         assert.equal(liveState(at.root, 'terminal'), 'connected');
         assert.equal(at.columns.requests('pane.close').length, closes);
-        assert.equal(existsSync(join(at.desktop, 'gui', 'api.json')), false);
+        assert.ok(existsSync(join(at.desktop, 'gui', 'api.json')));
     });
 
     test("the plugin's stop leaves the GUI serving", { timeout: 60_000 }, async () => {

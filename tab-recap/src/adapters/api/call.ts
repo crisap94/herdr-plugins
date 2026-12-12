@@ -25,7 +25,7 @@ export interface ApiContext {
     readonly leases: OpenLeases;
     readonly requests: Pick<RequestPort, 'request'>;
     readonly now: () => Instant;
-    readonly engine?: DesktopEngine;
+    readonly engine?: DesktopEngine | undefined;
     readonly settings?: DesktopSettings;
     readonly commands?: DaemonApiPort;
     readonly groups?: readonly (Feature | 'health')[];

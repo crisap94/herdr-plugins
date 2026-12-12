@@ -1,4 +1,4 @@
-import { duration, instant, must, textOf } from '@stateforge-labs/session-ledger';
+import { duration, instant, must, textOf, type Instant } from '@stateforge-labs/session-ledger';
 import { modelListFileIn, startModelRefresh } from './model-lists.ts';
 import type { FlushTab } from '#src/ports/frontend.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
@@ -25,6 +25,10 @@ import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 import { ASK_KEEP_MS, CHECKPOINT_EVERY, REQUEST_POLL_MS, RESYNC_MS, RETENTION_EVERY } from './timing.ts';
 import { claudeHomeOf, wire, type DaemonDeps, type ExitCode, type Logger } from './daemon-deps.ts';
 import { DaemonBus } from '#src/adapters/api/bus.ts';
+import { BUS_RING } from '#src/adapters/api/constants.ts';
+import { apiLinkOf, type ApiLink } from '#src/adapters/desktop/frontend.ts';
+import { DETACHED_TIMERS } from '#src/ports/timers.ts';
+import { startDaemonApi } from './daemon-api.ts';
 import { daemonCommands } from './commands/index.ts';
 import { holderOf, newIdOf, type DaemonCore, type Wired } from './wired.ts';
 
@@ -52,22 +56,21 @@ function poll({ pidfile, log }: DaemonCore, wired: Wired): void {
     }
 }
 
-function staged(daemon: DaemonCore, at: Booting, opened: Opened): Wired {
+function staged(daemon: DaemonCore, at: Booting, opened: Opened, link: ApiLink): Wired {
     const { deps, log } = daemon;
     const flushing: { run: FlushTab | null } = { run: null };
     const flush: FlushTab = (tab, why) => flushing.run === null ? Promise.resolve() : flushing.run(tab, why);
     const names = hostNamesOf(deps.env, deps.config, log);
     const stage = stageHosts(opened.store, { names, storeHost: at.storeHost, timers: deps.timers });
     const shared = wire({ deps, root: at.root, router: stage.router, store: stage.shared, storeHost: at.storeHost, log });
-    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened), time: deps.desktopTimers === undefined ? { clock: deps.clock } : { clock: deps.clock, timers: deps.desktopTimers }, ...terminalOf(opened) });
+    const hosts = stage.hosts({ root: at.root, informerFor: shared.informerFor, log, flush, desktop: desktopEndpoint(opened), api: link, time: deps.desktopTimers === undefined ? { clock: deps.clock } : { clock: deps.clock, timers: deps.desktopTimers }, ...terminalOf(opened) });
     opened.frontend.bindRouter(stage.router);
     flushing.run = (tab, why): Promise<void> => shared.recaps.flush(tab, why);
     const live = new LiveFile(at, opened.sockets);
     live.write(hosts);
     const held = holderOf();
-    const daemonBus = new DaemonBus(() => deps.clock.now());
-    const commands = daemonCommands({ wired: held.wired, daemon, bus: daemonBus, newId: newIdOf, now: () => deps.clock.now(), log });
-    const wired: Wired = { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live, daemonBus, commands };
+    const commands = daemonCommands({ wired: held.wired, daemon, bus: link.bus, newId: newIdOf, now: () => deps.clock.now(), log });
+    const wired: Wired = { ...shared, hosts, wanted: (): readonly RecapHostName[] => wantedHosts(at, names), alias: aliasOf(at), live, daemonBus: link.bus, commands };
     held.hold(wired);
     return wired;
 }
@@ -127,7 +130,7 @@ const STOP_LINES = {
 
 const exitOf = (cause: StopCause, ask: StopAsk): ExitCode => (cause === 'signal' && ask === 'unasked' ? 1 : 0);
 
-function serving(daemon: DaemonCore, at: Booting, wired: Wired): Promise<ExitCode> {
+function serving(daemon: DaemonCore, at: Booting, wired: Wired, link: ApiLink): Promise<ExitCode> {
     const { deps, log, pidfile } = daemon;
     const { hosts, alias, router, fleet, store, events, engine, recaps, transcripts, clock, viewers, statuses, ledger, preCompacts } = wired;
     let stopping: Presence = 'absent';
@@ -153,6 +156,7 @@ function serving(daemon: DaemonCore, at: Booting, wired: Wired): Promise<ExitCod
     if (halted() === 'present') {
         return Promise.resolve(1);
     }
+    cancels.push(startDaemonApi(wired, link, log).close);
     restarted(daemon, wired);
     cancels.push(deps.timers.every(duration(REQUEST_POLL_MS), () => { poll(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
     cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
@@ -181,5 +185,7 @@ export async function runDaemon(deps: DaemonDeps): Promise<ExitCode> {
     if (typeof opened === 'number') {
         return opened;
     }
-    return serving(daemon, at, staged(daemon, at, opened));
+    const now = (): Instant => deps.clock.now();
+    const link = apiLinkOf(new DaemonBus(now, BUS_RING, deps.desktopTimers ?? DETACHED_TIMERS), now);
+    return serving(daemon, at, staged(daemon, at, opened, link), link);
 }
