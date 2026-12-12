@@ -58,11 +58,11 @@ test('every desktop word runs its legacy path with the whole argument list', asy
     }
 });
 
-test('the six local words and import-sessions are marked local, and no word is an api word yet', () => {
+test('the six local words and import-sessions are marked local, and the work words are the api words so far', () => {
     const local = Object.entries(TERMINAL_WORDS).filter(([, route]) => route.kind === 'local').map(([word]) => word).toSorted();
     assert.deepEqual(local, ['autocompact', 'eval', 'hooks', 'import-sessions', 'mcp', 'pane', 'rollback']);
     const all: readonly WordRoute[] = [...Object.values(TERMINAL_WORDS), ...Object.values(DESKTOP_WORDS)];
-    assert.deepEqual(all.filter((route) => route.kind === 'api'), []);
+    assert.deepEqual(all.filter((route) => route.kind === 'api').map((route) => route.group), ['work', 'work', 'work', 'work']);
 });
 
 test('a local word that has no module of its own runs on the legacy path', async () => {
