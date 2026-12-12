@@ -53,6 +53,7 @@ export interface AskBook {
     lookup(exchange: ExchangeName, requester: Requester, id: RequestId): AskEntry | null;
     record(ask: AskDraft): void;
     attach(match: AskKey, ref: Text): void;
+    amend(match: AskKey, ref: Text): void;
     withdraw(identity: AskIdentity): void;
     settle(match: AskKey, outcome: AskOutcome): void;
     unfinished(): readonly AskEntry[];

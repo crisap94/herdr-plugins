@@ -80,12 +80,12 @@ const create: RouteHandler = idempotent('compactions.create', async (request, co
         const body: CompactionStartJson = { results: value.compactions.map(compactionJson), isAskingNote: value.isAskingNote === YES, text: value.text };
         return json(202, textOf(JSON.stringify(body)));
     });
-}, 'keep-5xx');
+});
 
 const get: RouteHandler = async (request, context) => {
     const { commands } = context;
     if (commands === undefined) { return fail('unavailable'); }
-    const raw = request.params.get(ID) ?? '';
+    const raw = (request.params.get(ID) ?? '').toLowerCase();
     const id = isUuid7(raw) ? parseCompactionId(raw) : null;
     if (id === null || id.kind === 'err') { return fail('unknown-compaction'); }
     return answerOf(await commands.compaction(id.value), (view) => json(200, textOf(JSON.stringify(compactionJson(view)))));

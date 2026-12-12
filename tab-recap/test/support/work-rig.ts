@@ -17,6 +17,7 @@ import type { StoredHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts'
 import type { CompactionId, HandoffId, SessionKey } from '#src/recap/domain/ids.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { parsePid } from '#src/recap/domain/pid.ts';
+import { LaneClaims } from '#src/recap/application/lane-claims.ts';
 import { daemonCommands } from '#src/daemon/commands/index.ts';
 import type { DaemonCore, Wired } from '#src/daemon/wired.ts';
 import { newIdOf } from '#src/daemon/wired.ts';
@@ -82,12 +83,24 @@ function seeded(options: WorkOptions): Store {
     return store;
 }
 
+function runOf(claims: LaneClaims, runs: CompactAsk[], releases: (() => void)[], ask: CompactAsk): Promise<void> {
+    runs.push(ask);
+    const { pane } = ask;
+    if (pane !== null && claims.claim(pane, 'compaction') === 'taken') {
+        claims.join(pane, ask);
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => { releases.push(() => { if (pane !== null) { claims.release(pane); } resolve(); }); });
+}
+
 function wiredOf(store: Store, options: WorkOptions, parts: Pick<WorkRig, 'runs' | 'taken' | 'typed' | 'noted' | 'flags'>, releases: (() => void)[], held: Map<string, Map<Text, Text | null>>): Wired {
+    const claims = new LaneClaims();
     const lanes = options.lanes ?? ['w1:p1', 'w1:p2'];
     const board: Board = { ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map(lanes.map((pane) => [paneId(pane), lane(pane, options.agent ?? 'claude')])) };
     return {
         store, storeHost: 'terminal', router: { current: board, pushTo: (): void => undefined },
-        compaction: { run: (ask: CompactAsk): Promise<void> => { parts.runs.push(ask); return new Promise((resolve) => { releases.push(resolve); }); } },
+        claims,
+        compaction: { run: (ask: CompactAsk): Promise<void> => runOf(claims, parts.runs, releases, ask) },
         handoffs: { take: (rows: readonly HandoffAskRecord[]): Promise<void> => takeOf(store, parts.taken, releases, rows) },
         recaps: { flush: (): Promise<void> => Promise.resolve() }, transcripts: { readerFor: (): undefined => undefined },
         fleet: {

@@ -54,6 +54,12 @@ export class AskBookRepository implements AskBook {
         });
     }
 
+    amend(match: AskKey, ref: Text): void {
+        writeTransaction(this.db, () => {
+            this.orm.update(asks).set({ ref }).where(and(eq(asks.exchange, match.exchange), eq(asks.id, match.id), eq(asks.pane, match.pane), isNull(asks.outcome))).run();
+        });
+    }
+
     withdraw(identity: AskIdentity): void {
         writeTransaction(this.db, () => {
             this.orm.delete(asks).where(and(eq(asks.exchange, identity.exchange), eq(asks.requester, identity.requester), eq(asks.id, identity.id), isNull(asks.outcome))).run();

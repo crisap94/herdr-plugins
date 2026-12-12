@@ -11,7 +11,7 @@ import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { Wired } from '../wired.ts';
 import { failureLog } from '../daemon-stop.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { recordWork, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
+import { amendWork, recordWork, scopeKnown, settleWork, type HandoffResult, type WorkNote } from './read-compaction.ts';
 
 type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'handoff-refused' | 'unsupported';
 interface Refused { readonly reason: Refusal; readonly detail: Text | null }
@@ -41,7 +41,16 @@ const rowOf = (deps: CommandDeps, ask: HandoffAskIn): HandoffAskRecord => ({
     source: ask.closed === null ? { kind: 'live' } : { kind: 'closed', closedAt: ask.closed.closedAt },
 });
 
-async function answered(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: WorkNote, running: Promise<void>): Promise<void> {
+const INTERNAL: Pick<HandoffResult, 'kind' | 'reason'> = { kind: textOf('failed'), reason: textOf('internal-error') };
+
+interface Taken {
+    readonly row: HandoffAskRecord;
+    readonly id: NonEmptyText;
+    readonly note: WorkNote;
+}
+
+async function answered(deps: CommandDeps, wired: Wired, taken: Taken, running: Promise<void>): Promise<void> {
+    const { row, id, note } = taken;
     let outcome: AskOutcome = { kind: 'done' };
     try {
         await running;
@@ -49,6 +58,9 @@ async function answered(deps: CommandDeps, wired: Wired, id: NonEmptyText, note:
         deps.daemon.log(textOf(`handoff ${note.tab} ${note.pane}: ${error instanceof Error ? error.message : String(error)}`));
         outcome = { kind: 'failed', reason: 'internal-error' };
     }
+    const stored = wired.store.handoffs.handoffAnswer(row.id);
+    const result: HandoffResult = stored === null ? { ...INTERNAL, at: deps.now() } : { kind: textOf(stored.kind), reason: stored.reason, at: stored.at };
+    amendWork(wired.store.asks, textOf(id), { ...note, result });
     settleWork(wired.store.asks, textOf(id), note, outcome);
     deps.bus.changed('handoff', id);
 }
@@ -61,11 +73,11 @@ export const makeHandoff: CommandMaker<'handoff'> = (deps) => (ask): Handed => {
     if (refusal !== null) { return Promise.resolve({ kind: 'refused', reason: refusal.reason, detail: refusal.detail }); }
     const row = rowOf(deps, ask);
     const key = must(parseNonEmptyText(wireIdOf(row.id) ?? ''));
-    const note: WorkNote = { kind: 'handoff', tab: ask.tab, pane: ask.from, to: ask.to, origin: null, isJoined: NO, row: null, at: row.at };
+    const note: WorkNote = { kind: 'handoff', tab: ask.tab, pane: ask.from, to: ask.to, origin: null, isJoined: NO, row: null, result: null, at: row.at };
     recordWork(wired.store.asks, textOf(key), note);
     const running = wired.handoffs.take([row]);
     deps.bus.changed('handoff', key);
-    void failureLog(deps.daemon.log, textOf(`handoff ${row.id}`), answered(deps, wired, key, note, running));
+    void failureLog(deps.daemon.log, textOf(`handoff ${row.id}`), answered(deps, wired, { row, id: key, note }, running));
     const view: HandoffView = { id: row.id, tab: ask.tab, from: ask.from, to: ask.to, state: 'taken', outcome: null, reason: null, createdAt: row.at, updatedAt: row.at, text: null };
     return Promise.resolve({ kind: 'ok', value: view });
 };

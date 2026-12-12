@@ -1,7 +1,7 @@
 import { must, parseNonEmptyText, textOf, type Instant, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { IncomingMessage } from 'node:http';
-import { errorRow, IDEMPOTENCY_TTL_MS, type OperationId } from '#src/wire/api/index.ts';
+import { errorRow, IDEMPOTENCY_TTL_MS, type ErrorWord, type OperationId } from '#src/wire/api/index.ts';
 import type { ApiContext } from '../call.ts';
 import type { RouteAnswer, RouteHandler, RouteRequest } from '../routes/types.ts';
 import { fail } from './errors.ts';
@@ -44,7 +44,16 @@ const isFinal = (answer: RouteAnswer): Flag => (answer.kind !== 'error' || error
 
 export type ServerFailure = 'keep-5xx' | 'drop-5xx';
 
-export function idempotent(operation: OperationId, handler: RouteHandler, onServerFailure: ServerFailure = 'drop-5xx'): RouteHandler {
+export interface Retries {
+    readonly onServerFailure: ServerFailure;
+    readonly words: readonly ErrorWord[];
+}
+
+const DROPS_5XX: Retries = { onServerFailure: 'drop-5xx', words: [] };
+
+const isRetry = (answer: RouteAnswer, retries: Retries): Flag => (answer.kind === 'error' && retries.words.includes(answer.word) ? YES : NO);
+
+export function idempotent(operation: OperationId, handler: RouteHandler, retries: Retries = DROPS_5XX): RouteHandler {
     return async (request, context): Promise<RouteAnswer> => {
         const { idempotencyKey: key } = request;
         if (key === null) { return handler(request, context); }
@@ -56,7 +65,7 @@ export function idempotent(operation: OperationId, handler: RouteHandler, onServ
         held.set(scope, { body: request.body, at: context.now(), answer });
         try {
             const settled = await answer;
-            if (onServerFailure === 'drop-5xx' && isFinal(settled) === NO) { held.delete(scope); }
+            if ((retries.onServerFailure === 'drop-5xx' && isFinal(settled) === NO) || isRetry(settled, retries) === YES) { held.delete(scope); }
             return settled;
         } catch (error) {
             held.delete(scope);

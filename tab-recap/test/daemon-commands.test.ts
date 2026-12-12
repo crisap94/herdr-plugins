@@ -15,6 +15,7 @@ import type { CommandResult, DaemonApiPort } from '#src/ports/daemon-commands.ts
 import type { CompactAsk, HandoffAskRecord } from '#src/ports/requests.ts';
 import { emptyBoard, type Board } from '#src/recap/domain/board.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { LaneClaims } from '#src/recap/application/lane-claims.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { parsePid, type Pid } from '#src/recap/domain/pid.ts';
 import { cursor, memoryStore, recordOps, storeRead } from '#test/db/support.ts';
@@ -72,6 +73,7 @@ function rigOf(options: RigOptions = {}): Rig {
     const wired = {
         store, storeHost: 'terminal',
         router: { current: board, pushTo: (host: string, observation: Observation): void => { pushed.push({ host, observation }); } },
+        claims: new LaneClaims(),
         compaction: { run: (ask: CompactAsk): Promise<void> => { runs.push(ask); return Promise.resolve(); } },
         engine: { curate: (scope: string): Promise<void> => { if (flags.curateFails) { return Promise.reject(new Error('curator down')); } curated.push(scope); return Promise.resolve(); } },
         handoffs: { take: (rows: readonly HandoffAskRecord[]): Promise<void> => { taken.push(...rows); return Promise.resolve(); } },

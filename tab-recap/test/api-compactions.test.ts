@@ -141,7 +141,7 @@ describe('compaction ids and joined compactions', () => {
         });
     });
 
-    test('a compaction that joined a running one settles from the shared row, so both ids read compacted and the second ask is settled', async () => {
+    test('a compaction that joined a running one settles from the shared row when it ends, before anyone reads it', async () => {
         await withRig({}, async (rig) => {
             const body = { tab: String(TAB), pane: String(PANE) };
             const first = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
@@ -151,16 +151,41 @@ describe('compaction ids and joined compactions', () => {
             assert.equal(field(joined.json(), 'stage'), 'compacting');
             rig.finish(shared, 'compacted');
             rig.release(0);
-            rig.release(1);
             await pause(20);
+            const key = askIdOf(textOf(second));
+            assert.ok(key !== null);
+            assert.deepEqual(rig.store.asks.lookup(API_EXCHANGE, LOCAL_REQUESTER, key)?.outcome, { kind: 'done' });
             rig.store.compactions.dismissTurn(TAB, PANE, instant(Number(STARTED) + 10));
             for (const id of [first, second]) {
                 const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${id}/`);
                 assert.equal(field(read.json(), 'stage'), 'compacted');
             }
-            const key = askIdOf(textOf(second));
-            assert.ok(key !== null);
-            assert.deepEqual(rig.store.asks.lookup(API_EXCHANGE, LOCAL_REQUESTER, key)?.outcome, { kind: 'done' });
+        });
+    });
+
+    test('a second create while the first still waits at its gate reads joined, then what the shared row ended as, never failed/no-target', async () => {
+        await withRig({}, async (rig) => {
+            const body = { tab: String(TAB), pane: String(PANE) };
+            await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body });
+            const second = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body }));
+            await pause(20);
+            const waiting = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.deepEqual([field(waiting.json(), 'stage'), field(waiting.json(), 'reason')], ['joined', null]);
+            const shared = rig.begin(PANE, 'briefing');
+            rig.finish(shared, 'compacted');
+            rig.release(0);
+            await pause(20);
+            const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/${second}/`);
+            assert.equal(field(read.json(), 'stage'), 'compacted');
+        });
+    });
+
+    test('an id that only shares the tail of a made compaction id is unknown', async () => {
+        await withRig({}, async (rig) => {
+            const made = idOf(await rig.world.call('tcp', 'POST', '/api/v1/compactions/', { body: { tab: String(TAB), pane: String(PANE) } }));
+            const [, , , tail, last] = made.split('-');
+            const read = await rig.world.call('tcp', 'GET', `/api/v1/compactions/00000000-0000-7000-${tail}-${last}/`);
+            assert.deepEqual([read.status, field(read.json(), 'code')], [404, 404005]);
         });
     });
 

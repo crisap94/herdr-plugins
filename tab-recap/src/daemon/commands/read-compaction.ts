@@ -16,6 +16,12 @@ export const API_EXCHANGE: ExchangeName = must(exchangeName('api'));
 
 export type WorkKind = 'compaction' | 'handoff';
 
+export interface HandoffResult {
+    readonly kind: Text;
+    readonly reason: Text | null;
+    readonly at: Instant;
+}
+
 export interface WorkNote {
     readonly kind: WorkKind;
     readonly tab: ScopeId;
@@ -24,6 +30,7 @@ export interface WorkNote {
     readonly origin: CompactionOrigin | null;
     readonly isJoined: Flag;
     readonly row: Text | null;
+    readonly result: HandoffResult | null;
     readonly at: Instant;
 }
 
@@ -62,16 +69,36 @@ function placesOf(raw: Row): Places | null {
     return tab.kind === 'ok' && pane.kind === 'ok' && to.kind === 'ok' ? { tab: tab.value, pane: pane.value, to: to.value } : null;
 }
 
-function noteOf(raw: Row): WorkNote | null {
+function resultOf(raw: Row): HandoffResult | null {
+    const at = parseInstant(raw['at']);
+    if (typeof raw['kind'] !== 'string' || at.kind !== 'ok') { return null; }
+    return { kind: textOf(raw['kind']), reason: typeof raw['reason'] === 'string' ? textOf(raw['reason']) : null, at: at.value };
+}
+
+interface StoredNote extends WorkNote {
+    readonly id: Text;
+}
+
+type Extras = Pick<WorkNote, 'origin' | 'isJoined' | 'row' | 'result'>;
+
+function extrasOf(raw: Row): Extras {
+    return {
+        origin: ORIGINS.find((each) => each === raw['origin']) ?? null,
+        isJoined: raw['isJoined'] === YES ? YES : NO,
+        row: typeof raw['row'] === 'string' ? textOf(raw['row']) : null,
+        result: isRow(raw['result']) ? resultOf(raw['result']) : null,
+    };
+}
+
+function noteOf(raw: Row): StoredNote | null {
     const places = placesOf(raw);
     const at = parseInstant(raw['at']);
     const kind = raw['kind'] === 'compaction' || raw['kind'] === 'handoff' ? raw['kind'] : null;
-    if (places === null || at.kind !== 'ok' || kind === null) { return null; }
-    const origin = ORIGINS.find((each) => each === raw['origin']) ?? null;
-    return { kind, ...places, origin, isJoined: raw['isJoined'] === YES ? YES : NO, row: typeof raw['row'] === 'string' ? textOf(raw['row']) : null, at: at.value };
+    if (places === null || at.kind !== 'ok' || kind === null || typeof raw['id'] !== 'string') { return null; }
+    return { kind, ...places, ...extrasOf(raw), id: textOf(raw['id']), at: at.value };
 }
 
-export function parseWorkNote(ref: Text): WorkNote | null {
+export function parseWorkNote(ref: Text): StoredNote | null {
     try {
         const raw: unknown = JSON.parse(ref);
         return isRow(raw) ? noteOf(raw) : null;
@@ -83,14 +110,19 @@ export function parseWorkNote(ref: Text): WorkNote | null {
 export function recordWork(asks: Pick<AskBook, 'record'>, id: Text, note: WorkNote): void {
     const key = askIdOf(id);
     if (key === null) { return; }
-    asks.record({ exchange: API_EXCHANGE, requester: LOCAL_REQUESTER, id: key, pane: note.pane, at: note.at, ref: textOf(JSON.stringify(note)) });
+    asks.record({ exchange: API_EXCHANGE, requester: LOCAL_REQUESTER, id: key, pane: note.pane, at: note.at, ref: textOf(JSON.stringify({ ...note, id })) });
+}
+
+export function amendWork(asks: Pick<AskBook, 'amend'>, id: Text, note: WorkNote): void {
+    const key = askIdOf(id);
+    if (key !== null) { asks.amend({ exchange: API_EXCHANGE, id: key, pane: note.pane }, textOf(JSON.stringify({ ...note, id }))); }
 }
 
 export function workOf(asks: Pick<AskBook, 'lookup'>, id: Text, kind: WorkKind): Work | null {
     const key = askIdOf(id);
     const entry = key === null ? null : asks.lookup(API_EXCHANGE, LOCAL_REQUESTER, key);
     const note = entry === null || entry.ref === null ? null : parseWorkNote(entry.ref);
-    return entry === null || note === null || note.kind !== kind ? null : { note, outcome: entry.outcome };
+    return entry === null || note === null || note.kind !== kind || note.id !== id ? null : { note, outcome: entry.outcome };
 }
 
 export function settleWork(asks: Pick<AskBook, 'settle'>, id: Text, note: WorkNote, outcome: AskOutcome): void {
@@ -119,6 +151,7 @@ export function rowFor(wired: Wired, id: Text, note: WorkNote): CompactionRow | 
         const shared = parseCompactionId(note.row);
         return shared.kind === 'ok' ? compactions.rowOf(shared.value) : null;
     }
+    if (note.isJoined === YES) { return compactions.shownFor(note.tab).find((row) => row.pane === note.pane && row.startedAt >= note.at) ?? null; }
     const answer = rowAnswerOf(id);
     return answer === null ? null : compactions.answeredBy(answer);
 }

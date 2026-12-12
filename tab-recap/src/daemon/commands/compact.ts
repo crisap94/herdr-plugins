@@ -1,4 +1,4 @@
-import { isUnknown, parseText, must, textOf, unknown, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import { isUnknown, parseNonEmptyText, parseText, must, textOf, unknown, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { ACTIVE } from '@stateforge-labs/session-ledger';
 import { compactionPlanner } from '#src/adapters/capability/compaction-plans.ts';
@@ -17,7 +17,7 @@ import type { CompactAsk } from '#src/ports/requests.ts';
 import type { Wired } from '../wired.ts';
 import { failureLog } from '../daemon-stop.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { outcomeOfRow, recordWork, rowAnswerOf, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
+import { API_EXCHANGE, outcomeOfRow, parseWorkNote, recordWork, rowAnswerOf, rowFor, scopeKnown, settleWork, type WorkNote } from './read-compaction.ts';
 
 type Refusal = 'note-too-long' | 'unknown-tab' | 'unknown-pane' | 'not-a-lane' | 'unsupported';
 type Started = ReturnType<DaemonApiPort['compact']>;
@@ -74,17 +74,37 @@ async function ended(deps: CommandDeps, wired: Wired, id: NonEmptyText, note: Wo
     deps.bus.changed('compaction', id);
 }
 
+function settleJoined(deps: CommandDeps, wired: Wired, pane: SessionKey): void {
+    for (const entry of wired.store.asks.unfinished()) {
+        const note = entry.exchange === API_EXCHANGE && entry.pane === pane && entry.ref !== null ? parseWorkNote(entry.ref) : null;
+        if (note === null || note.kind !== 'compaction' || note.isJoined !== YES) { continue; }
+        const row = rowFor(wired, note.id, note);
+        if (row !== null && row.finishedAt === null) { continue; }
+        settleWork(wired.store.asks, note.id, note, outcomeOfRow(row));
+        deps.bus.changed('compaction', must(parseNonEmptyText(note.id)));
+    }
+}
+
+function noteFor(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey): WorkNote {
+    const shared = activeRow(wired, ask.tab, pane);
+    const isJoined = wired.claims.kindOf(pane) === 'compaction' || shared !== null ? YES : NO;
+    return { kind: 'compaction', tab: ask.tab, pane, to: null, origin: ask.origin, isJoined, row: shared === null ? null : textOf(shared.id), result: null, at: deps.now() };
+}
+
+function requestFor(ask: CompactionAskIn, pane: SessionKey, answer: Text | null): CompactAsk {
+    const base: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin };
+    return answer === null ? base : { ...base, answer };
+}
+
 function startOne(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey, offered: Text | null): CompactionView | null {
     const id = deps.newId();
-    const shared = activeRow(wired, ask.tab, pane);
-    const note: WorkNote = { kind: 'compaction', tab: ask.tab, pane, to: null, origin: ask.origin, isJoined: shared === null ? NO : YES, row: shared === null ? null : textOf(shared.id), at: deps.now() };
-    const base: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin };
+    const note = noteFor(deps, wired, ask, pane);
     const tracked = ask.origin === 'operator';
-    const answer = tracked ? rowAnswerOf(textOf(id)) : offered;
-    const request: CompactAsk = answer === null ? base : { ...base, answer };
+    const request = requestFor(ask, pane, tracked ? rowAnswerOf(textOf(id)) : offered);
     if (tracked) { recordWork(wired.store.asks, textOf(id), note); }
     const running = wired.compaction.run(request);
-    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), tracked ? ended(deps, wired, id, note, running) : running);
+    const settling = note.isJoined === YES ? running : running.finally(() => { settleJoined(deps, wired, pane); });
+    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), tracked ? ended(deps, wired, id, note, settling) : settling);
     return viewOf(ask, pane, note, textOf(id));
 }
 

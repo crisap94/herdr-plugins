@@ -96,18 +96,36 @@ describe('Idempotency-Key', () => {
         });
     });
 
-    test('a 503 from the command stays under its key for a reply and a compaction create, so a retry never types twice', async () => {
-        const world = await apiWorld({ commands: { replyToNeed: async () => lost(), compact: async () => lost() } });
+    test('a 503 from the reply command stays under its key, so a retry never types twice', async () => {
+        const world = await apiWorld({ commands: { replyToNeed: async () => lost() } });
         try {
             const reply = keyed('r503', { pane: String(PANE), text: 'once' });
             const path = `/api/v1/tabs/${String(TAB)}/needs/need-1/_/reply/`;
             const [first, again] = [await world.call('tcp', 'POST', path, reply), await world.call('tcp', 'POST', path, reply)];
             assert.deepEqual([first.status, again.status, again.text], [503, 503, first.text]);
             assert.equal(world.commands.callsOf('replyToNeed').length, 1);
+        } finally {
+            await world.close();
+        }
+    });
+
+    test('a refusal that proves nothing was typed is not kept: a blocked reply retried with its key types, and so does a compaction after a 503', async () => {
+        await withRig(async (rig) => {
+            const path = `/api/v1/tabs/${String(TAB)}/needs/${String(rig.need())}/_/reply/`;
+            const ask = keyed('blocked-once', { pane: String(PANE), text: 'after the block' });
+            rig.flags.blocked = true;
+            const refused = await rig.world.call('tcp', 'POST', path, ask);
+            assert.deepEqual([refused.status, field(refused.json(), 'code')], [409, 409005]);
+            rig.flags.blocked = false;
+            const sent = await rig.world.call('tcp', 'POST', path, ask);
+            assert.equal(sent.status, 202);
+        });
+        const world = await apiWorld({ commands: { compact: async () => lost() } });
+        try {
             const compact = keyed('c503', { tab: String(TAB) });
             await world.call('tcp', 'POST', '/api/v1/compactions/', compact);
             await world.call('tcp', 'POST', '/api/v1/compactions/', compact);
-            assert.equal(world.commands.callsOf('compact').length, 1);
+            assert.equal(world.commands.callsOf('compact').length, 2);
         } finally {
             await world.close();
         }

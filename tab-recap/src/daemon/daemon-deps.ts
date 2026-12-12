@@ -97,6 +97,7 @@ export interface Shared {
     readonly backends: Backends;
     readonly store: Store;
     readonly compaction: Compaction;
+    readonly claims: LaneClaims;
     readonly retention: InputRetention;
     readonly sweep: AutocompactSweep;
     readonly laneTokens: LaneTokenPublisher;
@@ -190,7 +191,7 @@ export function wire(wiring: Wiring): Shared {
     });
     const handoffs = wireHandoffs({ store: scoped, fleet, transcripts, repos, claims, recaps, board, mirror: exchange.mirror, pause: sleep, log, time: { clock, timers: deps.timers } });
     return {
-        proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs,
+        proposals, router, storeHost, informerFor, fleet, backends, store, engine, recaps, transcripts, clock, viewers, autocompact, preCompacts, statuses: statusTaps.tap, ledger: ledgerTaps.tap, compaction, laneTokens, answers, events, worktrees, handoffs, claims,
         retention: new InputRetention({ inputs: store.inputs, briefs: store.autocompactBriefs, clock, days: () => config.loadSettings().keepInputDays, briefRetention: (): BriefRetention => config.loadSettings().keepBrief, log }),
         sweep: new AutocompactSweep({ candidates: () => candidatesOf(informer.current, log), autocompact: (): SafePointWatch | null => shared.autocompact, log }),
     };

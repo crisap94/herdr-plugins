@@ -247,7 +247,7 @@ describe('the expanded view', () => {
 function wiredOver(world: Fleet): Wired {
     const flow = compactionFlow(world, 'focused', 'w1:p1', [[compacted]]);
     const lanes = new Map([[paneId('w1:p1'), laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }))]]);
-    return { store: world.store, storeHost: 'terminal', router: { current: { ...emptyBoard(), seeded: boardSeeded(true), lanes } }, compaction: flow, fleet: { agents: () => world.agents } } as unknown as Wired;
+    return { store: world.store, storeHost: 'terminal', router: { current: { ...emptyBoard(), seeded: boardSeeded(true), lanes } }, compaction: flow, claims: world.claims, fleet: { agents: () => world.agents } } as unknown as Wired;
 }
 const portOf = (world: Fleet): ReturnType<typeof daemonCommands> => {
     const wired = wiredOver(world);

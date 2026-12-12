@@ -6,11 +6,11 @@ import type { HandoffAnswerRecord } from '#src/ports/handoff-answers.ts';
 import type { DaemonApiPort, HandoffView } from '#src/ports/daemon-commands.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
-import { messageKeyOf, parseHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
+import { messageKeyOf, parseHandoffOutcome, parseStoredHandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import type { HandoffId } from '#src/recap/domain/ids.ts';
 import type { HandoffState } from '#src/wire/api/index.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
-import { askIdOf, workOf, type Work } from './read-compaction.ts';
+import { askIdOf, workOf, type Work, type WorkNote } from './read-compaction.ts';
 
 interface Reading {
     readonly state: HandoffState;
@@ -26,12 +26,18 @@ function textOfAnswer(deps: CommandDeps, answer: HandoffAnswerRecord): Text | nu
     return key === null ? null : deps.daemon.deps.config.messagesOf().cli.handoff[key];
 }
 
+function answerOfNote(id: HandoffId, note: WorkNote): HandoffAnswerRecord | null {
+    const { result } = note;
+    const stored = result === null ? null : parseStoredHandoffOutcome(result.kind, result.reason);
+    return result === null || stored === null || stored.kind !== 'ok' ? null : { kind: stored.value.kind, reason: result.reason, id, at: result.at };
+}
+
 function readingOf(deps: CommandDeps, id: HandoffId, wire: Text, work: Work): Reading {
     const wired = deps.wired();
-    const answer = wired.store.handoffs.handoffAnswer(id);
+    const answer = wired.store.handoffs.handoffAnswer(id) ?? answerOfNote(id, work.note);
     if (answer !== null) { return { state: answer.kind === 'failed' && answer.reason === 'interrupted' ? 'interrupted' : 'answered', answer, at: answer.at }; }
     const { note, outcome } = work;
-    if (outcome !== null || note.at < deps.daemon.deps.startedAt) { return { state: 'interrupted', answer: null, at: note.at }; }
+    if (outcome?.kind === 'interrupted' || note.at < deps.daemon.deps.startedAt) { return { state: 'interrupted', answer: null, at: note.at }; }
     const key = askIdOf(wire);
     const taken = key !== null && wired.store.asks.lookup(HANDOFF_EXCHANGE, LOCAL_REQUESTER, key) !== null;
     return { state: taken ? 'taken' : 'queued', answer: null, at: note.at };

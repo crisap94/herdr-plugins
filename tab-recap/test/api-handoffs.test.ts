@@ -82,6 +82,32 @@ describe('handoffs.create and handoffs.get', () => {
         });
     });
 
+    test('a delivered handoff keeps reading answered and delivered after the answer row is pruned', async () => {
+        await withRig({}, async (rig) => {
+            const made = await rig.world.call('tcp', 'POST', '/api/v1/handoffs/', { body: BODY });
+            const id = String(field(made.json(), 'id'));
+            const row = rig.taken[0];
+            assert.ok(row !== undefined);
+            rig.answer(row.id, { kind: 'delivered' });
+            rig.release(0);
+            await pause(20);
+            const before = await rig.world.call('tcp', 'GET', `/api/v1/handoffs/${id}/`);
+            rig.store.handoffs.prune(instant(Number(STARTED) + 7_200_000));
+            const after = await rig.world.call('tcp', 'GET', `/api/v1/handoffs/${id}/`);
+            assert.deepEqual([before.status, field(before.json(), 'state'), field(before.json(), 'outcome')], [200, 'answered', 'delivered']);
+            assert.deepEqual([after.status, field(after.json(), 'state'), field(after.json(), 'outcome'), field(after.json(), 'reason'), field(after.json(), 'text')], [200, 'answered', 'delivered', null, field(before.json(), 'text')]);
+        });
+    });
+
+    test('an id that only shares the tail of a made handoff id is unknown', async () => {
+        await withRig({}, async (rig) => {
+            const made = await rig.world.call('tcp', 'POST', '/api/v1/handoffs/', { body: BODY });
+            const [, , , tail, last] = String(field(made.json(), 'id')).split('-');
+            const read = await rig.world.call('tcp', 'GET', `/api/v1/handoffs/00000000-0000-7000-${tail}-${last}/`);
+            assert.deepEqual([read.status, field(read.json(), 'code')], [404, 404006]);
+        });
+    });
+
     test('wait answers the current view on timeout, and a bad wait answers 400001', async () => {
         await withRig({}, async (rig) => {
             const made = await rig.world.call('tcp', 'POST', '/api/v1/handoffs/', { body: BODY });

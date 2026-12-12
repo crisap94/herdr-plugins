@@ -35,6 +35,14 @@ export class MemoryAskLedger implements AskBook {
         }
     }
 
+    amend(match: AskKey, ref: Text): void {
+        for (const [key, ask] of this.rows) {
+            if (ask.exchange === match.exchange && ask.id === match.id && ask.pane === match.pane && ask.outcome === null) {
+                this.rows.set(key, { ...ask, ref });
+            }
+        }
+    }
+
     withdraw(identity: AskIdentity): void {
         const key = keyOf(identity.exchange, identity.requester, identity.id);
         if (this.rows.get(key)?.outcome === null) {
