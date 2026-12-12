@@ -5,6 +5,7 @@ import type { CommandResult, DaemonCommands } from '#src/ports/daemon-commands.t
 import { must, textOf, unknown } from '@stateforge-labs/session-ledger';
 import type { CompactNote } from '#src/recap/domain/compact-note.ts';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
+import type { Presence } from '#src/recap/domain/presence.ts';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import type { ErrorWord } from '#src/wire/api/index.ts';
@@ -32,6 +33,7 @@ export type IntentCommands = Pick<DaemonCommands, 'refresh' | 'toggleColumn' | '
 
 export interface IntentParts {
     readonly commands?: () => IntentCommands | null;
+    readonly isHidden?: (tab: ScopeId) => Presence;
     readonly observe: (observation: Observation) => void;
     readonly show: (tab: ScopeId) => Promise<Done>;
     readonly compact: CompactStart;
@@ -54,13 +56,14 @@ interface Pending {
     readonly done: Promise<Done>;
 }
 
-function pendingOf(commands: IntentCommands | null, action: Action, connection: Connection): Pending | null {
+function pendingOf(parts: IntentParts, action: Action, connection: Connection): Pending | null {
+    const commands = parts.commands?.() ?? null;
     if (commands === null) { return null; }
     switch (action.kind) {
         case 'refresh':
             return { label: 'refresh', done: doneOf(commands.refresh(connection.tab)) };
         case 'hide':
-            return { label: 'hide', done: doneOf(commands.toggleColumn(connection.tab)) };
+            return { label: 'hide', done: parts.isHidden?.(connection.tab) === 'present' ? Promise.resolve({ kind: 'done' }) : doneOf(commands.toggleColumn(connection.tab)) };
         case 'compact':
             return connection.role === 'modal' ? null : { label: 'compact', done: doneOf(commands.compact({ tab: connection.tab, pane: null, note: null, origin: 'operator' })) };
         default:
@@ -103,7 +106,7 @@ export function runIntent(parts: IntentParts): IntentSink {
         }
     };
     return (action, connection) => {
-        const pending = pendingOf(parts.commands?.() ?? null, action, connection);
+        const pending = pendingOf(parts, action, connection);
         if (pending !== null) {
             void settle(pending.label, pending.done);
             return;

@@ -1,4 +1,5 @@
 import { textOf } from '@stateforge-labs/session-ledger';
+import { isHidden } from '#src/recap/domain/visibility.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import type { ColumnView, DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import type { CommandMaker } from './deps.ts';
@@ -19,5 +20,5 @@ export const makeToggleColumn: CommandMaker<'toggleColumn'> = (deps) => (target)
         return Promise.resolve({ kind: 'refused', reason: 'unknown-tab', detail: null });
     }
     wired.router.pushTo('terminal', { kind: 'visibility', target: { tab: target }, hidden: 'toggle' });
-    return Promise.resolve({ kind: 'ok', value: viewOf(target, board.hidden.has(target) ? YES : NO) });
+    return Promise.resolve({ kind: 'ok', value: viewOf(target, isHidden(board, target) === 'present' ? YES : NO) });
 };

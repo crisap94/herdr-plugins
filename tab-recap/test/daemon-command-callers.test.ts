@@ -95,11 +95,12 @@ describe('the legacy Desktop API routes', () => {
     });
 });
 
-function intentsOf(): { sink: ReturnType<typeof runIntent>; commands: ReturnType<typeof fakeDaemonCommands>; seen: string[] } {
+function intentsOf(hidden: Presence = 'absent'): { sink: ReturnType<typeof runIntent>; commands: ReturnType<typeof fakeDaemonCommands>; seen: string[] } {
     const commands = fakeDaemonCommands();
     const seen: string[] = [];
     const parts: IntentParts = {
         commands: () => commands,
+        isHidden: (): Presence => hidden,
         observe: (observation) => { seen.push(`observe ${observation.kind}`); },
         show: () => Promise.resolve({ kind: 'done' }),
         compact: { askNote: () => { seen.push('askNote'); return Promise.resolve({ kind: 'done' }); }, queue: () => { seen.push('queue'); return { kind: 'done' }; } },
@@ -122,6 +123,13 @@ describe('the view pane intents', () => {
         assert.deepEqual(commands.calls.map((each) => each.name), ['refresh', 'toggleColumn', 'compact']);
         assert.deepEqual(commands.callsOf('compact').map((each) => each.args), [[{ tab: FAKE_TAB, pane: null, note: null, origin: 'operator' }]]);
         assert.deepEqual(seen, []);
+    });
+
+    test('hide does not call toggleColumn while the tab is already hidden', async () => {
+        const { sink, commands, seen } = intentsOf('present');
+        sink({ kind: 'hide' }, connection('column'));
+        await settle();
+        assert.deepEqual([commands.calls.length, seen], [0, []]);
     });
 
     test('a refused command is logged and does not throw', async () => {

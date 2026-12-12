@@ -3,6 +3,7 @@ import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { ACTIVE } from '@stateforge-labs/session-ledger';
 import type { CompactionAskIn, CompactionStarted, CompactionView, DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import { answerIdOf, takeOfferedAnswer } from '#src/recap/application/compact-requests.ts';
+import { targetsOf } from '#src/recap/application/compaction-targets.ts';
 import { compactPreviewOf } from '#src/recap/application/compact-preview.ts';
 import { lanesOf } from '#src/recap/domain/board.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
@@ -39,12 +40,20 @@ function viewOf(deps: CommandDeps, ask: CompactionAskIn, pane: SessionKey, joine
     return { id: parsed.value, tab: ask.tab, pane, origin: ask.origin, stage: joined === YES ? 'joined' : 'queued', reason: null, createdAt: at, updatedAt: at, text: textOf(joined === YES ? 'joined the compaction running on this lane' : 'compaction queued') };
 }
 
-function startOne(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, pane: SessionKey): CompactionView | null {
+async function panesOf(deps: CommandDeps, wired: Wired, ask: CompactionAskIn): Promise<readonly SessionKey[]> {
+    if (ask.pane !== null) { return [ask.pane]; }
+    const layout = await wired.fleet.layout(ask.tab);
+    const focused = isUnknown(layout) ? null : layout.focused;
+    const lanes = lanesOf(wired.router.current, ask.tab);
+    return targetsOf(lanes, deps.daemon.deps.config.loadSettings().compaction.target, { pane: null, focused }).map((lane) => lane.pane);
+}
+
+function startRun(deps: CommandDeps, wired: Wired, ask: CompactionAskIn, panes: readonly SessionKey[], offered: Text | null): readonly (CompactionView | null)[] {
     const id = textOf(deps.newId());
-    const joined = isActive(wired, ask.tab, pane);
-    const request: CompactAsk = { tab: ask.tab, pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin, answer: (ask.origin === 'request' ? takeOfferedAnswer(pane) : null) ?? answerIdOf(id) };
-    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${pane}`), wired.compaction.run(request));
-    return viewOf(deps, ask, pane, joined, id);
+    const request: CompactAsk = { tab: ask.tab, pane: ask.pane, note: ask.note === null || ask.note === '' ? null : ask.note, origin: ask.origin, answer: offered ?? answerIdOf(id) };
+    const joined = panes.map((pane) => isActive(wired, ask.tab, pane));
+    void failureLog(deps.daemon.log, textOf(`compaction ${ask.tab} ${ask.pane ?? 'all'}`), wired.compaction.run(request));
+    return panes.map((pane, at) => viewOf(deps, ask, pane, joined[at] ?? NO, id));
 }
 
 const asksNote = (deps: CommandDeps, ask: CompactionAskIn): Flag => (ask.origin === 'operator' && ask.note === null && deps.daemon.deps.config.loadSettings().compactNote === 'ask' ? YES : NO);
@@ -58,8 +67,8 @@ export const makeCompact: CommandMaker<'compact'> = (deps) => async (ask): Start
         const started: CompactionStarted = { compactions: [], isAskingNote: YES, text: textOf('asking for a note') };
         return isUnknown(asked) ? asked : { kind: 'ok', value: started };
     }
-    const panes = ask.pane === null ? lanesOf(wired.router.current, ask.tab).map((lane) => lane.pane) : [ask.pane];
-    const views = panes.map((pane) => startOne(deps, wired, ask, pane));
+    const offered = ask.origin === 'request' && ask.pane !== null ? takeOfferedAnswer(ask.pane) : null;
+    const views = startRun(deps, wired, ask, await panesOf(deps, wired, ask), offered);
     if (views.some((view) => view === null)) { return unknown({ why: 'not-found', what: textOf('compaction id') }); }
     return { kind: 'ok', value: { compactions: views.flatMap((view) => (view === null ? [] : [view])), isAskingNote: NO, text: textOf(`${views.length} compaction(s) queued`) } };
 };

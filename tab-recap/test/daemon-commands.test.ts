@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { instant, must, parseDirectory, parseNonEmptyText, parseText, textOf, type Directory, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import type { CompactTarget } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
 import type { CommandDeps } from '#src/daemon/commands/deps.ts';
 import { answerIdOf } from '#src/recap/application/compact-requests.ts';
@@ -51,7 +52,7 @@ interface Rig {
     readonly flags: { curateFails: boolean; blocked: boolean; stop: string };
 }
 
-interface RigOptions { readonly compactNote?: 'ask' | 'skip'; readonly owner?: 'desktop' | 'terminal'; readonly lanes?: readonly string[]; readonly dir?: Directory; readonly self?: Pid }
+interface RigOptions { readonly compactNote?: 'ask' | 'skip'; readonly owner?: 'desktop' | 'terminal'; readonly lanes?: readonly string[]; readonly dir?: Directory; readonly self?: Pid; readonly target?: CompactTarget; readonly focused?: string; readonly newId?: string }
 
 function rigOf(options: RigOptions = {}): Rig {
     const store = memoryStore();
@@ -78,13 +79,14 @@ function rigOf(options: RigOptions = {}): Rig {
         hosts: { names: (): readonly string[] => ['terminal', 'desktop'], states: (): ReadonlyMap<string, string> => new Map([['terminal', 'connected'], ['desktop', 'off']]), start: (host: string): Promise<void> => { flags.stop = `start ${host}`; return Promise.resolve(); }, stop: (host: string): Promise<void> => { flags.stop = `stop ${host}`; return Promise.resolve(); } },
         fleet: {
             agents: () => ({ askNote: (tab: string): Promise<{ kind: 'done' }> => { noted.push(tab); return Promise.resolve({ kind: 'done' }); }, prompt: (pane: string, line: string): Promise<{ kind: 'sent' | 'blocked' }> => { typed.push(`${pane}: ${line}`); return Promise.resolve({ kind: flags.blocked ? 'blocked' : 'sent' }); } }),
+            layout: (): Promise<{ focused: string }> => Promise.resolve({ focused: options.focused ?? 'w1:p1' }),
             report: (pane: string, tokens: ReadonlyMap<Text, Text | null>): Promise<{ kind: 'done' }> => { const current = held.get(pane) ?? new Map<Text, Text | null>(); tokens.forEach((value, name) => { if (value === null) { current.delete(name); } else { current.set(name, value); } }); held.set(pane, current); return Promise.resolve({ kind: 'done' }); },
             read: (pane: string): Promise<{ kind: 'tokens'; tokens: ReadonlyMap<Text, Text | null> }> => Promise.resolve({ kind: 'tokens', tokens: held.get(pane) ?? new Map() }),
         },
     } as unknown as Wired;
     const dir = options.dir ?? must(parseDirectory(mkdtempSync(join(tmpdir(), 'cmd-'))));
-    const daemon = { log: (line: Text): void => { lines.push(line); }, deps: { self: options.self ?? SELF, startedAt: AT, timers: { sleep: (): Promise<void> => Promise.resolve() }, config: { settingReader: () => (): undefined => undefined, loadSettings: () => ({ compactNote: options.compactNote ?? 'skip' }), stateDirectory: (): Directory => dir } } } as unknown as DaemonCore;
-    const deps: CommandDeps = { wired: () => wired, daemon, bus: { publish: () => undefined } as never, newId: newIdOf, now: () => AT, log: (line) => { lines.push(line); } };
+    const daemon = { log: (line: Text): void => { lines.push(line); }, deps: { self: options.self ?? SELF, startedAt: AT, timers: { sleep: (): Promise<void> => Promise.resolve() }, config: { settingReader: () => (): undefined => undefined, loadSettings: () => ({ compactNote: options.compactNote ?? 'skip', compaction: { target: options.target ?? { kind: 'focused' } } }), stateDirectory: (): Directory => dir } } } as unknown as DaemonCore;
+    const deps: CommandDeps = { wired: () => wired, daemon, bus: { publish: () => undefined } as never, newId: options.newId === undefined ? newIdOf : () => must(parseNonEmptyText(options.newId ?? 'x')), now: () => AT, log: (line) => { lines.push(line); } };
     return { port: daemonCommands(deps), store, pushed, runs, curated, taken, noted, typed, lines, flags };
 }
 
@@ -142,14 +144,28 @@ describe('compact', () => {
         assert.deepEqual(rig.store.requests.takeCompactions(), []);
     });
 
-    test('no pane: one compaction per lane, each with its own id', async () => {
-        const rig = rigOf();
+    test('no pane, target focused: one run with no pane, one id, and only the focused lane in the answer', async () => {
+        const rig = rigOf({ focused: 'w1:p2' });
+        const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
+        const views = valueOf(answered).compactions;
+        assert.deepEqual(views.map((view) => view.pane), [SECOND]);
+        assert.deepEqual(rig.runs.map((run) => [run.pane, run.note, String(run.answer)]), [[null, null, String(answerIdOf(textOf(views[0]?.id ?? '')))]]);
+    });
+
+    test('no pane, target all: one run with no pane and every lane in the answer under one id', async () => {
+        const rig = rigOf({ target: { kind: 'all' } });
         const answered = await rig.port.compact({ tab: TAB, pane: null, note: text(''), origin: 'operator' });
         const views = valueOf(answered).compactions;
         assert.deepEqual(views.map((view) => view.pane).toSorted(byText), [PANE, SECOND]);
-        assert.equal(new Set(views.map((view) => view.id)).size, 2);
-        assert.deepEqual(rig.runs.map((run) => String(run.answer)).toSorted(byText), views.map((view) => String(answerIdOf(textOf(view.id)))).toSorted(byText));
-        assert.deepEqual(rig.runs.map((run) => run.note), [null, null]);
+        assert.equal(new Set(views.map((view) => view.id)).size, 1);
+        assert.deepEqual(rig.runs.map((run) => run.pane), [null]);
+    });
+
+    test('a named pane is compacted alone whatever the target setting says', async () => {
+        const rig = rigOf({ target: { kind: 'all' } });
+        const answered = await rig.port.compact({ tab: TAB, pane: SECOND, note: text(''), origin: 'operator' });
+        assert.deepEqual(valueOf(answered).compactions.map((view) => view.pane), [SECOND]);
+        assert.deepEqual(rig.runs.map((run) => run.pane), [SECOND]);
     });
 
     test('an operator compaction with no note opens the note popup when the setting asks, and starts nothing', async () => {
@@ -186,6 +202,15 @@ describe('curate', () => {
 });
 
 describe('handoff', () => {
+    test('the row id comes from deps.newId', async () => {
+        const rig = rigOf({ newId: '01890a5d-ac96-774b-bcce-b302099a8057' });
+        await rig.port.handoff({ tab: TAB, from: PANE, to: SECOND, note: null, isRefreshFirst: NO, closed: null });
+        assert.match(String(rig.taken[0]?.id), /^hnd_/u);
+        const again = rigOf({ newId: '01890a5d-ac96-774b-bcce-b302099a8057' });
+        await again.port.handoff({ tab: TAB, from: PANE, to: SECOND, note: null, isRefreshFirst: NO, closed: null });
+        assert.equal(again.taken[0]?.id, rig.taken[0]?.id);
+    });
+
     test('hands the runner a row without writing one, and answers the handoff taken', async () => {
         const rig = rigOf();
         const answered = await rig.port.handoff({ tab: TAB, from: PANE, to: SECOND, note: text('go on'), isRefreshFirst: YES, closed: null });

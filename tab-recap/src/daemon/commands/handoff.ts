@@ -1,7 +1,6 @@
 import { textOf } from '@stateforge-labs/session-ledger';
 import { NOTE_LIMIT } from '@stateforge-labs/recap-view';
 import { handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
-import { ids } from '#src/adapters/db/uuid7.ts';
 import type { DaemonApiPort, HandoffAskIn } from '#src/ports/daemon-commands.ts';
 import type { HandoffAskRecord } from '#src/ports/requests.ts';
 import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
@@ -24,7 +23,7 @@ function refusalOf(wired: Wired, ask: HandoffAskIn): Refusal | null {
 }
 
 const rowOf = (deps: CommandDeps, ask: HandoffAskIn): HandoffAskRecord => ({
-    id: handoffIdOf(ids.next()), at: deps.now(), tab: ask.tab, pane: ask.from, toPane: ask.to,
+    id: handoffIdOf(Uint8Array.from(Buffer.from(deps.newId().replaceAll('-', ''), 'hex'))), at: deps.now(), tab: ask.tab, pane: ask.from, toPane: ask.to,
     refresh: ask.isRefreshFirst === YES ? 'refresh-first' : 'as-is', note: ask.note,
     source: ask.closed === null ? { kind: 'live' } : { kind: 'closed', closedAt: ask.closed.closedAt },
 });
