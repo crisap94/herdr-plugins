@@ -7,7 +7,7 @@ import type { DaemonApiPort, HandoffPreviewAskIn } from '#src/ports/daemon-comma
 import type { HandoffPrintService, PrintAsk } from '#src/ports/handoff-print.ts';
 import { EditTally } from '#src/recap/application/edit-tally.ts';
 import { PrintedHandoffs, type PrintStore } from '#src/recap/application/handoff-print.ts';
-import { NO } from '#src/recap/domain/gui-tab-parts.ts';
+import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { collapsedText } from '#src/recap/domain/text-collapse.ts';
 import type { Wired } from '../wired.ts';
 import type { CommandDeps, CommandMaker } from './deps.ts';
@@ -32,11 +32,18 @@ function printerOf(deps: CommandDeps, wired: Wired): HandoffPrintService {
 
 const printAskOf = (ask: HandoffPreviewAskIn): PrintAsk => ({ from: ask.from, to: ask.to, note: ask.note, closed: ask.closed === null ? null : { tab: ask.tab, pane: ask.closed.pane, closedAt: ask.closed.closedAt } });
 
-export const makePreviewHandoff: CommandMaker<'previewHandoff'> = (deps) => async (ask): Previewed => {
-    const wired = deps.wired();
+function earlyRefusal(wired: Wired, ask: HandoffPreviewAskIn, isHomeless: Flag): ReturnType<typeof refuse> | null {
     if (scopeKnown(wired, ask.tab) === NO) { return refuse('unknown-tab'); }
     if (ask.note !== null && Array.from(collapsedText(ask.note, 'remove')).length > NOTE_LIMIT) { return refuse('note-too-long'); }
-    if (ask.closed === null && wired.store.views.tabOf(ask.from) !== ask.tab) { return refuse('unknown-pane'); }
+    return isHomeless === YES ? refuse('unknown-pane') : null;
+}
+
+export const makePreviewHandoff: CommandMaker<'previewHandoff'> = (deps) => async (given): Previewed => {
+    const wired = deps.wired();
+    const home = given.closed === null ? wired.store.views.tabOf(given.from) : null;
+    const ask: HandoffPreviewAskIn = home === null ? given : { ...given, tab: home };
+    const early = earlyRefusal(wired, ask, ask.closed === null && home === null ? YES : NO);
+    if (early !== null) { return early; }
     const printed = await printerOf(deps, wired).renderForPrint(printAskOf(ask));
     if (printed.kind === 'text') { return { kind: 'ok', value: { tab: ask.tab, from: ask.from, to: ask.to, text: printed.text, info: printed.info } }; }
     if (printed.kind === 'refused') { return printed.reason === 'source-unavailable' ? refuse('source-unavailable') : refuse('handoff-refused', textOf(printed.reason)); }

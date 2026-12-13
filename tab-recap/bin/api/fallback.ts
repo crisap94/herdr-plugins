@@ -30,8 +30,9 @@ export interface GroupCall {
 export type GroupRun = (call: GroupCall) => Promise<ExitCode>;
 
 export const NOT_RUNNING = 'tab-recap: 1 — the daemon is not running';
+export const NEEDS_DAEMON = 'tab-recap: 1 — this command needs the daemon: start it, or restart it if it is older';
 export const RESTARTING = 'tab-recap: 1 — the daemon is restarting, try again';
-export const olderLine = (daemon: string | null, client: string): string => `tab-recap: 1 — the daemon is ${daemon === null ? `older than v${client}` : `v${daemon}, this client is v${client}`}: restart the daemon`;
+export const olderLine = (daemon: string | null, client: string): string => (daemon === client ? 'tab-recap: 1 — the daemon does not serve this command: restart the daemon' : `tab-recap: 1 — the daemon is ${daemon === null ? `older than v${client}` : `v${daemon}, this client is v${client}`}: restart the daemon`);
 const FAILED = 1;
 const NO_VERSION = '0.0.0';
 const VERSION_LINE = /^version\s*=\s*"(\d+\.\d+\.\d+)"/mu;
@@ -53,7 +54,7 @@ function downOf(io: FallbackIo, why: 'no-daemon' | 'starting' | 'dropped', whenD
     return whenDown === 'local' ? legacy() : say(io, NOT_RUNNING);
 }
 
-const daemonVersionOf = (connection: Connection): string | null => ('plugin' in connection.health ? connection.health.plugin : null);
+export const daemonVersionOf = (connection: Connection): string | null => ('plugin' in connection.health ? connection.health.plugin : null);
 
 function older(io: FallbackIo, connection: Connection, whenOlder: WhenOlder, legacy: LegacyPath): Promise<ExitCode> | ExitCode {
     return whenOlder === 'local' ? legacy() : say(io, olderLine(daemonVersionOf(connection), io.plugin()));

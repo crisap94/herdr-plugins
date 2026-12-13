@@ -92,6 +92,7 @@ export const spanish: Catalog = {
         nothingToSave: must(parseText('no hay nada que guardar')),
         saveFailed: (why) => must(parseText(`no se pudo guardar: ${why}`)),
         daemonSilent: must(parseText('el daemon no respondió')),
+        rewritesNeedDaemon: must(parseText('el ajuste está guardado; reinicia el daemon para reescribir los resúmenes en el nuevo idioma')),
         settingUnknown: must(parseText('el daemon no conoce un ajuste')),
         rewriting: must(parseText('se están reescribiendo los resúmenes de todas las pestañas')),
         test: {
@@ -211,7 +212,7 @@ export const spanish: Catalog = {
             'refused.ledgerEmpty': must(parseText('la tarea de origen aún no tiene resumen: genera uno o usa --refresh')),
             'refused.tooLarge': must(parseText('el traspaso no cabe en el límite de tamaño')),
             'refused.daemonNotRunning': must(parseText('el daemon no está en marcha: no se envió nada')),
-            'refused.daemonOutdated': must(parseText('el daemon en marcha es otra versión: reinícialo y vuelve a intentarlo')),
+            'refused.daemonOutdated': must(parseText('el daemon no ofrece este comando: reinicia el daemon')),
             'unsupported.noPlan': must(parseText('el tipo de agente destino no puede recibir un traspaso')),
             'failed.transport': must(parseText('no se pudo enviar el texto al destino')),
             'failed.unconfirmed': must(parseText('el texto se envió pero no se confirmó su llegada: puede que ya se haya entregado, revisa el panel de destino antes de volver a intentarlo')),

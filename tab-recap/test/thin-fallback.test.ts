@@ -116,7 +116,7 @@ for (const how of ['socket', 'tcp'] as const) {
         await withDaemon(answering({ features: ['hosts'] }), how, async (daemon) => {
             assert.equal(await run(daemon, 'tabs', () => Promise.reject(new Error('the api path must not run'))), 1);
             assert.deepEqual(daemon.legacy, []);
-            assert.deepEqual(daemon.errors, [olderLine('3.21.0', '3.21.0')]);
+            assert.deepEqual(daemon.errors, ['tab-recap: 1 — the daemon does not serve this command: restart the daemon']);
         });
     });
 

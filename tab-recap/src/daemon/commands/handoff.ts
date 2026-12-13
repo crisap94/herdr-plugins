@@ -67,8 +67,9 @@ async function answered(deps: CommandDeps, wired: Wired, taken: Taken, running: 
 
 type Handed = ReturnType<DaemonApiPort['handoff']>;
 
-export const makeHandoff: CommandMaker<'handoff'> = (deps) => (ask): Handed => {
+export const makeHandoff: CommandMaker<'handoff'> = (deps) => (given): Handed => {
     const wired = deps.wired();
+    const ask: HandoffAskIn = given.closed === null ? { ...given, tab: wired.store.views.tabOf(given.from) ?? given.tab } : given;
     const refusal = refusalOf(wired, ask);
     if (refusal !== null) { return Promise.resolve({ kind: 'refused', reason: refusal.reason, detail: refusal.detail }); }
     const row = rowOf(deps, ask);

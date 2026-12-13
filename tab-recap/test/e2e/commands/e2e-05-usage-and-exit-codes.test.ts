@@ -50,8 +50,9 @@ describe('the command line says what is wrong and exits with a code that tells',
 
     test('the same command with a tab in the herdr context is no longer a tab error', { timeout: 30_000 }, async () => {
         const ran = await world.run(['refresh'], { env: { HERDR_TAB_ID: 'w1:t1' } });
-        assert.equal(ran.code, 0, ran.stderr);
-        assert.equal(ran.stdout, 'tab-recap: recap requested for w1:t1\n');
+        assert.equal(ran.code, 1, ran.stderr);
+        assert.equal(ran.stdout, '');
+        assert.match(ran.stderr, /this command needs the daemon: start it, or restart it if it is older/u);
     });
 
     test('an option that does not belong to the command, or does not exist, exits 2 and names it', { timeout: 30_000 }, async () => {

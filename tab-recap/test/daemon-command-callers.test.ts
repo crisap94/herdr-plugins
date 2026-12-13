@@ -269,7 +269,7 @@ function engineOf(commands: () => ReturnType<typeof fakeDaemonCommands> | null):
     const store = memoryStore();
     store.views.writeTab(viewRecord({ tab: 'w1:t1', column: null, at: 1, lanes: [{ pane: 'w1:p1', agent: 'claude', status: 'idle', title: 't', cwd: null }] }));
     const rows: unknown[] = [];
-    const engine = new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: {} as never, now: (): Instant => instant(1000), republish: (): void => undefined, requests: { requestCompact: (row): void => { rows.push(row); } }, commands, agents: {} as never, typing: {} as never });
+    const engine = new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: {} as never, now: (): Instant => instant(1000), republish: (): void => undefined, commands, agents: {} as never, typing: {} as never });
     return { engine, rows };
 }
 
@@ -284,10 +284,10 @@ describe('the desktop engine and the api link', () => {
         assert.deepEqual(rows, []);
     });
 
-    test('with no commands bound the engine still writes its row', () => {
+    test('with no commands bound the engine refuses as unavailable and writes no row', () => {
         const { engine, rows } = engineOf(() => null);
-        engine.compact(tabId('w1:t1'), paneId('w1:p1'), must(parseText('')));
-        assert.equal(rows.length, 1);
+        assert.deepEqual(engine.compact(tabId('w1:t1'), paneId('w1:p1'), must(parseText(''))), { kind: 'refused', reason: 'unavailable' });
+        assert.deepEqual(rows, []);
     });
 
     test('the link hands out the commands it was given until they are released', () => {

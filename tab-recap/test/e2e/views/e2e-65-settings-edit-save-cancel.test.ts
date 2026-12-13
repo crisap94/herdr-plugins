@@ -150,7 +150,7 @@ test('an unsafe value typed into the recap language is cleaned, and control keys
             await settings.press('\r');
             await settings.painted((screen) => /Recap language\s+Zz rm TAB/.test(screen.text), 'the value was cleaned to letters, spaces and hyphens, three words at most');
             await settings.press('s');
-            await settings.painted((screen) => screen.text.includes("every tab's recap is being rewritten"), 'saved');
+            await settings.painted((screen) => screen.text.includes("the setting is saved; restart the daemon"), 'saved');
             assert.equal(configText(unsafe), '# mine\nTAB_RECAP_RECAP_LANG=Zz rm TAB\n');
         } finally {
             await settings.close();
@@ -195,7 +195,7 @@ test('a save into a folder that does not exist yet creates config.env there', { 
     });
 });
 
-test('a language change is saved under its key and asks for every recap to be rewritten', { timeout: 30_000 }, async () => {
+test('a language change is saved under its key and says to restart the daemon for rewrites', { timeout: 30_000 }, async () => {
     await inWorld(async (language) => {
         seedConfig(language, '# mine\n');
         prepareStateStore(language);
@@ -205,7 +205,7 @@ test('a language change is saved under its key and asks for every recap to be re
             await typed(settings, ['j', 'j', 'j', '\r', 'j', 'j', '\r']);
             await settings.painted((screen) => /Recap language\s+Spanish/.test(screen.text), 'the language reads Spanish');
             await settings.press('s');
-            await settings.painted((screen) => screen.text.includes("every tab's recap is being rewritten"), 'a rewrite is asked');
+            await settings.painted((screen) => screen.text.includes("the setting is saved; restart the daemon"), 'a rewrite is asked');
             assert.equal(configText(language), '# mine\nTAB_RECAP_RECAP_LANG=es\n');
         } finally {
             await settings.close();

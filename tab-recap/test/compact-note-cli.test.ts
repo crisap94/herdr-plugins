@@ -49,45 +49,48 @@ test('the default (ask): the popup is the path, and with no herdr behind it the 
     }
 });
 
-test('TAB_RECAP_COMPACT_NOTE=skip: no popup, the request is queued with no note', async () => {
+test('TAB_RECAP_COMPACT_NOTE=skip: the local path says to start or restart the daemon and queues nothing', async () => {
     const ran = await run(['compact'], 'skip');
     try {
-        assert.equal(ran.status, 0, ran.stderr);
-        assert.match(ran.stdout, /compaction requested/);
-        assert.deepEqual(ran.queued, [{ tab: 'w1:t1', pane: 'w1:p2', note: null }]);
+        assert.equal(ran.status, 1, ran.stderr);
+        assert.match(ran.stderr, /start it, or restart it if it is older/);
+        assert.equal(ran.stdout, '');
+        assert.deepEqual(ran.queued, []);
     } finally {
         ran.done();
     }
 });
 
-test('compact --note "<text>": queued at once with that note, no popup, whatever the setting says', async () => {
+test('compact --note "<text>": the local path refuses with no popup or row, whatever the setting says', async () => {
     for (const setting of ['ask', 'skip']) {
         const ran = await run(['compact', '--note', 'keep the tests'], setting);
         try {
-            assert.equal(ran.status, 0, ran.stderr);
+            assert.equal(ran.status, 1, ran.stderr);
+            assert.match(ran.stderr, /start it, or restart it if it is older/);
             assert.doesNotMatch(ran.stderr, /modal/);
-            assert.deepEqual(ran.queued, [{ tab: 'w1:t1', pane: 'w1:p2', note: 'keep the tests' }], `setting ${setting}`);
+            assert.deepEqual(ran.queued, [], `setting ${setting}`);
         } finally {
             ran.done();
         }
     }
 });
 
-test('a multi-line --note is queued as one line', async () => {
+test('a multi-line --note cannot write a row through the local path', async () => {
     const ran = await run(['compact', '--note', 'line one\nline two\tend']);
     try {
-        assert.equal(ran.status, 0, ran.stderr);
-        assert.deepEqual(ran.queued, [{ tab: 'w1:t1', pane: 'w1:p2', note: 'line one line two end' }]);
+        assert.equal(ran.status, 1, ran.stderr);
+        assert.match(ran.stderr, /restart it if it is older/);
+        assert.deepEqual(ran.queued, []);
     } finally {
         ran.done();
     }
 });
 
-test('a request the state store cannot take says it was not requested, with the reason', async () => {
+test('a newer state store still gets no request from the local path', async () => {
     const ran = await run(['compact'], 'skip', true);
     try {
         assert.equal(ran.status, 1, ran.stdout);
-        assert.match(ran.stderr, /the compaction was not requested \(unreadable: the state store is not ready\)/);
+        assert.match(ran.stderr, /start it, or restart it if it is older/);
         assert.doesNotMatch(ran.stderr, /modal/, 'no popup was asked for');
         assert.deepEqual(ran.queued, []);
     } finally {
@@ -95,12 +98,13 @@ test('a request the state store cannot take says it was not requested, with the 
     }
 });
 
-test('compact --note "": queued with no note, and no popup even when the setting is ask', async () => {
+test('compact --note "": no row or popup even when the setting is ask', async () => {
     const ran = await run(['compact', '--note', '']);
     try {
-        assert.equal(ran.status, 0, ran.stderr);
+        assert.equal(ran.status, 1, ran.stderr);
+        assert.match(ran.stderr, /restart it if it is older/);
         assert.doesNotMatch(ran.stderr, /modal/);
-        assert.deepEqual(ran.queued, [{ tab: 'w1:t1', pane: 'w1:p2', note: null }]);
+        assert.deepEqual(ran.queued, []);
     } finally {
         ran.done();
     }

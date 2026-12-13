@@ -29,6 +29,7 @@ interface Pane {
     readonly io: PaneIo;
     readonly keys: () => Handler | null;
     readonly exited: () => number | null;
+    readonly shown: () => string;
 }
 
 const text = (value: string): Text => must(parseText(value));
@@ -46,10 +47,11 @@ const quiet = (): unknown => undefined;
 function paneOf(env: Record<string, string>): Pane {
     let handler: Handler | null = null;
     let code: number | null = null;
-    const out = { write: (): boolean => true, columns: 80, rows: 24, hasColors: (): boolean => false, getWindowSize: (): [number, number] => [80, 24], on: quiet };
+    let written = '';
+    const out = { write: (chunk: string): boolean => { written += chunk; return true; }, columns: 80, rows: 24, hasColors: (): boolean => false, getWindowSize: (): [number, number] => [80, 24], on: quiet };
     const input = { isTTY: true, setRawMode: quiet, setEncoding: quiet, on: (event: string, listener: Handler): void => { if (event === 'data') { handler = listener; } } };
     const io = { env, out, err: { write: (): boolean => true }, input, process: { on: quiet }, exit: (status: number | undefined): never => { code = status ?? 0; return undefined as never; } };
-    return { io: io as unknown as PaneIo, keys: () => handler, exited: () => code };
+    return { io: io as unknown as PaneIo, keys: () => handler, exited: () => code, shown: () => written };
 }
 
 async function until(done: () => boolean): Promise<void> {
@@ -174,7 +176,20 @@ test('the compaction popup sends an empty note as empty, so the daemon does not 
     });
 });
 
-test('the compaction popup falls back to the request row with no daemon and with an older daemon', async () => {
+const SAYS = {
+    none: 'tab-recap: 1 — the daemon is not running',
+    older: 'restart the daemon',
+    stopping: 'tab-recap: 1 — the daemon is restarting, try again',
+} as const;
+
+async function saidAndClosed(pane: Pane, line: string): Promise<void> {
+    await until(() => pane.shown().includes(line));
+    assert.equal(pane.exited(), null);
+    pane.keys()?.('q');
+    assert.equal(pane.exited(), 1);
+}
+
+test('the compaction popup says the daemon is not running or must restart, writes no row, and closes with exit 1 on a key', async () => {
     for (const groups of [undefined, ['health'] as const]) {
         await inHome(async (home) => {
             const world = await apiWorld(groups === undefined ? {} : { groups });
@@ -183,8 +198,8 @@ test('the compaction popup falls back to the request row with no daemon and with
                 const pane = paneOf(envOf(home));
                 runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => (groups === undefined ? Promise.resolve(null) : connection(world)));
                 await typeNote(pane, 'old');
-                await until(() => pane.exited() !== null);
-                assert.deepEqual([world.commands.callsOf('compact').length, pane.exited(), queued(home)], [0, 0, [{ tab: 'tab-1', pane: 'pane-1', note: 'old' }]]);
+                await saidAndClosed(pane, groups === undefined ? SAYS.none : SAYS.older);
+                assert.deepEqual([world.commands.callsOf('compact').length, queued(home)], [0, []]);
             } finally {
                 await world.close();
             }
@@ -192,8 +207,8 @@ test('the compaction popup falls back to the request row with no daemon and with
     }
 });
 
-test('the compaction popup queues the request row when the daemon answers 503 or drops the connection', async () => {
-    for (const answer of [{ kind: 'refused', status: 503, body: { code: 503001, error: 'daemon-stopping', message: 'stopping' }, requestId: '' }, { kind: 'down', why: 'dropped' }] as const) {
+test('the compaction popup says the daemon is restarting or not running when the daemon answers 503 or drops the connection, and writes no row', async () => {
+    for (const [answer, line] of [[{ kind: 'refused', status: 503, body: { code: 503001, error: 'daemon-stopping', message: 'stopping' }, requestId: '' }, SAYS.stopping], [{ kind: 'down', why: 'dropped' }, SAYS.none]] as const) {
         await inHome(async (home) => {
             const world = await apiWorld();
             try {
@@ -203,8 +218,8 @@ test('the compaction popup queues the request row when the daemon answers 503 or
                 const pane = paneOf(envOf(home));
                 runCompact(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), () => Promise.resolve(lost));
                 await typeNote(pane, 'keep');
-                await until(() => pane.exited() !== null);
-                assert.deepEqual([pane.exited(), queued(home)], [0, [{ tab: 'tab-1', pane: 'pane-1', note: 'keep' }]], answer.kind);
+                await saidAndClosed(pane, line);
+                assert.deepEqual(queued(home), [], answer.kind);
             } finally {
                 await world.close();
             }
@@ -254,8 +269,8 @@ test('the compaction popup gives its call a timeout and closes on Esc or Ctrl-C 
 const GIT_NOTE = ['j', 'j', 'j', 'j', 'j', '\r', 'j', '\r', 's'];
 const LOCALE = ['j', 'j', '\r', 'j', '\r', 's'];
 
-async function savedBy(home: string, connecting: () => Promise<Connection | null>, keys: readonly string[] = GIT_NOTE): Promise<Pane> {
-    const pane = paneOf(envOf(home));
+async function savedBy(home: string, connecting: () => Promise<Connection | null>, keys: readonly string[] = GIT_NOTE, env: Record<string, string> = envOf(home)): Promise<Pane> {
+    const pane = paneOf(env);
     runSetup(pane.io, configOf(environmentOf(pane.io.env), fsPathOf(home)), connecting);
     await until(() => pane.keys() !== null);
     for (const key of keys) {
@@ -358,6 +373,26 @@ test('the setup popup writes no rewrite request when the language changes: the d
             await world.close();
         }
     });
+});
+
+test('the setup popup saves a language locally without request rows and says to restart when the daemon is absent or older', async () => {
+    for (const older of [false, true]) {
+        await inHome(async (home) => {
+            const world = await apiWorld({ groups: ['health'] });
+            try {
+                seeded(home);
+                const pane = await savedBy(home, () => (older ? connection(world) : Promise.resolve(null)), LOCALE, { ...envOf(home), TAB_RECAP_LOCALE: '' });
+                assert.match(pane.shown(), /the setting is saved; restart the daemon/u);
+                assert.doesNotMatch(pane.shown(), /could not save:/u);
+                assert.match(readFileSync(join(home, 'config.env'), 'utf8'), /^TAB_RECAP_LOCALE=en$/mu);
+                assert.deepEqual(queued(home), []);
+                pane.keys()?.('q');
+                assert.equal(pane.exited(), 0);
+            } finally {
+                await world.close();
+            }
+        });
+    }
 });
 
 test('the setup popup shows a setting the daemon locks as locked, and refuses to edit it', async () => {

@@ -2,13 +2,12 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { environmentName, isUnknown, must, parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
-import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
-import type { RequestPort } from '#src/ports/requests.ts';
+import { NEEDS_DAEMON } from './api/fallback.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { Pidfile } from '#src/adapters/os/pidfile.ts';
 import type { Messages } from '#src/i18n/index.ts';
-import { parsePaneId, parseTabId } from '#src/recap/domain/ids.ts';
+import { parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { saying } from '#src/recap/domain/saying.ts';
 import { installOf, ownLine } from '#src/host/install.mjs';
@@ -99,15 +98,6 @@ export async function configure(context: CliContext): Promise<ExitCode> {
     return OK;
 }
 
-export function requests(context: CliContext): RequestPort | null {
-    const store = openCliStore(context.config);
-    if (store.kind === 'ready') {
-        return store.requests;
-    }
-    context.io.err(`tab-recap: 1 — ${notReadyLine(store, m(context))}`);
-    return null;
-}
-
 export function tabOrNull(context: CliContext, code: ExitCode = NOT_COVERED): string | ExitCode {
     const tab = currentTab(context.env);
     if (tab === null) {
@@ -122,13 +112,8 @@ export function toggle(context: CliContext, all: boolean): ExitCode {
     if (typeof tab === 'number') {
         return tab;
     }
-    const queue = requests(context);
-    if (queue === null) {
-        return FAILED;
-    }
-    queue.requestVisibility({ target: must(parsePaneId(tab)), visibility: 'toggle' });
-    context.io.out(`tab-recap: ${all ? m(context).cli.columnsToggled : m(context).cli.columnToggled(must(parseText(tab)))}`);
-    return OK;
+    context.io.err(NEEDS_DAEMON);
+    return FAILED;
 }
 
 export async function show(context: CliContext): Promise<ExitCode> {

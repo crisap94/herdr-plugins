@@ -1,4 +1,4 @@
-import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
+import { NEEDS_DAEMON } from './api/fallback.ts';
 import { messagesOf } from '#src/daemon/config.ts';
 import { parseTabId } from '#src/recap/domain/ids.ts';
 import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
@@ -6,7 +6,6 @@ import { desktopDocumentCommand } from './desktop-document.ts';
 import { hostLines, lockedDaemon, rollbackLine } from './commands/status.ts';
 import { settingsCommand } from './desktop-settings.ts';
 import { enableDesktopDaemon, ensureDesktopDaemon, stopDesktopDaemon } from './desktop-daemon.ts';
-import { parseText } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import type { CliIo, ExitCode } from './cli-ports.ts';
 import type { DesktopContext } from './desktop-roots.ts';
@@ -21,14 +20,8 @@ function refresh(tab: string | undefined, io: CliIo): ExitCode {
         io.err(`tab-recap: 2 — ${m().cli.tabUnknown}`);
         return USAGE_EXIT;
     }
-    const store = openCliStore();
-    if (store.kind !== 'ready') {
-        io.err(`tab-recap: 1 — ${notReadyLine(store, m())}`);
-        return FAILED;
-    }
-    store.requests.request(must(parseTabId(tab)));
-    io.out(`tab-recap: ${m().cli.requested(must(parseText(tab)))}`);
-    return OK;
+    io.err(NEEDS_DAEMON);
+    return FAILED;
 }
 
 function document(tab: string | undefined, io: CliIo): ExitCode {

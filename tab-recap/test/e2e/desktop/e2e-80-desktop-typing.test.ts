@@ -66,14 +66,16 @@ async function seeded(): Promise<{ world: World; need: string; now: string }> {
     return { world, need: idOf(NEED), now: idOf('Wiring the form') };
 }
 
-test('Compact queues one operator request for the pane with its note, answers 202, and types nothing itself', async () => {
+test('Compact calls the daemon command for the pane with its note, answers 202, writes no row and types nothing itself', async () => {
     const { world } = await seeded();
     try {
         const reply = compact(world, { pane: PANE, note: 'keep hello.txt' });
         assert.deepEqual([reply.status, reply.body], [202, { queued: true }]);
-        assert.deepEqual(requestRows(world.store).compactions().map((ask) => [ask.tab, ask.pane, ask.note, ask.origin]), [[TAB, PANE, 'keep hello.txt', 'operator']]);
+        const asks = (): readonly Parameters<typeof world.commands.compact>[0][] => world.commands.callsOf('compact').map((call) => call.args[0] as Parameters<typeof world.commands.compact>[0]);
+        assert.deepEqual(asks().map((ask) => [ask.tab, ask.pane, ask.note, ask.origin]), [[TAB, PANE, 'keep hello.txt', 'operator']]);
         assert.equal((compact(world, { pane: PANE })).status, 202);
-        assert.deepEqual(requestRows(world.store).compactions().map((ask) => ask.note), [null]);
+        assert.deepEqual(asks().map((ask) => ask.note), ['keep hello.txt', '']);
+        assert.deepEqual(requestRows(world.store).compactions(), []);
         assert.deepEqual(typed(), []);
     } finally { world.close(); }
 });
@@ -235,16 +237,17 @@ function runnerOn(world: World): Runner {
 
 const stageNow = (world: World): string => String(world.store.compactions.shownFor(tabId(TAB))[0]?.stage);
 
-test('an operator compaction queued over the API runs on the desktop fleet: the command word is keyed, the guidance is one send, the stages walk, and the pane is free afterwards', { timeout: 30_000 }, async () => {
+test('an operator compaction sent through the daemon command runs on the desktop fleet: the command word is keyed, the guidance is one send, the stages walk, and the pane is free afterwards', { timeout: 30_000 }, async () => {
     const { world, need } = await seeded();
     try {
         const { compaction, stages, lease } = runnerOn(world);
         core.on('terminal.keys', () => { stages.push(`keys: ${stageNow(world)}`); return {}; });
         core.on('terminal.send', () => { stages.push(`send: ${stageNow(world)}`); return {}; });
         assert.equal((compact(world, { pane: PANE })).status, 202);
-        const asked = requestRows(world.store).compactions();
+        const asked = world.commands.callsOf('compact');
         assert.equal(asked.length, 1);
-        const row = asked[0]!;
+        const row = asked[0]!.args[0] as Parameters<typeof world.commands.compact>[0];
+        assert.deepEqual(requestRows(world.store).compactions(), []);
         await compaction.run({ tab: tabId(row.tab), pane: row.pane === null ? null : paneId(row.pane), note: row.note === null ? null : textOf(row.note) });
         assert.deepEqual(typed().map((call) => [call.method, call.params]), [
             ['terminal.keys', { terminal: PANE, keys: ['/', 'c', 'o', 'm', 'p', 'a', 'c', 't', 'space'] }],

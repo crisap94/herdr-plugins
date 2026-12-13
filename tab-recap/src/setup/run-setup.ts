@@ -12,10 +12,9 @@ import { must } from '@stateforge-labs/session-ledger';
 import { parseText, textOf, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parseInstant } from '@stateforge-labs/session-ledger';
-import { parseAgentKind, parsePaneId, uncheckedAgentKind, parseTabId } from '#src/recap/domain/ids.ts';
+import { parseAgentKind, parsePaneId, uncheckedAgentKind } from '#src/recap/domain/ids.ts';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
 import { setValues } from '#src/adapters/os/config/file.ts';
-import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import { modelListsNow } from '#src/daemon/model-lists.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
 import { AUTO_PATH_KINDS, PathHarnessDirectory } from '#src/adapters/harness/on-path.ts';
@@ -24,7 +23,6 @@ import { BEL, FRAME_END, FRAME_HOME, LINE_END, RESET_SGR, SCREEN_OFF, SCREEN_ON,
 import type { RecapRequest } from '@stateforge-labs/session-ledger';
 import { availableIn, intersect, summarizerFor } from '#src/daemon/backends.ts';
 import { environmentOf, localeFrom, settingGetOf, parseSettingsFile, type Config } from '#src/daemon/config.ts';
-import { requestRewrites } from '#src/recap/application/setup-changes.ts';
 import { messagesFor } from '#src/i18n/index.ts';
 import { draftFrom, initial, locksOf, saved, step, tested, withAvailable } from '#src/recap/application/setup-keys.ts';
 import { FIELDS } from '#src/recap/application/setup-state.ts';
@@ -98,7 +96,6 @@ function patchOf(values: ReadonlyMap<EnvironmentName, Text>, listed: SettingsJso
 class SetupPane {
     private readonly style: Style;
     private readonly reset: string;
-    private readonly tab: string;
     private readonly fleet: HerdrFleetPorts;
     private state: Setup;
 
@@ -106,6 +103,7 @@ class SetupPane {
     private readonly config: Config;
     private readonly link: SettingsLink | null;
     private saving = false;
+    private notice: Text | null = null;
 
     constructor(io: PaneIo, config: Config, link: SettingsLink | null) {
         this.io = io;
@@ -114,7 +112,6 @@ class SetupPane {
         this.fleet = new HerdrFleetPorts(textOf(config.stateDirectory()));
         this.style = styleFor(io.out);
         this.reset = this.style === coloured ? RESET_SGR : '';
-        this.tab = io.env['TAB_RECAP_TAB'] ?? '';
         const get: SettingGet = link === null ? settingGetOf(config) : (name) => { const found = link.listed.results.find((each) => each.env === name); return found === undefined ? undefined : textOf(found.value); };
         this.state = initial(
             draftFrom(link === null ? config.loadSettings() : settingsFromLink(config, link.listed), rawSettingsFrom(get)),
@@ -150,7 +147,7 @@ class SetupPane {
         while (shown.length < room) {
             shown.push('');
         }
-        shown.push(setupFooterLine(this.state, this.catalog(), countOf(width), this.style));
+        shown.push(this.notice ?? setupFooterLine(this.state, this.catalog(), countOf(width), this.style));
         this.io.out.write(`${FRAME_HOME}${shown.map((line) => ` ${line}${this.reset}${LINE_END}`).join('\r\n')}${FRAME_END}`);
     };
 
@@ -179,14 +176,8 @@ class SetupPane {
         const { values, language } = effect;
         try {
             setValues(fsPathOf(join(this.config.configDirectory(), 'config.env')), values, parseSettingsFile);
-            if (language === 'changed') {
-                const store = openCliStore(this.config);
-                if (store.kind !== 'ready') {
-                    throw new Error(notReadyLine(store, this.messages()));
-                }
-                requestRewrites(this.tab === '' ? null : must(parseTabId(this.tab)), store);
-            }
-            this.state = saved(this.state, null, language);
+            this.state = saved(this.state, null, 'kept');
+            this.notice = language === 'changed' ? this.catalog().setup.rewritesNeedDaemon : null;
         } catch (error) {
             this.state = saved(this.state, textOf(error instanceof Error ? error.message : String(error)), 'kept');
         }
@@ -220,6 +211,7 @@ class SetupPane {
     private perform(effect: Effect): void {
         if (effect.kind === 'close') {
             this.io.exit(0);
+            return;
         }
         if (effect.kind === 'save') {
             if (this.link === null) {

@@ -19,6 +19,7 @@ import { usdOf } from '@stateforge-labs/session-ledger';
 import { paneIdOf, tabIdOf } from '#src/recap/domain/ids.ts';
 import { overlay } from '#test/support/env-overlay.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';
+import { fakeDaemonCommands, type FakeDaemonCommands } from '#test/fakes/daemon-commands.ts';
 
 export const OTHER_TAB = 'w2:t9';
 export const OTHER_PANE = 'w2:p9';
@@ -39,6 +40,7 @@ export interface World {
     readonly port: number;
     readonly token: string;
     readonly engine: DesktopEngine;
+    readonly commands: FakeDaemonCommands;
     close(): void;
 }
 
@@ -62,10 +64,12 @@ export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World>
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));
     const link = apiLinkOf(new DaemonBus(now), now);
+    const commands = fakeDaemonCommands();
+    link.useCommands(commands);
     const serving = serveDesktopWith({ store: opened, fleet: frontend.fleet as HcCoreFleet, log: (): void => undefined, flush: () => Promise.resolve(), gate: () => 'present', time: { clock: { now } }, api: link });
     const engine = link.engine();
     if (engine === null) { throw new Error('engine'); }
-    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, engine, close: (): void => { serving.close(); wrapped.close(); restore(); } };
+    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, engine, commands, close: (): void => { serving.close(); wrapped.close(); restore(); } };
 }
 
 export function seedRun(world: World, at: number, ops: readonly Operation[]): void {

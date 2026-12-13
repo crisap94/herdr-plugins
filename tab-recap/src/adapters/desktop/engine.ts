@@ -1,6 +1,5 @@
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import type { AgentPanes } from '#src/ports/agents.ts';
-import type { RequestPort } from '#src/ports/requests.ts';
 import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import { withTypingLease, type Lease } from '#src/recap/application/typing-scope.ts';
 import { MESSAGE_LIMIT } from '@stateforge-labs/recap-view';
@@ -23,13 +22,12 @@ export interface EngineParts {
     readonly printer: HandoffPrintService;
     readonly now: () => Instant;
     readonly republish: (tab: ScopeId) => void;
-    readonly requests: Pick<RequestPort, 'requestCompact'>;
     readonly commands?: () => Pick<DaemonCommands, 'compact'> | null;
     readonly agents: Pick<AgentPanes, 'prompt'>;
     readonly typing: (pane: SessionKey) => Lease;
 }
 
-export type CompactStart = { readonly kind: 'queued' } | { readonly kind: 'refused'; readonly reason: 'note-too-long' | 'unknown-pane' };
+export type CompactStart = { readonly kind: 'queued' } | { readonly kind: 'refused'; readonly reason: 'note-too-long' | 'unknown-pane' | 'unavailable' };
 
 export type ReplyRefusal = NeedRefusal | 'unknown-pane' | 'reply-too-long' | 'empty-reply' | 'typing-busy' | 'blocked';
 
@@ -59,11 +57,8 @@ export class DesktopEngine {
         const preview = compactPreviewOf(this.parts, tab, pane, note);
         if (preview.kind === 'refused') { return preview; }
         const commands = this.parts.commands?.() ?? null;
-        if (commands === null) {
-            this.parts.requests.requestCompact({ tab, pane, note: note === '' ? null : note, origin: 'operator' });
-        } else {
-            void commands.compact({ tab, pane, note, origin: 'operator', keepsUnsupported: YES });
-        }
+        if (commands === null) { return { kind: 'refused', reason: 'unavailable' }; }
+        void commands.compact({ tab, pane, note, origin: 'operator', keepsUnsupported: YES });
         return { kind: 'queued' };
     }
 

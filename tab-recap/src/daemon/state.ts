@@ -61,7 +61,7 @@ export async function openStateAt(root: Directory, notifier: NotifierPort, log: 
     }
     if (outcome.kind === 'imported') {
         const { report } = outcome;
-        log(parseLine(`imported ${report.recaps} recaps, ${report.views} views, ${report.requests + report.visibility} requests; the files are in ${outcome.movedTo ?? '?'}`));
+        log(parseLine(`imported ${report.recaps} recaps, ${report.views} views, ${report.requests + report.visibility} old requests dropped; the files are in ${outcome.movedTo ?? '?'}`));
     }
     return store;
 }

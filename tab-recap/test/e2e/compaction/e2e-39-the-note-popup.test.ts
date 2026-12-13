@@ -6,6 +6,8 @@ import { databaseFile } from '#src/adapters/db/database.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import { prepareStateStore, viewWorld, type Pane, type ViewWorld } from '../support/view-world.ts';
 import { NOW, VERSION } from '../support/view-seeds.ts';
+import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
+import type { CompactionAskIn } from '#src/ports/daemon-commands.ts';
 
 const ESC = String.fromCodePoint(0x1b);
 const CTRL_C = String.fromCodePoint(3);
@@ -39,19 +41,23 @@ const noteLine = (pane: Pane): string => pane.screen()?.plain[3] ?? '';
 
 describe('the compact popup of an agent', () => {
     let world: ViewWorld;
+    let daemon: ApiWorld;
+    const asks = (): readonly CompactionAskIn[] => daemon.commands.callsOf('compact').map((call) => call.args[0] as CompactionAskIn);
 
     before(async () => {
         world = await viewWorld({ now: NOW, version: VERSION });
+        daemon = await apiWorld();
         world.herdr.reply(Method.AgentGet, { type: 'agent_info', agent: { agent: 'claude', agent_status: 'idle', pane_id: 'w1:p2', tab_id: 'w1:t1', workspace_id: 'w1', terminal_id: 'term1', revision: 1, focused: true } } as never);
         prepareStateStore(world);
     });
 
     after(async () => {
         await world.close();
+        await daemon.close();
     });
 
     const opened = async (cols = 40, env: Readonly<Record<string, string>> = {}): Promise<Pane> => {
-        const pane = await world.popup({ cols, rows: 12, env: { TAB_RECAP_PANE: 'w1:p2', ...env } });
+        const pane = await world.popup({ cols, rows: 12, env: { TAB_RECAP_PANE: 'w1:p2', TAB_RECAP_GUI_DIR: daemon.dir, ...env } });
         await pane.painted((screen) => screen.plain[0]?.includes('claude') === true, 'the popup names the agent');
         return pane;
     };
@@ -120,17 +126,18 @@ describe('the compact popup of an agent', () => {
         }
     });
 
-    test('Enter queues the compaction request for the tab and the pane with the note, and the popup closes', { timeout: 30_000 }, async () => {
+    test('Enter sends the compaction to the daemon for the tab and pane with the note, writes no row, and closes', { timeout: 30_000 }, async () => {
         const pane = await opened();
         await typed(pane, ['k', 'e', 'e', 'p', ' ', 'x']);
         await pane.painted((screen) => screen.plain[3] === 'keep x█', 'the note reads keep x');
         await pane.press('\r');
         assert.equal(await pane.exited(), 0);
-        assert.deepEqual(requests(world), [['compact', 'w1:t1', 'w1:p2', 'keep x']]);
+        assert.deepEqual(asks().map((ask) => [ask.tab, ask.pane, ask.note]), [['w1:t1', 'w1:p2', 'keep x']]);
+        assert.deepEqual(requests(world), []);
         await pane.close();
     });
 
-    test('Enter on an empty or blank note queues the request with no note', { timeout: 30_000 }, async () => {
+    test('Enter on an empty or blank note sends an empty note through the API', { timeout: 30_000 }, async () => {
         const empty = await opened();
         await empty.press('\r');
         assert.equal(await empty.exited(), 0);
@@ -138,13 +145,14 @@ describe('the compact popup of an agent', () => {
         await typed(blank, [' ', ' ']);
         await blank.press('\r');
         assert.equal(await blank.exited(), 0);
-        assert.deepEqual(requests(world).slice(1), [['compact', 'w1:t1', 'w1:p2', null], ['compact', 'w1:t1', 'w1:p2', null]]);
+        assert.deepEqual(asks().slice(1).map((ask) => ask.note), ['', '']);
+        assert.deepEqual(requests(world), []);
         await empty.close();
         await blank.close();
     });
 
     test('a pasted note is sent as one trimmed line, and a long one is sent cut at 280 characters', { timeout: 30_000 }, async () => {
-        const known = requests(world).length;
+        const known = asks().length;
         const pasted = await opened(300);
         await pasted.press('  line one\n  line two  ');
         await pasted.painted((screen) => screen.plain[3]?.startsWith('line one line two') === true, 'the paste is one line');
@@ -155,9 +163,23 @@ describe('the compact popup of an agent', () => {
         await long.painted((screen) => screen.plain[3] === `${'x'.repeat(LIMIT)}█`, 'the note holds 280 characters');
         await long.press('\r');
         assert.equal(await long.exited(), 0);
-        assert.deepEqual(requests(world).slice(known), [['compact', 'w1:t1', 'w1:p2', 'line one line two'], ['compact', 'w1:t1', 'w1:p2', 'x'.repeat(LIMIT)]]);
+        assert.deepEqual(asks().slice(known).map((ask) => ask.note), ['line one line two', 'x'.repeat(LIMIT)]);
+        assert.deepEqual(requests(world), []);
         await pasted.close();
         await long.close();
+    });
+
+    test('with no daemon, Enter says not running, writes no row, and waits for a key before exiting 1', { timeout: 30_000 }, async () => {
+        const pane = await opened(80, { TAB_RECAP_GUI_DIR: '' });
+        try {
+            await pane.press('\r');
+            await pane.painted((screen) => screen.text.includes('the daemon is not running'), 'the popup names the failure');
+            assert.deepEqual(requests(world), []);
+            await pane.press('q');
+            assert.equal(await pane.exited(), 1);
+        } finally {
+            await pane.close();
+        }
     });
 
     test('Esc and Ctrl-C close the popup and queue nothing', { timeout: 30_000 }, async () => {

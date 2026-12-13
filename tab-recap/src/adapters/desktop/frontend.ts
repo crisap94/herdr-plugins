@@ -147,7 +147,7 @@ function engineFor(parts: DesktopServeParts, publishing: Publishing, link: ApiLi
         publishing.forget(tab);
         publishing.publish(tab);
     };
-    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, requests: store.requests, commands: (): LinkCommands | null => link.commands(), agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
+    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, commands: (): LinkCommands | null => link.commands(), agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
 }
 
 export interface DesktopServing {

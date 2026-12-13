@@ -1,6 +1,4 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { databaseFile } from '#src/adapters/db/database.ts';
-import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import { openPrintStore } from '#src/adapters/db/print-store.ts';
 import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { GitWorksite } from '#src/adapters/git/worksite.ts';
@@ -83,16 +81,8 @@ function deliverDeps(table: ProcessTable): DeliverDeps {
     const pidfile = new Pidfile(fsPathOf(stateDirectory()), { table });
     const version = codeVersion();
     return {
-        pacing: { now: () => instant(Date.now()), sleep },
         daemon: () => ({ pid: pidfile.alive(), version: pidfile.daemonVersion() }),
         cliVersion: version === null ? null : textOf(version),
-        openStore: () => {
-            const store = openCliStore();
-            if (store.kind !== 'ready') {
-                throw new Error(notReadyLine(store, messagesOf()));
-            }
-            return store;
-        },
     };
 }
 

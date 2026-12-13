@@ -1,4 +1,4 @@
-import { AutocompactSweep, countOf, duration, parseDirectory, type Duration, type BriefRetention, type Clock, type Directory, type Engine, type Instant, type LedgerEvent, type NonEmptyText, type SafePointWatch, type Text, type TranscriptRegistry, type Workplaces } from '@stateforge-labs/session-ledger';
+import { AutocompactSweep, countOf, duration, must, parseDirectory, parseText, type Duration, type BriefRetention, type Clock, type Directory, type Engine, type Instant, type LedgerEvent, type NonEmptyText, type SafePointWatch, type Text, type TranscriptRegistry, type Workplaces } from '@stateforge-labs/session-ledger';
 import { join } from 'node:path';
 import { daemonTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
@@ -155,6 +155,14 @@ function basicsOf({ deps, root, router, log }: Wiring): Basics {
     };
 }
 
+async function takeLogged(log: Logger, runner: HandoffRunner | null, row: HandoffAskRecord): Promise<void> {
+    try {
+        await runner?.take([row]);
+    } catch (error) {
+        log(must(parseText(`handoff exchange: ${error instanceof Error ? error.message : String(error)}`)));
+    }
+}
+
 export function wire(wiring: Wiring): Shared {
     const { deps, router, store, storeHost, log } = wiring;
     const { fleet, session } = router;
@@ -166,7 +174,7 @@ export function wire(wiring: Wiring): Shared {
     const worktrees = wireWorktrees(store, log);
     const scoped = scopedStore(store);
     const answers = new CompactRequestQueue({ enabled, board, requests: store.requests, asks: store.asks, tokens: fleet, now, log });
-    const exchange = handoffExchangeOf({ store, start: (row: HandoffAskRecord): void => { queueMicrotask(() => { void shared.handoffs?.take([row]); }); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
+    const exchange = handoffExchangeOf({ store, start: (row: HandoffAskRecord): void => { queueMicrotask(() => { void takeLogged(log, shared.handoffs, row); }); }, tokens: fleet, events, board, sharing: (): HerdrEvents => config.loadSettings().herdrEvents, requests: (): HandoffRequests => config.loadSettings().handoffRequests, log });
     const hub = new SettleHub({ agents: fleet.agents(), listening: (): Presence => router.listening, pause: (ms): Promise<void> => sleep(duration(ms)), now: (): Instant => SYSTEM_CLOCK.now() });
     const webs = new LaneWebs(repos);
     const contexts = new LaneContexts(transcripts, agentWindows(new CatalogueWindows()), systemCompactLimits(deps.home), () => { const size = config.loadSettings().compaction.window; return size === null ? null : countOf(size); });

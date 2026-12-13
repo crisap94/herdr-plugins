@@ -10,7 +10,7 @@ import { ExpandedModel } from '#src/recap/application/expanded-view.ts';
 import { resolveSource } from '#src/recap/application/handoff-source.ts';
 import { freshnessOf } from '#src/recap/application/freshness-block.ts';
 import { registryWith } from '#test/fakes/transcript-registry.ts';
-import { requestRewrites } from '#src/recap/application/setup-changes.ts';
+import { blankRecap, hasRecap } from '@stateforge-labs/session-ledger';
 import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { agentKind, paneId, tabId } from '#test/support/ids.ts';
 import { SCOPE_X, SCOPE_Y, SESSION_X, SESSION_Y, TERMINAL_LANE, askOf, scopeWorld, scopesOn, type ScopeWorld } from '#test/unify/scope-world.ts';
@@ -59,13 +59,13 @@ test('a scope task\'s story reaches the expanded view', async () => {
     }
 });
 
-test('a view with only scope rows is offered a rewrite', async () => {
+test('a view with only scope rows reads as a recap through the scoped store only', async () => {
     const world = scopeWorld(scopesOn({ name: 'scoped-rewrite' }));
     try {
         await oneTurn(world, 'rewrite');
         world.store.views.writeTab({ tab: VIEW, column: null, lanes: [{ pane: PANE, agent: agentKind('claude'), status: textOf('idle'), title: null, cwd: null }], at: instant(world.clock.at) });
-        assert.deepEqual(requestRewrites(null, world.store), [], 'the raw rows hold nothing to rewrite');
-        assert.deepEqual(requestRewrites(null, scopedStore(world.store)), [VIEW]);
+        assert.equal(hasRecap(knownOr(world.store.records.readRecap(VIEW), null) ?? blankRecap(VIEW)), false, 'the raw rows hold nothing to rewrite');
+        assert.equal(hasRecap(knownOr(scopedStore(world.store).records.readRecap(VIEW), null) ?? blankRecap(VIEW)), true);
     } finally {
         world.done();
     }

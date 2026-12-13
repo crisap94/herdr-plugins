@@ -1,7 +1,9 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Method, PROTOCOL } from '@stateforge-labs/herdr-sdk';
 import { add } from '../support/engine-world.ts';
 import { handoffWorld, SOURCE, TARGET, type HandoffWorld } from '../support/handoff-world.ts';
+import { SESSION, TAB } from '../support/recap-daemon-world.ts';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -169,5 +171,38 @@ PRAGMA ignore_check_constraints = OFF;`);
             assert.match(printed.stderr, /^tab-recap: 1 — the source transcript could not be read\n$/u, args.join(' '));
             assert.ok(!printed.stderr.includes(world.recap.world.stateDir));
         }
+    });
+});
+
+describe('a handoff asked from a pane of another tab than the one of the source lane', () => {
+    let world: HandoffWorld;
+
+    const handoff = (...args: readonly string[]): ReturnType<HandoffWorld['recap']['world']['command']> => world.recap.world.command('handoff', ...args);
+
+    before(async () => {
+        world = await handoffWorld({ answers: [LEDGER], env: { HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ tab_id: 'w9:t9', pane_id: 'w9:p1' }) } });
+        const caller = { pane_id: 'w9:p1', tab_id: 'w9:t9', workspace_id: 'w9', agent: 'claude', agent_status: 'idle', cwd: '/caller', foreground_cwd: '/caller' };
+        const agents = [
+            { pane_id: SOURCE, tab_id: TAB, workspace_id: 'w1', agent: 'claude', agent_status: 'idle', cwd: '/work', agent_session: { source: 'claude', agent: 'claude', kind: 'id', value: SESSION } },
+            { pane_id: TARGET, tab_id: TAB, workspace_id: 'w1', agent: 'codex', agent_status: 'idle', cwd: '/work' },
+            caller,
+        ];
+        world.recap.world.herdr.reply(Method.SessionSnapshot, { type: 'session_snapshot', snapshot: { agents, layouts: [], panes: agents, protocol: PROTOCOL, tabs: [{ tab_id: TAB, workspace_id: 'w1' }, { tab_id: caller.tab_id, workspace_id: caller.workspace_id }], version: '0', workspaces: [{ workspace_id: 'w1' }, { workspace_id: 'w9' }] } } as never);
+        world.recap.world.herdr.push({ event: 'pane_agent_detected', data: { type: 'pane_agent_detected', pane: caller } });
+        await world.recap.until(() => (world.recap.world.herdr.requests().some((request) => request.method === 'events.subscribe' && JSON.stringify(request.params).includes('w9:p1')) ? true : undefined), 'the caller lane in the other tab is watched');
+    });
+
+    after(async () => {
+        await world.close();
+    });
+
+    test('print renders the source lane of its own tab, and the handoff is delivered to the target', { timeout: 30_000 }, async () => {
+        const printed = await handoff('--from', SOURCE, '--print');
+        assert.equal(printed.code, 0, printed.stderr);
+        assert.match(printed.stdout, /^## Goal$/mu);
+        const ran = handoff('--from', SOURCE, '--to', TARGET);
+        await world.prompted();
+        const done = await ran;
+        assert.deepEqual([done.code, done.stdout], [0, 'tab-recap: handoff delivered to the target lane\n']);
     });
 });

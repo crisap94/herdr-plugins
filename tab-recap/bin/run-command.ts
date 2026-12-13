@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { herdrConfigPathOf } from '#src/adapters/herdr/host-check.ts';
 import { environmentName, hasModel, must, parseText, textOf, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
 import { BACKEND_IDS, type BackendChoice, type Config, settingGetOf, parseSettingsFile } from '#src/daemon/config.ts';
-import { parseTabId } from '#src/recap/domain/ids.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { USAGE_EXIT } from '#src/recap/domain/handoff-outcome.ts';
 import { autocompactCommand } from './autocompact.ts';
@@ -16,7 +15,8 @@ import { setValues } from './set-backend.ts';
 import { modelSuffix, statusCommand } from './commands/status.ts';
 import { rollbackCommand } from './commands/rollback.ts';
 import { importSessionsWired } from './commands/import-wiring.ts';
-import { configure, FAILED, launch, m, OK, pidfileOf, requests, show, stop, tabOrNull, toggle } from './cli-actions.ts';
+import { configure, FAILED, launch, m, OK, pidfileOf, show, stop, tabOrNull, toggle } from './cli-actions.ts';
+import { NEEDS_DAEMON } from './api/fallback.ts';
 import { currentPane, type CliContext, type CliDeps, type CliEnv, type CliIo, type ExitCode } from './cli-ports.ts';
 
 const USAGE = USAGE_EXIT;
@@ -56,13 +56,8 @@ function refresh(context: CliContext): ExitCode {
     if (typeof tab === 'number') {
         return tab;
     }
-    const queue = requests(context);
-    if (queue === null) {
-        return FAILED;
-    }
-    queue.request(must(parseTabId(tab)));
-    context.io.out(`tab-recap: ${m(context).cli.requested(must(parseText(tab)))}`);
-    return OK;
+    context.io.err(NEEDS_DAEMON);
+    return FAILED;
 }
 
 function compact(context: CliContext, note: string | undefined): Promise<ExitCode> | ExitCode {

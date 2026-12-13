@@ -91,6 +91,7 @@ export const english: Catalog = {
         nothingToSave: must(parseText('nothing to save')),
         saveFailed: (why) => must(parseText(`could not save: ${why}`)),
         daemonSilent: must(parseText('the daemon did not answer')),
+        rewritesNeedDaemon: must(parseText('the setting is saved; restart the daemon to rewrite recaps in the new language')),
         settingUnknown: must(parseText('a setting is not known to the daemon')),
         rewriting: must(parseText("every tab's recap is being rewritten")),
         test: {
@@ -210,7 +211,7 @@ export const english: Catalog = {
             'refused.ledgerEmpty': must(parseText('the source task has no recap yet: run a recap or use --refresh')),
             'refused.tooLarge': must(parseText('the handoff does not fit the size limit')),
             'refused.daemonNotRunning': must(parseText('the daemon is not running: nothing was sent')),
-            'refused.daemonOutdated': must(parseText('the running daemon is another version: restart it, then try again')),
+            'refused.daemonOutdated': must(parseText('the daemon does not serve this command: restart the daemon')),
             'unsupported.noPlan': must(parseText('the target kind cannot receive a handoff')),
             'failed.transport': must(parseText('the text could not be sent to the target')),
             'failed.unconfirmed': must(parseText('the text was sent but its arrival was not confirmed: it may have been delivered, check the target pane before trying again')),

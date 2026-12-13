@@ -40,7 +40,7 @@ describe('commands run while the daemon writes', () => {
         assert.deepEqual(world.rows('PRAGMA journal_mode').map((row) => row['journal_mode']), ['wal']);
     });
 
-    test('twelve tabs ask for their column while the daemon keeps writing runs: every command exits 0 and says what it did', { timeout: 30_000 }, async () => {
+    test('twelve local column paths refuse obsolete requests while the daemon writes runs, and status still exits 0', { timeout: 30_000 }, async () => {
         const asking = TABS.map((tab) => asTab(tab, 'column'));
         const reading = TABS.map((tab) => asTab(tab, 'status'));
         for (let turn = 0; turn < 3; turn += 1) {
@@ -49,8 +49,8 @@ describe('commands run while the daemon writes', () => {
         }
         ran = await Promise.all(asking);
         status = await Promise.all(reading);
-        assert.deepEqual(ran.map((each) => each.code), TABS.map(() => 0), ran.map((each) => each.stderr).join('\n'));
-        assert.ok(ran.every((each) => each.stdout.trim() !== ''), ran.map((each) => each.stdout).join('|'));
+        assert.deepEqual(ran.map((each) => each.code), TABS.map(() => 1), ran.map((each) => each.stderr).join('\n'));
+        assert.ok(ran.every((each) => each.stdout === '' && each.stderr.includes('start it, or restart it if it is older')));
         assert.deepEqual(status.map((each) => each.code), TABS.map(() => 0), status.map((each) => each.stderr).join('\n'));
     });
 
@@ -61,9 +61,8 @@ describe('commands run while the daemon writes', () => {
         }
     });
 
-    test('no write is lost: every tab that asked has its row in the store, and the daemon takes none of them', { timeout: 30_000 }, async () => {
-        await world.until(() => (world.rows("SELECT target FROM request WHERE kind = 'visibility'").length === TABS.length ? true : undefined), 'every ask written');
-        assert.deepEqual(world.rows("SELECT target FROM request WHERE kind = 'visibility'").map((row) => String(row['target'])).toSorted(), TABS.toSorted());
+    test('no obsolete column path writes a request or changes visibility', { timeout: 30_000 }, () => {
+        assert.deepEqual(world.rows('SELECT id FROM request'), []);
         assert.deepEqual(world.rows('SELECT tab_id FROM tab_visibility'), []);
     });
 

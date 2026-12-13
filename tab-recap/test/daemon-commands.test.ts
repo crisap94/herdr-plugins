@@ -249,11 +249,20 @@ describe('handoff', () => {
         assert.deepEqual(requestRows(rig.store).handoffs(), []);
     });
 
+    test('a live source is handed over from the tab of its own view, whatever tab the caller names', async () => {
+        const rig = rigOf({ lanes: ['w1:p1', 'w1:p2', 'w1:p5'] });
+        rig.store.views.writeTab(viewRecord({ tab: 'w1:t1', column: null, at: Date.now(), lanes: ['w1:p1', 'w1:p2'].map((pane) => ({ pane, agent: 'claude', status: 'idle', title: 'login', cwd: '/repo' })) }));
+        rig.store.views.writeTab(viewRecord({ tab: 'w1:t2', column: null, at: Date.now(), lanes: [{ pane: 'w1:p5', agent: 'claude', status: 'idle', title: 'other', cwd: '/repo' }] }));
+        const answered = await rig.port.handoff({ tab: TAB, from: paneId('w1:p5'), to: SECOND, note: null, isRefreshFirst: NO, closed: null });
+        assert.equal(answered.kind, 'ok');
+        assert.deepEqual(rig.taken.map((row) => [row.tab, row.pane]), [['w1:t2', 'w1:p5']]);
+    });
+
     test('refusals: unknown tab, unknown pane, note too long', async () => {
         const rig = rigOf();
         const ask: Parameters<DaemonApiPort['handoff']>[0] = { tab: TAB, from: PANE, to: SECOND, note: null, isRefreshFirst: NO, closed: null };
         const reason = async (over: Partial<typeof ask>): Promise<string | null> => { const answered = await rig.port.handoff({ ...ask, ...over }); return answered.kind === 'refused' ? answered.reason : null; };
-        assert.equal(await reason({ tab: tabId('w9:t9') }), 'unknown-tab');
+        assert.equal(await reason({ tab: tabId('w9:t9'), from: paneId('w9:p8') }), 'unknown-tab');
         assert.equal(await reason({ to: paneId('w9:p9') }), 'handoff-refused');
         assert.equal(await reason({ note: text('x'.repeat(281)) }), 'note-too-long');
         assert.deepEqual(rig.taken, []);

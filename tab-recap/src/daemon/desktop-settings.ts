@@ -4,14 +4,12 @@ import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { join } from 'node:path';
 import { setValues } from '#src/adapters/os/config/file.ts';
-import { notReadyLine, openCliStore } from './cli-store.ts';
 import type { SettingReader } from './settings.ts';
-import { configDirectory, environmentReader, localeFrom, loadSettings, messagesOf, settingGetter, parseSettingsFile, stateDirectory } from './config.ts';
+import { configDirectory, environmentReader, localeFrom, loadSettings, settingGetter, parseSettingsFile, stateDirectory } from './config.ts';
 import { catalogFor } from '#src/i18n/index.ts';
 import type { ModelLists } from '#src/ports/model-lists.ts';
 import { modelListsNow } from './model-lists.ts';
 import { apply, rawSettingsFrom, settingsJson, type Rejected } from './desktop-settings-model.ts';
-import { requestRewrites } from '#src/recap/application/setup-changes.ts';
 import { changes, draftFrom, initial, locksOf } from '#src/recap/application/setup-keys.ts';
 import type { Draft, Locks } from '#src/recap/application/setup-keys.ts';
 
@@ -57,12 +55,7 @@ function persist(values: ReadonlyMap<EnvironmentName, Text>): Text | null {
     if (changesLanguage(values) === NO) {
         return null;
     }
-    const store = openCliStore();
-    if (store.kind !== 'ready') {
-        return notReadyLine(store, messagesOf());
-    }
-    requestRewrites(null, store);
-    return null;
+    return catalogFor(localeFrom(textOf(load().draft.locale), environmentReader)).setup.rewritesNeedDaemon;
 }
 
 export const readSettings = (): Text => reportOf(load(), null);
