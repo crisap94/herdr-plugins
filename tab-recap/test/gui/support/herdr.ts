@@ -74,6 +74,7 @@ export interface World {
     light: boolean;
     props: Record<string, unknown> | null;
     files: Map<string, string>;
+    fileReads: string[];
     fileReadGates: Map<string, Promise<void>>;
     env: Map<string, string>;
     execLog: ExecCall[];
@@ -96,7 +97,7 @@ export const NOW = Date.parse('2026-11-08T12:00:00Z');
 
 function fresh(): World {
     return {
-        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, layout: null, light: false, props: null, files: new Map(), fileReadGates: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
+        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, layout: null, light: false, props: null, files: new Map(), fileReads: [], fileReadGates: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
         execLog: [], runLog: [], overlays: [], closed: [], notices: [], noticeSpecs: [], shared: new Map(), sharedWrites: 0, commandWaiters: [], watchWaiters: [],
         execReply: () => null, now: NOW, sequence: 0, failClose: false,
     };
@@ -183,6 +184,7 @@ export function holdFileRead(path: string): () => void {
 }
 
 export function readTextFile(path: string): Promise<string | null> {
+    world.fileReads.push(path);
     const read = (): string | null => world.files.get(path) ?? null;
     return world.fileReadGates.get(path)?.then(read) ?? Promise.resolve(read());
 }

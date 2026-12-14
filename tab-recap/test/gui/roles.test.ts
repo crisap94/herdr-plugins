@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { docPath, fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
+import { build, docPath, fleet, install, live, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
 import { DARK, GUI_DIR, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
@@ -158,6 +158,41 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     assert.deepEqual(world.overlays.map((one) => one.spec), Array.from({ length: 2 }, () => ({ ...WINDOW, props: { role: 'brief', tab: 'w1:t2' } })));
     await column.close();
     await chip.close();
+});
+
+test('the column tracks the standalone recap by terminal when herdr has no index row for the focused tab', async () => {
+    const tab = 'tb4c3';
+    const terminal = 't6c';
+    const standalone = `hc:${terminal}`;
+    const lane = { pane: terminal, status: 'working' };
+    const standaloneView = build({ tab: standalone, lanes: [lane], facts: [{ id: 'plain', section: 'now', text: 'Working from plain hc', minutesAgo: 5 }] });
+    const fallback = build({ tab: 'tb-other', lanes: [lane], facts: [] });
+    install([fallback, standaloneView]);
+    live([{ id: tab, name: 'App tab', status: 'working' }]);
+    world.layout = { children: [COLUMN] };
+    world.panes = [{ ...lane, tab, terminal, title: 'Claude' }];
+    world.focusedTab = tab;
+    world.focusedPane = terminal;
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    try {
+        const first = column.render();
+        assert.match(text(first), /Working from plain hc/);
+        assert.ok(world.fileReads.includes(docPath(standalone)));
+        assert.ok(!world.fileReads.includes(docPath(tab)));
+        click(byId(first, 'column-now'), column.cx);
+        assert.deepEqual(world.overlays.at(-1)?.spec, { ...WINDOW, props: { role: 'brief', tab: standalone } });
+
+        const filed = build({ tab, lanes: [lane], facts: [{ id: 'filed', section: 'now', text: 'Working in the app tab', minutesAgo: 5 }] });
+        install([standaloneView, filed]);
+        touch();
+        await settle();
+        assert.match(text(column.render()), /Working in the app tab/);
+        assert.ok(world.fileReads.includes(docPath(tab)));
+    } finally {
+        await column.close();
+        await chip.close();
+    }
 });
 
 test('the column distinguishes missing and invalid recaps, untracked agents and unavailable indexes', async () => {

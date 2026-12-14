@@ -45,7 +45,7 @@ export default class Column {
     const all = spaces();
     const target = columnFocus(focused(), panes(), all);
     const model = columnOf(target, shared(SHARED.rows) ?? [], shared(SHARED.column));
-    const open = () => openOverlay(windowSpec({ role: ROLES.brief, tab: model.tab.id }));
+    const open = () => openOverlay(windowSpec({ role: ROLES.brief, tab: model.recapTab ?? model.tab.id }));
     const labels = { needs: TEXT.pills.blocked, goal: TEXT.column.goal, now: TEXT.now, next: TEXT.next, done: TEXT.sections.done, decisions: TEXT.decisions, links: TEXT.column.links };
     const empty = {
       noAgent: TEXT.column.noAgent, unfollowed: TEXT.column.unfollowed, noRecap: TEXT.noRecap, down: TEXT.down, loading: TEXT.column.loading,

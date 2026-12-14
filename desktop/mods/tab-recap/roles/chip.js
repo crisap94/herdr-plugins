@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
 import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
-import { columnFocus, columnRecap, columnShown } from "../column-model.js";
+import { columnFocus, columnRecap, columnRow, columnShown } from "../column-model.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -64,7 +64,9 @@ export default class Chip {
   followColumn(cx, shown) {
     if (!this.store.running || this.store.indexState === "loading") return;
     const { tab, pane } = shown ? columnFocus(focused(), panes(), spaces()) : {};
-    const target = pane?.terminal ? { tab: tab.id, terminal: pane.terminal } : null;
+    const target = tab && pane?.terminal
+      ? { tab: columnRow(this.store.rows, tab.id, pane.terminal)?.tab ?? tab.id, terminal: pane.terminal }
+      : null;
     if (this.column?.tab === target?.tab && this.column?.terminal === target?.terminal) return;
     this.column = target;
     cx.spawn(async (c) => {
