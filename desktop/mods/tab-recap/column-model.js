@@ -21,8 +21,10 @@ export function columnFocus(focus, panes, spaces) {
 
 export function columnRow(rows, tab, terminal) {
   const hasTerminal = (row) => row.lanes.some((lane) => lane.terminal === terminal);
-  return rows.find((row) => row.tab === tab)
-    ?? rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row))
+  const native = rows.find((row) => row.tab === tab);
+  if (native && hasTerminal(native)) return native;
+  return rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row))
+    ?? native
     ?? rows.find(hasTerminal);
 }
 

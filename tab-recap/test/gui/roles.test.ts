@@ -195,6 +195,36 @@ test('the column tracks the standalone recap by terminal when herdr has no index
     }
 });
 
+test('the column follows each terminal when filed and standalone agents share a live app tab', async () => {
+    const tab = 'tb4c3';
+    const standalone = 'hc:t6c';
+    const plainLane = { pane: 't6c', status: 'working' };
+    const filedLane = { pane: 't8', status: 'working' };
+    install([
+        build({ tab, lanes: [filedLane], facts: [{ id: 'filed', section: 'now', text: 'Filed agent work', minutesAgo: 5 }] }),
+        build({ tab: standalone, lanes: [plainLane], facts: [{ id: 'plain', section: 'now', text: 'Plain agent work', minutesAgo: 5 }] }),
+    ]);
+    live([{ id: tab, name: 'App tab', status: 'working' }]);
+    world.layout = { children: [COLUMN] };
+    world.panes = [plainLane, filedLane].map((lane) => ({ ...lane, tab, terminal: lane.pane, title: 'Claude' }));
+    world.focusedTab = tab;
+    world.focusedPane = plainLane.pane;
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    try {
+        assert.match(text(column.render()), /Plain agent work/);
+        assert.ok(world.fileReads.includes(docPath(standalone)));
+        world.focusedPane = filedLane.pane;
+        chip.render();
+        await settle();
+        assert.match(text(column.render()), /Filed agent work/);
+        assert.ok(world.fileReads.includes(docPath(tab)));
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
 test('the column distinguishes missing and invalid recaps, untracked agents and unavailable indexes', async () => {
     world.layout = { children: [COLUMN] };
     world.panes = [agentPane];
