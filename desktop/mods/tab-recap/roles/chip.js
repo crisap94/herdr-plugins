@@ -17,10 +17,14 @@ export default class Chip {
   init(_p, cx) {
     this.store = new Store({ keepDocs: false });
     this.column = null;
-    this.store.start(cx, (c) => this.publish(c), INTERVAL.poll);
+    this.closed = false;
     cx.spawn(async (c) => {
-      for (;;) {
+      if (!this.closed) await this.store.start(c, (update) => this.publish(update), INTERVAL.poll);
+    });
+    cx.spawn(async (c) => {
+      while (!this.closed) {
         const name = await nextCommand();
+        if (this.closed) return;
         if (name === ROLES.fleet) this.toggle();
         else if (name === ROLES.brief) this.openBrief();
         else if (name === ROLES.column) run("layout.toggle", { id: COLUMN_ID });
@@ -30,6 +34,7 @@ export default class Chip {
   }
 
   close() {
+    this.closed = true;
     this.store.stop();
   }
 
@@ -38,7 +43,9 @@ export default class Chip {
     if (tab) openOverlay(windowSpec({ role: ROLES.brief, tab }));
   }
 
-  publish() {
+  publish(cx) {
+    if (!this.store.running) return;
+    this.followColumn(cx, columnShown(layout()));
     const rows = this.store.rows;
     const text = JSON.stringify(rows);
     if (JSON.stringify(shared(SHARED.rows)) !== text) setShared(SHARED.rows, rows);
@@ -48,21 +55,23 @@ export default class Chip {
 
   publishColumn() {
     const target = this.column;
-    const recap = target ? columnRecap(this.store.docOf(target.tab).doc, target.terminal) : null;
+    const entry = target ? this.store.docOf(target.tab, null) : null;
+    const recap = entry ? columnRecap(entry.doc, target.terminal) ?? { ...target, sections: [], hint: null, lane: null } : null;
     const source = { indexState: this.store.indexState, daemon: this.store.daemon, recap };
     if (JSON.stringify(shared(SHARED.column)) !== JSON.stringify(source)) setShared(SHARED.column, source);
   }
 
-  followColumn(cx) {
-    const { tab, pane } = columnShown(layout()) ? columnFocus(focused(), panes(), spaces()) : {};
+  followColumn(cx, shown) {
+    if (!this.store.running || this.store.indexState === "loading") return;
+    const { tab, pane } = shown ? columnFocus(focused(), panes(), spaces()) : {};
     const target = pane?.terminal ? { tab: tab.id, terminal: pane.terminal } : null;
     if (this.column?.tab === target?.tab && this.column?.terminal === target?.terminal) return;
     this.column = target;
     cx.spawn(async (c) => {
       if (!this.store.running || this.column !== target) return;
       const id = target?.tab ?? null;
-      if (this.store.tracked !== id) await this.store.track(id, c);
-      if (this.store.running) this.publishColumn();
+      if (this.store.tracked === id) this.publishColumn();
+      else await this.store.track(id, c);
     });
   }
 
@@ -75,7 +84,9 @@ export default class Chip {
   }
 
   render(cx) {
-    this.followColumn(cx);
+    const shown = columnShown(layout());
+    this.followColumn(cx, shown);
+    if (shown) return null;
     const t = tokens();
     const tabs = liveTabs().filter((x) => x.status !== null);
     const blocked = countBy(tabs, STATUS.blocked);

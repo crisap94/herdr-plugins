@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { docPath, fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
-import { DARK, GUI_DIR, NOW, command, reset, touch, world, type Reply } from './support/herdr.ts';
+import { DARK, GUI_DIR, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
@@ -200,12 +200,53 @@ test('a failed startup reaches the column even with a readable file index', asyn
     await chip.close();
 });
 
-test('the column command is delivered by the chip', async () => {
+test('the chip renders nothing with the column shown and keeps handling commands in both states', async () => {
+    world.layout = { children: [COLUMN] };
     const chip = await mount({ role: 'chip' });
+    assert.equal(chip.render(), null);
+    command('fleet');
+    await settle();
+    assert.deepEqual(world.overlays.map((one) => one.spec), [{ ...WINDOW, props: { role: 'fleet' } }]);
     command('column');
     await settle();
-    assert.deepEqual(world.runLog, [{ name: 'layout.toggle', args: { id: COLUMN.id } }]);
+    world.layout = { children: [{ ...COLUMN, hidden: true }] };
+    assert.ok(hasId(chip.render(), 'tab-recap-chip'));
+    command('column');
+    await settle();
+    assert.deepEqual(world.runLog, Array.from({ length: 2 }, () => ({ name: 'layout.toggle', args: { id: COLUMN.id } })));
+    world.layout = { children: [COLUMN] };
+    assert.equal(chip.render(), null);
     await chip.close();
+});
+
+test('a fresh column leaves Loading when the index and then the document arrive without a focus change', async () => {
+    world.layout = { children: [COLUMN] };
+    world.panes = [agentPane];
+    world.focusedTab = agentPane.tab;
+    world.focusedPane = agentPane.pane;
+    const releaseIndex = holdFileRead(INDEX);
+    const releaseDoc = holdFileRead(docPath(agentPane.tab));
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    try {
+        assert.equal(chip.render(), null);
+        assert.match(text(column.render()), /Loading…/);
+        releaseIndex();
+        await settle();
+        const rows = world.shared.get('tab-recap.rows');
+        assert.ok(Array.isArray(rows) && rows.length > 0);
+        assert.match(text(column.render()), /Loading…/);
+        releaseDoc();
+        await settle();
+        const body = text(column.render());
+        assert.match(body, /Running the tests/);
+        assert.doesNotMatch(body, /Loading…/);
+    } finally {
+        releaseIndex();
+        releaseDoc();
+        await column.close();
+        await chip.close();
+    }
 });
 
 test('the strip shows the lane of its pane, the headline in red, and the context meter', async () => {

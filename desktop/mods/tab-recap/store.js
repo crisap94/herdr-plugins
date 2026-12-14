@@ -173,8 +173,9 @@ export class Store {
       this.trackStamp = this.stamp;
     }
     this.tracked = tab;
-    if (!tab) return;
-    await this.refreshDoc(tab);
+    if (tab) await this.refreshDoc(tab);
+    if (!this.running) return;
+    this.onChange?.(cx);
     cx.notify();
   }
 
@@ -212,7 +213,7 @@ export class Store {
     }
   }
 
-  docOf(tab) {
-    return this.docs.get(tab) ?? MISSING;
+  docOf(tab, fallback = MISSING) {
+    return this.docs.get(tab) ?? fallback;
   }
 }

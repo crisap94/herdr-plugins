@@ -4,7 +4,7 @@ Pick the mod's role with `props().role`.
 
 ## Roles
 
-- `chip`: a small status chip, `N need you` and `M working`, with the worst status shape. Click it to open Fleet. It shares the recap rows with the strips and column, and posts a "Compacted" toast once per compaction.
+- `chip`: a small status chip, `N need you` and `M working`, with the worst status shape. Click it to open Fleet. While the column is visible, the chip's controls go away and the counts appear in the column header. The chip keeps supplying recap data, listening for key commands, and posting a "Compacted" toast once per compaction.
 - `strip`: a pane header: status shape, the headline (red when the tab needs you), a context meter with the compaction hint as a tick, and a `Compacting` pill. Click it to open the Brief of its tab.
 - `column` sits beside the terminals and follows the focused pane as you move between panes or switch tabs. The header shows the tab, agent, status, context meter with a compaction tick, and the same tab counts as the chip. The scrollable recap puts Needs you first in red, then shows Goal, Now, Next, up to three recent Done items and Decisions each, and Links. Click the header or a section to open the tab's Brief.
 - `fleet`: the window listing every tab by urgency (Needs you, Done, Working, Idle) with filters, search, and a meter per row. Enter opens the Brief.
@@ -27,7 +27,7 @@ The grip in the bottom-right corner of the window resizes it: press, drag, relea
 
 Clone a layout with `layout.clone` and make the following edits in the clone.
 
-Add the chip to the `"floating"` list of the `main` terminal block. If the chip is already in the `work-body` row's list, move that entry to `main`. This keeps the chip over the terminal and leaves the column header clear.
+Add the chip to the `"floating"` list of the `main` terminal block at `"edge": "bottom"` and `"align": "end"`. If the chip is already in the `work-body` row's list, move that entry to `main`. The chip appears there again when you hide the column.
 
 ```json
 { "id": "tab-recap", "content": { "mod": "tab-recap", "props": { "role": "chip" } }, "edge": "bottom", "align": "end" }

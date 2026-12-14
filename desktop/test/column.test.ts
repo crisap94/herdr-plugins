@@ -44,7 +44,7 @@ test('focus selects the matching terminal and recap task, even between panes in 
     assert.equal(first.agent, 'Claude Code');
     assert.equal(first.context, 25);
     assert.equal(first.hint, 45);
-    assert.equal(columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'noRecap');
+    assert.equal(columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'loading');
     const second = columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 'remote/t2')));
     assert.deepEqual(second.sections, [{ key: 'goal', lines: ['Review the manuals'] }]);
     assert.equal(second.context, 60);
@@ -77,10 +77,13 @@ test('an unfocused pane and a shell have no agent, and a loose agent in an index
 
 test('only a readable index can distinguish an untracked agent from an indexed tab without a recap', () => {
     const target = focus('first', 'p1');
+    const indexed = [{ tab: 'first', recapAt: null, lanes: [] }];
+    const empty = { tab: 'first', terminal: 't1', sections: [], hint: null, lane: null };
     assert.equal(columnOf(target, [], fromIndex(null)).empty, 'unfollowed');
-    assert.equal(columnOf(target, [{ tab: 'first', recapAt: null, lanes: [] }], fromIndex(null)).empty, 'noRecap');
-    assert.equal(columnOf(target, [], null).empty, null);
-    assert.equal(columnOf(target, [], { ...fromIndex(null), indexState: 'loading' }).empty, null);
+    assert.equal(columnOf(target, indexed, fromIndex(empty)).empty, 'noRecap');
+    assert.equal(columnOf(target, indexed, fromIndex(null)).empty, 'loading');
+    assert.equal(columnOf(target, [], null).empty, 'loading');
+    assert.equal(columnOf(target, [], { ...fromIndex(null), indexState: 'loading' }).empty, 'loading');
     for (const indexState of ['missing', 'unreadable'] as const) {
         assert.equal(columnOf(target, [], { ...fromIndex(null), indexState }).empty, 'down');
     }
@@ -137,7 +140,7 @@ test('column labels and empty states exist in English and Spanish', () => {
         assert.ok(messages);
         const column = messages['column'];
         assert.ok(typeof column === 'object' && column !== null);
-        assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'noAgent', 'openBrief', 'unfollowed']);
+        assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'loading', 'noAgent', 'openBrief', 'unfollowed']);
         assert.ok(Object.values(column).every((label) => typeof label === 'string' && label.length > 0));
         for (const key of ['noRecap', 'down', 'now', 'next', 'decisions']) {
             assert.equal(typeof messages[key], 'string');

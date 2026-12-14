@@ -69,11 +69,12 @@ export function columnRecap(doc, terminal) {
   };
 }
 
-function emptyOf(row, sections, source) {
-  if (sections.length || !source) return null;
-  if (source.daemon === "down" || source.indexState === "missing" || source.indexState === "unreadable") return "down";
-  if (source.indexState !== "ready") return null;
-  return row ? "noRecap" : "unfollowed";
+function emptyOf(row, recap, source) {
+  if (recap?.sections.length) return null;
+  if (source?.daemon === "down" || source?.indexState === "missing" || source?.indexState === "unreadable") return "down";
+  if (source?.indexState !== "ready") return "loading";
+  if (!row) return "unfollowed";
+  return recap ? "noRecap" : "loading";
 }
 
 export function columnOf({ tab, pane }, rows, source) {
@@ -85,7 +86,7 @@ export function columnOf({ tab, pane }, rows, source) {
   if (!pane.status && !pane.program?.agent && !lane && !recap?.lane) return { tab, empty: "noAgent" };
   const sections = row ? recap?.sections ?? [] : [];
   return {
-    tab, sections, empty: emptyOf(row, sections, source), status: pane.status ?? lane?.status ?? recap?.lane?.status ?? STATUS.unknown,
+    tab, sections, empty: emptyOf(row, row ? recap : null, source), status: pane.status ?? lane?.status ?? recap?.lane?.status ?? STATUS.unknown,
     agent: pane.name || lane?.name || recap?.lane?.name || pane.title || pane.program?.name,
     context: lane?.contextPercent ?? recap?.lane?.contextPercent ?? null, hint: recap?.hint ?? row?.hintPercent ?? HINT_DEFAULT,
   };

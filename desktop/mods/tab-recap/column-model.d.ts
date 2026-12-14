@@ -98,7 +98,7 @@ interface ColumnSource {
 
 interface Column {
     readonly tab: Tab | undefined;
-    readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'down' | null;
+    readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'down' | 'loading' | null;
     readonly status?: string;
     readonly agent?: string;
     readonly context?: number | null;
