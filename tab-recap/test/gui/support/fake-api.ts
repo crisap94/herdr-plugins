@@ -73,6 +73,7 @@ export class FakeApi {
     peak = 0;
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
     private readonly server: Server;
+    private compactGate: Promise<void> | null = null;
 
     private constructor() {
         this.server = createServer((req, res) => { this.handle(req, res); });
@@ -101,6 +102,12 @@ export class FakeApi {
 
     count(prefix: string): number {
         return this.calls.filter((call) => call.path.startsWith(prefix)).length;
+    }
+
+    holdCompact(): () => void {
+        let release: (() => void) | undefined;
+        this.compactGate = new Promise<void>((resolve) => { release = resolve; });
+        return (): void => { release?.(); };
     }
 
     async stop(): Promise<void> {
@@ -229,10 +236,17 @@ export class FakeApi {
         const delay = route === 'compact' ? this.slowCompact.shift() : this.slowHandoff.shift();
         this.inflight += 1;
         this.peak = Math.max(this.peak, this.inflight);
-        setTimeout(() => {
-            this.inflight -= 1;
-            res.writeHead(200, JSON_TYPE).end(JSON.stringify(body));
-        }, delay ?? 0);
+        const send = (): void => {
+            setTimeout(() => {
+                this.inflight -= 1;
+                res.writeHead(200, JSON_TYPE).end(JSON.stringify(body));
+            }, delay ?? 0);
+        };
+        if (route === 'compact' && this.compactGate !== null) {
+            void this.compactGate.then(send);
+        } else {
+            send();
+        }
     }
 
     private plain(res: ServerResponse, path: string): boolean {
