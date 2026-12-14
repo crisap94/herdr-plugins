@@ -46,9 +46,14 @@ async function ready(lanes = TWO): Promise<{ api: FakeApi; view: Mounted }> {
 
 test('opening the popup shows a loading line, then the engine text with its caption', async () => {
     const api = await session.serve();
+    const release = api.holdCompact();
     const view = await popup();
-    assert.match(words(view, 'guide-text'), /Loading the message/);
-    assert.equal(enabled(view, 'copy-tip') || enabled(view, 'copy'), false);
+    try {
+        assert.match(words(view, 'guide-text'), /Loading the message/);
+        assert.equal(enabled(view, 'copy-tip') || enabled(view, 'copy'), false);
+    } finally {
+        release();
+    }
     await shows(view, 'Guidance for w1:p1: ');
     assert.equal(words(view, 'guide-caption'), CAPTION);
     assert.deepEqual(asks(api), [PATH]);
@@ -58,9 +63,14 @@ test('opening the popup shows a loading line, then the engine text with its capt
 
 test('the new text uses the muted role, not the dim one, so it keeps 4.5:1 contrast on the raised popup', async () => {
     const api = await session.serve();
+    const release = api.holdCompact();
     const view = await popup();
     const dim = DARK['dim'];
-    assert.deepEqual(callsOf(byId(view.render(), 'guide-text'), 'text_color').at(-1), [DARK['muted']]);
+    try {
+        assert.deepEqual(callsOf(byId(view.render(), 'guide-text'), 'text_color').at(-1), [DARK['muted']]);
+    } finally {
+        release();
+    }
     await shows(view, 'Guidance for w1:p1: ');
     assert.deepEqual(callsOf(byId(view.render(), 'guide-caption'), 'text_color'), [[DARK['muted']]]);
     const heads = all(byId(view.render(), 'guidance'), (data) => data.calls.some((call) => call.name === 'text_color' && call.args[0] === dim));

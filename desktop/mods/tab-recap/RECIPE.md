@@ -1,11 +1,12 @@
 # Tab Recap for the Herdr desktop app
 
-One mod, four roles, picked by `props().role`. Nothing here edits a shipped layout.
+Pick the mod's role with `props().role`.
 
 ## Roles
 
-- `chip`: a small status chip, `N need you` and `M working`, with the worst status shape. Click it to open Fleet. It also polls the recap folder and shares the rows with the strips, and posts a "Compacted" toast once per compaction.
+- `chip`: a small status chip, `N need you` and `M working`, with the worst status shape. Click it to open Fleet. While the column is visible, the chip's controls go away and the counts appear in the column header. The chip keeps supplying recap data, listening for key commands, and posting a "Compacted" toast once per compaction.
 - `strip`: a pane header: status shape, the headline (red when the tab needs you), a context meter with the compaction hint as a tick, and a `Compacting` pill. Click it to open the Brief of its tab.
+- `column` sits beside the terminals and follows the focused pane as you move between panes or switch tabs. The header shows the tab, agent, status, context meter with a compaction tick, and the same tab counts as the chip. The scrollable recap puts Needs you first in red, then shows Goal, Now, Next, up to three recent Done items and Decisions each, and Links. Click the header or a section to open the tab's Brief.
 - `fleet`: the window listing every tab by urgency (Needs you, Done, Working, Idle) with filters, search, and a meter per row. Enter opens the Brief.
 - `brief`: the same window on one tab: Brief, Story, Timeline and Session views, lane chips (each opens the compact popover), the "since you last looked" banner, the need card with Jump to lane and Mark done, Now, Decisions, Next and Links.
 - `compact`: the popover the window opens under a lane chip (a popup overlay, not a layout role). It also shows the engine's Compact message for the lane, with Copy and Copy handoff.
@@ -24,19 +25,36 @@ The grip in the bottom-right corner of the window resizes it: press, drag, relea
 
 ## Opt-in layout recipe
 
-Copy one of your layouts (`layout.clone`) and add:
+Clone a layout with `layout.clone` and make the following edits in the clone.
+
+Add the chip to the `"floating"` list of the `main` terminal block at `"edge": "bottom"` and `"align": "end"`. If the chip is already in the `work-body` row's list, move that entry to `main`. The chip appears there again when you hide the column.
 
 ```json
 { "id": "tab-recap", "content": { "mod": "tab-recap", "props": { "role": "chip" } }, "edge": "bottom", "align": "end" }
 ```
 
-to the `"floating"` list of the node that holds your terminals, and, in the tab block's pane, the header:
+Add the header inside the tab block's pane.
 
 ```json
 "header": { "content": { "mod": "tab-recap", "props": { "role": "strip" } }, "height": 34, "position": "top", "reveal": "always" }
 ```
 
 The strip replaces the `pane` header, so the split, zoom and close buttons of that header are not there. To open Fleet from a key, bind `"alt-r": "tab-recap.fleet"` under `"global"` in `keys.json` (the chip delivers it; `tab-recap.brief` opens the focused tab). Without a layout edit, `herdr-app do mod.open --name tab-recap` opens the window.
+
+For the column, insert this block into the `children` array of the `work-body` row immediately after `main`. Keep the floating chip in the layout to supply the recap and handle the toggle.
+
+```json
+{
+  "id": "tab-recap-column",
+  "type": "block",
+  "content": { "mod": "tab-recap", "props": { "role": "column" } },
+  "size": { "px": 320 },
+  "min": 240,
+  "max": 560
+}
+```
+
+Bind `"alt-shift-r": "tab-recap.column"` under `"global"` in `keys.json` to hide and show the column.
 
 ## Language
 
@@ -56,7 +74,7 @@ Every text is in `catalog.js` under `en` and `es`. The language is the `TAB_RECA
 - Identity first: before every call that carries the token the mod asks `GET /v1/health` without any header and sends the token only when its `pid` and `startedAt` equal those in `api.json`. A mismatch means `api.json` is stale: the mod sends nothing to that port, treats the daemon as down and re-reads the file (and checks again) on the existing backoff.
 - Daemon-down notice: once the API has answered, a failed long-poll with health unreachable or `api.json` gone or stale sets the daemon to down, so "The recap daemon is not running." with Restart appears; the next answer from the API clears it. In pure file mode (the API never seen) the notice only follows `ensure` and Restart, as before.
 - Epoch: every `/v1/events` answer carries `epoch`; when it differs from the last one the daemon restarted, and the mod resets `since` and re-reads the index and the open tab, exactly like a `reset` answer.
-- One long-poll per window: only the chip and the window roles run the feed and the folder watcher. A strip does neither: it shows the rows the chip shares and keeps just its slow file reload (15 seconds) as the fallback, so N panes never hold N fetches.
+- One long-poll per window: only the chip and the window roles run the feed and the folder watcher. A strip shows the rows the chip shares and keeps its 15-second file reload as the fallback. While the column is visible, the chip also reads the focused tab's document through the same API or file path as Brief and shares a compact view of the focused session. The column uses the chip's index status to distinguish agents outside the local index from indexed agents waiting for a recap and unavailable data. It starts no feed, watcher, timer or open-tab lease of its own.
 - A held fetch cannot be cancelled by the mod: after a window closes, its last long-poll lingers on the daemon for up to about 25 seconds, then ends on its own and is not renewed.
 - The fallback: when the API is absent or down, the mod reads `<state>/gui/index.json` and one `<tab>.json` per opened tab, watches the folder, and re-reads every 15 seconds. It keeps retrying `api.json` (2 s, doubling to 30 s) and switches back to the API when it answers, in either direction at any time. Set `TAB_RECAP_API=off` on the daemon to keep it files-only.
 - Stores the "last looked" time per tab in the window's `localStorage`; nothing else is written.

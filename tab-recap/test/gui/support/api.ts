@@ -1,5 +1,4 @@
 import type { FakeCx } from './cx.ts';
-import type { El } from './kit.ts';
 
 export interface RowLane {
     terminal: string;
@@ -107,7 +106,7 @@ export interface Commands {
 
 export interface Role {
     init(props: unknown, cx: FakeCx): void;
-    render(cx: FakeCx): El;
+    render(cx: FakeCx): unknown;
     close(cx: FakeCx): Promise<void>;
 }
 

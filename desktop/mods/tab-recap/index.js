@@ -25,6 +25,6 @@ function parseRow(input) {
 
 export function parseIndex(text) {
   const parsed = JSON.parse(text);
-  const tabs = isFields(parsed) && Array.isArray(parsed.tabs) ? parsed.tabs : [];
-  return tabs.map(parseRow).filter(Boolean);
+  if (!isFields(parsed) || !Array.isArray(parsed.tabs)) throw new TypeError("Invalid recap index");
+  return parsed.tabs.map(parseRow).filter(Boolean);
 }

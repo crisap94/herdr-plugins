@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fleet, live } from './support/fixture.ts';
 import { DARK, GUI_DIR, LIGHT, reset, world } from './support/herdr.ts';
 import { dataOf, scrolled } from './support/kit.ts';
-import { mount } from './support/mount.ts';
+import { mount, renderElement } from './support/mount.ts';
 import { loadGui, settle } from './support/register.ts';
 import { makeCx } from './support/cx.ts';
 import type { ModuleOf, Role } from './support/api.ts';
@@ -264,5 +264,5 @@ test('before the first load the empty list says nothing', async () => {
     const mod = new loaded.default();
     const cx = makeCx();
     mod.init(null, cx);
-    assert.doesNotMatch(text(byId(mod.render(cx), 'fleet-list')), /No recaps yet|could not be read/);
+    assert.doesNotMatch(text(byId(renderElement(mod, cx), 'fleet-list')), /No recaps yet|could not be read/);
 });

@@ -69,9 +69,12 @@ export interface World {
     agents: Agent[];
     panes: Pane[];
     focusedTab: string | null;
+    focusedPane: string | null;
+    layout: unknown;
     light: boolean;
     props: Record<string, unknown> | null;
     files: Map<string, string>;
+    fileReadGates: Map<string, Promise<void>>;
     env: Map<string, string>;
     execLog: ExecCall[];
     runLog: { name: string; args: unknown }[];
@@ -93,7 +96,7 @@ export const NOW = Date.parse('2026-11-08T12:00:00Z');
 
 function fresh(): World {
     return {
-        spaces: [], agents: [], panes: [], focusedTab: null, light: false, props: null, files: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
+        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, layout: null, light: false, props: null, files: new Map(), fileReadGates: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
         execLog: [], runLog: [], overlays: [], closed: [], notices: [], noticeSpecs: [], shared: new Map(), sharedWrites: 0, commandWaiters: [], watchWaiters: [],
         execReply: () => null, now: NOW, sequence: 0, failClose: false,
     };
@@ -136,7 +139,13 @@ export const spaces = (): Space[] => world.spaces;
 export const agents = (): Agent[] => world.agents;
 export const panes = (): Pane[] => world.panes;
 export const props = (): Record<string, unknown> | null => world.props;
-export const focused = (): { tab: string } | null => (world.focusedTab ? { tab: world.focusedTab } : null);
+export const layout = (): unknown => world.layout;
+export function focused(): { tab: string; space: string | null; pane: string | null } | null {
+    const tab = world.focusedTab;
+    if (tab === null) return null;
+    const space = world.spaces.find((each) => each.tabs.some((entry) => entry.id === tab))?.id ?? null;
+    return { tab, space, pane: world.focusedPane };
+}
 export const shared = (key: string): unknown => world.shared.get(key) ?? null;
 export function setShared(key: string, value: unknown): null {
     world.shared.set(key, value);
@@ -166,7 +175,17 @@ export function notify(spec: Record<string, unknown>): string {
     world.notices.push({ title: String(spec['title']), body: String(spec['body']) });
     return 'notice';
 }
-export const readTextFile = (path: string): Promise<string | null> => Promise.resolve(world.files.get(path) ?? null);
+export function holdFileRead(path: string): () => void {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    world.fileReadGates.set(path, gate);
+    return (): void => { release?.(); world.fileReadGates.delete(path); };
+}
+
+export function readTextFile(path: string): Promise<string | null> {
+    const read = (): string | null => world.files.get(path) ?? null;
+    return world.fileReadGates.get(path)?.then(read) ?? Promise.resolve(read());
+}
 export const nextCommand = (): Promise<string> => new Promise((release) => { world.commandWaiters.push(release); });
 export const watchFolder = (): Promise<string[]> => new Promise((release) => { world.watchWaiters.push(() => release([])); });
 export const BIN_NAME = BIN_ENV;

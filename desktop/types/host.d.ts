@@ -4,6 +4,7 @@ declare module "herdr" {
   export const exec: unknown;
   export const focused: unknown;
   export const home: unknown;
+  export const layout: unknown;
   export const nextCommand: unknown;
   export const notify: unknown;
   export const openOverlay: unknown;

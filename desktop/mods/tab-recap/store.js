@@ -19,7 +19,7 @@ function docEntry(text) {
 }
 
 export class Store {
-  constructor() {
+  constructor({ keepDocs = true } = {}) {
     this.rows = [];
     this.indexState = "loading";
     this.docs = new Map();
@@ -27,6 +27,8 @@ export class Store {
     this.dir = null;
     this.watching = false;
     this.tracked = null;
+    this.keepDocs = keepDocs;
+    this.trackStamp = 0;
     this.onChange = null;
     this.mode = MODE.files;
     this.filesOn = false;
@@ -61,7 +63,10 @@ export class Store {
   async ensure(cx) {
     const ensured = await ensureDaemon();
     if (!this.running) return;
-    if (this.mode !== MODE.api) this.daemon = ensured ? "running" : "down";
+    if (this.mode !== MODE.api) {
+      this.daemon = ensured ? "running" : "down";
+      this.onChange?.(cx);
+    }
     cx.notify();
   }
 
@@ -162,9 +167,15 @@ export class Store {
   }
 
   async track(tab, cx) {
+    if (!this.keepDocs && this.tracked !== tab) {
+      this.docs.clear();
+      this.stamped.clear();
+      this.trackStamp = this.stamp;
+    }
     this.tracked = tab;
-    if (!tab) return;
-    await this.refreshDoc(tab);
+    if (tab) await this.refreshDoc(tab);
+    if (!this.running) return;
+    this.onChange?.(cx);
     cx.notify();
   }
 
@@ -172,7 +183,7 @@ export class Store {
     this.stamp += 1;
     const mine = this.stamp;
     const entry = await this.loadDoc(tab);
-    if (mine <= (this.stamped.get(tab) ?? 0)) return;
+    if (mine <= Math.max(this.trackStamp, this.stamped.get(tab) ?? 0)) return;
     this.stamped.set(tab, mine);
     this.docs.set(tab, entry);
   }
@@ -202,7 +213,7 @@ export class Store {
     }
   }
 
-  docOf(tab) {
-    return this.docs.get(tab) ?? MISSING;
+  docOf(tab, fallback = MISSING) {
+    return this.docs.get(tab) ?? fallback;
   }
 }
