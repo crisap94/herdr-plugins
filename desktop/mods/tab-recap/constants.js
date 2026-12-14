@@ -60,6 +60,7 @@ export const DEFAULT_BIN = "tab-recap-desktop";
 export const DEFAULT_STATE = ".local/state/herdr/plugins/tab-recap/desktop";
 export const PATHS = { gui: "gui", index: "index.json", api: "api.json", marker: "open.", icons: "mods/tab-recap/icons/", extension: ".json" };
 export const SAFE_TAB = /^[A-Za-z0-9%@_][\w.:%@-]*$/;
+export const HC_SCOPE_PREFIX = "hc:";
 export const WEB_URL = /^https?:\/\//;
 export const URL_IN_TEXT = /\s*https?:\/\/\S+/g;
 export const SHARED = { rows: "tab-recap.rows", column: "tab-recap.column", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };

@@ -200,7 +200,7 @@ function onReconciled(board: Board, seen: Reconciliation, now: Instant, policy: 
     const next: Board = { ...board, lanes, columns, closing, opening, widths, focused, seeded: seededOf(true), persisted: null };
     const sameSet = lanes.size === board.lanes.size && [...lanes.keys()].every((pane) => board.lanes.has(pane));
     const closures = closuresBetween(board.lanes, lanes, board.persisted ?? [], now);
-    const publishedTabs = [...new Set([...tabsWithLanes(next), ...closures.map((closed) => closed.tab)])];
+    const publishedTabs = [...new Set([...tabsWithLanes(next), ...closures.map((closed) => closed.tab), ...tabsWithLanes(board)])];
     const published: Intent[] = publishedTabs.map((tab) => ({ kind: 'publish', tab }));
     const reads: Intent[] = [...lanes.values()].filter((lane) => !board.lanes.has(lane.pane)).map((lane) => ({ kind: 'read-prompt', lane }));
     const closes: Intent[] = extras.map((extra) => ({ kind: 'close-column', tab: extra.tab, column: extra.pane }));

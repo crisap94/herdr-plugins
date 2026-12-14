@@ -1,4 +1,4 @@
-import { DOC, ELLIPSIS, FACT_STATE, HINT_DEFAULT, MOD, NEWER, REWRITTEN, ROLES, STATUS } from "./constants.js";
+import { DOC, ELLIPSIS, FACT_STATE, HC_SCOPE_PREFIX, HINT_DEFAULT, MOD, NEWER, REWRITTEN, ROLES, STATUS } from "./constants.js";
 import { bare, factsIn, linkLabel } from "./task-regions.js";
 
 const RECENT = 3;
@@ -17,6 +17,15 @@ export function columnFocus(focus, panes, spaces) {
   const tab = spaces.find((space) => space.id === focus?.space)?.tabs.find((each) => each.id === focus?.tab);
   const pane = panes.find((each) => each.pane === focus?.pane && each.tab === tab?.id);
   return { tab, pane };
+}
+
+export function columnRow(rows, tab, terminal) {
+  const hasTerminal = (row) => row.lanes.some((lane) => lane.terminal === terminal);
+  const native = rows.find((row) => row.tab === tab);
+  if (native && hasTerminal(native)) return native;
+  return rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row))
+    ?? native
+    ?? rows.find(hasTerminal);
 }
 
 const textOf = (fact) => fact.text;
@@ -79,15 +88,16 @@ function emptyOf(row, recap, source) {
 }
 
 export function columnOf({ tab, pane }, rows, source) {
-  if (!pane?.terminal) return { tab, empty: "noAgent" };
-  const row = rows.find((each) => each.tab === tab.id);
+  if (!tab || !pane?.terminal) return { tab, empty: "noAgent" };
+  const row = columnRow(rows, tab.id, pane.terminal);
+  const recapTab = row?.tab ?? tab.id;
   const lane = row?.lanes.find((each) => each.terminal === pane.terminal);
   const snapshot = source?.recap;
-  const recap = snapshot?.tab === tab.id && snapshot.terminal === pane.terminal ? snapshot : null;
+  const recap = snapshot?.tab === recapTab && snapshot.terminal === pane.terminal ? snapshot : null;
   if (!pane.status && !pane.program?.agent && !lane && !recap?.lane) return { tab, empty: "noAgent" };
   const sections = row ? recap?.sections ?? [] : [];
   return {
-    tab, sections, empty: emptyOf(row, row ? recap : null, source), status: pane.status ?? lane?.status ?? recap?.lane?.status ?? STATUS.unknown,
+    tab, recapTab, sections, empty: emptyOf(row, row ? recap : null, source), status: pane.status ?? lane?.status ?? recap?.lane?.status ?? STATUS.unknown,
     agent: pane.name || lane?.name || recap?.lane?.name || pane.title || pane.program?.name,
     context: lane?.contextPercent ?? recap?.lane?.contextPercent ?? null, hint: recap?.hint ?? row?.hintPercent ?? HINT_DEFAULT,
   };

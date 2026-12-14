@@ -1,7 +1,7 @@
 import { exec, run } from "herdr";
 import { api, tabRoute } from "./api.js";
 import { compactRoute, replyRoute, typingReason } from "./typing.js";
-import { COMMANDS, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
+import { COMMANDS, HC_SCOPE_PREFIX, PATHS, REASON, ROUTE, SAFE_TAB, SYSTEM, WEB_URL } from "./constants.js";
 import { resolve } from "./env.js";
 
 const filed = new Set();
@@ -52,7 +52,7 @@ export async function clearMarker(tab) {
 
 export function jumpToLane(tab, terminal) {
   if (!safe(tab)) return;
-  run("tab.select", { id: tab });
+  if (!tab.startsWith(HC_SCOPE_PREFIX)) run("tab.select", { id: tab });
   if (terminal) run("pane.focus", { terminal });
 }
 

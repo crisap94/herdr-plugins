@@ -42,6 +42,7 @@ export declare const DEFAULT_BIN: "tab-recap-desktop";
 export declare const DEFAULT_STATE: ".local/state/herdr/plugins/tab-recap/desktop";
 export declare const PATHS: { readonly gui: string; readonly index: string; readonly api: string; readonly marker: string; readonly icons: string; readonly extension: string; };
 export declare const SAFE_TAB: RegExp;
+export declare const HC_SCOPE_PREFIX: 'hc:';
 export declare const WEB_URL: RegExp;
 export declare const URL_IN_TEXT: RegExp;
 export declare const SHARED: { readonly rows: string; readonly column: string; readonly notified: string; readonly popup: string; readonly lang: string; readonly size: string; readonly window: string; readonly handoff: string; readonly resizeEnd: string; readonly settings: string; };

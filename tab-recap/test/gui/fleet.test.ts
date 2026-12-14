@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fleet, live } from './support/fixture.ts';
+import { build, fleet, install, live } from './support/fixture.ts';
 import { DARK, GUI_DIR, LIGHT, reset, world } from './support/herdr.ts';
 import { dataOf, scrolled } from './support/kit.ts';
 import { mount, renderElement } from './support/mount.ts';
@@ -30,6 +30,28 @@ test('rows are grouped in urgency order with done before working', async () => {
     const tree = view.render();
     assert.deepEqual(idsOf(tree, 'group-'), ['group-blocked', 'group-done', 'group-working', 'group-idle']);
     assert.deepEqual(idsOf(tree, 'row-'), ROWS);
+});
+
+test('the fleet lists a terminal once while its standalone and app tab entries overlap', async () => {
+    const tab = 'tb4c3';
+    const pane = 't6c';
+    const standalone = `hc:${pane}`;
+    const lane = { pane, status: 'working' };
+    const plain = build({ tab: standalone, lanes: [lane], facts: [] });
+    install([plain]);
+    live([{ id: tab, name: 'App tab', status: 'working' }]);
+    world.panes = [{ ...lane, tab, terminal: pane, title: 'Claude' }];
+    const view = await mount({ role: 'fleet' });
+    try {
+        assert.deepEqual(idsOf(view.render(), 'row-'), [`row-${standalone}`]);
+        const filed = build({ tab, lanes: [lane], facts: [] });
+        install([plain, filed]);
+        view.cx.advance(15_000);
+        await settle();
+        assert.deepEqual(idsOf(view.render(), 'row-'), [`row-${tab}`]);
+    } finally {
+        await view.close();
+    }
 });
 
 test('the first row in urgency order is selected, with the accent edge and the selected fill', async () => {
