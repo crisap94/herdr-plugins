@@ -202,15 +202,17 @@ test('a finished or lost agent closes its pane', { timeout: 30_000 }, async () =
     assert.equal(named(frames[12]), 'pane.closed:t8');
 });
 
-test('an agent whose labels go empty closes its pane', { timeout: 30_000 }, async () => {
+test('an agent whose labels go empty keeps its pane and gets a terminal-backed scope', { timeout: 30_000 }, async () => {
     put(agent('t7', 'working'));
     core.event('created', 't7', agent('t7', 'working'));
     await frameCount(14);
     assert.equal(named(frames[13]), 'pane.agent_detected:t7');
-    drop('t7');
+    put({ ...agent('t7', 'idle'), labels: {} });
     core.event('labels', 't7', { labels: {} });
+    core.event('status', 't7', statusOf('idle'));
     await frameCount(15);
-    assert.equal(named(frames[14]), 'pane.closed:t7');
+    assert.equal(named(frames[14]), 'pane.agent_status_changed:t7');
+    assert.deepEqual(laneOf(await fleet.snapshot()), [['t4', 'tb2', 'sp1', 'claude', 'idle'], ['t7', 'hc:t7', 'hc', 'claude', 'idle']]);
 });
 
 test('the agent status of a pane is read from the roster, and an unknown pane is unknown', { timeout: 30_000 }, async () => {
