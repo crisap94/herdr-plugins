@@ -63,7 +63,10 @@ export class Store {
   async ensure(cx) {
     const ensured = await ensureDaemon();
     if (!this.running) return;
-    if (this.mode !== MODE.api) this.daemon = ensured ? "running" : "down";
+    if (this.mode !== MODE.api) {
+      this.daemon = ensured ? "running" : "down";
+      this.onChange?.(cx);
+    }
     cx.notify();
   }
 

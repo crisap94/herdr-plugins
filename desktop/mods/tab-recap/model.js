@@ -2,8 +2,8 @@ import { agents, spaces } from "herdr";
 import { STATUS, STATUS_ORDER } from "./constants.js";
 import { sessionName } from "./naming.js";
 
-export function liveTabs() {
-  return spaces().flatMap((space) => space.tabs.map((tab) => ({ id: tab.id, name: tab.name, space: space.name, spaceId: space.id, status: tab.status })));
+export function liveTabs(all = spaces()) {
+  return all.flatMap((space) => space.tabs.map((tab) => ({ id: tab.id, name: tab.name, space: space.name, spaceId: space.id, status: tab.status })));
 }
 
 const titleOf = (tab) => agents().find((a) => a.tab === tab)?.title ?? "";

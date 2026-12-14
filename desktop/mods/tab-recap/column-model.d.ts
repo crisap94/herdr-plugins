@@ -35,6 +35,7 @@ interface Lane {
 
 interface IndexRow {
     readonly tab: string;
+    readonly recapAt?: number | null;
     readonly hintPercent?: number | null;
     readonly lanes: readonly (Lane & { readonly terminal: string })[];
 }
@@ -89,9 +90,15 @@ interface Snapshot {
     readonly hint: number | null;
 }
 
+interface ColumnSource {
+    readonly indexState: 'loading' | 'ready' | 'missing' | 'unreadable';
+    readonly daemon: 'running' | 'down' | null;
+    readonly recap: Snapshot | null;
+}
+
 interface Column {
     readonly tab: Tab | undefined;
-    readonly empty: 'noAgent' | 'noRecap' | null;
+    readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'down' | null;
     readonly status?: string;
     readonly agent?: string;
     readonly context?: number | null;
@@ -102,4 +109,4 @@ interface Column {
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
 export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[]): ColumnFocus;
 export declare function columnRecap(doc: Document | null, terminal: string): Snapshot | null;
-export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], snapshot: Snapshot | null): Column;
+export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], source: ColumnSource | null): Column;

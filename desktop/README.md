@@ -15,4 +15,4 @@ cp -r desktop/mods/tab-recap ~/.config/herdr-app/mods/tab-recap
 herdr-app check ~/.config/herdr-app/mods/tab-recap
 ```
 
-`mods/tab-recap/RECIPE.md` has the key bindings and the optional chip, pane header and recap column layout blocks. The mod starts the shared tab-recap daemon through `tab-recap-desktop ensure` (see `tab-recap/docs/REFERENCE.md`, "Desktop app") and has data from it.
+`mods/tab-recap/RECIPE.md` has the key bindings and the optional chip, pane header and recap column layout blocks. Place the floating chip on the terminal block when using the recap column. The mod starts the shared tab-recap daemon through `tab-recap-desktop ensure` (see `tab-recap/docs/REFERENCE.md`, "Desktop app") and has data from it.

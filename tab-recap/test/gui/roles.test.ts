@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
-import { DARK, NOW, command, reset, touch, world } from './support/herdr.ts';
+import { docPath, fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
+import { DARK, GUI_DIR, NOW, command, reset, touch, world, type Reply } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
@@ -109,6 +109,7 @@ test('the chip reloads when the folder changes and polls as a fallback', async (
 const STRIP = { role: 'strip', pane: 'w1:p1' };
 const agentPane = { pane: 'w1:p1', tab: 'w1:t1', terminal: 'w1:p1', title: 'claude', status: 'blocked' };
 const COLUMN = { id: 'tab-recap-column', content: { mod: 'tab-recap', props: { role: 'column' } } };
+const INDEX = `${GUI_DIR}/index.json`;
 
 test('the column follows panes and tabs, reloads through the chip and opens the shown tab in Brief', async () => {
     world.layout = { children: [COLUMN] };
@@ -122,6 +123,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     await settle();
     const first = column.render();
     assert.match(text(first), /50%/);
+    assert.match(text(byId(first, 'column-header')), /1 needs you 1 working/);
     const need = byId(first, 'column-needs');
     assert.match(text(need), /Which effort should the curator default to/);
     assert.ok(walk(need).some((node) => callsOf(node, 'text_color').some((args) => args[0] === DARK['blocked'])));
@@ -147,6 +149,53 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     click(byId(updated, 'column-now'), column.cx);
     click(byId(updated, 'column-header'), column.cx);
     assert.deepEqual(world.overlays.map((one) => one.spec), Array.from({ length: 2 }, () => ({ ...WINDOW, props: { role: 'brief', tab: 'w1:t2' } })));
+    await column.close();
+    await chip.close();
+});
+
+test('the column distinguishes an indexed tab without a recap, an untracked agent and an unavailable index', async () => {
+    world.layout = { children: [COLUMN] };
+    world.panes = [agentPane];
+    world.focusedTab = agentPane.tab;
+    world.focusedPane = agentPane.pane;
+    patchRow(agentPane.tab, (row) => { row['recapAt'] = null; });
+    world.files.delete(docPath(agentPane.tab));
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    chip.render();
+    await settle();
+    assert.match(text(column.render()), /No recap yet/);
+
+    world.files.set(INDEX, JSON.stringify({ version: 1, tabs: [] }));
+    touch();
+    await settle();
+    assert.match(text(column.render()), /tab-recap does not follow this agent on this machine/);
+
+    world.files.set(INDEX, '{}');
+    touch();
+    await settle();
+    assert.match(text(column.render()), /The recap daemon is not running/);
+
+    world.files.delete(INDEX);
+    touch();
+    await settle();
+    assert.match(text(column.render()), /The recap daemon is not running/);
+    await column.close();
+    await chip.close();
+});
+
+test('a failed startup reaches the column even with a readable file index', async () => {
+    world.layout = { children: [COLUMN] };
+    world.panes = [agentPane];
+    world.focusedTab = agentPane.tab;
+    world.focusedPane = agentPane.pane;
+    world.files.set(INDEX, JSON.stringify({ version: 1, tabs: [] }));
+    world.execReply = (_name, args): Reply | null => args[0] === 'ensure' ? { code: 1, stdout: '', stderr: '' } : null;
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    chip.render();
+    await settle();
+    assert.match(text(column.render()), /The recap daemon is not running/);
     await column.close();
     await chip.close();
 });

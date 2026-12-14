@@ -12,9 +12,10 @@ const panes = [
     { pane: 'p5', tab: 'first', terminal: 't5', status: null, program: { agent: true, name: 'Agent' } },
 ];
 const focus = (tab: string, pane: string | null): ReturnType<typeof columnFocus> => columnFocus({ space: 's1', tab, pane }, panes, spaces);
+const fromIndex = (recap: ReturnType<typeof columnRecap>): NonNullable<Parameters<typeof columnOf>[2]> => ({ indexState: 'ready', daemon: 'running', recap });
 
 const rows = [{
-    tab: 'first', hintPercent: 40, lanes: [
+    tab: 'first', hintPercent: 40, recapAt: 20, lanes: [
         { terminal: 't1', name: 'Claude Code', contextPercent: 25, status: 'idle' },
         { terminal: 'remote/t2', name: 'Codex', contextPercent: 60, status: 'working' },
     ],
@@ -38,24 +39,24 @@ const doc = {
 };
 
 test('focus selects the matching terminal and recap task, even between panes in one tab', () => {
-    const first = columnOf(focus('first', 'p1'), rows, columnRecap(doc, 't1'));
+    const first = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(doc, 't1')));
     assert.equal(first.status, 'blocked');
     assert.equal(first.agent, 'Claude Code');
     assert.equal(first.context, 25);
     assert.equal(first.hint, 45);
-    assert.equal(columnOf(focus('first', 'p2'), rows, columnRecap(doc, 't1')).empty, 'noRecap');
-    const second = columnOf(focus('first', 'p2'), rows, columnRecap(doc, 'remote/t2'));
+    assert.equal(columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'noRecap');
+    const second = columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 'remote/t2')));
     assert.deepEqual(second.sections, [{ key: 'goal', lines: ['Review the manuals'] }]);
     assert.equal(second.context, 60);
     assert.equal(second.hint, 40);
-    const switched = columnOf(focus('second', 'p3'), rows, columnRecap(doc, 't1'));
+    const switched = columnOf(focus('second', 'p3'), rows, fromIndex(columnRecap(doc, 't1')));
     assert.equal(switched.tab?.name, 'Second tab');
-    assert.equal(switched.empty, 'noRecap');
+    assert.equal(switched.empty, 'unfollowed');
     assert.equal(switched.context, null);
 });
 
 test('Needs you is first, closed needs are excluded, and Done and Decisions are capped at three', () => {
-    const model = columnOf(focus('first', 'p1'), rows, columnRecap(doc, 't1'));
+    const model = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(doc, 't1')));
     assert.deepEqual(model.sections, [
         { key: 'needs', lines: ['choose color'] },
         { key: 'goal', lines: ['Ship the recap'] },
@@ -67,17 +68,34 @@ test('Needs you is first, closed needs are excluded, and Done and Decisions are 
     ]);
 });
 
-test('an unfocused pane, a shell and an agent with no assigned recap have distinct empty states', () => {
+test('an unfocused pane and a shell have no agent, and a loose agent in an indexed tab has no assigned recap', () => {
     assert.equal(columnOf(focus('first', null), rows, null).empty, 'noAgent');
     assert.equal(columnOf(focus('second', 'p1'), rows, null).empty, 'noAgent');
-    assert.equal(columnOf(focus('first', 'p4'), rows, columnRecap(doc, 't1')).empty, 'noAgent');
-    assert.equal(columnOf(focus('first', 'p5'), rows, columnRecap(doc, 't5')).empty, 'noRecap');
-    assert.equal(columnOf(focus('first', 'p1'), rows, null).empty, 'noRecap');
+    assert.equal(columnOf(focus('first', 'p4'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'noAgent');
+    assert.equal(columnOf(focus('first', 'p5'), rows, fromIndex(columnRecap(doc, 't5'))).empty, 'noRecap');
+});
+
+test('only a readable index can distinguish an untracked agent from an indexed tab without a recap', () => {
+    const target = focus('first', 'p1');
+    assert.equal(columnOf(target, [], fromIndex(null)).empty, 'unfollowed');
+    assert.equal(columnOf(target, [{ tab: 'first', recapAt: null, lanes: [] }], fromIndex(null)).empty, 'noRecap');
+    assert.equal(columnOf(target, [], null).empty, null);
+    assert.equal(columnOf(target, [], { ...fromIndex(null), indexState: 'loading' }).empty, null);
+    for (const indexState of ['missing', 'unreadable'] as const) {
+        assert.equal(columnOf(target, [], { ...fromIndex(null), indexState }).empty, 'down');
+    }
+    assert.equal(columnOf(target, rows, { ...fromIndex(null), daemon: 'down' }).empty, 'down');
+});
+
+test('the column keeps usable file fallback data when the API is down', () => {
+    const source = { ...fromIndex(columnRecap(doc, 't1')), daemon: 'down' } as const;
+    assert.equal(columnOf(focus('first', 'p1'), rows, source).empty, null);
+    assert.equal(columnOf(focus('first', 'p1'), [], source).empty, 'down');
 });
 
 test('legacy sections work and long lines are clamped', () => {
     const legacy = { tab: 'first', version: 1, lanes: [{ pane: 't1' }], tasks: [{ sections: { goal: '𐐀'.repeat(300), needs: ['Choose\na\nlabel'] } }] };
-    const model = columnOf(focus('first', 'p1'), rows, columnRecap(legacy, 't1'));
+    const model = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(legacy, 't1')));
     assert.deepEqual(model.sections, [{ key: 'needs', lines: ['Choose a label'] }, { key: 'goal', lines: [`${'𐐀'.repeat(219)}…`] }]);
     assert.equal(columnRecap(legacy, 'remote/t2')?.sections.length, 0);
 });
@@ -119,9 +137,9 @@ test('column labels and empty states exist in English and Spanish', () => {
         assert.ok(messages);
         const column = messages['column'];
         assert.ok(typeof column === 'object' && column !== null);
-        assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'noAgent', 'openBrief']);
+        assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'noAgent', 'openBrief', 'unfollowed']);
         assert.ok(Object.values(column).every((label) => typeof label === 'string' && label.length > 0));
-        for (const key of ['noRecap', 'now', 'next', 'decisions']) {
+        for (const key of ['noRecap', 'down', 'now', 'next', 'decisions']) {
             assert.equal(typeof messages[key], 'string');
         }
         assert.ok(messages['pills'] && Object.hasOwn(messages['pills'], 'blocked'));

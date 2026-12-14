@@ -48,8 +48,9 @@ export default class Chip {
 
   publishColumn() {
     const target = this.column;
-    const snapshot = target ? columnRecap(this.store.docOf(target.tab).doc, target.terminal) : null;
-    if (JSON.stringify(shared(SHARED.column) ?? null) !== JSON.stringify(snapshot)) setShared(SHARED.column, snapshot);
+    const recap = target ? columnRecap(this.store.docOf(target.tab).doc, target.terminal) : null;
+    const source = { indexState: this.store.indexState, daemon: this.store.daemon, recap };
+    if (JSON.stringify(shared(SHARED.column)) !== JSON.stringify(source)) setShared(SHARED.column, source);
   }
 
   followColumn(cx) {
