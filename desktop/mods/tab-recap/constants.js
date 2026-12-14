@@ -1,5 +1,6 @@
 export const MOD = "tab-recap";
-export const ROLES = { chip: "chip", strip: "strip", fleet: "fleet", brief: "brief", compact: "compact", resize: "resize" };
+export const ROLES = { chip: "chip", strip: "strip", column: "column", fleet: "fleet", brief: "brief", compact: "compact", resize: "resize" };
+export const COLUMN_ID = "tab-recap-column";
 export const DEFAULT_ROLE = ROLES.fleet;
 export const SCENES = { fleet: "fleet", brief: "brief", settings: "settings" };
 export const SETTINGS_STATE = { loading: "loading", refreshing: "refreshing", ready: "ready", failed: "failed" };
@@ -61,7 +62,7 @@ export const PATHS = { gui: "gui", index: "index.json", api: "api.json", marker:
 export const SAFE_TAB = /^[A-Za-z0-9%@_][\w.:%@-]*$/;
 export const WEB_URL = /^https?:\/\//;
 export const URL_IN_TEXT = /\s*https?:\/\/\S+/g;
-export const SHARED = { rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };
+export const SHARED = { rows: "tab-recap.rows", column: "tab-recap.column", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };
 export const STORAGE = { seen: "tab-recap.seen" };
 
 export const MS = { second: 1000, minute: 60000, hour: 3600000, day: 86400000 };

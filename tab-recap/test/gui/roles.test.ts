@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fleet, setStage, stageRecord, patchRow } from './support/fixture.ts';
+import { fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
 import { DARK, NOW, command, reset, touch, world } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
 import { mount } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
-import { byId, callsOf, click, find, hasId, iconsOf, text } from './support/tree.ts';
+import { byId, callsOf, click, find, hasId, iconsOf, text, walk } from './support/tree.ts';
 
 const ICON = 'mods/tab-recap/icons/';
 const WINDOW = { mod: 'tab-recap', kind: 'window', key: 'tab-recap', width: 780, height: 620, keep: true };
@@ -108,6 +108,56 @@ test('the chip reloads when the folder changes and polls as a fallback', async (
 
 const STRIP = { role: 'strip', pane: 'w1:p1' };
 const agentPane = { pane: 'w1:p1', tab: 'w1:t1', terminal: 'w1:p1', title: 'claude', status: 'blocked' };
+const COLUMN = { id: 'tab-recap-column', content: { mod: 'tab-recap', props: { role: 'column' } } };
+
+test('the column follows panes and tabs, reloads through the chip and opens the shown tab in Brief', async () => {
+    world.layout = { children: [COLUMN] };
+    world.panes = [agentPane, { pane: 'w1:p2', tab: 'w1:t1', terminal: 'w1:p2', title: 'worker', status: 'working' },
+        { pane: 'w1:p3', tab: 'w1:t2', terminal: 'w1:p3', title: 'writer', status: 'working' }];
+    world.focusedTab = 'w1:t1';
+    world.focusedPane = 'w1:p1';
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    chip.render();
+    await settle();
+    const first = column.render();
+    assert.match(text(first), /50%/);
+    const need = byId(first, 'column-needs');
+    assert.match(text(need), /Which effort should the curator default to/);
+    assert.ok(walk(need).some((node) => callsOf(node, 'text_color').some((args) => args[0] === DARK['blocked'])));
+    assert.equal(walk(first).filter((node) => callsOf(node, 'overflow_y_scrollbar').length > 0).length, 1);
+    assert.deepEqual(column.cx.intervals(), []);
+    assert.equal(world.watchWaiters.length, 1);
+
+    world.focusedPane = 'w1:p2';
+    chip.render();
+    await settle();
+    assert.match(text(column.render()), /20%/);
+    world.focusedTab = 'w1:t2';
+    world.focusedPane = 'w1:p3';
+    assert.doesNotMatch(text(column.render()), /Which effort/);
+    chip.render();
+    await settle();
+    assert.match(text(column.render()), /Drafting posts/);
+    patchDoc('w1:t2', (doc) => { doc['tasks'] = [{ id: 't1', sections: { now: ['Reviewing drafts'] } }]; });
+    touch();
+    await settle();
+    const updated = column.render();
+    assert.match(text(updated), /Reviewing drafts/);
+    click(byId(updated, 'column-now'), column.cx);
+    click(byId(updated, 'column-header'), column.cx);
+    assert.deepEqual(world.overlays.map((one) => one.spec), Array.from({ length: 2 }, () => ({ ...WINDOW, props: { role: 'brief', tab: 'w1:t2' } })));
+    await column.close();
+    await chip.close();
+});
+
+test('the column command is delivered by the chip', async () => {
+    const chip = await mount({ role: 'chip' });
+    command('column');
+    await settle();
+    assert.deepEqual(world.runLog, [{ name: 'layout.toggle', args: { id: COLUMN.id } }]);
+    await chip.close();
+});
 
 test('the strip shows the lane of its pane, the headline in red, and the context meter', async () => {
     world.panes = [agentPane];

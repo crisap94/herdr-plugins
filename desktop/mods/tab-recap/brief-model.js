@@ -1,12 +1,10 @@
-import { DOC, FACT_STATE, URL_IN_TEXT, FALLBACK_ZONE, STATUS, YES } from "./constants.js";
+import { DOC, FACT_STATE, FALLBACK_ZONE, STATUS, YES } from "./constants.js";
 import { TEXT } from "./text.js";
 import { breaksOf, eventsOf } from "./derive-timeline.js";
 import { since } from "./seen.js";
 import { laneStatus } from "./model.js";
+import { bare, factsIn, linkLabel } from "./task-regions.js";
 
-const idsOf = (task, region) => (task.regions?.[region] ?? []);
-const factsIn = (task, region) => idsOf(task, region).map((id) => (task.facts ?? []).find((f) => f.id === id)).filter(Boolean);
-const bare = (task) => (task.facts ?? []).length === 0;
 const prefix = (doc, task) => (doc.tasks.length > 1 ? TEXT.sidePrefix(task.name) : "");
 
 function listOf(doc, region, plain) {
@@ -29,11 +27,6 @@ function decisionsOf(doc) {
     if (!bare(task)) return factsIn(task, DOC.decisions).map((f) => ({ id: f.id, title: `${prefix(doc, task)}${f.text}`, why: f.why, at: f.firstAt, closedWhy: f.closedWhy }));
     return (task.sections?.decisions ?? []).map((text, i) => ({ id: `${task.id}-${i}`, title: `${prefix(doc, task)}${text}`, why: null, at: null, closedWhy: null }));
   });
-}
-
-function linkLabel(f) {
-  const text = (f.ref || f.text || "").replace(URL_IN_TEXT, "").trim();
-  return text || f.spans?.[0]?.url || "";
 }
 
 function linksOf(doc) {

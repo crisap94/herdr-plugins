@@ -69,6 +69,8 @@ export interface World {
     agents: Agent[];
     panes: Pane[];
     focusedTab: string | null;
+    focusedPane: string | null;
+    layout: unknown;
     light: boolean;
     props: Record<string, unknown> | null;
     files: Map<string, string>;
@@ -93,7 +95,7 @@ export const NOW = Date.parse('2026-11-08T12:00:00Z');
 
 function fresh(): World {
     return {
-        spaces: [], agents: [], panes: [], focusedTab: null, light: false, props: null, files: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
+        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, layout: null, light: false, props: null, files: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
         execLog: [], runLog: [], overlays: [], closed: [], notices: [], noticeSpecs: [], shared: new Map(), sharedWrites: 0, commandWaiters: [], watchWaiters: [],
         execReply: () => null, now: NOW, sequence: 0, failClose: false,
     };
@@ -136,7 +138,13 @@ export const spaces = (): Space[] => world.spaces;
 export const agents = (): Agent[] => world.agents;
 export const panes = (): Pane[] => world.panes;
 export const props = (): Record<string, unknown> | null => world.props;
-export const focused = (): { tab: string } | null => (world.focusedTab ? { tab: world.focusedTab } : null);
+export const layout = (): unknown => world.layout;
+export function focused(): { tab: string; space: string | null; pane: string | null } | null {
+    const tab = world.focusedTab;
+    if (tab === null) return null;
+    const space = world.spaces.find((each) => each.tabs.some((entry) => entry.id === tab))?.id ?? null;
+    return { tab, space, pane: world.focusedPane };
+}
 export const shared = (key: string): unknown => world.shared.get(key) ?? null;
 export function setShared(key: string, value: unknown): null {
     world.shared.set(key, value);

@@ -5,11 +5,12 @@ import { TEXT } from "./text.js";
 import { loadLanguage } from "./settings.js";
 import Catcher from "./roles/catcher.js";
 import Chip from "./roles/chip.js";
+import Column from "./roles/column.js";
 import Popover from "./roles/popover.js";
 import Strip from "./roles/strip.js";
 import Window from "./roles/window.js";
 
-const BUILDERS = { [ROLES.chip]: Chip, [ROLES.strip]: Strip, [ROLES.fleet]: Window, [ROLES.brief]: Window, [ROLES.compact]: Popover, [ROLES.resize]: Catcher };
+const BUILDERS = { [ROLES.chip]: Chip, [ROLES.strip]: Strip, [ROLES.column]: Column, [ROLES.fleet]: Window, [ROLES.brief]: Window, [ROLES.compact]: Popover, [ROLES.resize]: Catcher };
 
 export default class TabRecap extends View {
   init(p, cx) {

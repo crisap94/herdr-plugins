@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, focused, nextCommand, openOverlay, setShared, shared } from "herdr";
-import { INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
+import { closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
+import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
+import { columnFocus, columnRecap, columnShown } from "../column-model.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -14,13 +15,15 @@ import { announce } from "./notify.js";
 
 export default class Chip {
   init(_p, cx) {
-    this.store = new Store();
+    this.store = new Store({ keepDocs: false });
+    this.column = null;
     this.store.start(cx, (c) => this.publish(c), INTERVAL.poll);
     cx.spawn(async (c) => {
       for (;;) {
         const name = await nextCommand();
         if (name === ROLES.fleet) this.toggle();
         else if (name === ROLES.brief) this.openBrief();
+        else if (name === ROLES.column) run("layout.toggle", { id: COLUMN_ID });
         c.notify();
       }
     });
@@ -39,7 +42,27 @@ export default class Chip {
     const rows = this.store.rows;
     const text = JSON.stringify(rows);
     if (JSON.stringify(shared(SHARED.rows)) !== text) setShared(SHARED.rows, rows);
+    this.publishColumn();
     announce(this.store, rows);
+  }
+
+  publishColumn() {
+    const target = this.column;
+    const snapshot = target ? columnRecap(this.store.docOf(target.tab).doc, target.terminal) : null;
+    if (JSON.stringify(shared(SHARED.column) ?? null) !== JSON.stringify(snapshot)) setShared(SHARED.column, snapshot);
+  }
+
+  followColumn(cx) {
+    const { tab, pane } = columnShown(layout()) ? columnFocus(focused(), panes(), spaces()) : {};
+    const target = pane?.terminal ? { tab: tab.id, terminal: pane.terminal } : null;
+    if (this.column?.tab === target?.tab && this.column?.terminal === target?.terminal) return;
+    this.column = target;
+    cx.spawn(async (c) => {
+      if (!this.store.running || this.column !== target) return;
+      const id = target?.tab ?? null;
+      if (this.store.tracked !== id) await this.store.track(id, c);
+      if (this.store.running) this.publishColumn();
+    });
   }
 
   toggle() {
@@ -50,7 +73,8 @@ export default class Chip {
     openOverlay(windowSpec({ role: ROLES.fleet }));
   }
 
-  render() {
+  render(cx) {
+    this.followColumn(cx);
     const t = tokens();
     const tabs = liveTabs().filter((x) => x.status !== null);
     const blocked = countBy(tabs, STATUS.blocked);
