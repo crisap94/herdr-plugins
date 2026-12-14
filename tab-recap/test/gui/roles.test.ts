@@ -206,7 +206,7 @@ test('the column follows each terminal when filed and standalone agents share a 
     ]);
     live([{ id: tab, name: 'App tab', status: 'working' }]);
     world.layout = { children: [COLUMN] };
-    world.panes = [plainLane, filedLane].map((lane) => ({ ...lane, tab, terminal: lane.pane, title: 'Claude' }));
+    world.panes = [plainLane, filedLane].map(({ pane, status }) => ({ pane, status, tab, terminal: pane, title: 'Claude' }));
     world.focusedTab = tab;
     world.focusedPane = plainLane.pane;
     const chip = await mount({ role: 'chip' });
