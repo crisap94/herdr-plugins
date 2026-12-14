@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { docPath, fleet, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
 import { DARK, GUI_DIR, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
 import { dataOf } from './support/kit.ts';
-import { mount } from './support/mount.ts';
+import { mount, type Mounted } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
 import { byId, callsOf, click, find, hasId, iconsOf, text, walk } from './support/tree.ts';
 
@@ -111,6 +111,13 @@ const agentPane = { pane: 'w1:p1', tab: 'w1:t1', terminal: 'w1:p1', title: 'clau
 const COLUMN = { id: 'tab-recap-column', content: { mod: 'tab-recap', props: { role: 'column' } } };
 const INDEX = `${GUI_DIR}/index.json`;
 
+function assertEmptyChip(chip: Mounted): void {
+    const { kind, calls, children } = dataOf(chip.render());
+    assert.equal(kind, 'div');
+    assert.deepEqual(calls, []);
+    assert.deepEqual(children, []);
+}
+
 test('the column follows panes and tabs, reloads through the chip and opens the shown tab in Brief', async () => {
     world.layout = { children: [COLUMN] };
     world.panes = [agentPane, { pane: 'w1:p2', tab: 'w1:t1', terminal: 'w1:p2', title: 'worker', status: 'working' },
@@ -203,7 +210,7 @@ test('a failed startup reaches the column even with a readable file index', asyn
 test('the chip renders nothing with the column shown and keeps handling commands in both states', async () => {
     world.layout = { children: [COLUMN] };
     const chip = await mount({ role: 'chip' });
-    assert.equal(chip.render(), null);
+    assertEmptyChip(chip);
     command('fleet');
     await settle();
     assert.deepEqual(world.overlays.map((one) => one.spec), [{ ...WINDOW, props: { role: 'fleet' } }]);
@@ -215,7 +222,7 @@ test('the chip renders nothing with the column shown and keeps handling commands
     await settle();
     assert.deepEqual(world.runLog, Array.from({ length: 2 }, () => ({ name: 'layout.toggle', args: { id: COLUMN.id } })));
     world.layout = { children: [COLUMN] };
-    assert.equal(chip.render(), null);
+    assertEmptyChip(chip);
     await chip.close();
 });
 
@@ -229,7 +236,7 @@ test('a fresh column leaves Loading when the index and then the document arrive 
     const chip = await mount({ role: 'chip' });
     const column = await mount({ role: 'column' });
     try {
-        assert.equal(chip.render(), null);
+        assertEmptyChip(chip);
         assert.match(text(column.render()), /Loading…/);
         releaseIndex();
         await settle();

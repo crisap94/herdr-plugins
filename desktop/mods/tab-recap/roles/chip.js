@@ -86,7 +86,7 @@ export default class Chip {
   render(cx) {
     const shown = columnShown(layout());
     this.followColumn(cx, shown);
-    if (shown) return null;
+    if (shown) return div();
     const t = tokens();
     const tabs = liveTabs().filter((x) => x.status !== null);
     const blocked = countBy(tabs, STATUS.blocked);
