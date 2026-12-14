@@ -1,4 +1,4 @@
-import { DOC, ELLIPSIS, FACT_STATE, HINT_DEFAULT, MOD, REWRITTEN, ROLES, STATUS } from "./constants.js";
+import { DOC, ELLIPSIS, FACT_STATE, HINT_DEFAULT, MOD, NEWER, REWRITTEN, ROLES, STATUS } from "./constants.js";
 import { bare, factsIn, linkLabel } from "./task-regions.js";
 
 const RECENT = 3;
@@ -74,6 +74,7 @@ function emptyOf(row, recap, source) {
   if (source?.daemon === "down" || source?.indexState === "missing" || source?.indexState === "unreadable") return "down";
   if (source?.indexState !== "ready") return "loading";
   if (!row) return "unfollowed";
+  if (recap?.state === NEWER || recap?.state === "unreadable") return recap.state;
   return recap ? "noRecap" : "loading";
 }
 

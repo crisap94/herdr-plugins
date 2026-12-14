@@ -80,7 +80,9 @@ test('only a readable index can distinguish an untracked agent from an indexed t
     const indexed = [{ tab: 'first', recapAt: null, lanes: [] }];
     const empty = { tab: 'first', terminal: 't1', sections: [], hint: null, lane: null };
     assert.equal(columnOf(target, [], fromIndex(null)).empty, 'unfollowed');
-    assert.equal(columnOf(target, indexed, fromIndex(empty)).empty, 'noRecap');
+    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'missing' })).empty, 'noRecap');
+    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'unreadable' })).empty, 'unreadable');
+    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'newer' })).empty, 'newer');
     assert.equal(columnOf(target, indexed, fromIndex(null)).empty, 'loading');
     assert.equal(columnOf(target, [], null).empty, 'loading');
     assert.equal(columnOf(target, [], { ...fromIndex(null), indexState: 'loading' }).empty, 'loading');
@@ -142,7 +144,7 @@ test('column labels and empty states exist in English and Spanish', () => {
         assert.ok(typeof column === 'object' && column !== null);
         assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'loading', 'noAgent', 'openBrief', 'unfollowed']);
         assert.ok(Object.values(column).every((label) => typeof label === 'string' && label.length > 0));
-        for (const key of ['noRecap', 'down', 'now', 'next', 'decisions']) {
+        for (const key of ['noRecap', 'down', 'unreadable', 'older', 'now', 'next', 'decisions']) {
             assert.equal(typeof messages[key], 'string');
         }
         assert.ok(messages['pills'] && Object.hasOwn(messages['pills'], 'blocked'));

@@ -47,7 +47,10 @@ export default class Column {
     const model = columnOf(target, shared(SHARED.rows) ?? [], shared(SHARED.column));
     const open = () => openOverlay(windowSpec({ role: ROLES.brief, tab: model.tab.id }));
     const labels = { needs: TEXT.pills.blocked, goal: TEXT.column.goal, now: TEXT.now, next: TEXT.next, done: TEXT.sections.done, decisions: TEXT.decisions, links: TEXT.column.links };
-    const empty = { noAgent: TEXT.column.noAgent, unfollowed: TEXT.column.unfollowed, noRecap: TEXT.noRecap, down: TEXT.down, loading: TEXT.column.loading }[model.empty];
+    const empty = {
+      noAgent: TEXT.column.noAgent, unfollowed: TEXT.column.unfollowed, noRecap: TEXT.noRecap, down: TEXT.down, loading: TEXT.column.loading,
+      unreadable: TEXT.unreadable, newer: TEXT.older,
+    }[model.empty];
     return v_flex().id(COLUMN_ID).size_full().min_w(0).min_h(0).bg(t.surface).text_color(t.fg).text_size(SIZE.text)
       .when(Boolean(model.tab), (e) => e.child(header(t, model, liveTabs(all), open)))
       .child(v_flex().id(`column-body-${target.tab?.id ?? ""}-${target.pane?.terminal ?? ""}`).flex_1().min_h(0)

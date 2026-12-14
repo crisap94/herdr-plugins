@@ -160,7 +160,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     await chip.close();
 });
 
-test('the column distinguishes an indexed tab without a recap, an untracked agent and an unavailable index', async () => {
+test('the column distinguishes missing and invalid recaps, untracked agents and unavailable indexes', async () => {
     world.layout = { children: [COLUMN] };
     world.panes = [agentPane];
     world.focusedTab = agentPane.tab;
@@ -172,6 +172,16 @@ test('the column distinguishes an indexed tab without a recap, an untracked agen
     chip.render();
     await settle();
     assert.match(text(column.render()), /No recap yet/);
+
+    world.files.set(docPath(agentPane.tab), '{');
+    touch();
+    await settle();
+    assert.match(text(column.render()), /The recap file could not be read/);
+
+    world.files.set(docPath(agentPane.tab), '{"version":3}');
+    touch();
+    await settle();
+    assert.match(text(column.render()), /This mod is older than the daemon/);
 
     world.files.set(INDEX, JSON.stringify({ version: 1, tabs: [] }));
     touch();
