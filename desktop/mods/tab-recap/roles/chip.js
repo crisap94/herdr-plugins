@@ -1,11 +1,12 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
+import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
 import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
 import { columnFocus, columnShown, columnSnapshot, columnTarget, hasBody } from "../column-model.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
+import { loadLanguage } from "../settings.js";
 import { liveTabs } from "../model.js";
 import { Store } from "../store.js";
 import { tint, tokens } from "../theme.js";
@@ -22,6 +23,8 @@ export default class Chip {
     this.column = null;
     this.focusTab = null;
     this.closed = false;
+    this.readingLanguage = false;
+    cx.timer.every(INTERVAL.tick, () => this.refreshLanguage());
     cx.spawn(async (c) => {
       if (!this.closed) await this.store.start(c, (update) => this.publish(update), INTERVAL.poll);
     });
@@ -40,6 +43,12 @@ export default class Chip {
   close() {
     this.closed = true;
     this.store.stop();
+  }
+
+  async refreshLanguage() {
+    if (this.closed || this.readingLanguage || !columnShown(layout())) return;
+    this.readingLanguage = true;
+    try { await loadLanguage(); } finally { this.readingLanguage = false; }
   }
 
   openBrief() {
@@ -71,7 +80,7 @@ export default class Chip {
 
   followColumn(cx, shown) {
     if (!this.store.running || this.store.indexState === "loading") return;
-    const focus = shown ? columnFocus(focused(), panes(), spaces(), this.focusTab) : null;
+    const focus = shown ? columnFocus(focused(), panes(), spaces(), this.focusTab, agents()) : null;
     if (shown) this.focusTab = focus?.tab?.id ?? null;
     const tab = focus?.tab?.id;
     const previous = this.columns.get(tab);
@@ -81,15 +90,16 @@ export default class Chip {
     const target = tab && scope
       ? previous?.scope === scope ? previous : { tab, scope, recap: old?.tab === scope ? old : null, stale: false, writing: false }
       : null;
-    if (this.column === target) return;
-    this.column = target;
-    if (target) {
-      this.columns.delete(tab);
-      this.columns.set(tab, target);
-      if (this.columns.size > RECENT_COLUMNS) this.columns.delete(this.columns.keys().next().value);
+    if (this.column !== target) {
+      this.column = target;
+      if (target) {
+        this.columns.delete(tab);
+        this.columns.set(tab, target);
+        if (this.columns.size > RECENT_COLUMNS) this.columns.delete(this.columns.keys().next().value);
+      }
+      this.publishColumn();
     }
-    this.publishColumn();
-    cx.spawn(async (c) => {
+    if (this.store.tracked !== (target?.scope ?? null)) cx.spawn(async (c) => {
       if (!this.store.running || this.column !== target) return;
       const scope = target?.scope ?? null;
       if (this.store.tracked !== scope) await this.store.track(scope, c);

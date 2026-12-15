@@ -5,7 +5,7 @@ import { DARK, GUI_DIR, LIGHT, NOW, command, holdFileRead, reset, touch, world, 
 import { FakeScroll, dataOf, scrolled } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
-import { FakeApi, until } from './support/fake-api.ts';
+import { FakeApi, until, type SettingsAnswer } from './support/fake-api.ts';
 import { byId, callsOf, click, find, hasId, iconsOf, sizeChange, text, walk } from './support/tree.ts';
 
 const ICON = 'mods/tab-recap/icons/';
@@ -142,7 +142,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     const first = column.render();
     assert.match(text(first), /50%/);
     const header = byId(first, 'column-header');
-    assert.match(text(header), /Needs you · 1/);
+    assert.deepEqual(callsOf(byId(header, 'column-needs-jump'), 'tooltip'), [['Needs you · 1']]);
     assert.doesNotMatch(text(header), /working/);
     const need = byId(first, 'column-section-t1-needs');
     assert.match(text(first), /Which effort should the curator default to/);
@@ -384,7 +384,8 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
     try {
         world.shared.set('tab-recap.lang', 'es');
         const tree = column.render();
-        assert.match(text(tree), /RESUMEN DE PESTAÑA.*claude\/haiku.*Escribiendo/);
+        assert.match(text(tree), /RESUMEN DE PESTAÑA.*Escribiendo/);
+        assert.deepEqual(callsOf(byId(tree, 'column-metadata-line'), 'tooltip'), [['claude/haiku']]);
         assert.match(text(tree), /Daemon v1\.7.*plugin v1\.8/);
         assert.match(text(tree), /OBJETIVO.*AHORA.*TE NECESITA.*HECHO —.*DECISIONES —.*SIGUIENTE —.*ENLACES/);
         assert.match(text(tree), /2 sin subir.*1 cambiado/);
@@ -606,7 +607,7 @@ test('an unreadable or missing document keeps the previous recap at the same off
         await settle();
         const unreadable = columnFrame(column);
         staysVisible(unreadable.tree);
-        assert.match(text(unreadable.tree), /Showing previous recap/);
+        assert.match(text(unreadable.tree), /Previous recap/);
         assert.equal(unreadable.scroll.y, 48);
         world.files.delete(path);
         touch();
@@ -706,7 +707,7 @@ test('a daemon interruption retains the cached recap until the recovered API pub
         world.files.delete(`${GUI_DIR}/api.json`);
         api.eventsStatus = 503;
         api.publish('index');
-        await until(() => text(column.render()).includes('Showing previous recap'), 'daemon fallback');
+        await until(() => text(column.render()).includes('Previous recap'), 'daemon fallback');
         await settle();
         const during = columnFrame(column);
         staysVisible(during.tree);
@@ -722,15 +723,83 @@ test('a daemon interruption retains the cached recap until the recovered API pub
         const indexed = build({ tab: FIRST_TAB, lanes: [{ pane: agentPane.pane, status: 'blocked' }], facts: [] });
         api.index = JSON.stringify({ tabs: [indexed.row] });
         chip.cx.advance(60_000);
-        await until(() => text(column.render()).includes('Recovered daemon'), 'daemon recovery');
+        await until(() => {
+            const body = text(column.render());
+            return body.includes('Recovered daemon') && !body.includes('Previous recap');
+        }, 'daemon recovery');
         const after = columnFrame(column);
         staysVisible(after.tree);
         assert.equal(after.scroll.y, 48);
-        assert.doesNotMatch(text(after.tree), /Showing previous recap/);
+        assert.doesNotMatch(text(after.tree), /Previous recap/);
     } finally {
         await column.close();
         await chip.close();
         await api.stop();
+    }
+});
+
+test('the column updates its shared language from daemon settings without reopening', async () => {
+    const api = await FakeApi.start();
+    api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'en' } } });
+    const { chip, column } = await readingColumn(api);
+    try {
+        const before = columnFrame(column);
+        assert.match(text(before.tree), /TAB RECAP/);
+        before.scroll.y = 48;
+        api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'es' } } });
+        chip.cx.advance(30_000);
+        await until(() => world.shared.get('tab-recap.lang') === 'es', 'live language');
+        const after = columnFrame(column);
+        assert.match(text(after.tree), /RESUMEN DE PESTAÑA/);
+        assert.equal(after.scroll, before.scroll);
+        assert.equal(after.scroll.y, 48);
+    } finally {
+        await column.close();
+        await chip.close();
+        await api.stop();
+    }
+});
+
+test('the Spanish 320 px view keeps the sender, recap state, and short link labels readable', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const link = 'https://example.org/work/app/-/merge\\_requests/42';
+        const fact = 'Current work includes additional context visible after wrapping.';
+        recapSections(FIRST_TAB, { ...READING, needs: ['Confirm the rollout'], now: ['Current work…'], links: [link] });
+        patchDoc(FIRST_TAB, (doc) => {
+            const task = { sections: { goal: READING.goal, now: ['Current work…'], needs: ['Confirm the rollout'], done: READING.done, decisions: [], next: READING.next, links: [link] },
+                facts: [{ id: 'current', section: 'now', text: fact }], regions: { now: ['current'] }, id: 't1' };
+            const lane = { pane: agentPane.terminal, status: 'working', lastPrompt: `<hc from="remote/t2 agent">${PROMPT}</hc>` };
+            doc['lanes'] = [lane];
+            doc['tasks'] = [task];
+            doc['backend'] = 'codex/model';
+        });
+        world.shared.set('tab-recap.lang', 'es');
+        touch();
+        await settle();
+        const tree = column.render();
+        sizeChange(tree, 320, 500, column.cx);
+        const atDefaultWidth = column.render();
+        const heading = byId(atDefaultWidth, 'column-header');
+        const meta = byId(atDefaultWidth, 'column-metadata-line');
+        assert.equal(callsOf(heading, 'flex_wrap').length, 0);
+        assert.equal(callsOf(meta, 'flex_wrap').length, 0);
+        assert.deepEqual(callsOf(meta, 'tooltip'), [['codex/model']]);
+        assert.doesNotMatch(text(meta), /codex/);
+        assert.match(text(atDefaultWidth), /de t2/);
+        assert.doesNotMatch(text(atDefaultWidth), /<hc/);
+        assert.match(text(atDefaultWidth), /additional context visible after wrapping/);
+        const quote = find(atDefaultWidth, (data) => data.calls.some((call) => call.name === 'max_h' && call.args[0] === 32));
+        assert.equal(callsOf(quote, 'overflow_hidden').length, 1);
+        const rich = find(atDefaultWidth, (data) => data.kind === 'TextView');
+        const markdown = dataOf(rich).extra.get('markdown');
+        assert.ok(typeof markdown === 'string');
+        assert.ok(markdown.includes('/merge_requests/42') && markdown.includes('42]('));
+        sizeChange(atDefaultWidth, 240, 500, column.cx);
+        assert.equal(callsOf(byId(column.render(), 'column-header'), 'flex_wrap').length, 1);
+    } finally {
+        await column.close();
+        await chip.close();
     }
 });
 

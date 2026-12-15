@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MESSAGES } from 'herdr-desktop-mods/tab-recap/catalog';
 import { columnFocus, columnOf, columnRecap, columnShown, columnSnapshot } from '../mods/tab-recap/column-model.js';
-import { promptOf } from '../mods/tab-recap/column-content.js';
+import { displayLinks } from "../mods/tab-recap/column-links.js";
+import { localPaths, promptOf, unescapeMarkdown } from '../mods/tab-recap/column-content.js';
 import doc from './fixtures/column-tab.json' with { type: 'json' };
 
 const spaces = [{ id: 'space', tabs: [{ id: doc.tab, name: doc.name }, { id: 'other', name: 'Other tab' }] }];
@@ -107,7 +108,7 @@ test('legacy structured and Markdown recaps remain readable, with full long text
     const group = old?.groups[0];
     assert.ok(old && group);
     assert.equal(old.meta.legacy, true);
-    assert.deepEqual(group.sections[0]?.lines, [{ text: goal, bullet: false }]);
+    assert.deepEqual(group.sections[0]?.lines.map(({ text, bullet }) => ({ text, bullet })), [{ text: goal, bullet: false }]);
     assert.deepEqual(group.sections[4]?.lines, []);
     const legacy = columnRecap({ ...doc, version: 1, tasks: [{ markdown: '## Ahora\n- Una comprobación\n\n## Te necesita\n- Aprobar la fecha\n\n## Decisiones\n—' }] });
     assert.deepEqual(legacy?.groups[0]?.sections.map((entry) => [entry.key, entry.lines.length]), [['now', 1], ['needs', 1], ['decisions', 0]]);
@@ -140,9 +141,9 @@ function assertLabel(value: unknown): void {
 }
 
 test('column labels and empty states exist in English and Spanish', () => {
-    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'previous', 'lastPrompt', 'screen', 'harness'];
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
     const formatterArgs = {
-        compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1],
+        compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1], from: ['t2'],
     } as const;
     for (const locale of ['en', 'es']) {
         const messages = MESSAGES[locale];
@@ -169,4 +170,43 @@ test('column labels and empty states exist in English and Spanish', () => {
         assertLabel(Reflect.get(pills, 'blocked'));
         assertLabel(Reflect.get(sections, 'done'));
     }
+});
+
+
+test('reported pane and terminal ownership correct a stale app tab and resolve a lane-less HC index entry', () => {
+    const agents = [{ pane: 'agent-pane', address: 't2', tab: doc.tab, status: 'working', title: 'Agent' }];
+    const stale = { space: 'space', tab: 'other', pane: null, terminal: 't2' };
+    const focus = columnFocus(stale, panes.slice(2), spaces, 'other', agents);
+    assert.equal(focus.tab?.id, doc.tab);
+    assert.equal(focus.pane?.terminal, 't2');
+    const hc = { tab: 'hc:t2', lanes: [] };
+    const model = columnOf(focus, [hc], { ...source(null), tabs: [] });
+    assert.equal(model.recapTab, hc.tab);
+    assert.equal(model.lanes, 1);
+    const shell = columnFocus({ ...stale, pane: 'p3', terminal: 'shell' }, panes.slice(2), spaces, 'other', agents);
+    assert.equal(shell.tab?.id, doc.tab);
+    assert.equal(columnOf(shell, [hc], { ...source(null), tabs: [] }).recapTab, hc.tab);
+});
+
+test('a pasted HC prompt keeps its sender and message while shortening home paths', () => {
+    const raw = '<pasted_content id="note">\n<hc from="remote/t2 operator">Review the guide.</hc>\n</pasted_content>';
+    assert.deepEqual(promptOf(raw), { sender: 't2', full: 'Review the guide.', preview: 'Review the guide.' });
+    assert.equal(unescapeMarkdown('merge\\_requests'), 'merge_requests');
+    assert.equal(localPaths(['', 'home', 'example', 'project', 'check.txt'].join('/')), '~/project/check.txt');
+});
+
+
+test('LINKS display readable labels while preserving the original destinations', () => {
+    const cases = [
+        ['https://example.org/team/app/-/merge\\_requests/42', '!42', 'https://example.org/team/app/-/merge_requests/42'],
+        ['https://example.org/team/app/-/commit/abc1234abc1234', 'abc1234', 'https://example.org/team/app/-/commit/abc1234abc1234'],
+        ['https://example.org/team/app/-/blob/main/guide.md', 'guide.md', 'https://example.org/team/app/-/blob/main/guide.md'],
+        ['https://example.org/team/docs/guide?version=2', 'example.org/…/docs/guide', 'https://example.org/team/docs/guide?version=2'],
+    ] as const;
+    for (const [input, text, url] of cases) assert.deepEqual(displayLinks(input, [], true).pieces.filter((piece) => piece.text), [{ text, url }]);
+    const web = { base: 'https://example.org/team/app', branch: 'main', forge: 'gitlab' } as const;
+    const sha = 'abc1234abc1234';
+    assert.ok(displayLinks(sha, [web], true).pieces.some((piece) => piece.text === 'abc1234' && piece.url?.endsWith(sha)));
+    const file = ['', 'home', 'example', 'project', 'guide.md'].join('/');
+    assert.deepEqual(displayLinks(file, [], true), { pieces: [{ text: '~/project/guide.md' }], fileTip: file });
 });

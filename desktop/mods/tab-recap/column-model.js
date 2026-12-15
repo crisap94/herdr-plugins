@@ -10,23 +10,42 @@ export function columnShown(node) {
     : children.some(columnShown);
 }
 
-export function columnFocus(focus, panes, spaces, previous = null) {
-  const tabId = focus?.tab ?? previous;
-  const tab = spaces.flatMap((space) => space.tabs).find((each) => each.id === tabId);
+export function columnFocus(focus, panes, spaces, previous = null, agents = []) {
+  const active = spaces.find((space) => space.active)?.tabs.find((tab) => tab.active);
+  const tabs = spaces.flatMap((space) => space.tabs);
+  const explicit = focus?.pane ? panes.find((pane) => pane.pane === focus.pane) : null;
+  const address = explicit?.terminal ?? focus?.terminal ?? focus?.shown ?? focus?.agent;
+  const terminal = address ? panes.find((pane) => pane.terminal === address) : null;
+  const agent = address ? agents.find((each) => each.address === address) : null;
+  const tab = [explicit?.tab, terminal?.tab, agent?.tab, active?.id, focus?.tab, previous]
+    .flatMap((id) => tabs.find((each) => each.id === id) ?? []).at(0);
   const live = tab ? panes.filter((pane) => pane.tab === tab.id && pane.terminal) : [];
-  const pane = live.find((each) => each.pane === focus?.pane || each.terminal === focus?.terminal);
+  for (const each of agents) {
+    if (each.tab === tab?.id && !live.some((pane) => pane.terminal === each.address)) {
+      live.push({ ...each, terminal: each.address, name: each.pane_name });
+    }
+  }
+  const pane = live.find((each) => each.pane === explicit?.pane || each.terminal === address)
+    ?? live.find((each) => each.focused);
   return { tab, live, pane };
 }
 
-const hasTerminal = (row, terminal) => terminal && row.lanes.some((lane) => lane.terminal === terminal);
+const hasTerminal = (row, terminal) => terminal && (row.tab === `${HC_SCOPE_PREFIX}${terminal}` || row.lanes.some((lane) => lane.terminal === terminal));
+
+function terminalRow(rows, terminal, native) {
+  if (!terminal) return undefined;
+  if (native && hasTerminal(native, terminal)) return native;
+  return rows.find((row) => row.tab === `${HC_SCOPE_PREFIX}${terminal}`)
+    ?? rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row, terminal))
+    ?? rows.find((row) => hasTerminal(row, terminal));
+}
 
 export function columnTarget({ tab, pane, live }, rows) {
   if (!tab) return undefined;
   const native = rows.find((row) => row.tab === tab.id);
-  if (native && hasTerminal(native, pane?.terminal)) return native;
-  const standalone = rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row, pane?.terminal));
-  return standalone ?? native ?? rows.find((row) => hasTerminal(row, pane?.terminal))
-    ?? live.map((each) => rows.find((row) => hasTerminal(row, each.terminal))).find(Boolean);
+  return terminalRow(rows, pane?.terminal, native)
+    ?? live.map((each) => terminalRow(rows, each.terminal, native)).find(Boolean)
+    ?? native;
 }
 
 function laneOf(lane, pane) {
@@ -132,7 +151,7 @@ function liveGroups(groups, target, rows, row) {
   });
   for (const pane of target.live) {
     const indexed = index.get(pane.terminal);
-    if (!known.has(pane.terminal) && (pane.status || pane.program?.agent || indexed)) {
+    if (!known.has(pane.terminal) && (pane.status || pane.program?.agent || indexed || rows.some((each) => each.tab === `${HC_SCOPE_PREFIX}${pane.terminal}`))) {
       extras.push(laneOf(indexed ? indexedLane(indexed) : liveLane(pane), pane));
     }
   }

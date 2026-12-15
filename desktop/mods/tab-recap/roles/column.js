@@ -1,10 +1,10 @@
 import { div } from "gpui-kit";
 import { h_flex, ScrollHandle, TextView, v_flex } from "gpui-base";
-import { focused, openOverlay, panes, run, settings, shared, spaces, theme } from "herdr";
+import { agents, focused, openOverlay, panes, run, settings, shared, spaces, theme } from "herdr";
 import { COLUMN_ID, DOC, MS, ROLES, SHARED, STATUS, TINT, WEB_URL } from "../constants.js";
-import { COLUMN_DASH } from "../column-content.js";
+import { COLUMN_DASH, localPaths } from "../column-content.js";
 import { columnFocus, columnOf } from "../column-model.js";
-import { linkify } from "../column-links.js";
+import { displayLinks } from "../column-links.js";
 import { ColumnScroll } from "../column-scroll.js";
 import { openLink } from "../commands.js";
 import { SIZE } from "../metrics.js";
@@ -19,7 +19,9 @@ import { windowSpec } from "../window-size.js";
 
 const DETAIL = SIZE.gap + SIZE.bulletGap;
 const RIGHT_PAD = SIZE.pad + SIZE.gap;
-const TITLE_MIN = 96;
+const HEADER_WRAP = 280;
+const PROMPT_LINES = 2;
+const PROMPT_HEIGHT = PROMPT_LINES * SIZE.lead;
 const NOTE = "\u00a0· ";
 const line = (size, height) => div().min_w(0).whitespace_normal().text_size(size).line_height(`${height}px`);
 const prose = () => line(SIZE.text, SIZE.pill);
@@ -30,17 +32,18 @@ const rule = (t) => div().flex_none().h(SIZE.border).bg(t.border);
 function needsPill(t, count, go) {
   return h_flex().id("column-needs-jump").flex_none().h(SIZE.pill).px(SIZE.pillPad).items_center().rounded(SIZE.round)
     .bg(tint(t.blocked, TINT.pill)).text_color(t.blocked).text_size(SIZE.hint).font_semibold().whitespace_nowrap()
-    .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go).child(`${TEXT.pills.blocked} · ${count}`);
+    .gap(SIZE.gapSm).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`${TEXT.pills.blocked} · ${count}`)
+    .on_click(go).child(div().size(SIZE.headGap).rounded(SIZE.round).bg(t.blocked)).child(String(count));
 }
 
-function header(t, model, go) {
+function header(t, model, go, narrow) {
   const open = () => openOverlay(windowSpec({ role: ROLES.brief, tab: model.recapTab }));
   const actions = h_flex().flex_none().gap(SIZE.gapSm).items_center()
     .when(model.needs > 0, (e) => e.child(needsPill(t, model.needs, go)))
     .child(btn(t, TEXT.views.brief, { id: "column-brief", disabled: !model.recapTab, tip: TEXT.column.openBrief, onClick: open }));
-  return h_flex().id("column-header").flex_none().flex_wrap().items_center().justify_between().gap(SIZE.gap)
+  return h_flex().id("column-header").flex_none().when(narrow, (e) => e.flex_wrap()).items_center().justify_between().gap(SIZE.gap)
     .pl(SIZE.pad).pr(RIGHT_PAD).py(SIZE.gapSm).bg(t.chrome).border_b(SIZE.border).border_color(t.border)
-    .child(title().flex_1().min_w(TITLE_MIN).child(model.tab?.name || TEXT.column.title))
+    .child(title().flex_1().min_w(narrow ? SIZE.msgH : 0).child(localPaths(model.tab?.name || TEXT.column.title)))
     .when(Boolean(model.tab), (e) => e.child(actions));
 }
 
@@ -74,46 +77,64 @@ function gitLine(t, lane) {
   if (lane.notes.some((note) => note.kind === "git")) return null;
   const git = lane.git;
   const details = [git?.branch || lane.branch, git?.ahead ? TEXT.column.gitAhead(git.ahead) : "", git?.changed ? TEXT.column.gitChanged(git.changed) : ""].filter(Boolean);
-  return details.length ? small().pl(DETAIL).text_color(t.muted).child(details.join(NOTE)) : null;
+  return details.length ? small().pl(DETAIL).text_color(t.muted).child(localPaths(details.join(NOTE))) : null;
 }
 
 function notesOf(t, lane, now) {
   return lane.notes.map((note) => {
     const age = Number.isFinite(note.at) ? ` ${ago(now - note.at)}` : "";
     const details = Array.isArray(note.details) ? note.details : [];
-    return small().pl(DETAIL).text_color(t.muted).child([`${note.label}${age}`, ...details].join(NOTE));
+    return small().pl(DETAIL).text_color(t.muted).child(localPaths([`${note.label}${age}`, ...details].join(NOTE)));
   });
 }
 
-function promptQuote(t, prompt, id, expanded, toggle) {
-  const canExpand = prompt.full !== prompt.preview;
-  return small().id(id).ml(DETAIL - SIZE.lineLeft - SIZE.headGap).pl(SIZE.headGap)
+function promptQuote(t, prompt, id, state, toggle) {
+  const measured = state.promptSizes.get(id);
+  const large = measured?.text === prompt.full ? measured.large : prompt.preview !== prompt.full;
+  const folded = !state.open.has(id);
+  const body = small().id(`${id}-text`).flex_none().child(prompt.full)
+    .on_size_change(({ height }, cx) => {
+      const large = height / state.zoom > PROMPT_HEIGHT;
+      const before = state.promptSizes.get(id);
+      if (before?.text === prompt.full && before.large === large) return;
+      state.promptSizes.set(id, { text: prompt.full, large });
+      if (folded && large !== (before?.text === prompt.full ? before.large : prompt.preview !== prompt.full)) cx.notify();
+    });
+  const box = v_flex().relative().when(folded, (e) => e.max_h(PROMPT_HEIGHT).overflow_hidden()).child(body)
+    .when(large && folded, (e) => e.child(small().absolute().bottom(0).right(0).pl(SIZE.gapSm).bg(t.surface).child("…")));
+  return v_flex().id(id).ml(DETAIL - SIZE.lineLeft - SIZE.headGap).pl(SIZE.headGap)
     .border_l(SIZE.lineLeft).border_color(t.border).text_color(t.muted).tooltip(TEXT.column.lastPrompt)
-    .when(canExpand, (e) => e.cursor_pointer().rounded(SIZE.tiny).hover((s) => s.bg(t.hover)).on_click(toggle))
-    .child(expanded ? prompt.full : prompt.preview);
+    .when(large, (e) => e.cursor_pointer().rounded(SIZE.tiny).hover((s) => s.bg(t.hover)).on_click(toggle))
+    .when(Boolean(prompt.sender), (e) => e.child(small().child(TEXT.column.from(prompt.sender))))
+    .child(box);
 }
 
 function laneBlock(t, lane, i, state) {
   const id = `column-lane-${i}-${lane.id}`;
+  const quoteId = `${id}-prompt`;
   const toggle = (_event, cx) => {
-    if (state.open.has(id)) state.open.delete(id);
-    else state.open.add(id);
+    if (state.open.has(quoteId)) state.open.delete(quoteId);
+    else state.open.add(quoteId);
     cx.notify();
   };
   const statusRow = h_flex().items_start().gap(SIZE.gap).child(statusLine(t, lane));
-  const name = h_flex().items_center().gap(SIZE.gap).child(title().flex_1().child(lane.name));
+  const name = h_flex().items_center().gap(SIZE.gap).child(title().flex_1().child(localPaths(lane.name)));
   const details = [contextLine(t, lane), gitLine(t, lane), ...notesOf(t, lane, state.now)].filter(Boolean);
   return v_flex().gap(SIZE.gapSm)
     .when(!lane.duplicate, (e) => e.child(laneAction(t, lane, id, name)))
     .child(lane.duplicate ? laneAction(t, lane, id, statusRow) : statusRow)
-    .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane.prompt, `${id}-prompt`, state.open.has(id), toggle)));
+    .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane.prompt, quoteId, state, toggle)));
 }
 
-function metadata(t, meta, now, stale) {
-  const fields = [Number.isFinite(meta?.at) ? ago(now - meta.at) : "", meta?.backend, meta?.writing ? TEXT.column.writing : "", stale ? TEXT.column.previous : ""].filter(Boolean);
-  const banner = h_flex().flex_wrap().gap_x(SIZE.gap).gap_y(SIZE.gapSm).items_start()
+function metadata(t, meta, now, stale, narrow) {
+  const age = Number.isFinite(meta?.at) ? now - meta.at < MS.minute ? TEXT.column.justNow : ago(now - meta.at) : "";
+  const state = meta?.writing ? TEXT.column.writing : stale ? TEXT.column.cached : "";
+  const tip = [meta?.backend, stale ? TEXT.column.previous : ""].filter(Boolean).join(" · ");
+  const banner = h_flex().id("column-metadata-line").when(narrow, (e) => e.flex_wrap()).gap(SIZE.gapSm).items_start()
+    .when(Boolean(tip), (e) => e.tooltip(tip))
     .child(cardHead(t, TEXT.column.title, null, t.fg))
-    .children(fields.map((field) => small().text_color(field === TEXT.column.writing || field === TEXT.column.previous ? t.accent : t.muted).child(`· ${field}`)));
+    .when(Boolean(age), (e) => e.child(small().text_color(t.muted).child(`· ${age}`)))
+    .when(Boolean(state), (e) => e.child(small().text_color(t.accent).child(`· ${state}`)));
   return v_flex().gap(SIZE.gap).child(rule(t)).child(banner)
     .when(Boolean(meta?.stale || meta?.legacy), (e) => e.child(small().text_color(t.working).child(
       meta?.stale ? TEXT.column.stale(meta.stale.daemon, meta.stale.plugin) : TEXT.daemonOlder)));
@@ -129,18 +150,21 @@ function linkMarkup(piece) {
   return `[${label}](<${url}> "${escapeMarkup(piece.url)}")`;
 }
 
-function recapText(t, text, webs, id) {
-  const pieces = linkify(text.replaceAll("**", ""), webs);
+function recapText(t, text, webs, id, short) {
+  const { pieces, fileTip } = displayLinks(text, webs, short);
   const urls = [...new Set(pieces.flatMap((each) => WEB_URL.test(each.url ?? "") ? [each.url] : []))];
-  if (!urls.length) return prose().flex_1().child(pieces.map((piece) => piece.text).join(""));
+  if (!urls.length) {
+    return prose().id(`${id}-text`).flex_1().when(Boolean(fileTip), (e) => e.tooltip(fileTip))
+      .child(pieces.map((piece) => piece.text).join(""));
+  }
   const rich = TextView.markdown(id, pieces.map(linkMarkup).join("")).raw_html(false)
     .min_w(0).flex_1().text_size(SIZE.text).line_height(`${SIZE.pill}px`).text_color(t.fg)
     .on_link_click((url) => openLink(url));
   return urls.length === 1 ? div().id(`${id}-target`).flex_1().min_w(0).tooltip(urls[0]).child(rich) : rich;
 }
 
-function factRow(t, fact, id, color, webs) {
-  const body = recapText(t, fact.text, webs, id);
+function factRow(t, fact, id, color, webs, short) {
+  const body = recapText(t, fact.text, webs, id, short);
   if (!fact.bullet) return body;
   return h_flex().items_start().gap(SIZE.bulletGap)
     .child(h_flex().w(SIZE.gap).h(SIZE.pill).flex_none().items_center().justify_center()
@@ -162,8 +186,8 @@ function section(t, entry, label, webs, id, add) {
   }
   const occurrences = new Map();
   for (const [i, fact] of entry.lines.entries()) {
-    const factId = uniqueId(`${id}-item-${fact.text}`, occurrences);
-    const item = factRow(t, fact, factId, urgent ? t.blocked : t.dim, webs);
+    const factId = uniqueId(`${id}-item-${fact.fact ?? fact.selected ?? fact.text}`, occurrences);
+    const item = factRow(t, fact, factId, urgent ? t.blocked : t.dim, webs, entry.key === DOC.links);
     add(factId, rowBand(t, item, urgent, false, i === entry.lines.length - 1), urgent ? 0 : SIZE.gapSm);
   }
   if (!entry.lines.length) add(`${id}-empty`, prose().text_color(t.dim).child(COLUMN_DASH), SIZE.gapSm);
@@ -188,21 +212,21 @@ function content(t, model, state) {
   let needsAt = null;
   if (model.notice) add("column-notice", small().text_color(t.working).child(TEXT[model.notice]));
   const warnings = new Map();
-  for (const warning of model.warnings) add(uniqueId(`column-warning-${warning}`, warnings), small().text_color(t.working).child(warning));
-  if (model.error) add("column-error", small().text_color(t.blocked).child(TEXT.column.error(model.error)));
+  for (const warning of model.warnings) add(uniqueId(`column-warning-${warning}`, warnings), small().text_color(t.working).child(localPaths(warning)));
+  if (model.error) add("column-error", small().text_color(t.blocked).child(TEXT.column.error(localPaths(model.error))));
   if (!model.lanes) {
     add("column-empty", small().text_color(t.muted).child(TEXT.column.noAgent));
     return { rows, needsAt };
   }
   const multiple = model.groups.length > 1;
-  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale));
+  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale, state.narrow));
   if (multiple) meta();
   const labels = { goal: TEXT.column.goal, now: TEXT.now, needs: TEXT.pills.blocked, done: TEXT.sections.done, decisions: TEXT.decisions, next: TEXT.next, links: TEXT.column.links };
   const tasks = new Map();
   model.groups.forEach((group, i) => {
     const key = uniqueId(group.id ?? (group.task || "unassigned"), tasks);
     if (i) add(`column-rule-${key}`, rule(t));
-    if (multiple && group.task !== null) add(`column-task-${key}`, title().child(group.task || TEXT.column.task(i + 1)));
+    if (multiple && group.task !== null) add(`column-task-${key}`, title().child(localPaths(group.task || TEXT.column.task(i + 1))));
     for (const lane of group.lanes) {
       add(`column-lane-row-${key}-${lane.id}`, laneBlock(t, { ...lane, duplicate: model.lanes === 1 && lane.name === model.tab?.name }, key, state));
     }
@@ -218,7 +242,7 @@ function content(t, model, state) {
   if (!model.groups.some((group) => group.sections.length) && model.harness.length) {
     add("column-harness", cardHead(t, TEXT.column.harness, null, t.muted));
     const entries = new Map();
-    for (const text of model.harness) add(uniqueId(`column-harness-${text}`, entries), prose().child(text));
+    for (const text of model.harness) add(uniqueId(`column-harness-${text}`, entries), prose().child(localPaths(text)));
   }
   if (model.empty) add("column-empty", small().text_color(t.muted).child(emptyText(model.empty)));
   return { rows, needsAt };
@@ -228,6 +252,8 @@ export default class Column {
   init(_props, cx) {
     this.scroll = new ColumnScroll(ScrollHandle.new());
     this.prompts = new Map();
+    this.promptSizes = new Map();
+    this.narrow = false;
     this.tab = null;
     this.recapClock = null;
     this.now = Date.now();
@@ -245,7 +271,7 @@ export default class Column {
 
   render() {
     const t = { ...tokens(), done: theme().done };
-    const target = columnFocus(focused(), panes(), spaces(), this.tab);
+    const target = columnFocus(focused(), panes(), spaces(), this.tab, agents());
     const model = columnOf(target, shared(SHARED.rows) ?? [], shared(SHARED.column));
     const tab = model.tab?.id ?? null;
     this.hasRecap = model.meta !== null;
@@ -262,20 +288,27 @@ export default class Column {
       this.prompts.set(tab, prompts);
       if (this.prompts.size > 2) this.prompts.delete(this.prompts.keys().next().value);
     }
-    const { rows, needsAt } = content(t, model, { now: this.now, open: this.prompts.get(tab) });
+    const zoom = settings().zoom || 1;
+    if (changedTab) this.promptSizes.clear();
+    const { rows, needsAt } = content(t, model, { now: this.now, open: this.prompts.get(tab), promptSizes: this.promptSizes, zoom, narrow: this.narrow });
     const marker = this.scroll.layout(tab, rows.map((each) => each.id));
     const go = (_event, cx) => {
       if (needsAt === null) return;
       this.scroll.reveal(needsAt);
       cx.notify();
     };
-    const zoom = settings().zoom || 1;
     const body = v_flex().id(`column-body-${tab ?? ""}`).relative().flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll.handle)
       .pl(SIZE.pad).pr(RIGHT_PAD).py(SIZE.gapMd).children(rows.map(({ id, element, gap }) =>
         div().id(id).flex_none().w_full().pt(gap)
           .on_size_change(({ height }, cx) => this.scroll.measure(tab, id, height / zoom, cx)).child(element)));
     if (marker) body.child(div().id("column-scroll-anchor").absolute().top(marker.y).left(0).w(0).h(marker.height + SIZE.border));
     return v_flex().id(COLUMN_ID).size_full().min_w(0).min_h(0).bg(t.surface).text_color(t.fg)
-      .child(header(t, model, go)).child(body);
+      .on_size_change(({ width }, cx) => {
+        const narrow = width / zoom < HEADER_WRAP;
+        if (this.narrow === narrow) return;
+        this.narrow = narrow;
+        cx.notify();
+      })
+      .child(header(t, model, go, this.narrow)).child(body);
   }
 }

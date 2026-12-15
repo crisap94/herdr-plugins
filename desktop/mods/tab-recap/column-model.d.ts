@@ -13,11 +13,13 @@ export interface LayoutNode {
 interface Tab {
     readonly id: string;
     readonly name: string;
+    readonly active?: boolean;
 }
 
 interface Pane {
     readonly pane: string;
     readonly tab: string;
+    readonly focused?: boolean;
     readonly terminal: string | null;
     readonly status: string | null;
     readonly title?: string;
@@ -25,6 +27,30 @@ interface Pane {
     readonly app?: string | null;
     readonly branch?: string | null;
     readonly program?: { readonly agent: boolean; readonly name: string };
+}
+
+interface Space {
+    readonly id: string;
+    readonly active?: boolean;
+    readonly tabs: readonly Tab[];
+}
+
+interface Focused {
+    readonly space?: string | null;
+    readonly tab: string;
+    readonly pane: string | null;
+    readonly terminal?: string | null;
+    readonly shown?: string | null;
+    readonly agent?: string | null;
+}
+
+interface Agent {
+    readonly address: string;
+    readonly tab: string;
+    readonly pane: string;
+    readonly status: string;
+    readonly title?: string;
+    readonly pane_name?: string | null;
 }
 
 export interface ColumnFocus {
@@ -147,7 +173,7 @@ interface Column {
 }
 
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
-export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null; readonly terminal?: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[], previous?: string | null): ColumnFocus;
+export declare function columnFocus(focus: Focused | null, panes: readonly Pane[], spaces: readonly Space[], previous?: string | null, agents?: readonly Agent[]): ColumnFocus;
 export declare function columnTarget(focus: ColumnFocus, rows: readonly IndexRow[]): IndexRow | undefined;
 export declare function columnRecap(doc: unknown): Snapshot | null;
 export declare function hasBody(recap: Recap | undefined): boolean;
