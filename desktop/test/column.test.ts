@@ -1,130 +1,121 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MESSAGES } from 'herdr-desktop-mods/tab-recap/catalog';
-import { columnFocus, columnOf, columnRecap, columnShown } from '../mods/tab-recap/column-model.js';
+import { columnFocus, columnOf, columnRecap, columnShown, columnSnapshot } from '../mods/tab-recap/column-model.js';
+import { promptOf } from '../mods/tab-recap/column-content.js';
+import doc from './fixtures/column-tab.json' with { type: 'json' };
 
-const spaces = [{ id: 's1', tabs: [{ id: 'first', name: 'First tab' }, { id: 'second', name: 'Second tab' }] }];
+const spaces = [{ id: 'space', tabs: [{ id: doc.tab, name: doc.name }, { id: 'other', name: 'Other tab' }] }];
 const panes = [
-    { pane: 'p1', tab: 'first', terminal: 't1', status: 'blocked', title: 'Claude' },
-    { pane: 'p2', tab: 'first', terminal: 'remote/t2', status: 'working', title: 'Codex' },
-    { pane: 'p3', tab: 'second', terminal: 't3', status: 'idle', title: 'Claude' },
-    { pane: 'p4', tab: 'first', terminal: 't4', status: null, title: 'Shell' },
-    { pane: 'p5', tab: 'first', terminal: 't5', status: null, program: { agent: true, name: 'Agent' } },
+    { pane: 'p1', tab: doc.tab, terminal: 't1', status: 'blocked' },
+    { pane: 'p2', tab: doc.tab, terminal: 't2', status: 'idle' },
+    { pane: 'p3', tab: doc.tab, terminal: 'shell', status: null },
+    { pane: 'p4', tab: 'other', terminal: 't3', status: 'working' },
 ];
-const focus = (tab: string, pane: string | null): ReturnType<typeof columnFocus> => columnFocus({ space: 's1', tab, pane }, panes, spaces);
-const fromIndex = (recap: ReturnType<typeof columnRecap>): NonNullable<Parameters<typeof columnOf>[2]> => ({ indexState: 'ready', daemon: 'running', recap });
-
-const rows = [{
-    tab: 'first', hintPercent: 40, recapAt: 20, lanes: [
-        { terminal: 't1', name: 'Claude Code', contextPercent: 25, status: 'idle' },
-        { terminal: 'remote/t2', name: 'Codex', contextPercent: 60, status: 'working' },
-    ],
-}];
-const fact = (id: string, firstAt: number, state = 'open', closedWhy: string | null = null): { id: string; firstAt: number; text: string; state: string; closedWhy: string | null } =>
-    ({ id, firstAt, text: id, state, closedWhy });
-const doc = {
-    tab: 'first', version: 2, compactHint: 40,
-    lanes: [{ pane: 't1', agent: 'claude', contextPercent: 24, status: 'working', compaction: { hint: { percent: 45 } } }, { pane: 'remote/t2', agent: 'codex' }],
-    groups: [{ task: 'one', lanes: ['t1'] }, { task: 'two', lanes: ['remote/t2'] }, { task: null, lanes: ['t5'] }],
-    tasks: [
-        {
-            id: 'one',
-            sections: { goal: 'Ship the recap', done: ['newest done', 'second done', 'third done', 'old done'] },
-            regions: { needs: ['answered', 'choose color'], now: ['working now'], next: ['verify'], decisions: ['old', 'latest', 'earliest', 'recent', 'rewritten'], links: ['read docs'] },
-            facts: [fact('choose color', 1), fact('answered', 2, 'closed'), fact('working now', 2), fact('verify', 2), fact('latest', 8), fact('old', 4),
-                fact('earliest', 3), fact('recent', 6), fact('rewritten', 9, 'closed', 'rewritten'), fact('read docs', 1)],
-        },
-        { id: 'two', sections: { goal: 'Review the manuals' } },
-    ],
-};
-
-test('focus selects the matching terminal and recap task, even between panes in one tab', () => {
-    const first = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(doc, 't1')));
-    assert.equal(first.status, 'blocked');
-    assert.equal(first.agent, 'Claude Code');
-    assert.equal(first.context, 25);
-    assert.equal(first.hint, 45);
-    assert.equal(columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'loading');
-    const second = columnOf(focus('first', 'p2'), rows, fromIndex(columnRecap(doc, 'remote/t2')));
-    assert.deepEqual(second.sections, [{ key: 'goal', lines: ['Review the manuals'] }]);
-    assert.equal(second.context, 60);
-    assert.equal(second.hint, 40);
-    const switched = columnOf(focus('second', 'p3'), rows, fromIndex(columnRecap(doc, 't1')));
-    assert.equal(switched.tab?.name, 'Second tab');
-    assert.equal(switched.empty, 'unfollowed');
-    assert.equal(switched.context, null);
+const rows = [{ tab: doc.tab, lanes: [{ terminal: 't1', name: doc.name, status: 'working' }] }];
+const target = (pane: string | null): ReturnType<typeof columnFocus> => columnFocus({ space: 'space', tab: doc.tab, pane }, panes, spaces);
+const source = (recap: NonNullable<Parameters<typeof columnOf>[2]>["recap"]): NonNullable<Parameters<typeof columnOf>[2]> => ({
+    indexState: 'ready', daemon: 'running', recap,
 });
 
-test('Needs you is first, closed needs are excluded, and Done and Decisions are capped at three', () => {
-    const model = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(doc, 't1')));
-    assert.deepEqual(model.sections, [
-        { key: 'needs', lines: ['choose color'] },
-        { key: 'goal', lines: ['Ship the recap'] },
-        { key: 'now', lines: ['working now'] },
-        { key: 'next', lines: ['verify'] },
-        { key: 'done', lines: ['newest done', 'second done', 'third done'] },
-        { key: 'decisions', lines: ['latest', 'recent', 'old'] },
-        { key: 'links', lines: ['read docs'] },
-    ]);
+test('the same recap follows the tab when switching panes, including a shell', () => {
+    const snapshot = source(columnRecap(doc));
+    const first = columnOf(target('p1'), rows, snapshot);
+    const second = columnOf(target('p2'), rows, snapshot);
+    const shell = columnOf(target('p3'), rows, snapshot);
+    assert.equal(first.needs, 3);
+    assert.equal(first.lanes, 2);
+    const firstGroup = first.groups[0];
+    const secondGroup = second.groups[0];
+    const lane = firstGroup?.lanes[0];
+    assert.ok(firstGroup && secondGroup && lane);
+    assert.equal(lane.status, 'blocked');
+    assert.equal(lane.jump, 'p1');
+    assert.equal(lane.focused, true);
+    assert.equal(secondGroup.lanes[1]?.focused, true);
+    assert.deepEqual(secondGroup.sections, firstGroup.sections);
+    assert.deepEqual(shell.groups[0]?.sections, firstGroup.sections);
+    const other = columnFocus({ space: 'space', tab: 'other', pane: 'p4' }, panes, spaces);
+    assert.equal(columnOf(other, rows, snapshot).empty, 'unfollowed');
+    const pending = columnOf(other, [...rows, { tab: 'other', lanes: [{ terminal: 't3' }] }], snapshot);
+    assert.equal(pending.empty, 'loading');
+    assert.equal(pending.needs, 0);
 });
 
-test('an unfocused pane and a shell have no agent, and a loose agent in an indexed tab has no assigned recap', () => {
-    assert.equal(columnOf(focus('first', null), rows, null).empty, 'noAgent');
-    assert.equal(columnOf(focus('second', 'p1'), rows, null).empty, 'noAgent');
-    assert.equal(columnOf(focus('first', 'p4'), rows, fromIndex(columnRecap(doc, 't1'))).empty, 'noAgent');
-    assert.equal(columnOf(focus('first', 'p5'), rows, fromIndex(columnRecap(doc, 't5'))).empty, 'noRecap');
-});
-
-test('only a readable index can distinguish an untracked agent from an indexed tab without a recap', () => {
-    const target = focus('first', 'p1');
-    const indexed = [{ tab: 'first', recapAt: null, lanes: [] }];
-    const empty = { tab: 'first', terminal: 't1', sections: [], hint: null, lane: null };
-    assert.equal(columnOf(target, [], fromIndex(null)).empty, 'unfollowed');
-    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'missing' })).empty, 'noRecap');
-    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'unreadable' })).empty, 'unreadable');
-    assert.equal(columnOf(target, indexed, fromIndex({ ...empty, state: 'newer' })).empty, 'newer');
-    assert.equal(columnOf(target, indexed, fromIndex(null)).empty, 'loading');
-    assert.equal(columnOf(target, [], null).empty, 'loading');
-    assert.equal(columnOf(target, [], { ...fromIndex(null), indexState: 'loading' }).empty, 'loading');
-    for (const indexState of ['missing', 'unreadable'] as const) {
-        assert.equal(columnOf(target, [], { ...fromIndex(null), indexState }).empty, 'down');
+test('loading, unfollowed, missing, unreadable, and newer data have distinct states', () => {
+    assert.equal(columnOf(target('p1'), rows, null).empty, 'loading');
+    assert.equal(columnOf(target('p1'), [], { ...source(null), indexState: 'loading' }).empty, 'loading');
+    assert.equal(columnOf(target('p1'), [], source(null)).empty, 'unfollowed');
+    assert.equal(columnOf(target('p1'), rows, source(null)).empty, 'loading');
+    for (const [state, label] of [['missing', 'noRecap'], ['unreadable', 'unreadable'], ['newer', 'newer']] as const) {
+        assert.equal(columnOf(target('p1'), rows, source({ tab: doc.tab, state })).empty, label);
     }
-    assert.equal(columnOf(target, rows, { ...fromIndex(null), daemon: 'down' }).empty, 'down');
+    assert.equal(columnRecap({ ...doc, lanes: { invalid: true } }), null);
+    const shell = columnFocus({ space: 'space', tab: doc.tab, pane: 'p3' }, panes.slice(2, 3), spaces);
+    assert.equal(columnOf(shell, [], source(null)).empty, 'noAgent');
 });
 
-test('the column keeps usable file fallback data when the API is down', () => {
-    const source = { ...fromIndex(columnRecap(doc, 't1')), daemon: 'down' } as const;
-    assert.equal(columnOf(focus('first', 'p1'), rows, source).empty, null);
-    assert.equal(columnOf(focus('first', 'p1'), [], source).empty, 'down');
+test('daemon and index notices keep same-tab content and distinguish unreadable indexes', () => {
+    const good = source(columnRecap(doc));
+    const down = columnOf(target('p1'), rows, { ...good, daemon: 'down' });
+    assert.equal(down.notice, 'down');
+    assert.equal(down.empty, null);
+    assert.equal(down.meta?.at, doc.recapAt);
+    assert.equal(down.needs, 3);
+    const bareDown = columnOf(target('p1'), rows, { ...source(null), daemon: 'down' });
+    assert.equal(bareDown.notice, 'down');
+    assert.equal(bareDown.empty, null);
+    const unreadable = columnOf(target('p1'), rows, { ...good, indexState: 'unreadable' });
+    assert.equal(unreadable.notice, 'noIndexRead');
 });
 
-test('legacy sections work and long lines are clamped', () => {
-    const legacy = { tab: 'first', version: 1, lanes: [{ pane: 't1' }], tasks: [{ sections: { goal: '𐐀'.repeat(300), needs: ['Choose\na\nlabel'] } }] };
-    const model = columnOf(focus('first', 'p1'), rows, fromIndex(columnRecap(legacy, 't1')));
-    assert.deepEqual(model.sections, [{ key: 'needs', lines: ['Choose a label'] }, { key: 'goal', lines: [`${'𐐀'.repeat(219)}…`] }]);
-    assert.equal(columnRecap(legacy, 'remote/t2')?.sections.length, 0);
+test('an offline missing document keeps only the previous readable snapshot for that scope', () => {
+    const good = columnRecap(doc);
+    const missing = { state: 'missing', doc: null } as const;
+    assert.equal(columnSnapshot(doc.tab, missing, good, true), good);
+    assert.deepEqual(columnSnapshot('other', missing, good, true), { tab: 'other', state: 'missing' });
+    assert.deepEqual(columnSnapshot(doc.tab, missing, good, false), { tab: doc.tab, state: 'missing' });
+    assert.deepEqual(columnSnapshot('other', { state: 'ok', doc }, good, true), { tab: 'other', state: 'unreadable' });
 });
 
-test('shared-session facts supply the goal and newest completions when plain sections are empty', () => {
-    const shared = {
-        ...doc,
-        groups: [{ task: 'native', lanes: ['t1'] }, { task: 'shared', lanes: ['t1'] }],
-        tasks: [
-            { id: 'native', sections: {} },
-            {
-                id: 'shared', sections: {}, regions: { goal: ['Shared goal'] },
-                facts: [
-                    fact('Shared goal', 1),
-                    { ...fact('Earlier completion', 2), section: 'done', lastAt: 2 },
-                    { ...fact('Latest completion', 1), section: 'done', lastAt: 4 },
-                ],
-            },
-        ],
-    };
-    assert.deepEqual(columnRecap(shared, 't1')?.sections, [
-        { key: 'goal', lines: ['Shared goal'] },
-        { key: 'done', lines: ['Latest completion', 'Earlier completion'] },
-    ]);
+test('writing, writer errors, warnings and the harness fallback do not erase the previous recap', () => {
+    const writing = { ...doc, writing: 'writing', error: 'Writer paused', warnings: ['Remote copy is stale'] };
+    const model = columnOf(target('p1'), rows, source(columnRecap(writing)));
+    assert.equal(model.meta?.writing, true);
+    assert.equal(model.needs, 3);
+    assert.equal(model.error, writing.error);
+    assert.deepEqual(model.warnings, writing.warnings);
+    const firstWrite = columnOf(target('p1'), rows, source(columnRecap({ ...writing, tasks: [], recapAt: null, error: null })));
+    assert.equal(firstWrite.empty, null);
+    assert.equal(firstWrite.meta?.at, null);
+    const fallback = columnOf(target('p1'), rows, source(columnRecap({ ...doc, tasks: [], claudeRecaps: ['A short native recap'] })));
+    assert.equal(fallback.empty, null);
+    assert.deepEqual(fallback.harness, ['A short native recap']);
+});
+
+test('legacy structured and Markdown recaps remain readable, with full long text and distinct empty sections', () => {
+    const goal = '𐐀'.repeat(300);
+    const old = columnRecap({ ...doc, version: 1, tasks: [{ sections: { goal } }] });
+    const group = old?.groups[0];
+    assert.ok(old && group);
+    assert.equal(old.meta.legacy, true);
+    assert.deepEqual(group.sections[0]?.lines, [{ text: goal, bullet: false }]);
+    assert.deepEqual(group.sections[4]?.lines, []);
+    const legacy = columnRecap({ ...doc, version: 1, tasks: [{ markdown: '## Ahora\n- Una comprobación\n\n## Te necesita\n- Aprobar la fecha\n\n## Decisiones\n—' }] });
+    assert.deepEqual(legacy?.groups[0]?.sections.map((entry) => [entry.key, entry.lines.length]), [['now', 1], ['needs', 1], ['decisions', 0]]);
+    const prompt = promptOf(goal);
+    assert.equal(prompt.full, goal);
+    assert.equal(prompt.preview, `${'𐐀'.repeat(160)}…`);
+    assert.equal(promptOf('Short prompt').preview, 'Short prompt');
+});
+
+test('multiple tasks keep grouped lanes, task order and unassigned terminals', () => {
+    const lanes = [...doc.lanes, { pane: 't2', title: 'Tests' }, { pane: 't3' }];
+    const tasks = [...doc.tasks, { id: 'task-two', name: 'Review', sections: { now: ['Reviewing the checks.'] } }];
+    const groups = [{ task: 'task-one', lanes: ['t1'] }, { task: 'task-two', lanes: ['t2'] }, { task: null, lanes: ['t3'] }];
+    const snapshot = columnRecap({ ...doc, lanes, tasks, groups });
+    assert.deepEqual(snapshot?.groups.map((group) => [group.task, group.lanes.map((lane) => lane.id)]),
+        [['Checkout migration', ['t1']], ['Review', ['t2']], [null, ['t3']]]);
 });
 
 test('the chip only follows the column in a visible layout branch', () => {
@@ -137,17 +128,16 @@ test('the chip only follows the column in a visible layout branch', () => {
 });
 
 test('column labels and empty states exist in English and Spanish', () => {
-    for (const language of ['en', 'es'] as const) {
-        const messages = MESSAGES[language];
+    for (const locale of ['en', 'es']) {
+        const messages = MESSAGES[locale];
         assert.ok(messages);
-        const column = messages['column'];
-        assert.ok(typeof column === 'object' && column !== null);
-        assert.deepEqual(Object.keys(column).toSorted(), ['goal', 'links', 'loading', 'noAgent', 'openBrief', 'unfollowed']);
-        assert.ok(Object.values(column).every((label) => typeof label === 'string' && label.length > 0));
+        const labels = messages['column'];
+        assert.ok(typeof labels === 'object' && labels !== null);
+        for (const key of ['goal', 'links', 'loading', 'noAgent', 'openBrief', 'lastPrompt', 'title', 'unfollowed', 'writing']) {
+            assert.equal(typeof Reflect.get(labels, key), 'string');
+        }
         for (const key of ['noRecap', 'down', 'unreadable', 'older', 'now', 'next', 'decisions']) {
             assert.equal(typeof messages[key], 'string');
         }
-        assert.ok(messages['pills'] && Object.hasOwn(messages['pills'], 'blocked'));
-        assert.ok(messages['sections'] && Object.hasOwn(messages['sections'], 'done'));
     }
 });

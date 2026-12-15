@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
 import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
-import { columnFocus, columnRecap, columnRow, columnShown } from "../column-model.js";
+import { columnFocus, columnShown, columnSnapshot, columnTarget } from "../column-model.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -55,25 +55,24 @@ export default class Chip {
 
   publishColumn() {
     const target = this.column;
-    const entry = target ? this.store.docOf(target.tab, null) : null;
-    const recap = entry ? columnRecap(entry.doc, target.terminal) ?? { ...target, sections: [], hint: null, lane: null, state: entry.state } : null;
+    const entry = target ? this.store.docOf(target, null) : null;
+    const previous = shared(SHARED.column);
+    const recap = columnSnapshot(target, entry, previous?.recap, this.store.daemon === "down");
     const source = { indexState: this.store.indexState, daemon: this.store.daemon, recap };
-    if (JSON.stringify(shared(SHARED.column)) !== JSON.stringify(source)) setShared(SHARED.column, source);
+    if (JSON.stringify(previous) !== JSON.stringify(source)) setShared(SHARED.column, source);
   }
 
   followColumn(cx, shown) {
     if (!this.store.running || this.store.indexState === "loading") return;
-    const { tab, pane } = shown ? columnFocus(focused(), panes(), spaces()) : {};
-    const target = tab && pane?.terminal
-      ? { tab: columnRow(this.store.rows, tab.id, pane.terminal)?.tab ?? tab.id, terminal: pane.terminal }
-      : null;
-    if (this.column?.tab === target?.tab && this.column?.terminal === target?.terminal) return;
+    const focus = shown ? columnFocus(focused(), panes(), spaces()) : null;
+    const row = focus ? columnTarget(focus, this.store.rows) : null;
+    const target = row?.tab ?? null;
+    if (this.column === target) return;
     this.column = target;
     cx.spawn(async (c) => {
       if (!this.store.running || this.column !== target) return;
-      const id = target?.tab ?? null;
-      if (this.store.tracked === id) this.publishColumn();
-      else await this.store.track(id, c);
+      if (this.store.tracked === target) this.publishColumn();
+      else await this.store.track(target, c);
     });
   }
 

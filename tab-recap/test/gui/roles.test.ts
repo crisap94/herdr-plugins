@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, docPath, fleet, install, live, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
-import { DARK, GUI_DIR, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
-import { dataOf } from './support/kit.ts';
+import { DARK, GUI_DIR, LIGHT, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
+import { dataOf, scrolled } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
 import { byId, callsOf, click, find, hasId, iconsOf, text, walk } from './support/tree.ts';
@@ -111,6 +111,10 @@ const agentPane = { pane: 'w1:p1', tab: 'w1:t1', terminal: 'w1:p1', title: 'clau
 const COLUMN = { id: 'tab-recap-column', content: { mod: 'tab-recap', props: { role: 'column' } } };
 const INDEX = `${GUI_DIR}/index.json`;
 
+function recapSections(tab: string, sections: Record<string, unknown>): void {
+    patchDoc(tab, (doc) => { doc['tasks'] = [{ id: 't1', sections }]; });
+}
+
 function assertEmptyChip(chip: Mounted): void {
     const { kind, calls, children } = dataOf(chip.render());
     assert.equal(kind, 'div');
@@ -124,24 +128,37 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
         { pane: 'w1:p3', tab: 'w1:t2', terminal: 'w1:p3', title: 'writer', status: 'working' }];
     world.focusedTab = 'w1:t1';
     world.focusedPane = 'w1:p1';
+    recapSections('w1:t1', { goal: 'Ship it', now: ['Running the tests'], needs: ['Which effort should the curator default to'] });
+    recapSections('w1:t2', { now: ['Drafting posts'] });
     const chip = await mount({ role: 'chip' });
     const column = await mount({ role: 'column' });
     chip.render();
     await settle();
     const first = column.render();
     assert.match(text(first), /50%/);
-    assert.match(text(byId(first, 'column-header')), /1 needs you 1 working/);
-    const need = byId(first, 'column-needs');
+    const header = byId(first, 'column-header');
+    assert.match(text(header), /Needs you · 1/);
+    assert.doesNotMatch(text(header), /working/);
+    const need = byId(first, 'column-section-0-2');
     assert.match(text(need), /Which effort should the curator default to/);
     assert.ok(walk(need).some((node) => callsOf(node, 'text_color').some((args) => args[0] === DARK['blocked'])));
     assert.equal(walk(first).filter((node) => callsOf(node, 'overflow_y_scrollbar').length > 0).length, 1);
     assert.deepEqual(column.cx.intervals(), []);
     assert.equal(world.watchWaiters.length, 1);
+    scrolled.length = 0;
+    click(byId(header, 'column-needs-jump'), column.cx);
+    const body = byId(first, 'column-body-w1:t1');
+    const item = dataOf(body).children[scrolled[0] ?? -1];
+    assert.ok(item && typeof item === 'object');
+    assert.match(text(item), /NEEDS YOU/);
+    click(byId(first, 'column-lane-0-w1:p2'), column.cx);
+    assert.deepEqual(world.runLog.at(-1), { name: 'pane.focus', args: { pane: 'w1:p2' } });
 
     world.focusedPane = 'w1:p2';
     chip.render();
     await settle();
     assert.match(text(column.render()), /20%/);
+    assert.match(text(column.render()), /Which effort/);
     world.focusedTab = 'w1:t2';
     world.focusedPane = 'w1:p3';
     assert.doesNotMatch(text(column.render()), /Which effort/);
@@ -153,9 +170,9 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     await settle();
     const updated = column.render();
     assert.match(text(updated), /Reviewing drafts/);
-    click(byId(updated, 'column-now'), column.cx);
-    click(byId(updated, 'column-header'), column.cx);
-    assert.deepEqual(world.overlays.map((one) => one.spec), Array.from({ length: 2 }, () => ({ ...WINDOW, props: { role: 'brief', tab: 'w1:t2' } })));
+    assert.equal(hasId(updated, 'column-needs-jump'), false);
+    click(byId(updated, 'column-brief'), column.cx);
+    assert.deepEqual(world.overlays.map((one) => one.spec), [{ ...WINDOW, props: { role: 'brief', tab: 'w1:t2' } }]);
     await column.close();
     await chip.close();
 });
@@ -168,6 +185,7 @@ test('the column tracks the standalone recap by terminal when herdr has no index
     const standaloneView = build({ tab: standalone, lanes: [lane], facts: [{ id: 'plain', section: 'now', text: 'Working from plain hc', minutesAgo: 5 }] });
     const fallback = build({ tab: 'tb-other', lanes: [lane], facts: [] });
     install([fallback, standaloneView]);
+    recapSections(standalone, { now: ['Working from plain hc'] });
     live([{ id: tab, name: 'App tab', status: 'working' }]);
     world.layout = { children: [COLUMN] };
     world.panes = [{ ...lane, tab, terminal, title: 'Claude' }];
@@ -180,11 +198,12 @@ test('the column tracks the standalone recap by terminal when herdr has no index
         assert.match(text(first), /Working from plain hc/);
         assert.ok(world.fileReads.includes(docPath(standalone)));
         assert.ok(!world.fileReads.includes(docPath(tab)));
-        click(byId(first, 'column-now'), column.cx);
+        click(byId(first, 'column-brief'), column.cx);
         assert.deepEqual(world.overlays.at(-1)?.spec, { ...WINDOW, props: { role: 'brief', tab: standalone } });
 
         const filed = build({ tab, lanes: [lane], facts: [{ id: 'filed', section: 'now', text: 'Working in the app tab', minutesAgo: 5 }] });
         install([standaloneView, filed]);
+        recapSections(tab, { now: ['Working in the app tab'] });
         touch();
         await settle();
         assert.match(text(column.render()), /Working in the app tab/);
@@ -204,6 +223,8 @@ test('the column follows each terminal when filed and standalone agents share a 
         build({ tab, lanes: [filedLane], facts: [{ id: 'filed', section: 'now', text: 'Filed agent work', minutesAgo: 5 }] }),
         build({ tab: standalone, lanes: [plainLane], facts: [{ id: 'plain', section: 'now', text: 'Plain agent work', minutesAgo: 5 }] }),
     ]);
+    recapSections(tab, { now: ['Filed agent work'] });
+    recapSections(standalone, { now: ['Plain agent work'] });
     live([{ id: tab, name: 'App tab', status: 'working' }]);
     world.layout = { children: [COLUMN] };
     world.panes = [plainLane, filedLane].map(({ pane, status }) => ({ pane, status, tab, terminal: pane, title: 'Claude' }));
@@ -251,17 +272,17 @@ test('the column distinguishes missing and invalid recaps, untracked agents and 
     world.files.set(INDEX, JSON.stringify({ version: 1, tabs: [] }));
     touch();
     await settle();
-    assert.match(text(column.render()), /tab-recap does not follow this agent on this machine/);
+    assert.match(text(column.render()), /Tab Recap does not follow an agent in this tab/);
 
     world.files.set(INDEX, '{}');
     touch();
     await settle();
-    assert.match(text(column.render()), /The recap daemon is not running/);
+    assert.match(text(column.render()), /The recap folder could not be read/);
 
     world.files.delete(INDEX);
     touch();
     await settle();
-    assert.match(text(column.render()), /The recap daemon is not running/);
+    assert.match(text(column.render()), /No recaps yet/);
     await column.close();
     await chip.close();
 });
@@ -306,6 +327,7 @@ test('a fresh column leaves Loading when the index and then the document arrive 
     world.panes = [agentPane];
     world.focusedTab = agentPane.tab;
     world.focusedPane = agentPane.pane;
+    recapSections(agentPane.tab, { now: ['Running the tests'] });
     const releaseIndex = holdFileRead(INDEX);
     const releaseDoc = holdFileRead(docPath(agentPane.tab));
     const chip = await mount({ role: 'chip' });
@@ -326,6 +348,54 @@ test('a fresh column leaves Loading when the index and then the document arrive 
     } finally {
         releaseIndex();
         releaseDoc();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a Spanish column uses the same edges and keeps the quote, link and Brief targets separate', async () => {
+    const tab = 'w1:t1';
+    const url = 'https://example.org/notes';
+    const prompt = `Confirma la fecha. ${'Lee la nota del proyecto. '.repeat(12)}Fin del mensaje.`;
+    const longFact = 'Comprobación de compatibilidad. '.repeat(16) + 'Fin de la comprobación.';
+    const built = build({ tab, lanes: [{ pane: agentPane.pane, title: 'Migración', status: 'blocked' }], facts: [] });
+    install([built]);
+    recapSections(tab, { goal: 'Actualizar la API', now: [longFact], needs: ['Confirma el cambio'], links: [url] });
+    patchDoc(tab, (doc) => {
+        doc['writing'] = 'writing';
+        doc['backend'] = 'claude/haiku';
+        doc['versions'] = { daemon: '1.7', plugin: '1.8', stale: 'yes' };
+        doc['lanes'] = [{ ...built.typed.lanes[0], heading: 'Migración', lastPrompt: prompt, git: { branch: 'feat/checkout', ahead: 2, changed: 1 } }];
+    });
+    live([{ id: tab, name: 'Migración', status: 'blocked' }]);
+    world.layout = { children: [COLUMN] };
+    world.focusedTab = tab;
+    world.focusedPane = agentPane.pane;
+    world.panes = [agentPane];
+    world.shared.set('tab-recap.lang', 'es');
+    world.light = true;
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    try {
+        world.shared.set('tab-recap.lang', 'es');
+        const tree = column.render();
+        assert.match(text(tree), /RESUMEN DE PESTAÑA.*claude\/haiku.*Escribiendo/);
+        assert.match(text(tree), /Daemon v1\.7.*plugin v1\.8/);
+        assert.match(text(tree), /OBJETIVO.*AHORA.*TE NECESITA.*HECHO —.*DECISIONES —.*SIGUIENTE —.*ENLACES/);
+        assert.match(text(tree), /2 sin subir.*1 cambiado/);
+        assert.match(text(tree), /Fin de la comprobación/);
+        assert.equal(text(tree).match(/Migración/g)?.length, 1);
+        assert.ok(walk(tree).some((node) => callsOf(node, 'bg').some((args) => args[0] === LIGHT['blocked'])));
+        const quote = byId(tree, 'column-lane-0-w1:p1-prompt');
+        assert.match(text(quote), /^Confirma la fecha.*…$/);
+        assert.deepEqual(callsOf(quote, 'tooltip'), [['Último mensaje']]);
+        click(quote, column.cx);
+        assert.equal(text(byId(column.render(), 'column-lane-0-w1:p1-prompt')), prompt);
+        const link = find(tree, (data) => data.kind === 'TextView');
+        dataOf(link).handlers.get('on_link_click')?.(url, column.cx);
+        assert.ok(world.execLog.some((call) => call.argv.includes(url)));
+        assert.deepEqual(world.overlays, []);
+    } finally {
         await column.close();
         await chip.close();
     }

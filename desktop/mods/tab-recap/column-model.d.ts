@@ -25,6 +25,7 @@ interface Pane {
 export interface ColumnFocus {
     readonly tab: Tab | undefined;
     readonly pane: Pane | undefined;
+    readonly live: readonly Pane[];
 }
 
 interface Lane {
@@ -40,74 +41,74 @@ interface IndexRow {
     readonly lanes: readonly (Lane & { readonly terminal: string })[];
 }
 
-type SectionKey = 'needs' | 'goal' | 'now' | 'next' | 'done' | 'decisions' | 'links';
-type ListSection = Exclude<SectionKey, 'goal'>;
-
 interface Section {
-    readonly key: SectionKey;
-    readonly lines: readonly string[];
+    readonly key: string;
+    readonly label: string;
+    readonly lines: readonly { readonly text: string; readonly bullet: boolean }[];
 }
 
-interface Fact {
+interface ColumnLane {
     readonly id: string;
-    readonly text: string;
-    readonly state: string;
-    readonly section?: string;
-    readonly firstAt: number;
-    readonly lastAt?: number;
-    readonly closedWhy?: string | null;
-    readonly ref?: string | null;
-    readonly spans?: readonly { readonly url?: string }[] | null;
+    readonly name: string;
+    readonly status: string;
+    readonly agent: string;
+    readonly jump: string | null;
+    readonly focused: boolean;
+    readonly context: number | null;
 }
 
-interface Task {
-    readonly id?: string;
-    readonly sections?: Partial<Readonly<Record<ListSection, readonly string[]>>> & { readonly goal?: string };
-    readonly regions?: Partial<Readonly<Record<SectionKey, readonly string[]>>>;
-    readonly facts?: readonly Fact[];
+interface Group {
+    readonly lanes: readonly ColumnLane[];
+    readonly task: string | null;
+    readonly sections: readonly Section[];
 }
 
-interface Document {
-    readonly version: number;
-    readonly tab: string;
-    readonly compactHint?: number | null;
-    readonly groups?: readonly { readonly task: string | null; readonly lanes: readonly string[] }[];
-    readonly lanes?: readonly (Lane & {
-        readonly pane: string;
-        readonly agent?: string;
-        readonly heading?: string;
-        readonly title?: string | null;
-        readonly compaction?: { readonly hint?: { readonly percent: number } | null };
-    })[];
-    readonly tasks?: readonly Task[];
+interface Metadata {
+    readonly at: number | null;
+    readonly backend: string | null;
+    readonly writing: boolean;
+    readonly legacy: boolean;
+    readonly stale: { readonly daemon: string | null; readonly plugin: string | null } | null;
 }
 
 interface Snapshot {
     readonly tab: string;
-    readonly terminal: string;
-    readonly sections: readonly Section[];
-    readonly lane: Lane | null;
-    readonly hint: number | null;
-    readonly state?: 'missing' | 'unreadable' | 'newer';
+    readonly state: 'ok';
+    readonly groups: readonly Group[];
+    readonly meta: Metadata;
+    readonly warnings: readonly string[];
+    readonly error: string | null;
+    readonly harness: readonly string[];
+}
+
+interface UnavailableSnapshot {
+    readonly tab: string;
+    readonly state: 'missing' | 'unreadable' | 'newer';
 }
 
 interface ColumnSource {
     readonly indexState: 'loading' | 'ready' | 'missing' | 'unreadable';
     readonly daemon: 'running' | 'down' | null;
-    readonly recap: Snapshot | null;
+    readonly recap: Snapshot | UnavailableSnapshot | null;
 }
 
 interface Column {
     readonly tab: Tab | undefined;
-    readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'down' | 'loading' | 'unreadable' | 'newer' | null;
-    readonly status?: string;
-    readonly agent?: string;
-    readonly context?: number | null;
-    readonly hint?: number;
-    readonly sections?: readonly Section[];
+    readonly recapTab: string | null;
+    readonly groups: readonly Group[];
+    readonly lanes: number;
+    readonly needs: number;
+    readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'noIndex' | 'loading' | 'unreadable' | 'newer' | null;
+    readonly notice: 'down' | 'noIndexRead' | null;
+    readonly meta: Metadata | null;
+    readonly error: string | null;
+    readonly harness: readonly string[];
+    readonly warnings: readonly string[];
 }
 
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
-export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[]): ColumnFocus;
-export declare function columnRecap(doc: Document | null, terminal: string): Snapshot | null;
+export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null; readonly terminal?: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[]): ColumnFocus;
+export declare function columnTarget(focus: ColumnFocus, rows: readonly IndexRow[]): IndexRow | undefined;
+export declare function columnRecap(doc: unknown): Snapshot | null;
+export declare function columnSnapshot(tab: string | null, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown } | null, previous: ColumnSource["recap"], down: boolean): ColumnSource["recap"];
 export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], source: ColumnSource | null): Column;
