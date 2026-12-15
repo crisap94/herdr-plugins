@@ -19,7 +19,7 @@ function docEntry(text) {
 }
 
 export class Store {
-  constructor({ keepDocs = true } = {}) {
+  constructor({ docLimit = null } = {}) {
     this.rows = [];
     this.indexState = "loading";
     this.docs = new Map();
@@ -27,8 +27,8 @@ export class Store {
     this.dir = null;
     this.watching = false;
     this.tracked = null;
-    this.keepDocs = keepDocs;
-    this.trackStamp = 0;
+    this.docLimit = docLimit;
+    this.recent = [];
     this.onChange = null;
     this.mode = MODE.files;
     this.filesOn = false;
@@ -167,10 +167,13 @@ export class Store {
   }
 
   async track(tab, cx) {
-    if (!this.keepDocs && this.tracked !== tab) {
-      this.docs.clear();
-      this.stamped.clear();
-      this.trackStamp = this.stamp;
+    if (tab && this.docLimit !== null) {
+      this.recent = [tab, ...this.recent.filter((id) => id !== tab)].slice(0, this.docLimit);
+      for (const id of this.stamped.keys()) {
+        if (this.recent.includes(id)) continue;
+        this.docs.delete(id);
+        this.stamped.delete(id);
+      }
     }
     this.tracked = tab;
     if (tab) await this.refreshDoc(tab);
@@ -183,7 +186,7 @@ export class Store {
     this.stamp += 1;
     const mine = this.stamp;
     const entry = await this.loadDoc(tab);
-    if (mine <= Math.max(this.trackStamp, this.stamped.get(tab) ?? 0)) return;
+    if (!this.running || (this.docLimit !== null && !this.recent.includes(tab)) || mine <= (this.stamped.get(tab) ?? 0)) return;
     this.stamped.set(tab, mine);
     this.docs.set(tab, entry);
   }

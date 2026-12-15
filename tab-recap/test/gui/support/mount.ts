@@ -1,7 +1,7 @@
 import type { Role } from './api.ts';
 import { makeCx, type FakeCx } from './cx.ts';
 import { world } from './herdr.ts';
-import { isEl, type El } from './kit.ts';
+import { isEl, renderView, type El } from './kit.ts';
 import { loadGui, settle } from './register.ts';
 import type { ModuleOf } from './api.ts';
 
@@ -13,7 +13,7 @@ export interface Mounted {
 }
 
 export function renderElement(mod: Role, cx: FakeCx): El {
-    const element = mod.render(cx);
+    const element = renderView(() => mod.render(cx));
     if (!isEl(element)) throw new TypeError('render(cx) must return an element');
     return element;
 }

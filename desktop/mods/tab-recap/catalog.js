@@ -29,7 +29,7 @@ export const MESSAGES = {
     noRecap: "No recap yet",
     column: {
       noAgent: "Waiting for an agent in this tab…", unfollowed: "Tab Recap does not follow an agent in this tab.", loading: "Loading…",
-      goal: "Goal", links: "Links", openBrief: "Open Brief", title: "Tab Recap", writing: "Writing…", lastPrompt: "Last prompt",
+      goal: "Goal", links: "Links", openBrief: "Open Brief", title: "Tab Recap", writing: "Writing…", previous: "Showing previous recap", lastPrompt: "Last prompt",
       status: { blocked: "Blocked — needs you", done: "Done", idle: "Idle" }, screen: "(screen)", compact: (percent, window) => `Compact? ${percent}% of ${window}`,
       gitAhead: (n) => `${n} unpushed`, gitChanged: (n) => `${n} changed`,
       stale: (daemon, plugin) => `Daemon v${daemon ?? "?"} · plugin v${plugin ?? "?"} · restart the daemon`,
@@ -270,7 +270,7 @@ export const MESSAGES = {
     noRecap: "Aún sin recap",
     column: {
       noAgent: "Esperando a que haya un agente en esta pestaña…", unfollowed: "Tab Recap no sigue a ningún agente en esta pestaña.", loading: "Cargando…",
-      goal: "Objetivo", links: "Enlaces", openBrief: "Abrir resumen", title: "Resumen de pestaña", writing: "Escribiendo…", lastPrompt: "Último mensaje",
+      goal: "Objetivo", links: "Enlaces", openBrief: "Abrir resumen", title: "Resumen de pestaña", writing: "Escribiendo…", previous: "Mostrando el resumen anterior", lastPrompt: "Último mensaje",
       status: { blocked: "Bloqueado — te necesita", done: "Listo", idle: "En pausa" }, screen: "(pantalla)", compact: (percent, window) => `¿Compactar? ${percent} % de ${window}`,
       gitAhead: (n) => `${n} sin subir`, gitChanged: (n) => `${n} ${n === 1 ? "cambiado" : "cambiados"}`,
       stale: (daemon, plugin) => `Daemon v${daemon ?? "?"} · plugin v${plugin ?? "?"} · reinicia el daemon`,

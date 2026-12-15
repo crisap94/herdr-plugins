@@ -14,8 +14,8 @@ const panes = [
 ];
 const rows = [{ tab: doc.tab, lanes: [{ terminal: 't1', name: doc.name, status: 'working' }] }];
 const target = (pane: string | null): ReturnType<typeof columnFocus> => columnFocus({ space: 'space', tab: doc.tab, pane }, panes, spaces);
-const source = (recap: NonNullable<Parameters<typeof columnOf>[2]>["recap"]): NonNullable<Parameters<typeof columnOf>[2]> => ({
-    indexState: 'ready', daemon: 'running', recap,
+const source = (recap: NonNullable<Parameters<typeof columnOf>[2]>["tabs"][number]["recap"]): NonNullable<Parameters<typeof columnOf>[2]> => ({
+    indexState: 'ready', daemon: 'running', tabs: [{ tab: doc.tab, scope: doc.tab, recap, stale: false, writing: recap?.state === 'ok' && recap.meta.writing }],
 });
 
 test('the same recap follows the tab when switching panes, including a shell', () => {
@@ -45,7 +45,7 @@ test('the same recap follows the tab when switching panes, including a shell', (
 test('loading, unfollowed, missing, unreadable, and newer data have distinct states', () => {
     assert.equal(columnOf(target('p1'), rows, null).empty, 'loading');
     assert.equal(columnOf(target('p1'), [], { ...source(null), indexState: 'loading' }).empty, 'loading');
-    assert.equal(columnOf(target('p1'), [], source(null)).empty, 'unfollowed');
+    assert.equal(columnOf(target('p1'), [], { ...source(null), tabs: [] }).empty, 'unfollowed');
     assert.equal(columnOf(target('p1'), rows, source(null)).empty, 'loading');
     for (const [state, label] of [['missing', 'noRecap'], ['unreadable', 'unreadable'], ['newer', 'newer']] as const) {
         assert.equal(columnOf(target('p1'), rows, source({ tab: doc.tab, state })).empty, label);
@@ -58,7 +58,8 @@ test('loading, unfollowed, missing, unreadable, and newer data have distinct sta
 test('daemon and index notices keep same-tab content and distinguish unreadable indexes', () => {
     const good = source(columnRecap(doc));
     const down = columnOf(target('p1'), rows, { ...good, daemon: 'down' });
-    assert.equal(down.notice, 'down');
+    assert.equal(down.notice, null);
+    assert.equal(down.stale, true);
     assert.equal(down.empty, null);
     assert.equal(down.meta?.at, doc.recapAt);
     assert.equal(down.needs, 3);
@@ -66,16 +67,23 @@ test('daemon and index notices keep same-tab content and distinguish unreadable 
     assert.equal(bareDown.notice, 'down');
     assert.equal(bareDown.empty, null);
     const unreadable = columnOf(target('p1'), rows, { ...good, indexState: 'unreadable' });
-    assert.equal(unreadable.notice, 'noIndexRead');
+    assert.equal(unreadable.notice, null);
+    assert.equal(unreadable.stale, true);
 });
 
-test('an offline missing document keeps only the previous readable snapshot for that scope', () => {
-    const good = columnRecap(doc);
+test('missing, incomplete and older documents retain the displayed version until a newer recap is ready', () => {
+    const recap = columnRecap(doc);
+    const previous = { recap, revision: doc.at };
     const missing = { state: 'missing', doc: null } as const;
-    assert.equal(columnSnapshot(doc.tab, missing, good, true), good);
-    assert.deepEqual(columnSnapshot('other', missing, good, true), { tab: 'other', state: 'missing' });
-    assert.deepEqual(columnSnapshot(doc.tab, missing, good, false), { tab: doc.tab, state: 'missing' });
-    assert.deepEqual(columnSnapshot('other', { state: 'ok', doc }, good, true), { tab: 'other', state: 'unreadable' });
+    assert.deepEqual(columnSnapshot(doc.tab, missing, previous), { ...previous, stale: true, writing: false });
+    assert.equal(columnSnapshot('other', missing, previous).recap?.state, 'missing');
+    assert.equal(columnSnapshot('other', { state: 'ok', doc }, previous).recap?.state, 'unreadable');
+    const writing = { ...doc, writing: 'writing', tasks: [], at: doc.at + 5 };
+    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: writing }, previous), { ...previous, stale: false, writing: true });
+    const older = { ...doc, recapAt: doc.recapAt - 1, at: doc.at + 5 };
+    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: older }, previous), { ...previous, stale: true, writing: false });
+    const newer = { ...doc, recapAt: doc.recapAt + 1, at: doc.at + 10 };
+    assert.equal(columnSnapshot(doc.tab, { state: 'ok', doc: newer }, previous).revision, newer.at);
 });
 
 test('writing, writer errors, warnings and the harness fallback do not erase the previous recap', () => {
@@ -132,7 +140,7 @@ function assertLabel(value: unknown): void {
 }
 
 test('column labels and empty states exist in English and Spanish', () => {
-    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'lastPrompt', 'screen', 'harness'];
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'previous', 'lastPrompt', 'screen', 'harness'];
     const formatterArgs = {
         compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1],
     } as const;

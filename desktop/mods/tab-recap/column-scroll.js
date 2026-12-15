@@ -1,0 +1,95 @@
+import { SIZE } from "./metrics.js";
+
+const TOLERANCE = 0.5;
+
+function firstVisible(keys, heights, offset) {
+  if (offset <= SIZE.gapMd) return null;
+  let top = SIZE.gapMd;
+  for (const key of keys) {
+    const height = heights.get(key);
+    if (height === undefined) return null;
+    if (top + height > offset) return { key, inset: offset - top };
+    top += height;
+  }
+  return null;
+}
+
+function positionOf(keys, heights, anchor) {
+  let top = SIZE.gapMd;
+  for (const key of keys) {
+    const height = heights.get(key);
+    if (height === undefined) return null;
+    if (key === anchor.key) return top + Math.min(anchor.inset, Math.max(0, height - TOLERANCE));
+    top += height;
+  }
+  return null;
+}
+
+export class ColumnScroll {
+  constructor(handle) {
+    this.handle = handle;
+    this.tab = null;
+    this.keys = [];
+    this.heights = new Map();
+    this.anchor = null;
+    this.marker = null;
+  }
+
+  offset() {
+    return this.handle.offset?.().y ?? 0;
+  }
+
+  keep(offset) {
+    if (!this.anchor) this.anchor = firstVisible(this.keys, this.heights, offset);
+  }
+
+  measure(tab, key, height, cx) {
+    if (tab !== this.tab || !this.keys.includes(key) || this.heights.get(key) === height) return;
+    const offset = this.offset();
+    if (!this.marker) this.keep(offset);
+    this.heights.set(key, height);
+    const y = this.anchor && positionOf(this.keys, this.heights, this.anchor);
+    if (y !== null && Math.abs(y - offset) > TOLERANCE) cx.notify();
+  }
+
+  layout(tab, keys) {
+    const offset = this.offset();
+    if (tab !== this.tab) {
+      this.tab = tab;
+      this.keys = keys;
+      this.heights.clear();
+      this.anchor = null;
+      this.marker = null;
+      if (offset > TOLERANCE) this.scrollTo(0, offset);
+      return this.marker;
+    }
+    if (this.marker && Math.abs(this.marker.from - offset) > TOLERANCE) this.marker = null;
+    if (!this.marker) this.keep(offset);
+    this.heights = new Map(keys.flatMap((key) => this.heights.has(key) ? [[key, this.heights.get(key)]] : []));
+    this.keys = keys;
+    if (!this.anchor) return this.marker;
+    if (!keys.includes(this.anchor.key)) this.anchor = null;
+    const y = this.anchor && positionOf(keys, this.heights, this.anchor);
+    if (y !== null) {
+      this.anchor = null;
+      if (Math.abs(y - offset) > TOLERANCE) this.scrollTo(y, offset);
+    }
+    return this.marker;
+  }
+
+  scrollTo(y, offset) {
+    const height = this.handle.viewport_size?.().height ?? 0;
+    this.marker = { y, from: offset, height };
+    this.handle.scroll_to_item(this.keys.length);
+  }
+
+  reveal(index) {
+    this.anchor = null;
+    this.marker = null;
+    this.handle.scroll_to_item(index);
+  }
+
+  release() {
+    this.handle.release();
+  }
+}

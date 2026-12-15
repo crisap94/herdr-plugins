@@ -12,6 +12,7 @@ declare module "herdr" {
   export const props: unknown;
   export const readTextFile: unknown;
   export const run: unknown;
+  export const settings: unknown;
   export const setShared: unknown;
   export const shared: unknown;
   export const spaces: unknown;

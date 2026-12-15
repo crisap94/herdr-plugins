@@ -10,8 +10,9 @@ export function columnShown(node) {
     : children.some(columnShown);
 }
 
-export function columnFocus(focus, panes, spaces) {
-  const tab = spaces.find((space) => space.id === focus?.space)?.tabs.find((each) => each.id === focus?.tab);
+export function columnFocus(focus, panes, spaces, previous = null) {
+  const tabId = focus?.tab ?? previous;
+  const tab = spaces.flatMap((space) => space.tabs).find((each) => each.id === tabId);
   const live = tab ? panes.filter((pane) => pane.tab === tab.id && pane.terminal) : [];
   const pane = live.find((each) => each.pane === focus?.pane || each.terminal === focus?.terminal);
   return { tab, live, pane };
@@ -60,6 +61,7 @@ export function columnRecap(doc) {
   if (typeof doc?.tab !== "string" || !Array.isArray(doc.lanes) || !Array.isArray(doc.tasks) || doc.lanes.some((lane) => typeof lane?.pane !== "string") || doc.tasks.some((task) => !task || typeof task !== "object")) return null;
   const groups = groupsOf(doc, doc.lanes).map(({ lanes, task, sections }) => ({
     lanes: lanes.map((lane) => laneOf(lane)),
+    id: task?.id ?? null,
     task: task?.name ?? (task ? "" : null),
     sections,
   }));
@@ -79,18 +81,33 @@ export function columnRecap(doc) {
   };
 }
 
-export function columnSnapshot(tab, entry, previous, down) {
-  if (!tab || !entry) return null;
-  if (entry.state === "ok") {
-    const recap = columnRecap(entry.doc);
-    return recap?.tab === tab ? recap : { tab, state: "unreadable" };
-  }
-  if (down && entry.state === "missing" && previous?.tab === tab && previous.state === "ok") return previous;
-  return { tab, state: entry.state };
-}
-
-const unavailable = (source) => source?.daemon === "down" || source?.indexState === "unreadable";
 const haveSections = (groups) => groups.some((group) => group.sections.length > 0);
+export const hasBody = (recap) => recap?.state === "ok"
+  && (recap.groups.some((group) => group.sections.some((section) => section.lines.length > 0)) || recap.harness.length > 0);
+const complete = (doc) => doc.tasks.every((task) => typeof task.markdown === "string" && task.markdown.trim()
+  || (typeof task.sections?.goal === "string" && ["now", "needs", "done", "decisions", "next", "links"].every((key) => Array.isArray(task.sections[key]))));
+const recapText = (recap) => JSON.stringify([recap.groups.map((group) => group.sections), recap.harness]);
+const unavailable = (source) => source?.daemon === "down" || source?.indexState === "unreadable";
+
+export function columnSnapshot(scope, entry, previous) {
+  const same = previous?.recap?.tab === scope ? previous.recap : null;
+  const revision = Number.isFinite(entry?.doc?.at) ? entry.doc.at : null;
+  const candidate = entry?.state === "ok" ? columnRecap(entry.doc) : null;
+  const valid = candidate?.tab === scope;
+  const incoming = valid ? candidate : entry ? { tab: scope, state: entry.state === "ok" ? "unreadable" : entry.state } : null;
+  const writing = valid && candidate.meta.writing;
+  const oldRevision = previous?.revision ?? null;
+  if (!hasBody(same)) return { recap: incoming, revision, stale: false, writing };
+  const older = same.meta.at !== null && (incoming?.meta?.at == null || incoming.meta.at < same.meta.at);
+  if (!hasBody(incoming) || writing || incoming.error || older || !complete(entry.doc)) {
+    return { recap: same, revision: oldRevision, stale: !writing, writing };
+  }
+  if (incoming.meta.at === same.meta.at && (revision === null || (oldRevision !== null && revision <= oldRevision))) {
+    if (recapText(incoming) !== recapText(same)) return { recap: same, revision: oldRevision, stale: true, writing };
+    return { recap: incoming, revision: oldRevision ?? revision, stale: false, writing };
+  }
+  return { recap: incoming, revision, stale: false, writing };
+}
 
 function emptyOf({ lanes, row, recap, source }) {
   if (!lanes) return "noAgent";
@@ -125,7 +142,7 @@ function liveGroups(groups, target, rows, row) {
     }),
   }));
   if (extras.length && result.length === 1) result[0].lanes.push(...extras);
-  else if (extras.length) result.push({ task: null, sections: [], lanes: extras });
+  else if (extras.length) result.push({ id: null, task: null, sections: [], lanes: extras });
   return result.map((group) => ({
     ...group, lanes: group.lanes.map((lane) => ({ ...lane, focused: lane.id === target.pane?.terminal })),
   }));
@@ -133,10 +150,10 @@ function liveGroups(groups, target, rows, row) {
 
 export function columnOf(target, rows, source) {
   const { tab } = target;
-  const row = columnTarget(target, rows);
-  const recapTab = row?.tab ?? null;
-  const snapshot = source?.recap;
-  const recap = recapTab && snapshot?.tab === recapTab ? snapshot : null;
+  const selected = source?.tabs?.find((entry) => entry.tab === tab?.id);
+  const row = selected ? rows.find((each) => each.tab === selected.scope) : columnTarget(target, rows);
+  const recapTab = row?.tab ?? (hasBody(selected?.recap) ? selected.scope : null);
+  const recap = recapTab ? selected?.recap ?? (source?.recap?.tab === recapTab ? source.recap : null) : null;
   const ok = recap?.state === "ok" ? recap : null;
   const groups = liveGroups(ok?.groups ?? [], target, rows, row);
   const lanes = groups.reduce((count, group) => count + group.lanes.length, 0);
@@ -144,7 +161,9 @@ export function columnOf(target, rows, source) {
     .filter((section) => section.key === "needs").reduce((count, section) => count + section.lines.length, 0);
   return {
     tab, recapTab, groups, lanes, needs, empty: emptyOf({ lanes, row, recap, source }),
-    meta: ok?.meta ?? null, error: ok?.error ?? null, harness: ok?.harness ?? [], warnings: ok?.warnings ?? [],
-    notice: source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
+    meta: ok ? { ...ok.meta, writing: selected?.writing ?? ok.meta.writing } : null,
+    error: ok?.error ?? null, harness: ok?.harness ?? [], warnings: ok?.warnings ?? [],
+    stale: hasBody(ok) && (selected?.stale || unavailable(source) || source?.indexState === "missing" || !row),
+    notice: hasBody(ok) ? null : source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
   };
 }

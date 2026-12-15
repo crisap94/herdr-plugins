@@ -135,6 +135,7 @@ export function exec(commandName: string, argv: string[] = []): Promise<Reply> {
 }
 
 export const home = (): string => '/home/test';
+export const settings = (): { zoom: number } => ({ zoom: 1 });
 export const theme = (): Record<string, string> => (world.light ? LIGHT : DARK);
 export const spaces = (): Space[] => world.spaces;
 export const agents = (): Agent[] => world.agents;

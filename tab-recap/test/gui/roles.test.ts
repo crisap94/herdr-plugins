@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, docPath, fleet, install, live, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
 import { DARK, GUI_DIR, LIGHT, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
-import { dataOf, scrolled } from './support/kit.ts';
+import { FakeScroll, dataOf, scrolled } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
-import { byId, callsOf, click, find, hasId, iconsOf, text, walk } from './support/tree.ts';
+import { FakeApi, until } from './support/fake-api.ts';
+import { byId, callsOf, click, find, hasId, iconsOf, sizeChange, text, walk } from './support/tree.ts';
 
 const ICON = 'mods/tab-recap/icons/';
 const WINDOW = { mod: 'tab-recap', kind: 'window', key: 'tab-recap', width: 780, height: 620, keep: true };
@@ -112,7 +113,11 @@ const COLUMN = { id: 'tab-recap-column', content: { mod: 'tab-recap', props: { r
 const INDEX = `${GUI_DIR}/index.json`;
 
 function recapSections(tab: string, sections: Record<string, unknown>): void {
-    patchDoc(tab, (doc) => { doc['tasks'] = [{ id: 't1', sections }]; });
+    patchDoc(tab, (doc) => {
+        doc['tasks'] = [{ id: 't1', sections: { goal: '', now: [], needs: [], done: [], decisions: [], next: [], links: [], ...sections } }];
+        doc['at'] = Number(doc['at'] ?? NOW) + 1;
+        doc['recapAt'] = Number(doc['recapAt'] ?? NOW) + 1;
+    });
 }
 
 function assertEmptyChip(chip: Mounted): void {
@@ -139,8 +144,8 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     const header = byId(first, 'column-header');
     assert.match(text(header), /Needs you · 1/);
     assert.doesNotMatch(text(header), /working/);
-    const need = byId(first, 'column-section-0-2');
-    assert.match(text(need), /Which effort should the curator default to/);
+    const need = byId(first, 'column-section-t1-needs');
+    assert.match(text(first), /Which effort should the curator default to/);
     assert.ok(walk(need).some((node) => callsOf(node, 'text_color').some((args) => args[0] === DARK['blocked'])));
     assert.equal(walk(first).filter((node) => callsOf(node, 'overflow_y_scrollbar').length > 0).length, 1);
     assert.deepEqual(column.cx.intervals(), []);
@@ -151,7 +156,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     const item = dataOf(body).children[scrolled[0] ?? -1];
     assert.ok(item && typeof item === 'object');
     assert.match(text(item), /NEEDS YOU/);
-    click(byId(first, 'column-lane-0-w1:p2'), column.cx);
+    click(byId(first, 'column-lane-t1-w1:p2'), column.cx);
     assert.deepEqual(world.runLog.at(-1), { name: 'pane.focus', args: { pane: 'w1:p2' } });
 
     world.focusedPane = 'w1:p2';
@@ -165,7 +170,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     chip.render();
     await settle();
     assert.match(text(column.render()), /Drafting posts/);
-    patchDoc('w1:t2', (doc) => { doc['tasks'] = [{ id: 't1', sections: { now: ['Reviewing drafts'] } }]; });
+    recapSections('w1:t2', { now: ['Reviewing drafts'] });
     touch();
     await settle();
     const updated = column.render();
@@ -177,7 +182,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     await chip.close();
 });
 
-test('the column tracks the standalone recap by terminal when herdr has no index row for the focused tab', async () => {
+test('the column retains the chosen standalone recap when a native scope appears in the same tab', async () => {
     const tab = 'tb4c3';
     const terminal = 't6c';
     const standalone = `hc:${terminal}`;
@@ -206,15 +211,15 @@ test('the column tracks the standalone recap by terminal when herdr has no index
         recapSections(tab, { now: ['Working in the app tab'] });
         touch();
         await settle();
-        assert.match(text(column.render()), /Working in the app tab/);
-        assert.ok(world.fileReads.includes(docPath(tab)));
+        assert.match(text(column.render()), /Working from plain hc/);
+        assert.ok(!world.fileReads.includes(docPath(tab)));
     } finally {
         await column.close();
         await chip.close();
     }
 });
 
-test('the column follows each terminal when filed and standalone agents share a live app tab', async () => {
+test('the column keeps its recap while focus moves between filed and standalone agents in one tab', async () => {
     const tab = 'tb4c3';
     const standalone = 'hc:t6c';
     const plainLane = { pane: 't6c', status: 'working' };
@@ -238,8 +243,8 @@ test('the column follows each terminal when filed and standalone agents share a 
         world.focusedPane = filedLane.pane;
         chip.render();
         await settle();
-        assert.match(text(column.render()), /Filed agent work/);
-        assert.ok(world.fileReads.includes(docPath(tab)));
+        assert.match(text(column.render()), /Plain agent work/);
+        assert.ok(!world.fileReads.includes(docPath(tab)));
     } finally {
         await column.close();
         await chip.close();
@@ -386,11 +391,11 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
         assert.match(text(tree), /Fin de la comprobación/);
         assert.equal(text(tree).match(/Migración/g)?.length, 1);
         assert.ok(walk(tree).some((node) => callsOf(node, 'bg').some((args) => args[0] === LIGHT['blocked'])));
-        const quote = byId(tree, 'column-lane-0-w1:p1-prompt');
+        const quote = byId(tree, 'column-lane-t1-w1:p1-prompt');
         assert.match(text(quote), /^Confirma la fecha.*…$/);
         assert.deepEqual(callsOf(quote, 'tooltip'), [['Último mensaje']]);
         click(quote, column.cx);
-        assert.equal(text(byId(column.render(), 'column-lane-0-w1:p1-prompt')), prompt);
+        assert.equal(text(byId(column.render(), 'column-lane-t1-w1:p1-prompt')), prompt);
         const link = find(tree, (data) => data.kind === 'TextView');
         const markdown = dataOf(link).extra.get('markdown');
         assert.ok(typeof markdown === 'string');
@@ -401,6 +406,311 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
     } finally {
         await column.close();
         await chip.close();
+    }
+});
+
+const READING = { goal: 'Preserve this goal', now: ['Current work'], done: ['Read this completed item', 'Another completed item'], next: ['Next work'] };
+const FIRST_TAB = 'w1:t1';
+const SECOND_TAB = 'w1:t2';
+const SHELL_PANE = 'shell-pane';
+const PROMPT = `A long prompt for the column. ${'Keep this line visible. '.repeat(11)}The end of the prompt.`;
+
+async function readingColumn(api?: FakeApi): Promise<{ chip: Mounted; column: Mounted }> {
+    world.layout = { children: [COLUMN] };
+    world.panes = [agentPane, { pane: SHELL_PANE, tab: FIRST_TAB, terminal: 'shell', title: 'Shell', status: null },
+        { pane: 'scratch', tab: FIRST_TAB, terminal: null, title: 'Scratch', status: null },
+        { pane: 'w1:p3', tab: SECOND_TAB, terminal: 'w1:p3', title: 'Writer', status: 'working' }];
+    world.focusedTab = FIRST_TAB;
+    world.focusedPane = agentPane.pane;
+    recapSections(FIRST_TAB, READING);
+    recapSections(SECOND_TAB, { now: ['Work in the other tab'] });
+    patchDoc(FIRST_TAB, (doc) => {
+        if (Array.isArray(doc['lanes'])) doc['lanes'] = doc['lanes'].map((lane: object) => ({ ...lane, lastPrompt: PROMPT }));
+    });
+    if (api) {
+        api.index = world.files.get(INDEX) ?? null;
+        const written = world.files.get(docPath(FIRST_TAB));
+        assert.ok(written);
+        api.tabs.set(FIRST_TAB, written);
+        api.advertise();
+    }
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    return { chip, column };
+}
+
+function columnRow(child: object, column: Mounted, top: number, model: { tops: Map<string, number>; heights: ReadonlyMap<string, number> }): number {
+    const id = dataOf(child).id;
+    assert.ok(id);
+    if (id === 'column-scroll-anchor') {
+        model.tops.set(id, Number(callsOf(child, 'top')[0]?.[0]));
+        return top;
+    }
+    model.tops.set(id, top);
+    const height = (model.heights.get(id) ?? 20) + Number(callsOf(child, 'pt')[0]?.[0] ?? 0);
+    sizeChange(child, 280, height, column.cx);
+    return top + height;
+}
+
+function columnFrame(column: Mounted, heights: ReadonlyMap<string, number> = new Map()): { tree: object; scroll: FakeScroll; tops: Map<string, number> } {
+    const tree = column.render();
+    const body = find(tree, (data) => data.calls.some((call) => call.name === 'track_scroll'));
+    const scroll = callsOf(body, 'track_scroll')[0]?.[0];
+    assert.ok(scroll instanceof FakeScroll);
+    const tops = new Map<string, number>();
+    let top = 12;
+    const children = dataOf(body).children;
+    for (const child of children) {
+        assert.ok(typeof child === 'object');
+        top = columnRow(child, column, top, { tops, heights });
+    }
+    const request = scroll.request;
+    if (request !== null) {
+        const child = children[request];
+        assert.ok(typeof child === 'object');
+        if (dataOf(child).id === 'column-scroll-anchor') scroll.y = Math.min(tops.get('column-scroll-anchor') ?? 0, Math.max(0, top + 12 - scroll.viewport_size().height));
+        scroll.request = null;
+    }
+    return { tree, scroll, tops };
+}
+
+function staysVisible(tree: object): void {
+    const body = text(tree);
+    assert.match(body, /Preserve this goal.*Current work.*Read this completed item.*Next work/);
+    assert.doesNotMatch(body, /Loading…/);
+}
+
+function focusTab(chip: Mounted, tab: string, pane: string | null): void {
+    world.focusedTab = tab;
+    world.focusedPane = pane;
+    chip.render();
+}
+
+test('the column retains one scroll handle and the same output during a same-document refetch', async () => {
+    const { chip, column } = await readingColumn();
+    const release = holdFileRead(docPath(FIRST_TAB));
+    const before = columnFrame(column);
+    before.scroll.y = 48;
+    const start = text(before.tree);
+    const writes = world.sharedWrites;
+    try {
+        touch();
+        await settle();
+        assert.equal(text(columnFrame(column).tree), start);
+        release();
+        await settle();
+        const after = columnFrame(column);
+        assert.equal(text(after.tree), start);
+        assert.equal(after.scroll, before.scroll);
+        assert.equal(after.scroll.y, 48);
+        assert.equal(world.sharedWrites, writes);
+    } finally {
+        release();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('the reader stays inside the same DONE item when a newer recap inserts another item above it', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const before = columnFrame(column);
+        const item = [...before.tops.keys()].find((id) => id.includes('Read this completed item'));
+        assert.ok(item);
+        const top = before.tops.get(item);
+        assert.equal(typeof top, 'number');
+        before.scroll.y = Number(top) + 5;
+        recapSections(FIRST_TAB, { ...READING, done: ['A new completed item', ...READING.done] });
+        touch();
+        await settle();
+        const measured = columnFrame(column);
+        staysVisible(measured.tree);
+        assert.match(text(measured.tree), /A new completed item/);
+        assert.ok(measured.tops.has(item));
+        const after = columnFrame(column);
+        assert.equal(after.scroll, before.scroll);
+        assert.equal(after.scroll.y, Number(after.tops.get(item)) + 5);
+        assert.ok(after.scroll.y > Number(top) + 5);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a lane gaining height above the viewport keeps the same intra-item offset', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const before = columnFrame(column);
+        const lane = 'column-lane-row-t1-w1:p1';
+        const goal = [...before.tops.keys()].find((id) => id.includes('Preserve this goal'));
+        assert.ok(goal);
+        const top = Number(before.tops.get(goal));
+        before.scroll.y = top + 7;
+        const heights = new Map([[lane, 56]]);
+        columnFrame(column, heights);
+        const after = columnFrame(column, heights);
+        assert.equal(after.scroll.y, Number(after.tops.get(goal)) + 7);
+        assert.equal(after.scroll.y - top, 43);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('writing and partial rewrites keep the completed recap and its scroll offset', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const { scroll } = columnFrame(column);
+        scroll.y = 48;
+        patchDoc(FIRST_TAB, (doc) => { doc['tasks'] = []; doc['writing'] = 'writing'; doc['recapAt'] = null; });
+        touch();
+        await settle();
+        const after = columnFrame(column);
+        staysVisible(after.tree);
+        assert.match(text(after.tree), /Writing…/);
+        assert.equal(after.scroll.y, 48);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('an unreadable or missing document keeps the previous recap at the same offset', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const { scroll } = columnFrame(column);
+        scroll.y = 48;
+        const path = docPath(FIRST_TAB);
+        world.files.set(path, '{');
+        touch();
+        await settle();
+        const unreadable = columnFrame(column);
+        staysVisible(unreadable.tree);
+        assert.match(text(unreadable.tree), /Showing previous recap/);
+        assert.equal(unreadable.scroll.y, 48);
+        world.files.delete(path);
+        touch();
+        await settle();
+        const missing = columnFrame(column);
+        staysVisible(missing.tree);
+        assert.equal(missing.scroll.y, 48);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('focus on a shell, mod or Brief keeps the pinned recap, offset and expanded prompt', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const before = columnFrame(column);
+        const quote = find(before.tree, (data) => data.calls.some((call) => call.name === 'tooltip' && call.args[0] === 'Last prompt'));
+        click(quote, column.cx);
+        columnFrame(column);
+        before.scroll.y = 48;
+        for (const pane of [SHELL_PANE, 'scratch', null, agentPane.pane]) {
+            focusTab(chip, FIRST_TAB, pane);
+            if (pane === null) world.focusedTab = null;
+            chip.render();
+            await settle();
+            const after = columnFrame(column);
+            staysVisible(after.tree);
+            assert.match(text(after.tree), /The end of the prompt/);
+            assert.equal(after.scroll, before.scroll);
+            assert.equal(after.scroll.y, 48);
+        }
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('returning to a recently viewed tab shows the cached recap before its pending refetch', async () => {
+    const { chip, column } = await readingColumn();
+    const release = holdFileRead(docPath(FIRST_TAB));
+    try {
+        const before = columnFrame(column);
+        before.scroll.y = 48;
+        focusTab(chip, SECOND_TAB, 'w1:p3');
+        await settle();
+        const other = columnFrame(column);
+        assert.match(text(other.tree), /Work in the other tab/);
+        assert.equal(other.scroll, before.scroll);
+        assert.equal(other.scroll.y, 0);
+        world.focusedTab = FIRST_TAB;
+        world.focusedPane = agentPane.pane;
+        staysVisible(columnFrame(column).tree);
+        chip.render();
+        await settle();
+        staysVisible(columnFrame(column).tree);
+    } finally {
+        release();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('an unchanged index poll keeps the same rows, offset and snapshot', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const before = columnFrame(column);
+        before.scroll.y = 48;
+        const writes = world.sharedWrites;
+        const requests = scrolled.length;
+        chip.cx.advance(15_000);
+        await settle();
+        const after = columnFrame(column);
+        assert.deepEqual([...after.tops], [...before.tops]);
+        assert.equal(text(after.tree), text(before.tree));
+        assert.equal(after.scroll.y, 48);
+        assert.equal(scrolled.length, requests);
+        assert.equal(world.sharedWrites, writes);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a daemon interruption retains the cached recap until the recovered API publishes a newer one', async () => {
+    const api = await FakeApi.start();
+    const { chip, column } = await readingColumn(api);
+    try {
+        await until(() => api.holds.length > 0, 'subscribed to the daemon');
+        const before = columnFrame(column);
+        staysVisible(before.tree);
+        before.scroll.y = 48;
+        const saved = world.files.get(docPath(FIRST_TAB));
+        assert.ok(saved);
+        world.files.delete(INDEX);
+        world.files.delete(docPath(FIRST_TAB));
+        world.files.delete(`${GUI_DIR}/api.json`);
+        api.eventsStatus = 503;
+        api.publish('index');
+        await until(() => text(column.render()).includes('Showing previous recap'), 'daemon fallback');
+        await settle();
+        const during = columnFrame(column);
+        staysVisible(during.tree);
+        assert.equal(during.scroll.y, 48);
+
+        api.eventsStatus = 200;
+        api.advertise();
+        world.files.set(docPath(FIRST_TAB), saved);
+        recapSections(FIRST_TAB, { ...READING, done: [...READING.done, 'Recovered daemon'] });
+        const recovered = world.files.get(docPath(FIRST_TAB));
+        assert.ok(recovered);
+        api.tabs.set(FIRST_TAB, recovered);
+        const indexed = build({ tab: FIRST_TAB, lanes: [{ pane: agentPane.pane, status: 'blocked' }], facts: [] });
+        api.index = JSON.stringify({ tabs: [indexed.row] });
+        chip.cx.advance(60_000);
+        await until(() => text(column.render()).includes('Recovered daemon'), 'daemon recovery');
+        const after = columnFrame(column);
+        staysVisible(after.tree);
+        assert.equal(after.scroll.y, 48);
+        assert.doesNotMatch(text(after.tree), /Showing previous recap/);
+    } finally {
+        await column.close();
+        await chip.close();
+        await api.stop();
     }
 });
 

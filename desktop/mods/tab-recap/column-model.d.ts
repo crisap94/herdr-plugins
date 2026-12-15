@@ -88,6 +88,7 @@ interface ColumnLane {
 }
 
 interface Group {
+    readonly id: string | null;
     readonly lanes: readonly ColumnLane[];
     readonly task: string | null;
     readonly sections: readonly Section[];
@@ -116,10 +117,18 @@ interface UnavailableSnapshot {
     readonly state: 'missing' | 'unreadable' | 'newer';
 }
 
+type Recap = Snapshot | UnavailableSnapshot | null;
+
+interface ColumnSnapshot {
+    readonly recap: Recap;
+    readonly stale: boolean;
+    readonly writing: boolean;
+}
+
 interface ColumnSource {
     readonly indexState: 'loading' | 'ready' | 'missing' | 'unreadable';
     readonly daemon: 'running' | 'down' | null;
-    readonly recap: Snapshot | UnavailableSnapshot | null;
+    readonly tabs: readonly (ColumnSnapshot & { readonly tab: string; readonly scope: string })[];
 }
 
 interface Column {
@@ -129,6 +138,7 @@ interface Column {
     readonly lanes: number;
     readonly needs: number;
     readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'noIndex' | 'loading' | 'unreadable' | 'newer' | null;
+    readonly stale: boolean;
     readonly notice: 'down' | 'noIndexRead' | null;
     readonly meta: Metadata | null;
     readonly error: string | null;
@@ -137,8 +147,9 @@ interface Column {
 }
 
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
-export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null; readonly terminal?: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[]): ColumnFocus;
+export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null; readonly terminal?: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[], previous?: string | null): ColumnFocus;
 export declare function columnTarget(focus: ColumnFocus, rows: readonly IndexRow[]): IndexRow | undefined;
 export declare function columnRecap(doc: unknown): Snapshot | null;
-export declare function columnSnapshot(tab: string | null, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown } | null, previous: ColumnSource["recap"], down: boolean): ColumnSource["recap"];
+export declare function hasBody(recap: Recap | undefined): boolean;
+export declare function columnSnapshot(scope: string, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown } | null, previous: { readonly recap: Recap; readonly revision?: number | null } | null): ColumnSnapshot & { readonly revision: number | null };
 export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], source: ColumnSource | null): Column;
