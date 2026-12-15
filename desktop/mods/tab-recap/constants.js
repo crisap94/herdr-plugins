@@ -63,7 +63,7 @@ export const SAFE_TAB = /^[A-Za-z0-9%@_][\w.:%@-]*$/;
 export const HC_SCOPE_PREFIX = "hc:";
 export const WEB_URL = /^https?:\/\//;
 export const URL_IN_TEXT = /\s*https?:\/\/\S+/g;
-export const SHARED = { rows: "tab-recap.rows", column: "tab-recap.column", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };
+export const SHARED = { columnCache: "tab-recap.columnCache", rows: "tab-recap.rows", notified: "tab-recap.notified", popup: "tab-recap.popup", lang: "tab-recap.lang", size: "tab-recap.size", window: "tab-recap.window", handoff: "tab-recap.handoff", resizeEnd: "tab-recap.resize-end", settings: "tab-recap.settings" };
 export const STORAGE = { seen: "tab-recap.seen" };
 
 export const MS = { second: 1000, minute: 60000, hour: 3600000, day: 86400000 };

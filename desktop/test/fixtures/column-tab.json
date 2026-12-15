@@ -1,0 +1,173 @@
+{
+  "version": 2,
+  "tab": "tab-one",
+  "name": "Checkout migration",
+  "status": "working",
+  "at": 1760000120000,
+  "recapAt": 1760000000000,
+  "writing": "resting",
+  "backend": "claude/haiku",
+  "error": null,
+  "locale": "en",
+  "zone": "UTC",
+  "compactHint": 40,
+  "versions": {
+    "plugin": "1.8.1",
+    "daemon": "1.8.1",
+    "stale": "no"
+  },
+  "warnings": [],
+  "claudeRecaps": [],
+  "breaks": [],
+  "cuts": [],
+  "session": null,
+  "lanes": [
+    {
+      "pane": "t1",
+      "agent": "claude",
+      "status": "working",
+      "title": "Checkout migration",
+      "heading": "Checkout migration",
+      "fromScreen": "no",
+      "cwd": null,
+      "branch": null,
+      "lastPrompt": "Keep the old endpoint until Friday.",
+      "contextPercent": 41,
+      "context": {
+        "tokens": 82000,
+        "window": 200000,
+        "share": 41,
+        "source": "agent"
+      },
+      "compaction": {
+        "hint": {
+          "percent": 41,
+          "window": 200000
+        },
+        "stage": null
+      },
+      "git": null,
+      "notes": [],
+      "web": null,
+      "since": null
+    }
+  ],
+  "groups": [
+    {
+      "task": "task-one",
+      "lanes": [
+        "t1"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task-one",
+      "name": "Checkout migration",
+      "sections": {
+        "goal": "Move the checkout to the updated API.",
+        "now": [
+          "Wiring the updated client…"
+        ],
+        "needs": [
+          "Should gift cards stay on the old API?",
+          "Which cohort goes first?",
+          "Approve the rollout window…"
+        ],
+        "done": [
+          "Mapped the existing fields…",
+          "Added the client retry policy.",
+          "Verified request timeouts.",
+          "Added the test accounts.",
+          "Measured the checkout baseline."
+        ],
+        "decisions": [
+          "Keep the flag off by default…",
+          "Retain the rollback route.",
+          "Use the smallest cohort first."
+        ],
+        "next": [
+          "Test expired cards…",
+          "Check the dashboard.",
+          "Try the rollback.",
+          "Verify the alert.",
+          "Start the canary."
+        ],
+        "links": [
+          "Checkout notes",
+          "API reference",
+          "Rollout checklist",
+          "Test matrix",
+          "Error glossary",
+          "Dashboard"
+        ],
+        "rules": [
+          "Keep checkout available."
+        ]
+      },
+      "facts": [
+        {
+          "id": "f-now",
+          "section": "now",
+          "state": "open",
+          "text": "Working ledger entry."
+        },
+        {
+          "id": "f-wiring",
+          "section": "now",
+          "state": "open",
+          "text": "Wiring the updated client behind a flag for a controlled rollout."
+        },
+        {
+          "id": "f-approval",
+          "section": "needs",
+          "state": "open",
+          "text": "Approve the rollout window before inviting the first group."
+        },
+        {
+          "id": "f-flag",
+          "section": "decisions",
+          "state": "open",
+          "text": "Keep the flag off by default until an operator enables it."
+        },
+        {
+          "id": "f-test",
+          "section": "next",
+          "state": "open",
+          "text": "Test expired cards with a saved payment method."
+        },
+        {
+          "id": "f-old",
+          "section": "done",
+          "state": "open",
+          "text": "Historical ledger entry."
+        },
+        {
+          "id": "f-map",
+          "section": "done",
+          "state": "open",
+          "text": "Mapped the existing fields while keeping existing checkout requests compatible."
+        },
+        {
+          "id": "f-not-selected",
+          "section": "done",
+          "state": "open",
+          "text": "An unrelated history item."
+        }
+      ],
+      "regions": {
+        "now": [
+          "f-wiring",
+          "f-now"
+        ],
+        "needs": ["f-approval"],
+        "decisions": ["f-flag"],
+        "next": ["f-test"]
+      },
+      "timeline": [],
+      "story": null,
+      "curating": "no",
+      "needsWaitedMs": []
+    }
+  ]
+}

@@ -45,7 +45,7 @@ export declare const SAFE_TAB: RegExp;
 export declare const HC_SCOPE_PREFIX: 'hc:';
 export declare const WEB_URL: RegExp;
 export declare const URL_IN_TEXT: RegExp;
-export declare const SHARED: { readonly rows: string; readonly column: string; readonly notified: string; readonly popup: string; readonly lang: string; readonly size: string; readonly window: string; readonly handoff: string; readonly resizeEnd: string; readonly settings: string; };
+export declare const SHARED: { readonly columnCache: string; readonly rows: string; readonly notified: string; readonly popup: string; readonly lang: string; readonly size: string; readonly window: string; readonly handoff: string; readonly resizeEnd: string; readonly settings: string; };
 export declare const STORAGE: { readonly seen: string; };
 export declare const MS: { readonly second: number; readonly minute: number; readonly hour: number; readonly day: number; };
 export declare const INTERVAL: { readonly focus: number; readonly poll: number; readonly marker: number; readonly refreshMax: number; readonly stageFresh: number; readonly firstLook: number; readonly tick: number; readonly copied: number; readonly saved: number; readonly debounce: number; readonly catcher: number; readonly catchPoll: number; };

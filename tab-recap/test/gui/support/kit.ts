@@ -156,4 +156,29 @@ export const Textarea = { new: (state: FakeState): El => el('Textarea', { state 
 export const TextView = { markdown: (id: string, text: string): El => el('TextView', { markdownId: id, markdown: text }) };
 
 export const scrolled: number[] = [];
-export const ScrollHandle = { new: (): { scroll_to_item(index: number): void } => ({ scroll_to_item: (index: number): void => { scrolled.push(index); } }) };
+export class FakeScroll {
+    y = 0;
+    extent = 100;
+    request: number | null = null;
+    "offset"(): { x: number; y: number } { return { x: 0, y: this.y }; }
+    content_size(): { width: number; height: number } { return { width: 320, height: this.extent }; }
+    viewport_size(): { width: number; height: number } { return { width: 320, height: 100 }; }
+    scroll_to_item(index: number): void { this.request = index; scrolled.push(index); }
+    release(): boolean { return true; }
+}
+
+let rendering = false;
+
+export const isRendering = (): boolean => rendering;
+
+export function renderView<T>(render: () => T): T {
+    rendering = true;
+    try { return render(); } finally { rendering = false; }
+}
+
+export const ScrollHandle = {
+    new: (): FakeScroll => {
+        if (rendering) throw new Error('ScrollHandle.new() cannot run during render');
+        return new FakeScroll();
+    },
+};

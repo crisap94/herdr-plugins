@@ -1,4 +1,4 @@
-import { LONG_POLL, ROUTE } from "./constants.js";
+import { INTERVAL, LONG_POLL, ROUTE } from "./constants.js";
 import { api } from "./api.js";
 
 const pause = (cx, ms) => new Promise((done) => { cx.timer.after(ms, () => done()); });
@@ -71,6 +71,10 @@ export class Feed {
   async run(cx, id) {
     let failures = this.hooks.isApi() ? 0 : 1;
     while (this.id === id) {
+      if (!this.hooks.visible()) {
+        await pause(cx, INTERVAL.tick);
+        continue;
+      }
       if (this.hooks.isApi()) {
         const ok = await this.poll(cx, id);
         failures = ok ? 0 : 1;
