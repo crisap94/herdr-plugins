@@ -1,4 +1,4 @@
-import { FakeState, type Handler } from './kit.ts';
+import { FakeState, isRendering, type Handler } from './kit.ts';
 
 interface Timer {
     readonly every: boolean;
@@ -41,12 +41,13 @@ export function makeCx(): FakeCx {
             cx.clipboard.push(text);
         },
         notify(): void {
+            if (isRendering()) throw new Error('cx.notify() cannot run during render');
             cx.notifies += 1;
         },
         stop_propagation(): void {
             cx.stops += 1;
         },
-        spawn: (body) => Promise.resolve().then(() => body(cx)),
+        spawn: async (body) => body(cx),
         focus_handle: () => ({ focus: (): void => { cx.focuses += 1; }, is_focused: (): boolean => cx.focuses > 0 }),
         timer: {
             every: (ms, body): void => { cx.timers.push({ every: true, ms, due: clock + ms, body, live: true }); },

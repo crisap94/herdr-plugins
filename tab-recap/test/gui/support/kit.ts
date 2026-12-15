@@ -169,6 +169,8 @@ export class FakeScroll {
 
 let rendering = false;
 
+export const isRendering = (): boolean => rendering;
+
 export function renderView<T>(render: () => T): T {
     rendering = true;
     try { return render(); } finally { rendering = false; }

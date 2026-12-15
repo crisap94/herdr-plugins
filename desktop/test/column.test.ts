@@ -165,7 +165,7 @@ function assertLabel(value: unknown): void {
 }
 
 test('column labels and empty states exist in English and Spanish', () => {
-    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'updating', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'updating', 'updatingTip', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
     const formatterArgs = {
         compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1], from: ['t2'],
     } as const;

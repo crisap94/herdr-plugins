@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, docPath, fleet, install, live, setStage, stageRecord, patchDoc, patchRow } from './support/fixture.ts';
 import { DARK, GUI_DIR, LIGHT, NOW, command, holdFileRead, reset, touch, world, type Reply } from './support/herdr.ts';
-import { FakeScroll, dataOf, scrolled } from './support/kit.ts';
+import { FakeScroll, dataOf, isEl, scrolled } from './support/kit.ts';
 import { mount, type Mounted } from './support/mount.ts';
 import { settle, storage } from './support/register.ts';
 import { FakeApi, until, type SettingsAnswer } from './support/fake-api.ts';
@@ -598,6 +598,55 @@ test('a first visit shows the index headline and lane while another tab recap is
     }
 });
 
+test('a visible focus change starts one document read before the next timer tick', async () => {
+    const { chip, column } = await readingColumn();
+    const path = docPath(SECOND_TAB);
+    const release = holdFileRead(path);
+    const reads = (): number => world.fileReads.filter((file) => file === path).length;
+    try {
+        world.layout = { children: [{ ...COLUMN, hidden: true }] };
+        focusTab(column, SECOND_TAB, 'w1:p3');
+        await settle();
+        assert.equal(reads(), 0);
+
+        world.layout = { children: [COLUMN] };
+        focusTab(column, SECOND_TAB, 'w1:p3');
+        await Promise.resolve();
+        assert.equal(reads(), 1);
+        assert.ok(hasId(column.render(), 'column-updating'));
+        focusTab(column, FIRST_TAB, agentPane.pane);
+        focusTab(column, SECOND_TAB, 'w1:p3');
+        touch();
+        await settle();
+        assert.equal(reads(), 1);
+
+        release();
+        await until(() => text(column.render()).includes('Work in the other tab'), 'recap without polling');
+        assert.equal(reads(), 1);
+    } finally {
+        release();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a column initialized hidden starts reading when it first becomes visible', async () => {
+    world.layout = { children: [{ ...COLUMN, hidden: true }] };
+    world.panes = [agentPane];
+    world.focusedTab = FIRST_TAB;
+    world.focusedPane = agentPane.pane;
+    recapSections(FIRST_TAB, READING);
+    const column = await mount({ role: 'column' });
+    try {
+        assert.ok(!world.fileReads.includes(docPath(FIRST_TAB)));
+        world.layout = { children: [COLUMN] };
+        column.render();
+        await until(() => text(column.render()).includes('Preserve this goal'), 'first visible recap');
+    } finally {
+        await column.close();
+    }
+});
+
 test('the column retains one scroll handle and the same output during a same-document refetch', async () => {
     const { chip, column } = await readingColumn();
     const release = holdFileRead(docPath(FIRST_TAB));
@@ -609,9 +658,9 @@ test('the column retains one scroll handle and the same output during a same-doc
         touch();
         await settle();
         const pending = columnFrame(column);
-        assert.equal(text(pending.tree), start);
+        assert.equal(text(pending.tree).replace(' Updating…', ''), start);
         assert.ok(hasId(pending.tree, 'column-updating'));
-        assert.deepEqual(callsOf(byId(pending.tree, 'column-updating'), 'tooltip'), [['Updating…']]);
+        assert.deepEqual(callsOf(byId(pending.tree, 'column-updating'), 'tooltip'), [['Updating this tab’s recap']]);
         assert.deepEqual([...pending.tops], [...before.tops]);
         release();
         await settle();
@@ -983,23 +1032,54 @@ test('the column updates its shared language from daemon settings without reopen
     }
 });
 
-function wrapMetadata(words: readonly string[], width: number): string[] {
+function wrapMetadata(words: readonly string[], width: number, gap: number, marker: number): string[] {
     const rows: string[] = [];
     let row = '';
-    for (const word of words) {
-        const next = row ? `${row} ${word}` : word;
-        if (row && next.replaceAll('\u2060', '').length * 6 > width) {
+    let used = 0;
+    for (const [index, word] of words.entries()) {
+        const size = word.length * 6 + (index === words.length - 1 ? marker : 0);
+        if (row && used + gap + size > width) {
             rows.push(row);
-            row = word;
-        } else {
-            row = next;
+            row = '';
+            used = 0;
         }
+        used += size + (row ? gap : 0);
+        row = row ? `${row} ${word}` : word;
     }
     return [...rows, row];
 }
 
-test('column metadata wraps only between whole fields at 240, 320 and 560 px in both languages', async () => {
+function assertMetadata(column: Mounted, width: number, loading: boolean, expected: { fields: string[]; tip: string; lines: number }): void {
+    sizeChange(column.render(), width, 500, column.cx);
+    const body = byId(column.render(), `column-body-${FIRST_TAB}`);
+    const meta = byId(body, 'column-metadata-line');
+    const left = callsOf(body, 'pl')[0]?.[0];
+    const right = callsOf(body, 'pr')[0]?.[0];
+    assert.equal(left, 16);
+    assert.equal(right, 24);
+    assert.equal(callsOf(meta, 'flex_wrap').length, 1);
+    assert.deepEqual(callsOf(meta, 'tooltip'), [['codex/gpt-6-luna']]);
+    const tokens = dataOf(meta).children.filter(isEl);
+    const slot = tokens.pop();
+    assert.ok(slot);
+    const [dot, label] = dataOf(slot).children;
+    assert.ok(isEl(dot) && isEl(label));
+    for (const token of [...tokens, label]) assert.equal(callsOf(token, 'whitespace_nowrap').length, 1);
+    assert.equal(callsOf(slot, 'flex_none').length, 1);
+    assert.deepEqual(callsOf(label, 'text_color'), [[DARK['muted']]]);
+    assert.equal(callsOf(slot, 'invisible').length, loading ? 0 : 1);
+    assert.equal(hasId(meta, 'column-updating'), loading);
+    assert.deepEqual(callsOf(slot, 'tooltip'), loading ? [[expected.tip]] : []);
+    const words = [...tokens, label].map(text);
+    assert.deepEqual(words, expected.fields);
+    const gap = Number(callsOf(meta, 'gap_x')[0]?.[0]);
+    const marker = Number(callsOf(dot, 'size')[0]?.[0]) + Number(callsOf(slot, 'gap')[0]?.[0]);
+    assert.equal(wrapMetadata(words, width - left - right, gap, marker).length, expected.lines);
+}
+
+test('localized updating text reserves one whole metadata field at 240, 320 and 560 px', async () => {
     const { chip, column } = await readingColumn();
+    let release: (() => void) | undefined;
     try {
         patchDoc(FIRST_TAB, (doc) => {
             doc['at'] = NOW + 100;
@@ -1008,36 +1088,23 @@ test('column metadata wraps only between whole fields at 240, 320 and 560 px in 
         });
         touch();
         await settle();
-        patchDoc(FIRST_TAB, (doc) => { doc['writing'] = 'writing'; });
-        touch();
-        await settle();
         const cases = [
-            { locale: 'en', fields: ['TAB RECAP', '3 min ago', 'Writing…', 'gpt-6-luna'], lines: [2, 1, 1] },
-            { locale: 'es', fields: ['RESUMEN DE PESTAÑA', 'hace 3 min', 'Escribiendo…', 'gpt-6-luna'], lines: [2, 2, 1] },
+            { locale: 'en', fields: ['TAB RECAP', '· 3 min ago', '· gpt-6-luna', 'Updating…'], tip: 'Updating this tab’s recap', lines: [2, 1, 1] },
+            { locale: 'es', fields: ['RESUMEN DE PESTAÑA', '· hace 3 min', '· gpt-6-luna', 'Actualizando…'], tip: 'Actualizando el resumen de esta pestaña', lines: [2, 2, 1] },
         ];
-        for (const { locale, fields, lines } of cases) {
-            world.shared.set('tab-recap.lang', locale);
-            for (const [index, width] of [240, 320, 560].entries()) {
-                sizeChange(column.render(), width, 500, column.cx);
-                const body = byId(column.render(), `column-body-${FIRST_TAB}`);
-                const meta = byId(body, 'column-metadata-line');
-                const left = callsOf(body, 'pl')[0]?.[0];
-                const right = callsOf(body, 'pr')[0]?.[0];
-                assert.equal(left, 16);
-                assert.equal(right, 24);
-                const [flow] = dataOf(meta).children;
-                assert.equal(dataOf(meta).children.length, 1);
-                assert.ok(typeof flow === 'string');
-                assert.equal(callsOf(meta, 'whitespace_normal').length, 1);
-                assert.equal(callsOf(meta, 'truncate').length, 0);
-                assert.deepEqual(callsOf(meta, 'tooltip'), [['codex/gpt-6-luna']]);
-                const words = flow.split(' ');
-                assert.deepEqual(words.map((word) => word.replaceAll('\u00a0', ' ').replaceAll('\u2060', '')), fields.map((field, at) => at === 0 ? field : `· ${field}`));
-                assert.match(words.at(-1) ?? '', /\u2060-\u2060/);
-                assert.equal(wrapMetadata(words, width - left - right).length, lines[index]);
+        for (const loading of [false, true]) {
+            if (loading) {
+                release = holdFileRead(docPath(FIRST_TAB));
+                touch();
+                await settle();
+            }
+            for (const { locale, fields, tip, lines } of cases) {
+                world.shared.set('tab-recap.lang', locale);
+                [240, 320, 560].forEach((width, index) => assertMetadata(column, width, loading, { fields, tip, lines: lines[index] ?? 0 }));
             }
         }
     } finally {
+        release?.();
         await column.close();
         await chip.close();
     }
@@ -1066,7 +1133,7 @@ test('the Spanish 320 px view keeps the sender, recap state, and short link labe
         const heading = byId(atDefaultWidth, 'column-header');
         const meta = byId(atDefaultWidth, 'column-metadata-line');
         assert.equal(callsOf(heading, 'flex_wrap').length, 0);
-        assert.equal(callsOf(meta, 'flex_wrap').length, 0);
+        assert.equal(callsOf(meta, 'flex_wrap').length, 1);
         assert.deepEqual(callsOf(meta, 'tooltip'), [['codex/model']]);
         assert.doesNotMatch(text(meta), /codex/);
         assert.match(text(atDefaultWidth), /de t2/);

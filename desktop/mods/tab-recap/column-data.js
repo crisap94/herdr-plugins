@@ -75,10 +75,14 @@ export class ColumnData {
     this.wanted = scope;
     if (shown && this.store.running && this.store.indexState !== "loading" && this.store.tracked !== scope) {
       cx.spawn(async (c) => {
+        await Promise.resolve();
         if (this.store.running && this.visible() && this.wanted === scope && this.store.tracked !== scope) await this.store.track(scope, c);
       });
-    } else if (resumed && scope && this.store.running) {
-      cx.spawn(async (c) => { if (this.store.running && this.visible()) await this.store.reload(c); });
+    } else if (resumed && this.store.running) {
+      cx.spawn(async (c) => {
+        await Promise.resolve();
+        if (this.store.running && this.visible() && this.wanted === scope) await this.store.reload(c);
+      });
     }
     const current = this.store.docOf(scope, null);
     const snapshot = current?.ready ? current : this.cached?.recap.tab === scope ? this.cached : current;

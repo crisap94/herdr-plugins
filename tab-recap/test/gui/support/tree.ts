@@ -30,6 +30,7 @@ export const idsOf = (root: El, prefix: string): string[] => walk(root).flatMap(
 });
 
 export function text(node: El): string {
+    if (hasCall(node, 'invisible')) return '';
     const parts = dataOf(node).children.map((child) => (isEl(child) ? text(child) : `${child}`));
     return parts.filter(Boolean).join(' ');
 }

@@ -28,7 +28,7 @@ export class Store {
     this.watching = false;
     this.tracked = null;
     this.docLimit = docLimit;
-    this.recent = new Map();
+    this.recent = new Set();
     this.mergeDoc = mergeDoc;
     this.fetching = reportFetch ? new Map() : null;
     this.debug = debug;
@@ -136,6 +136,7 @@ export class Store {
   }
 
   async reload(cx) {
+    if (!this.visible()) return;
     await this.loadIndex();
     if (this.tracked) await this.refreshDoc(this.tracked, cx);
     this.changed(cx);
@@ -179,15 +180,13 @@ export class Store {
 
   retain(tab) {
     if (!tab || this.docLimit === null) return;
-    const ticket = this.recent.get(tab) ?? {};
     this.recent.delete(tab);
-    this.recent.set(tab, ticket);
+    this.recent.add(tab);
     if (this.recent.size <= this.docLimit) return;
-    const evicted = this.recent.keys().next().value;
+    const evicted = this.recent.values().next().value;
     this.recent.delete(evicted);
     this.docs.delete(evicted);
     this.stamped.delete(evicted);
-    this.fetching?.delete(evicted);
   }
 
   async track(tab, cx) {
@@ -197,19 +196,25 @@ export class Store {
     this.changed(cx);
   }
 
-  async refreshDoc(tab, cx) {
+  refreshDoc(tab, cx) {
+    if (!this.running || !this.visible()) return;
+    if (!this.fetching) return this.fetchDoc(tab);
+    const current = this.fetching.get(tab);
+    if (current) return current;
+    const pending = this.fetchDoc(tab).finally(() => this.fetching.delete(tab));
+    this.fetching.set(tab, pending);
+    this.changed(cx);
+    return pending;
+  }
+
+  async fetchDoc(tab) {
     this.stamp += 1;
     const mine = this.stamp;
-    const ticket = this.recent.get(tab);
     const mode = this.mode;
-    const alreadyFetching = this.fetching?.has(tab);
-    this.fetching?.set(tab, mine);
-    if (this.fetching && !alreadyFetching) this.changed(cx);
-    const entry = await this.loadDoc(tab).finally(() => {
-      if (this.fetching?.get(tab) === mine) this.fetching.delete(tab);
-    });
+    this.debug?.log("fetch.doc.start", { tab, mode, stamp: mine });
+    const entry = await this.loadDoc(tab);
     const floor = this.stamped.get(tab) ?? 0;
-    const evicted = this.docLimit !== null && this.recent.get(tab) !== ticket;
+    const evicted = this.docLimit !== null && !this.recent.has(tab);
     const dropped = !this.running || evicted || mine <= floor;
     this.debug?.log(dropped ? "fetch.doc.dropped" : "fetch.doc", { tab, mode, state: entry.state, stamp: mine, accepted: floor, evicted });
     if (dropped) return;
