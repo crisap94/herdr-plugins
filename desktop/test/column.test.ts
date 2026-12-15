@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MESSAGES } from 'herdr-desktop-mods/tab-recap/catalog';
 import { columnFocus, columnOf, columnRecap, columnShown, columnSnapshot } from '../mods/tab-recap/column-model.js';
-import { displayLinks } from "../mods/tab-recap/column-links.js";
+import { displayLinks } from '../mods/tab-recap/column-links.js';
 import { localPaths, promptOf, unescapeMarkdown } from '../mods/tab-recap/column-content.js';
 import doc from './fixtures/column-tab.json' with { type: 'json' };
 
@@ -15,8 +15,8 @@ const panes = [
 ];
 const rows = [{ tab: doc.tab, lanes: [{ terminal: 't1', name: doc.name, status: 'working' }] }];
 const target = (pane: string | null): ReturnType<typeof columnFocus> => columnFocus({ space: 'space', tab: doc.tab, pane }, panes, spaces);
-const source = (recap: NonNullable<Parameters<typeof columnOf>[2]>["tabs"][number]["recap"]): NonNullable<Parameters<typeof columnOf>[2]> => ({
-    indexState: 'ready', daemon: 'running', tabs: [{ tab: doc.tab, scope: doc.tab, recap, stale: false, writing: recap?.state === 'ok' && recap.meta.writing }],
+const source = (recap: NonNullable<Parameters<typeof columnOf>[2]>["recap"]): NonNullable<Parameters<typeof columnOf>[2]> => ({
+    indexState: 'ready', daemon: 'running', recap,
 });
 
 test('the same recap follows the tab when switching panes, including a shell', () => {
@@ -46,7 +46,7 @@ test('the same recap follows the tab when switching panes, including a shell', (
 test('loading, unfollowed, missing, unreadable, and newer data have distinct states', () => {
     assert.equal(columnOf(target('p1'), rows, null).empty, 'loading');
     assert.equal(columnOf(target('p1'), [], { ...source(null), indexState: 'loading' }).empty, 'loading');
-    assert.equal(columnOf(target('p1'), [], { ...source(null), tabs: [] }).empty, 'unfollowed');
+    assert.equal(columnOf(target('p1'), [], source(null)).empty, 'unfollowed');
     assert.equal(columnOf(target('p1'), rows, source(null)).empty, 'loading');
     for (const [state, label] of [['missing', 'noRecap'], ['unreadable', 'unreadable'], ['newer', 'newer']] as const) {
         assert.equal(columnOf(target('p1'), rows, source({ tab: doc.tab, state })).empty, label);
@@ -59,8 +59,7 @@ test('loading, unfollowed, missing, unreadable, and newer data have distinct sta
 test('daemon and index notices keep same-tab content and distinguish unreadable indexes', () => {
     const good = source(columnRecap(doc));
     const down = columnOf(target('p1'), rows, { ...good, daemon: 'down' });
-    assert.equal(down.notice, null);
-    assert.equal(down.stale, true);
+    assert.equal(down.notice, 'down');
     assert.equal(down.empty, null);
     assert.equal(down.meta?.at, doc.recapAt);
     assert.equal(down.needs, 3);
@@ -68,28 +67,16 @@ test('daemon and index notices keep same-tab content and distinguish unreadable 
     assert.equal(bareDown.notice, 'down');
     assert.equal(bareDown.empty, null);
     const unreadable = columnOf(target('p1'), rows, { ...good, indexState: 'unreadable' });
-    assert.equal(unreadable.notice, null);
-    assert.equal(unreadable.stale, true);
+    assert.equal(unreadable.notice, 'noIndexRead');
 });
 
-test('missing, incomplete and older documents retain the displayed version until a newer recap is ready', () => {
-    const recap = columnRecap(doc);
-    const previous = { recap, revision: doc.at };
+test('an offline missing document keeps only the previous readable snapshot for that scope', () => {
+    const good = columnRecap(doc);
     const missing = { state: 'missing', doc: null } as const;
-    assert.deepEqual(columnSnapshot(doc.tab, missing, previous), { ...previous, stale: true, writing: false });
-    assert.equal(columnSnapshot('other', missing, previous).recap?.state, 'missing');
-    assert.equal(columnSnapshot('other', { state: 'ok', doc }, previous).recap?.state, 'unreadable');
-    const writing = { ...doc, writing: 'writing', tasks: [], at: doc.at + 5 };
-    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: writing }, previous), { ...previous, stale: false, writing: true });
-    const older = { ...doc, recapAt: doc.recapAt - 1, at: doc.at + 5 };
-    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: older }, previous), { ...previous, stale: true, writing: false });
-    const failed = { ...doc, tasks: [], error: 'Writer paused', warnings: ['Remote copy is stale'] };
-    const saved = columnSnapshot(doc.tab, { state: 'ok', doc: failed }, previous);
-    assert.ok(recap);
-    assert.deepEqual(saved.recap, { ...recap, error: failed.error, warnings: failed.warnings });
-    assert.equal(saved.stale, true);
-    const newer = { ...doc, recapAt: doc.recapAt + 1, at: doc.at + 10 };
-    assert.equal(columnSnapshot(doc.tab, { state: 'ok', doc: newer }, previous).revision, newer.at);
+    assert.equal(columnSnapshot(doc.tab, missing, good, true), good);
+    assert.deepEqual(columnSnapshot('other', missing, good, true), { tab: 'other', state: 'missing' });
+    assert.deepEqual(columnSnapshot(doc.tab, missing, good, false), { tab: doc.tab, state: 'missing' });
+    assert.deepEqual(columnSnapshot('other', { state: 'ok', doc }, good, true), { tab: 'other', state: 'unreadable' });
 });
 
 test('writing, writer errors, warnings and the harness fallback do not erase the previous recap', () => {
@@ -113,7 +100,7 @@ test('legacy structured and Markdown recaps remain readable, with full long text
     const group = old?.groups[0];
     assert.ok(old && group);
     assert.equal(old.meta.legacy, true);
-    assert.deepEqual(group.sections[0]?.lines.map(({ text, bullet }) => ({ text, bullet })), [{ text: goal, bullet: false }]);
+    assert.deepEqual(group.sections[0]?.lines, [{ text: goal, bullet: false }]);
     assert.deepEqual(group.sections[4]?.lines, []);
     const legacy = columnRecap({ ...doc, version: 1, tasks: [{ markdown: '## Ahora\n- Una comprobación\n\n## Te necesita\n- Aprobar la fecha\n\n## Decisiones\n—' }] });
     assert.deepEqual(legacy?.groups[0]?.sections.map((entry) => [entry.key, entry.lines.length]), [['now', 1], ['needs', 1], ['decisions', 0]]);
@@ -146,7 +133,7 @@ function assertLabel(value: unknown): void {
 }
 
 test('column labels and empty states exist in English and Spanish', () => {
-    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'justNow', 'lastPrompt', 'screen', 'harness'];
     const formatterArgs = {
         compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1], from: ['t2'],
     } as const;
@@ -175,22 +162,6 @@ test('column labels and empty states exist in English and Spanish', () => {
         assertLabel(Reflect.get(pills, 'blocked'));
         assertLabel(Reflect.get(sections, 'done'));
     }
-});
-
-
-test('reported pane and terminal ownership correct a stale app tab and resolve a lane-less HC index entry', () => {
-    const agents = [{ pane: 'agent-pane', address: 't2', tab: doc.tab, status: 'working', title: 'Agent' }];
-    const stale = { space: 'space', tab: 'other', pane: null, terminal: 't2' };
-    const focus = columnFocus(stale, panes.slice(2), spaces, 'other', agents);
-    assert.equal(focus.tab?.id, doc.tab);
-    assert.equal(focus.pane?.terminal, 't2');
-    const hc = { tab: 'hc:t2', lanes: [] };
-    const model = columnOf(focus, [hc], { ...source(null), tabs: [] });
-    assert.equal(model.recapTab, hc.tab);
-    assert.equal(model.lanes, 1);
-    const shell = columnFocus({ ...stale, pane: 'p3', terminal: 'shell' }, panes.slice(2), spaces, 'other', agents);
-    assert.equal(shell.tab?.id, doc.tab);
-    assert.equal(columnOf(shell, [hc], { ...source(null), tabs: [] }).recapTab, hc.tab);
 });
 
 test('a pasted HC prompt keeps its sender and message while shortening home paths', () => {

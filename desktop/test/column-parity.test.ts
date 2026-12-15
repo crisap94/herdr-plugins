@@ -60,8 +60,8 @@ test('the same neutral tab document produces identical TUI and desktop section i
     assert.ok(resolved);
     const desktop = resolved.map(({ key, lines }) => ({ key, lines: lines.map(({ fact, text, bullet }) => ({ text: fact ?? text, bullet })) }));
     for (const id of selectedIds.values()) {
-        const line = resolved.flatMap((section) => section.lines).find((line) => line.fact === id);
-        const fact = doc.tasks.flatMap((task) => task.facts).find((fact) => fact.id === id);
+        const line: RecapLine | undefined = resolved.flatMap((section) => section.lines).find((item) => item.fact === id);
+        const fact = doc.tasks.flatMap((task) => task.facts).find((entry) => entry.id === id);
         assert.ok(line && fact);
         assert.equal(line.text, fact.text);
     }

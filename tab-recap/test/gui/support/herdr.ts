@@ -2,14 +2,12 @@ export interface Tab {
     id: string;
     name: string;
     status: string | null;
-    active?: boolean;
 }
 
 export interface Space {
     id: string;
     name: string;
     tabs: Tab[];
-    active?: boolean;
 }
 
 export interface Agent {
@@ -17,7 +15,6 @@ export interface Agent {
     title: string;
     address: string;
     status: string;
-    pane?: string;
 }
 
 export interface Pane {
@@ -73,7 +70,6 @@ export interface World {
     panes: Pane[];
     focusedTab: string | null;
     focusedPane: string | null;
-    focusedTerminal: string | null;
     layout: unknown;
     light: boolean;
     props: Record<string, unknown> | null;
@@ -101,7 +97,7 @@ export const NOW = Date.parse('2026-11-08T12:00:00Z');
 
 function fresh(): World {
     return {
-        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, focusedTerminal: null, layout: null, light: false, props: null, files: new Map(), fileReads: [], fileReadGates: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
+        spaces: [], agents: [], panes: [], focusedTab: null, focusedPane: null, layout: null, light: false, props: null, files: new Map(), fileReads: [], fileReadGates: new Map(), env: new Map([[STATE_ENV, STATE_DIR]]),
         execLog: [], runLog: [], overlays: [], closed: [], notices: [], noticeSpecs: [], shared: new Map(), sharedWrites: 0, commandWaiters: [], watchWaiters: [],
         execReply: () => null, now: NOW, sequence: 0, failClose: false,
     };
@@ -146,11 +142,11 @@ export const agents = (): Agent[] => world.agents;
 export const panes = (): Pane[] => world.panes;
 export const props = (): Record<string, unknown> | null => world.props;
 export const layout = (): unknown => world.layout;
-export function focused(): { tab: string; space: string | null; pane: string | null; terminal: string | null } | null {
+export function focused(): { tab: string; space: string | null; pane: string | null } | null {
     const tab = world.focusedTab;
     if (tab === null) return null;
     const space = world.spaces.find((each) => each.tabs.some((entry) => entry.id === tab))?.id ?? null;
-    return { tab, space, pane: world.focusedPane, terminal: world.focusedTerminal };
+    return { tab, space, pane: world.focusedPane };
 }
 export const shared = (key: string): unknown => world.shared.get(key) ?? null;
 export function setShared(key: string, value: unknown): null {

@@ -10,42 +10,22 @@ export function columnShown(node) {
     : children.some(columnShown);
 }
 
-export function columnFocus(focus, panes, spaces, previous = null, agents = []) {
-  const active = spaces.find((space) => space.active)?.tabs.find((tab) => tab.active);
-  const tabs = spaces.flatMap((space) => space.tabs);
-  const explicit = focus?.pane ? panes.find((pane) => pane.pane === focus.pane) : null;
-  const address = explicit?.terminal ?? focus?.terminal ?? focus?.shown ?? focus?.agent;
-  const terminal = address ? panes.find((pane) => pane.terminal === address) : null;
-  const agent = address ? agents.find((each) => each.address === address) : null;
-  const tab = [explicit?.tab, terminal?.tab, agent?.tab, active?.id, focus?.tab, previous]
-    .flatMap((id) => tabs.find((each) => each.id === id) ?? []).at(0);
+export function columnFocus(focus, panes, spaces) {
+  const tab = spaces.find((space) => space.id === focus?.space)?.tabs.find((each) => each.id === focus?.tab);
   const live = tab ? panes.filter((pane) => pane.tab === tab.id && pane.terminal) : [];
-  for (const each of agents) {
-    if (each.tab === tab?.id && !live.some((pane) => pane.terminal === each.address)) {
-      live.push({ ...each, terminal: each.address, name: each.pane_name });
-    }
-  }
-  const pane = live.find((each) => each.pane === explicit?.pane || each.terminal === address)
-    ?? live.find((each) => each.focused);
+  const pane = live.find((each) => each.pane === focus?.pane || each.terminal === focus?.terminal);
   return { tab, live, pane };
 }
 
-const hasTerminal = (row, terminal) => terminal && (row.tab === `${HC_SCOPE_PREFIX}${terminal}` || row.lanes.some((lane) => lane.terminal === terminal));
-
-function terminalRow(rows, terminal, native) {
-  if (!terminal) return undefined;
-  if (native && hasTerminal(native, terminal)) return native;
-  return rows.find((row) => row.tab === `${HC_SCOPE_PREFIX}${terminal}`)
-    ?? rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row, terminal))
-    ?? rows.find((row) => hasTerminal(row, terminal));
-}
+const hasTerminal = (row, terminal) => terminal && row.lanes.some((lane) => lane.terminal === terminal);
 
 export function columnTarget({ tab, pane, live }, rows) {
   if (!tab) return undefined;
   const native = rows.find((row) => row.tab === tab.id);
-  return terminalRow(rows, pane?.terminal, native)
-    ?? live.map((each) => terminalRow(rows, each.terminal, native)).find(Boolean)
-    ?? native;
+  if (native && hasTerminal(native, pane?.terminal)) return native;
+  const standalone = rows.find((row) => row.tab.startsWith(HC_SCOPE_PREFIX) && hasTerminal(row, pane?.terminal));
+  return standalone ?? native ?? rows.find((row) => hasTerminal(row, pane?.terminal))
+    ?? live.map((each) => rows.find((row) => hasTerminal(row, each.terminal))).find(Boolean);
 }
 
 function laneOf(lane, pane) {
@@ -80,7 +60,6 @@ export function columnRecap(doc) {
   if (typeof doc?.tab !== "string" || !Array.isArray(doc.lanes) || !Array.isArray(doc.tasks) || doc.lanes.some((lane) => typeof lane?.pane !== "string") || doc.tasks.some((task) => !task || typeof task !== "object")) return null;
   const groups = groupsOf(doc, doc.lanes).map(({ lanes, task, sections }) => ({
     lanes: lanes.map((lane) => laneOf(lane)),
-    id: task?.id ?? null,
     task: task?.name ?? (task ? "" : null),
     sections,
   }));
@@ -100,37 +79,18 @@ export function columnRecap(doc) {
   };
 }
 
-const haveSections = (groups) => groups.some((group) => group.sections.length > 0);
-const hasItems = (recap) => recap.groups.some((group) => group.sections.some((section) => section.lines.length > 0));
-export const hasBody = (recap) => recap?.state === "ok" && (hasItems(recap) || recap.harness.length > 0);
-const complete = (doc) => doc.tasks.every((task) => task.sections == null
-  ? typeof task.markdown === "string" && Boolean(task.markdown.trim())
-  : typeof task.sections.goal === "string" && ["now", "needs", "done", "decisions", "next", "links"].every((key) => Array.isArray(task.sections[key])));
-const recapText = (recap) => JSON.stringify([recap.groups.map((group) => group.sections), recap.harness]);
-const unavailable = (source) => source?.daemon === "down" || source?.indexState === "unreadable";
-
-export function columnSnapshot(scope, entry, previous) {
-  const same = previous?.recap?.tab === scope ? previous.recap : null;
-  const revision = Number.isFinite(entry?.doc?.at) ? entry.doc.at : null;
-  const candidate = entry?.state === "ok" ? columnRecap(entry.doc) : null;
-  const valid = candidate?.tab === scope;
-  const incoming = valid ? candidate : entry ? { tab: scope, state: entry.state === "ok" ? "unreadable" : entry.state } : null;
-  const writing = valid && candidate.meta.writing;
-  const oldRevision = previous?.revision ?? null;
-  if (!hasBody(same)) return { recap: incoming, revision, stale: false, writing };
-  const older = same.meta.at !== null && (incoming?.meta?.at == null || incoming.meta.at < same.meta.at);
-  if (!hasBody(incoming) || writing || incoming.error || older || !complete(entry.doc) || (hasItems(same) && !hasItems(incoming))) {
-    const recap = !older && valid && (candidate.error || candidate.warnings.length)
-      ? { ...same, error: candidate.error, warnings: candidate.warnings }
-      : same;
-    return { recap, revision: oldRevision, stale: !writing, writing };
+export function columnSnapshot(tab, entry, previous, down) {
+  if (!tab || !entry) return null;
+  if (entry.state === "ok") {
+    const recap = columnRecap(entry.doc);
+    return recap?.tab === tab ? recap : { tab, state: "unreadable" };
   }
-  if (incoming.meta.at === same.meta.at && (revision === null || (oldRevision !== null && revision <= oldRevision))) {
-    if (recapText(incoming) !== recapText(same)) return { recap: same, revision: oldRevision, stale: true, writing };
-    return { recap: incoming, revision: oldRevision ?? revision, stale: false, writing };
-  }
-  return { recap: incoming, revision, stale: false, writing };
+  if (down && entry.state === "missing" && previous?.tab === tab && previous.state === "ok") return previous;
+  return { tab, state: entry.state };
 }
+
+const unavailable = (source) => source?.daemon === "down" || source?.indexState === "unreadable";
+const haveSections = (groups) => groups.some((group) => group.sections.length > 0);
 
 function emptyOf({ lanes, row, recap, source }) {
   if (!lanes) return "noAgent";
@@ -154,7 +114,7 @@ function liveGroups(groups, target, rows, row) {
   });
   for (const pane of target.live) {
     const indexed = index.get(pane.terminal);
-    if (!known.has(pane.terminal) && (pane.status || pane.program?.agent || indexed || rows.some((each) => each.tab === `${HC_SCOPE_PREFIX}${pane.terminal}`))) {
+    if (!known.has(pane.terminal) && (pane.status || pane.program?.agent || indexed)) {
       extras.push(laneOf(indexed ? indexedLane(indexed) : liveLane(pane), pane));
     }
   }
@@ -165,7 +125,7 @@ function liveGroups(groups, target, rows, row) {
     }),
   }));
   if (extras.length && result.length === 1) result[0].lanes.push(...extras);
-  else if (extras.length) result.push({ id: null, task: null, sections: [], lanes: extras });
+  else if (extras.length) result.push({ task: null, sections: [], lanes: extras });
   return result.map((group) => ({
     ...group, lanes: group.lanes.map((lane) => ({ ...lane, focused: lane.id === target.pane?.terminal })),
   }));
@@ -173,10 +133,10 @@ function liveGroups(groups, target, rows, row) {
 
 export function columnOf(target, rows, source) {
   const { tab } = target;
-  const selected = source?.tabs?.find((entry) => entry.tab === tab?.id);
-  const row = selected ? rows.find((each) => each.tab === selected.scope) : columnTarget(target, rows);
-  const recapTab = row?.tab ?? (hasBody(selected?.recap) ? selected.scope : null);
-  const recap = recapTab ? selected?.recap ?? (source?.recap?.tab === recapTab ? source.recap : null) : null;
+  const row = columnTarget(target, rows);
+  const recapTab = row?.tab ?? null;
+  const snapshot = source?.recap;
+  const recap = recapTab && snapshot?.tab === recapTab ? snapshot : null;
   const ok = recap?.state === "ok" ? recap : null;
   const groups = liveGroups(ok?.groups ?? [], target, rows, row);
   const lanes = groups.reduce((count, group) => count + group.lanes.length, 0);
@@ -184,9 +144,7 @@ export function columnOf(target, rows, source) {
     .filter((section) => section.key === "needs").reduce((count, section) => count + section.lines.length, 0);
   return {
     tab, recapTab, groups, lanes, needs, empty: emptyOf({ lanes, row, recap, source }),
-    meta: ok ? { ...ok.meta, writing: selected?.writing ?? ok.meta.writing } : null,
-    error: ok?.error ?? null, harness: ok?.harness ?? [], warnings: ok?.warnings ?? [],
-    stale: hasBody(ok) && (selected?.stale || unavailable(source) || source?.indexState === "missing" || !row),
-    notice: hasBody(ok) ? null : source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
+    meta: ok?.meta ?? null, error: ok?.error ?? null, harness: ok?.harness ?? [], warnings: ok?.warnings ?? [],
+    notice: source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
   };
 }
