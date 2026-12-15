@@ -56,7 +56,7 @@ test('diagnostics reread the expected file after a conflicting write and log cha
 });
 
 test('diagnostics distinguish overlay copies and a column hidden in its layout', async () => {
-    const { copyPlace } = await loadGui<{ copyPlace(role: string): object }>('copy-place.js');
+    const { copyPlace } = await loadGui<{ copyPlace: (role: string) => object }>('copy-place.js');
     const root = { id: 'work', name: 'Main', children: [
         { id: 'tab-recap-column', hidden: true, content: { mod: 'tab-recap', props: { role: 'column' } } },
     ] };

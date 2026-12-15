@@ -1001,10 +1001,11 @@ test('a toast is posted once for a finished compaction, per stage time', async (
     assert.equal(world.notices.length, 1);
 });
 
-test('a later compaction of the same lane posts a second toast', async () => {
+test('a later compaction posts a second toast while the window is hidden', async () => {
     setStage('w1:t1', 0, stageRecord('compacted', 30_000));
     stamp();
     await mount({ role: 'chip' });
+    world.window.visible = false;
     setStage('w1:t1', 0, stageRecord('compacted', 10_000));
     patchRow('w1:t1', (row) => { row['at'] = Number(row['at']) + 5; });
     touch();

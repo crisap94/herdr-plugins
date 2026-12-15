@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, focused, layout, nextCommand, openOverlay, run, setShared, shared } from "herdr";
+import { closeOverlay, focused, layout, nextCommand, openOverlay, props, run, setShared, shared } from "herdr";
 import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
 import { columnShown } from "../column-model.js";
 import { copyPlace, copyShown } from "../copy-place.js";
@@ -19,7 +19,8 @@ import { announce } from "./notify.js";
 export default class Chip {
   init(_p, cx) {
     this.debug = debugFor(ROLES.chip, () => ({ place: copyPlace(ROLES.chip) }));
-    this.store = new Store({ visible: () => copyShown(ROLES.chip) });
+    const overlay = props()?.overlay;
+    this.store = new Store({ visible: () => !overlay || copyShown(ROLES.chip) });
     this.closed = false;
     this.readingLanguage = false;
     cx.timer.every(INTERVAL.tick, () => this.refreshLanguage());
