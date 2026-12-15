@@ -127,17 +127,38 @@ test('the chip only follows the column in a visible layout branch', () => {
     assert.equal(columnShown({ type: 'stack', active: column.id, children: [column, { id: 'shell' }] }), true);
 });
 
+function assertLabel(value: unknown): void {
+    assert.ok(typeof value === 'string' && value.trim().length > 0);
+}
+
 test('column labels and empty states exist in English and Spanish', () => {
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'lastPrompt', 'screen', 'harness'];
+    const formatterArgs = {
+        compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1],
+    } as const;
     for (const locale of ['en', 'es']) {
         const messages = MESSAGES[locale];
         assert.ok(messages);
         const labels = messages['column'];
         assert.ok(typeof labels === 'object' && labels !== null);
-        for (const key of ['goal', 'links', 'loading', 'noAgent', 'openBrief', 'lastPrompt', 'title', 'unfollowed', 'writing']) {
-            assert.equal(typeof Reflect.get(labels, key), 'string');
+        assert.deepEqual(Object.keys(labels).toSorted(), [...textKeys, ...Object.keys(formatterArgs), 'status'].toSorted());
+        for (const key of textKeys) assertLabel(Reflect.get(labels, key));
+        for (const [key, args] of Object.entries(formatterArgs)) {
+            const formatter: unknown = Reflect.get(labels, key);
+            assert.ok(typeof formatter === 'function');
+            assertLabel(Reflect.apply(formatter, undefined, args));
         }
-        for (const key of ['noRecap', 'down', 'unreadable', 'older', 'now', 'next', 'decisions']) {
-            assert.equal(typeof messages[key], 'string');
+        const status: unknown = Reflect.get(labels, 'status');
+        assert.ok(typeof status === 'object' && status !== null);
+        assert.deepEqual(Object.keys(status).toSorted(), ['blocked', 'done', 'idle']);
+        Object.values(status).forEach(assertLabel);
+        for (const key of ['noRecap', 'noIndex', 'noIndexRead', 'down', 'unreadable', 'older', 'now', 'next', 'decisions']) {
+            assertLabel(messages[key]);
         }
+        const pills = messages['pills'];
+        const sections = messages['sections'];
+        assert.ok(typeof pills === 'object' && pills !== null && typeof sections === 'object' && sections !== null);
+        assertLabel(Reflect.get(pills, 'blocked'));
+        assertLabel(Reflect.get(sections, 'done'));
     }
 });

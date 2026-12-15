@@ -57,10 +57,11 @@ function draw(locale: 'en' | 'es'): string[] {
 
 test('the same neutral tab document produces identical TUI and desktop section items', () => {
     const desktop = columnRecap(doc)?.groups[0]?.sections.map(({ key, lines }) => ({ key, lines }));
+    assert.ok(desktop);
     assert.deepEqual(tuiSections(draw('en')), desktop);
     assert.deepEqual(tuiSections(draw('es')), desktop);
-    assert.equal(desktop?.find((section) => section.key === 'done')?.lines.length, 5);
-    assert.ok(!desktop?.some((section) => section.lines.some(({ text }) => text === 'Working ledger entry.')));
+    assert.equal(desktop.find((section) => section.key === 'done')?.lines.length, 5);
+    assert.ok(!desktop.some((section) => section.lines.some(({ text }) => text === 'Working ledger entry.')));
 });
 
 test('repository references and their labels match the TUI link resolver', () => {
