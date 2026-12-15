@@ -41,7 +41,7 @@ Add the header inside the tab block's pane.
 
 The strip replaces the `pane` header, so the split, zoom and close buttons of that header are not there. To open Fleet from a key, bind `"alt-r": "tab-recap.fleet"` under `"global"` in `keys.json` (the chip delivers it; `tab-recap.brief` opens the focused tab). Without a layout edit, `herdr-app do mod.open --name tab-recap` opens the window.
 
-For the column, insert this block into the `children` array of the `work-body` row immediately after `main`. Keep the floating chip in the layout to supply the recap and handle the toggle.
+For the column, insert this block into the `children` array of the `work-body` row immediately after `main`. Keep the floating chip in the layout to handle the toggle. The column reads its own recap.
 
 ```json
 {
@@ -74,10 +74,14 @@ Every text is in `catalog.js` under `en` and `es`. The language is the `TAB_RECA
 - Identity first: before every call that carries the token the mod asks `GET /v1/health` without any header and sends the token only when its `pid` and `startedAt` equal those in `api.json`. A mismatch means `api.json` is stale: the mod sends nothing to that port, treats the daemon as down and re-reads the file (and checks again) on the existing backoff.
 - Daemon-down notice: once the API has answered, a failed long-poll with health unreachable or `api.json` gone or stale sets the daemon to down, so "The recap daemon is not running." with Restart appears; the next answer from the API clears it. In pure file mode (the API never seen) the notice only follows `ensure` and Restart, as before.
 - Epoch: every `/v1/events` answer carries `epoch`; when it differs from the last one the daemon restarted, and the mod resets `since` and re-reads the index and the open tab, exactly like a `reset` answer.
-- One long-poll per window: only the chip and the window roles run the feed and the folder watcher. A strip shows the rows the chip shares and keeps its 15-second file reload as the fallback. While the column is visible, the chip also reads the focused tab's document through the same API or file path as Brief and shares the selected recap scope with the column. The column uses the chip's index status to distinguish agents outside the local index from indexed agents waiting for a recap and unavailable data. The chip checks daemon language settings every 30 seconds while the column is visible. The column refreshes relative ages once a minute and leaves the feed, watcher and open-tab lease to the other roles.
+- Each chip, column and window owns its feed and file watcher. The chip shares the strip index and checks daemon language settings every 30 seconds while the column is visible. Each column keeps three recent recap scopes in memory and preserves its visible text during revalidation. Hidden columns skip scheduled reads and resume with a reload when shown. The column updates relative ages once a minute.
 - A held fetch cannot be cancelled by the mod: after a window closes, its last long-poll lingers on the daemon for up to about 25 seconds, then ends on its own and is not renewed.
 - The fallback: when the API is absent or down, the mod reads `<state>/gui/index.json` and one `<tab>.json` per opened tab, watches the folder, and re-reads every 15 seconds. It keeps retrying `api.json` (2 s, doubling to 30 s) and switches back to the API when it answers, in either direction at any time. Set `TAB_RECAP_API=off` on the daemon to keep it files-only.
-- Stores the "last looked" time per tab in the window's `localStorage`; nothing else is written.
+- Stores the "last looked" time per tab in the window's `localStorage`.
+
+## Column diagnostics
+
+Create `~/.config/herdr-app/tab-recap-debug.on` and reload the mod. An empty file enables diagnostics. Each runtime writes a bounded `tab-recap-debug-<ctx>.log` in the Herdr app configuration directory. The log records copy placement and visibility, focus, fetch outcomes, cache decisions and render changes. Remove the flag and reload to disable it. `herdr-app check` keeps diagnostics off.
 
 ## Typing into agents
 

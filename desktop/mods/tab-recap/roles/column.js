@@ -1,10 +1,11 @@
 import { div } from "gpui-kit";
 import { h_flex, ScrollHandle, TextView, v_flex } from "gpui-base";
-import { focused, openOverlay, panes, run, settings, shared, spaces, theme } from "herdr";
-import { COLUMN_ID, DOC, MS, ROLES, SHARED, STATUS, TINT, WEB_URL } from "../constants.js";
+import { openOverlay, run, settings, theme } from "herdr";
+import { COLUMN_ID, DOC, MS, ROLES, STATUS, TINT, WEB_URL } from "../constants.js";
 import { COLUMN_DASH, localPaths } from "../column-content.js";
-import { columnFocus, columnOf } from "../column-model.js";
+import { ColumnData, RECENT_SCOPES } from "../column-data.js";
 import { displayLinks } from "../column-links.js";
+import { ColumnScroll } from "../column-scroll.js";
 import { openLink } from "../commands.js";
 import { SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -90,7 +91,7 @@ function notesOf(t, lane, now) {
 function promptQuote(t, prompt, id, state, toggle) {
   const measured = state.promptSizes.get(id);
   const large = measured?.text === prompt.full ? measured.large : prompt.preview !== prompt.full;
-  const folded = state.open.get(id) !== prompt.full;
+  const folded = !state.open.has(id);
   const body = small().id(`${id}-text`).flex_none().child(prompt.full)
     .on_size_change(({ height }, cx) => {
       const large = height / state.zoom > PROMPT_HEIGHT;
@@ -112,8 +113,8 @@ function laneBlock(t, lane, i, state) {
   const id = `column-lane-${i}-${lane.id}`;
   const quoteId = `${id}-prompt`;
   const toggle = (_event, cx) => {
-    if (state.open.get(quoteId) === lane.prompt.full) state.open.delete(quoteId);
-    else state.open.set(quoteId, lane.prompt.full);
+    if (state.open.has(quoteId)) state.open.delete(quoteId);
+    else state.open.add(quoteId);
     cx.notify();
   };
   const statusRow = h_flex().items_start().gap(SIZE.gap).child(statusLine(t, lane));
@@ -125,10 +126,10 @@ function laneBlock(t, lane, i, state) {
     .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane.prompt, quoteId, state, toggle)));
 }
 
-function metadata(t, meta, now, narrow) {
+function metadata(t, meta, now, stale, narrow) {
   const age = Number.isFinite(meta?.at) ? now - meta.at < MS.minute ? TEXT.column.justNow : ago(now - meta.at) : "";
-  const state = meta?.writing ? TEXT.column.writing : "";
-  const tip = meta?.backend;
+  const state = meta?.writing ? TEXT.column.writing : stale ? TEXT.column.cached : "";
+  const tip = [meta?.backend, stale ? TEXT.column.previous : ""].filter(Boolean).join(" · ");
   const banner = h_flex().id("column-metadata-line").when(narrow, (e) => e.flex_wrap()).gap(SIZE.gapSm).items_start()
     .when(Boolean(tip), (e) => e.tooltip(tip))
     .child(cardHead(t, TEXT.column.title, null, t.fg))
@@ -171,14 +172,31 @@ function factRow(t, fact, id, color, webs, short) {
     .child(body);
 }
 
-function section(t, entry, label, webs, id) {
+function rowBand(t, element, urgent, first, last) {
+  if (!urgent) return element;
+  return v_flex().mx(-SIZE.gap).px(SIZE.gap).pt(SIZE.gapSm).bg(tint(t.blocked, TINT.need))
+    .when(first, (e) => e.rounded_t(SIZE.radiusSm))
+    .when(last, (e) => e.pb(SIZE.gapSm).rounded_b(SIZE.radiusSm)).child(element);
+}
+
+function section(t, entry, label, webs, id, add) {
   const urgent = entry.key === DOC.needs && entry.lines.length > 0;
-  const row = v_flex().id(id).gap(SIZE.gapSm)
-    .when(urgent, (e) => e.mx(-SIZE.gap).px(SIZE.gap).py(SIZE.gapSm).rounded(SIZE.radiusSm).bg(tint(t.blocked, TINT.need)))
-    .when(Boolean(label), (e) => e.child(cardHead(t, label, null, urgent ? t.blocked : t.muted)));
-  return entry.lines.length
-    ? row.children(entry.lines.map((fact, i) => factRow(t, fact, `${id}-${i}`, urgent ? t.blocked : t.dim, webs, entry.key === DOC.links)))
-    : row.child(prose().text_color(t.dim).child(COLUMN_DASH));
+  if (label) {
+    add(id, rowBand(t, cardHead(t, label, null, urgent ? t.blocked : t.muted), urgent, true, false));
+  }
+  const occurrences = new Map();
+  for (const [i, fact] of entry.lines.entries()) {
+    const factId = uniqueId(`${id}-item-${fact.fact ?? fact.selected ?? fact.text}`, occurrences);
+    const item = factRow(t, fact, factId, urgent ? t.blocked : t.dim, webs, entry.key === DOC.links);
+    add(factId, rowBand(t, item, urgent, false, i === entry.lines.length - 1), urgent ? 0 : SIZE.gapSm);
+  }
+  if (!entry.lines.length) add(`${id}-empty`, prose().text_color(t.dim).child(COLUMN_DASH), SIZE.gapSm);
+}
+
+function uniqueId(key, occurrences) {
+  const count = occurrences.get(key) ?? 0;
+  occurrences.set(key, count + 1);
+  return count ? `${key}#${count}` : key;
 }
 
 function emptyText(key) {
@@ -190,73 +208,102 @@ function emptyText(key) {
 
 function content(t, model, state) {
   const rows = [];
+  const add = (id, element, gap = SIZE.gapMd) => rows.push({ id, element, gap: rows.length ? gap : 0 });
   let needsAt = null;
-  if (model.notice) rows.push(small().text_color(t.working).child(TEXT[model.notice]));
-  rows.push(...model.warnings.map((warning) => small().text_color(t.working).child(localPaths(warning))));
-  if (model.error) rows.push(small().text_color(t.blocked).child(TEXT.column.error(localPaths(model.error))));
-  if (!model.lanes) return { rows: [...rows, small().text_color(t.muted).child(TEXT.column.noAgent)], needsAt };
+  if (model.notice) add("column-notice", small().text_color(t.working).child(TEXT[model.notice]));
+  const warnings = new Map();
+  for (const warning of model.warnings) add(uniqueId(`column-warning-${warning}`, warnings), small().text_color(t.working).child(localPaths(warning)));
+  if (model.error) add("column-error", small().text_color(t.blocked).child(TEXT.column.error(localPaths(model.error))));
+  if (!model.lanes) {
+    add("column-empty", small().text_color(t.muted).child(TEXT.column.noAgent));
+    return { rows, needsAt };
+  }
   const multiple = model.groups.length > 1;
-  if (multiple) rows.push(metadata(t, model.meta, state.now, state.narrow));
+  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale, state.narrow));
+  if (multiple) meta();
   const labels = { goal: TEXT.column.goal, now: TEXT.now, needs: TEXT.pills.blocked, done: TEXT.sections.done, decisions: TEXT.decisions, next: TEXT.next, links: TEXT.column.links };
-  const showMeta = Boolean(model.meta);
+  const tasks = new Map();
   model.groups.forEach((group, i) => {
-    if (i) rows.push(rule(t));
-    if (multiple && group.task !== null) rows.push(title().child(localPaths(group.task || TEXT.column.task(i + 1))));
-    rows.push(...group.lanes.map((lane) => laneBlock(t, { ...lane, duplicate: model.lanes === 1 && lane.name === model.tab?.name }, i, state)));
-    if (!multiple && showMeta) rows.push(metadata(t, model.meta, state.now, state.narrow));
+    const key = uniqueId(group.id ?? (group.task || "unassigned"), tasks);
+    if (i) add(`column-rule-${key}`, rule(t));
+    if (multiple && group.task !== null) add(`column-task-${key}`, title().child(localPaths(group.task || TEXT.column.task(i + 1))));
+    for (const lane of group.lanes) {
+      add(`column-lane-row-${key}-${lane.id}`, laneBlock(t, { ...lane, duplicate: model.lanes === 1 && lane.name === model.tab?.name }, key, state));
+    }
+    if (!multiple && model.meta) meta();
     const webs = group.lanes.map((lane) => lane.web);
-    group.sections.forEach((entry, j) => {
+    const sections = new Map();
+    for (const entry of group.sections) {
       if (needsAt === null && entry.key === DOC.needs && entry.lines.length) needsAt = rows.length;
-      rows.push(section(t, entry, labels[entry.key] ?? entry.label, webs, `column-section-${i}-${j}`));
-    });
+      const id = uniqueId(`column-section-${key}-${entry.key || entry.label}`, sections);
+      section(t, entry, labels[entry.key] ?? entry.label, webs, id, add);
+    }
   });
   if (!model.groups.some((group) => group.sections.length) && model.harness.length) {
-    rows.push(cardHead(t, TEXT.column.harness, null, t.muted), ...model.harness.map((text) => prose().child(localPaths(text))));
+    add("column-harness", cardHead(t, TEXT.column.harness, null, t.muted));
+    const entries = new Map();
+    for (const text of model.harness) add(uniqueId(`column-harness-${text}`, entries), prose().child(localPaths(text)));
   }
-  if (model.empty) rows.push(small().text_color(t.muted).child(emptyText(model.empty)));
+  if (model.empty) add("column-empty", small().text_color(t.muted).child(emptyText(model.empty)));
   return { rows, needsAt };
 }
 
 export default class Column {
   init(_props, cx) {
-    this.scroll = ScrollHandle.new();
+    this.scroll = new ColumnScroll(ScrollHandle.new());
+    this.data = new ColumnData();
+    this.data.start(cx);
     this.prompts = new Map();
     this.promptSizes = new Map();
     this.narrow = false;
     this.tab = null;
+    this.recapClock = null;
+    this.now = Date.now();
     this.hasRecap = false;
     cx.timer.every(MS.minute, (clock) => {
-      if (this.hasRecap) clock.notify();
+      if (!this.hasRecap) return;
+      this.now = Date.now();
+      clock.notify();
     });
   }
 
   close() {
     this.scroll.release();
+    return this.data.stop();
   }
 
-  render() {
+  render(cx) {
     const t = { ...tokens(), done: theme().done };
-    const target = columnFocus(focused(), panes(), spaces());
-    const model = columnOf(target, shared(SHARED.rows) ?? [], shared(SHARED.column));
+    const model = this.data.render(cx);
     const tab = model.tab?.id ?? null;
     this.hasRecap = model.meta !== null;
-    if (tab !== this.tab) {
-      this.tab = tab;
-      this.prompts.clear();
-      this.promptSizes.clear();
-      this.scroll.scroll_to_item(0);
+    const changedTab = tab !== this.tab;
+    this.tab = tab;
+    const recapClock = `${model.recapTab ?? ""}:${model.meta?.at ?? ""}`;
+    if (recapClock !== this.recapClock) {
+      this.recapClock = recapClock;
+      this.now = Date.now();
+    }
+    if (changedTab || !this.prompts.has(tab)) {
+      const prompts = this.prompts.get(tab) ?? new Set();
+      this.prompts.delete(tab);
+      this.prompts.set(tab, prompts);
+      if (this.prompts.size > RECENT_SCOPES) this.prompts.delete(this.prompts.keys().next().value);
     }
     const zoom = settings().zoom || 1;
-    const { rows, needsAt } = content(t, model, { now: Date.now(), open: this.prompts, promptSizes: this.promptSizes, zoom, narrow: this.narrow });
+    if (changedTab) this.promptSizes.clear();
+    const { rows, needsAt } = content(t, model, { now: this.now, open: this.prompts.get(tab), promptSizes: this.promptSizes, zoom, narrow: this.narrow });
+    const marker = this.scroll.layout(tab, rows.map((each) => each.id));
     const go = (_event, cx) => {
       if (needsAt === null) return;
-      this.scroll.scroll_to_item(needsAt + 1);
+      this.scroll.reveal(needsAt);
       cx.notify();
     };
-    const body = v_flex().id(`column-body-${tab ?? ""}`).relative().flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
-      .gap(SIZE.gapMd).pl(SIZE.pad).pr(RIGHT_PAD).py(SIZE.gapMd)
-      .child(div().id("column-scroll-top").absolute().top(0).left(0).size(SIZE.border))
-      .children(rows.map((row) => div().flex_none().w_full().child(row)));
+    const body = v_flex().id(`column-body-${tab ?? ""}`).relative().flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll.handle)
+      .pl(SIZE.pad).pr(RIGHT_PAD).py(SIZE.gapMd).children(rows.map(({ id, element, gap }) =>
+        div().id(id).flex_none().w_full().pt(gap)
+          .on_size_change(({ height }, cx) => this.scroll.measure(tab, id, height / zoom, cx)).child(element)));
+    if (marker) body.child(div().id("column-scroll-anchor").absolute().top(marker.y).left(0).w(0).h(marker.height + SIZE.border));
     return v_flex().id(COLUMN_ID).size_full().min_w(0).min_h(0).bg(t.surface).text_color(t.fg)
       .on_size_change(({ width }, cx) => {
         const narrow = width / zoom < HEADER_WRAP;

@@ -89,19 +89,20 @@ function legacyOf(markdown) {
   return sections;
 }
 
-function sectionsOf(task) {
+function sectionsOf(task, completed) {
   if (!task) return [];
   const structured = structuredOf(task);
   if (structured.some((section) => section.lines.length)) return structured;
   const legacy = typeof task.markdown === "string" ? legacyOf(task.markdown) : [];
+  if (completed && !legacy.length && typeof task.sections?.goal === "string" && SECTIONS.slice(1).every((key) => Array.isArray(task.sections[key]))) return structured;
   if (legacy.length === SECTIONS.length && legacy.every((section, i) => section.key === SECTIONS[i] && !section.lines.length)) return structured;
   return legacy;
 }
 
-const withTask = (lanes, task) => ({ lanes, task: task ?? null, sections: sectionsOf(task) });
-
 export function groupsOf(doc, lanes) {
   const tasks = doc.tasks;
+  const completed = Number.isFinite(doc.recapAt);
+  const withTask = (members, task) => ({ lanes: members, task: task ?? null, sections: sectionsOf(task, completed) });
   if (tasks.length <= 1) return [withTask(lanes, tasks[0])];
   if (!Array.isArray(doc.groups) || !doc.groups.length) {
     return [withTask(lanes, null), ...tasks.map((task) => withTask([], task))];

@@ -1,8 +1,10 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, focused, layout, nextCommand, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
+import { closeOverlay, focused, layout, nextCommand, openOverlay, run, setShared, shared } from "herdr";
 import { COLUMN_ID, INTERVAL, ROLES, SHARED, STATUS, TINT } from "../constants.js";
-import { columnFocus, columnShown, columnSnapshot, columnTarget } from "../column-model.js";
+import { columnShown } from "../column-model.js";
+import { copyPlace, copyShown } from "../copy-place.js";
+import { debugFor } from "../debug.js";
 import { countBy, worstOf } from "../derive.js";
 import { LOOP, SIZE } from "../metrics.js";
 import { TEXT } from "../text.js";
@@ -16,13 +18,13 @@ import { announce } from "./notify.js";
 
 export default class Chip {
   init(_p, cx) {
-    this.store = new Store({ keepDocs: false });
-    this.column = null;
+    this.debug = debugFor(ROLES.chip, () => ({ place: copyPlace(ROLES.chip) }));
+    this.store = new Store({ visible: () => copyShown(ROLES.chip) });
     this.closed = false;
     this.readingLanguage = false;
     cx.timer.every(INTERVAL.tick, () => this.refreshLanguage());
     cx.spawn(async (c) => {
-      if (!this.closed) await this.store.start(c, (update) => this.publish(update), INTERVAL.poll);
+      if (!this.closed) await this.store.start(c, () => this.publish(), INTERVAL.poll);
     });
     cx.spawn(async (c) => {
       while (!this.closed) {
@@ -39,10 +41,11 @@ export default class Chip {
   close() {
     this.closed = true;
     this.store.stop();
+    return this.debug?.close();
   }
 
   async refreshLanguage() {
-    if (this.closed || this.readingLanguage || !columnShown(layout())) return;
+    if (this.closed || this.readingLanguage || !copyShown(ROLES.chip) || !columnShown(layout())) return;
     this.readingLanguage = true;
     try { await loadLanguage(); } finally { this.readingLanguage = false; }
   }
@@ -52,37 +55,12 @@ export default class Chip {
     if (tab) openOverlay(windowSpec({ role: ROLES.brief, tab }));
   }
 
-  publish(cx) {
+  publish() {
     if (!this.store.running) return;
-    this.followColumn(cx, columnShown(layout()));
     const rows = this.store.rows;
     const text = JSON.stringify(rows);
     if (JSON.stringify(shared(SHARED.rows)) !== text) setShared(SHARED.rows, rows);
-    this.publishColumn();
     announce(this.store, rows);
-  }
-
-  publishColumn() {
-    const target = this.column;
-    const entry = target ? this.store.docOf(target, null) : null;
-    const previous = shared(SHARED.column);
-    const recap = columnSnapshot(target, entry, previous?.recap, this.store.daemon === "down");
-    const source = { indexState: this.store.indexState, daemon: this.store.daemon, recap };
-    if (JSON.stringify(previous) !== JSON.stringify(source)) setShared(SHARED.column, source);
-  }
-
-  followColumn(cx, shown) {
-    if (!this.store.running || this.store.indexState === "loading") return;
-    const focus = shown ? columnFocus(focused(), panes(), spaces()) : null;
-    const row = focus ? columnTarget(focus, this.store.rows) : null;
-    const target = row?.tab ?? null;
-    if (this.column === target) return;
-    this.column = target;
-    cx.spawn(async (c) => {
-      if (!this.store.running || this.column !== target) return;
-      if (this.store.tracked === target) this.publishColumn();
-      else await this.store.track(target, c);
-    });
   }
 
   toggle() {
@@ -93,9 +71,12 @@ export default class Chip {
     openOverlay(windowSpec({ role: ROLES.fleet }));
   }
 
-  render(cx) {
+  render() {
     const shown = columnShown(layout());
-    this.followColumn(cx, shown);
+    if (this.debug?.enabled) {
+      const place = copyPlace(ROLES.chip);
+      this.debug.changed("render", { place, chipVisible: place.shown && !shown });
+    }
     if (shown) return div();
     const t = tokens();
     const tabs = liveTabs().filter((x) => x.status !== null);

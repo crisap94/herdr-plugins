@@ -19,7 +19,7 @@ function docEntry(text) {
 }
 
 export class Store {
-  constructor({ keepDocs = true } = {}) {
+  constructor({ docLimit = null, mergeDoc = null, debug = null, visible = () => true } = {}) {
     this.rows = [];
     this.indexState = "loading";
     this.docs = new Map();
@@ -27,8 +27,11 @@ export class Store {
     this.dir = null;
     this.watching = false;
     this.tracked = null;
-    this.keepDocs = keepDocs;
-    this.trackStamp = 0;
+    this.docLimit = docLimit;
+    this.recent = new Map();
+    this.mergeDoc = mergeDoc;
+    this.debug = debug;
+    this.visible = visible;
     this.onChange = null;
     this.mode = MODE.files;
     this.filesOn = false;
@@ -39,6 +42,7 @@ export class Store {
     this.indexStamped = 0;
     this.feed = new Feed({
       isApi: () => this.mode === MODE.api,
+      visible: this.visible,
       up: (c) => this.enterApi(c),
       down: (c) => this.enterFiles(c),
       reset: (c) => this.reload(c),
@@ -50,6 +54,7 @@ export class Store {
     this.onChange = onChange;
     this.running = true;
     this.dir = (await resolve()).dir;
+    if (!this.running) return;
     const up = await this.feed.attach();
     if (!this.running) return;
     if (up) await this.enterApi(cx);
@@ -65,9 +70,8 @@ export class Store {
     if (!this.running) return;
     if (this.mode !== MODE.api) {
       this.daemon = ensured ? "running" : "down";
-      this.onChange?.(cx);
+      this.changed(cx);
     }
-    cx.notify();
   }
 
   async passive(cx, poll) {
@@ -86,7 +90,7 @@ export class Store {
   }
 
   tick(cx) {
-    if (!this.running || this.mode !== MODE.files) return;
+    if (!this.running || this.mode !== MODE.files || !this.visible()) return;
     this.watch(cx);
     this.reload(cx);
   }
@@ -114,7 +118,7 @@ export class Store {
       try {
         while (this.filesOn) {
           await watchFolder(this.dir);
-          if (this.filesOn) await this.reload(c);
+          if (this.filesOn && this.visible()) await this.reload(c);
         }
       } catch {
         this.watching = false;
@@ -124,24 +128,26 @@ export class Store {
   }
 
   async apply(events, cx) {
+    if (!this.visible()) return;
     if (events.some((e) => e.topic === TOPIC.index)) await this.loadIndex();
     if (this.tracked && events.some((e) => e.topic === TOPIC.tab && e.tab === this.tracked)) await this.refreshDoc(this.tracked);
-    if (this.onChange) this.onChange(cx);
-    cx.notify();
+    this.changed(cx);
   }
 
   async reload(cx) {
     await this.loadIndex();
     if (this.tracked) await this.refreshDoc(this.tracked);
-    if (this.onChange) this.onChange(cx);
-    cx.notify();
+    this.changed(cx);
   }
 
   async loadIndex() {
     this.stamp += 1;
     const mine = this.stamp;
     const got = (this.mode === MODE.api && (await this.indexFromApi())) || (await this.indexFromFiles());
-    if (mine <= this.indexStamped) return;
+    if (!this.running || mine <= this.indexStamped) {
+      this.debug?.log("fetch.index.dropped", { stamp: mine, accepted: this.indexStamped, state: got.state });
+      return;
+    }
     this.indexStamped = mine;
     if (got.rows) this.rows = got.rows;
     this.indexState = got.state;
@@ -166,26 +172,43 @@ export class Store {
     }
   }
 
+  changed(cx) {
+    if (this.running && this.onChange?.(cx) !== false) cx.notify();
+  }
+
+  retain(tab) {
+    if (!tab || this.docLimit === null) return;
+    const ticket = this.recent.get(tab) ?? {};
+    this.recent.delete(tab);
+    this.recent.set(tab, ticket);
+    if (this.recent.size <= this.docLimit) return;
+    const evicted = this.recent.keys().next().value;
+    this.recent.delete(evicted);
+    this.docs.delete(evicted);
+    this.stamped.delete(evicted);
+  }
+
   async track(tab, cx) {
-    if (!this.keepDocs && this.tracked !== tab) {
-      this.docs.clear();
-      this.stamped.clear();
-      this.trackStamp = this.stamp;
-    }
+    this.retain(tab);
     this.tracked = tab;
     if (tab) await this.refreshDoc(tab);
-    if (!this.running) return;
-    this.onChange?.(cx);
-    cx.notify();
+    this.changed(cx);
   }
 
   async refreshDoc(tab) {
     this.stamp += 1;
     const mine = this.stamp;
+    const ticket = this.recent.get(tab);
+    const mode = this.mode;
     const entry = await this.loadDoc(tab);
-    if (mine <= Math.max(this.trackStamp, this.stamped.get(tab) ?? 0)) return;
+    const floor = this.stamped.get(tab) ?? 0;
+    const evicted = this.docLimit !== null && this.recent.get(tab) !== ticket;
+    const dropped = !this.running || evicted || mine <= floor;
+    this.debug?.log(dropped ? "fetch.doc.dropped" : "fetch.doc", { tab, mode, state: entry.state, stamp: mine, accepted: floor, evicted });
+    if (dropped) return;
     this.stamped.set(tab, mine);
-    this.docs.set(tab, entry);
+    const previous = this.docs.get(tab) ?? null;
+    this.docs.set(tab, this.mergeDoc ? this.mergeDoc(tab, entry, previous) : entry);
   }
 
   async loadDoc(tab) {
@@ -193,6 +216,7 @@ export class Store {
     if (this.mode === MODE.api) {
       const got = await this.docFromApi(tab);
       if (got) return got;
+      this.debug?.log("fetch.api.error", { tab });
     }
     return this.docFromFiles(tab);
   }

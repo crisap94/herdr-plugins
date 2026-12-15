@@ -157,7 +157,13 @@ export const TextView = { markdown: (id: string, text: string): El => el('TextVi
 
 export const scrolled: number[] = [];
 export class FakeScroll {
-    scroll_to_item(index: number): void { scrolled.push(index); }
+    y = 0;
+    extent = 100;
+    request: number | null = null;
+    "offset"(): { x: number; y: number } { return { x: 0, y: this.y }; }
+    content_size(): { width: number; height: number } { return { width: 320, height: this.extent }; }
+    viewport_size(): { width: number; height: number } { return { width: 320, height: 100 }; }
+    scroll_to_item(index: number): void { this.request = index; scrolled.push(index); }
     release(): boolean { return true; }
 }
 

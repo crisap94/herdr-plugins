@@ -13,11 +13,13 @@ export interface LayoutNode {
 interface Tab {
     readonly id: string;
     readonly name: string;
+    readonly active?: boolean;
 }
 
 interface Pane {
     readonly pane: string;
     readonly tab: string;
+    readonly focused?: boolean;
     readonly terminal: string | null;
     readonly status: string | null;
     readonly title?: string;
@@ -25,6 +27,30 @@ interface Pane {
     readonly app?: string | null;
     readonly branch?: string | null;
     readonly program?: { readonly agent: boolean; readonly name: string };
+}
+
+interface Space {
+    readonly id: string;
+    readonly active?: boolean;
+    readonly tabs: readonly Tab[];
+}
+
+interface Focused {
+    readonly space?: string | null;
+    readonly tab: string;
+    readonly pane: string | null;
+    readonly terminal?: string | null;
+    readonly shown?: string | null;
+    readonly agent?: string | null;
+}
+
+interface Agent {
+    readonly address: string;
+    readonly tab: string;
+    readonly pane: string;
+    readonly status: string;
+    readonly title?: string;
+    readonly pane_name?: string | null;
 }
 
 export interface ColumnFocus {
@@ -88,6 +114,7 @@ interface ColumnLane {
 }
 
 interface Group {
+    readonly id: string | null;
     readonly lanes: readonly ColumnLane[];
     readonly task: string | null;
     readonly sections: readonly Section[];
@@ -116,10 +143,22 @@ interface UnavailableSnapshot {
     readonly state: 'missing' | 'unreadable' | 'newer';
 }
 
+type Recap = Snapshot | UnavailableSnapshot;
+
+interface ColumnSnapshot {
+    readonly recap: Recap;
+    readonly revision: number | null;
+    readonly ready: boolean;
+    readonly stale: boolean;
+    readonly writing: boolean;
+    readonly error: string | null;
+}
+
 interface ColumnSource {
     readonly indexState: 'loading' | 'ready' | 'missing' | 'unreadable';
     readonly daemon: 'running' | 'down' | null;
-    readonly recap: Snapshot | UnavailableSnapshot | null;
+    readonly scope: string | null;
+    readonly snapshot: ColumnSnapshot | null;
 }
 
 interface Column {
@@ -129,6 +168,7 @@ interface Column {
     readonly lanes: number;
     readonly needs: number;
     readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'noIndex' | 'loading' | 'unreadable' | 'newer' | null;
+    readonly stale: boolean;
     readonly notice: 'down' | 'noIndexRead' | null;
     readonly meta: Metadata | null;
     readonly error: string | null;
@@ -137,8 +177,8 @@ interface Column {
 }
 
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
-export declare function columnFocus(focus: { readonly space: string; readonly tab: string; readonly pane: string | null; readonly terminal?: string | null } | null, panes: readonly Pane[], spaces: readonly { readonly id: string; readonly tabs: readonly Tab[] }[]): ColumnFocus;
+export declare function columnFocus(focus: Focused | null, panes: readonly Pane[], spaces: readonly Space[], previous?: string | null, agents?: readonly Agent[]): ColumnFocus;
 export declare function columnTarget(focus: ColumnFocus, rows: readonly IndexRow[]): IndexRow | undefined;
 export declare function columnRecap(doc: unknown): Snapshot | null;
-export declare function columnSnapshot(tab: string | null, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown } | null, previous: ColumnSource["recap"], down: boolean): ColumnSource["recap"];
+export declare function columnSnapshot(scope: string, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown }, previous?: ColumnSnapshot | null): ColumnSnapshot;
 export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], source: ColumnSource | null): Column;
