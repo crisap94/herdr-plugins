@@ -394,7 +394,7 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
         const link = find(tree, (data) => data.kind === 'TextView');
         const markdown = dataOf(link).extra.get('markdown');
         assert.ok(typeof markdown === 'string');
-        assert.match(markdown, /what&#39;s-new/);
+        assert.match(markdown, /what&#39;s-new\]\(/);
         dataOf(link).handlers.get('on_link_click')?.(url, column.cx);
         assert.ok(world.execLog.some((call) => call.argv.includes(url)));
         assert.deepEqual(world.overlays, []);
