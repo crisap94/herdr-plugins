@@ -8,9 +8,9 @@ import { present } from '../../tab-recap/src/view-model/present.ts';
 import { messagesFor } from '../../tab-recap/src/i18n/index.ts';
 import { parsePaneId, parseTabId } from '../../tab-recap/src/recap/domain/ids.ts';
 import { parseTabViewRecord } from '../../tab-recap/src/ports/tab-views.ts';
-import { columnRecap } from '../mods/tab-recap/column-model.js';
-import { linkify } from '../mods/tab-recap/column-links.js';
-import doc from './fixtures/column-tab.json' with { type: 'json' };
+import { columnRecap } from '../../desktop/mods/tab-recap/column-model.js';
+import { linkify } from '../../desktop/mods/tab-recap/column-links.js';
+import doc from '../../desktop/test/fixtures/column-tab.json' with { type: 'json' };
 
 interface RecapLine {
     readonly text: string;

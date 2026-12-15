@@ -25,7 +25,6 @@
   },
   "include": [
     "types",
-    "../packages/recap-view/types/bun.d.ts",
     "test",
     "gates"
   ],
