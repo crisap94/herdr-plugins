@@ -124,15 +124,15 @@ export function columnSnapshot(scope, entry, previous = null) {
   const ready = Boolean(incoming && (hasBody(incoming) || (completeDoc && incoming.meta.at !== null)));
   if (!previous?.ready || previous.recap.tab !== scope) {
     const recap = incoming ?? { tab: scope, state: entry.state === "ok" ? "unreadable" : entry.state };
-    return { recap, revision, ready, stale: false, writing, error: null };
+    return { recap, revision, ready, stale: false, writing, error: null, warnings: null };
   }
   if (!incoming || !ready || !completeDoc || writing || incoming.error) {
-    return { ...previous, stale: !writing, writing, error: incoming?.error ?? null };
+    return { ...previous, stale: !writing, writing, error: incoming?.error ?? null, warnings: incoming?.warnings ?? previous.warnings };
   }
-  if (newer(incoming, revision, previous)) return { recap: incoming, revision, ready, stale: false, writing, error: null };
+  if (newer(incoming, revision, previous)) return { recap: incoming, revision, ready, stale: false, writing, error: null, warnings: null };
   const same = incoming.meta.at === previous.recap.meta.at && revision === previous.revision;
   const unchanged = same && JSON.stringify(incoming) === JSON.stringify(previous.recap);
-  return { ...previous, stale: !unchanged, writing, error: null };
+  return { ...previous, stale: !unchanged, writing, error: null, warnings: unchanged ? null : previous.warnings };
 }
 
 function emptyOf({ lanes, row, recap, source }) {
@@ -190,7 +190,7 @@ export function columnOf(target, rows, source) {
   return {
     tab: tab ? { id: tab.id, name: tab.name } : undefined, recapTab, groups, lanes, needs, empty: emptyOf({ lanes, row, recap, source }),
     meta: ok ? { ...ok.meta, writing: !unavailable(source) && (snapshot?.writing ?? ok.meta.writing) } : null,
-    error: snapshot?.error ?? ok?.error ?? null, harness: ok?.harness ?? [], warnings: ok?.warnings ?? [],
+    error: snapshot?.error ?? ok?.error ?? null, harness: ok?.harness ?? [], warnings: snapshot?.warnings ?? ok?.warnings ?? [],
     stale, notice: ready ? null : source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
   };
 }

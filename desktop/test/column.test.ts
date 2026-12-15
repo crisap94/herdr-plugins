@@ -19,7 +19,7 @@ type Source = NonNullable<Parameters<typeof columnOf>[2]>;
 type Snapshot = NonNullable<Source['snapshot']>;
 const source = (recap: Snapshot["recap"] | null): Source => ({
     indexState: 'ready', daemon: 'running', scope: null,
-    snapshot: recap === null ? null : { recap, revision: doc.at, ready: recap.state === 'ok', stale: false, writing: recap.state === 'ok' && recap.meta.writing, error: null },
+    snapshot: recap === null ? null : { recap, revision: doc.at, ready: recap.state === 'ok', stale: false, writing: recap.state === 'ok' && recap.meta.writing, error: null, warnings: null },
 });
 
 test('the same recap follows the tab when switching panes, including a shell', () => {
@@ -82,13 +82,14 @@ test('missing, incomplete and older documents retain the displayed version until
     assert.equal(columnSnapshot('other', missing, previous).recap.state, 'missing');
     assert.equal(columnSnapshot('other', { state: 'ok', doc }, previous).recap.state, 'unreadable');
     const writing = { ...doc, writing: 'writing', tasks: [], at: doc.at + 5 };
-    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: writing }, previous), { ...previous, stale: false, writing: true });
+    assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: writing }, previous), { ...previous, stale: false, writing: true, warnings: [] });
     const older = { ...doc, recapAt: doc.recapAt - 1, at: doc.at + 5 };
     assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: older }, previous), { ...previous, stale: true, writing: false });
     const failed = { ...doc, tasks: [], error: 'Writer paused', warnings: ['Remote copy is stale'] };
     const saved = columnSnapshot(doc.tab, { state: 'ok', doc: failed }, previous);
     assert.equal(saved.recap, previous.recap);
     assert.equal(saved.error, failed.error);
+    assert.deepEqual(columnOf(target('p1'), rows, { ...source(null), scope: doc.tab, snapshot: saved }).warnings, failed.warnings);
     assert.equal(saved.stale, true);
     const newer = { ...doc, recapAt: doc.recapAt + 1, at: doc.at + 10 };
     assert.equal(columnSnapshot(doc.tab, { state: 'ok', doc: newer }, previous).revision, newer.at);

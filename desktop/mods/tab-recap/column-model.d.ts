@@ -152,6 +152,7 @@ interface ColumnSnapshot {
     readonly stale: boolean;
     readonly writing: boolean;
     readonly error: string | null;
+    readonly warnings: readonly string[] | null;
 }
 
 interface ColumnSource {
