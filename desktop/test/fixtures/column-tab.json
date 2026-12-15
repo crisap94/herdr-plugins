@@ -67,12 +67,12 @@
       "sections": {
         "goal": "Move the checkout to the updated API.",
         "now": [
-          "Wiring the updated client behind a flag."
+          "Wiring the updated client…"
         ],
         "needs": [
           "Should gift cards stay on the old API?",
           "Which cohort goes first?",
-          "Approve the rollout window."
+          "Approve the rollout window…"
         ],
         "done": [
           "Mapped the existing fields…",
@@ -82,12 +82,12 @@
           "Measured the checkout baseline."
         ],
         "decisions": [
-          "Keep the flag off by default.",
+          "Keep the flag off by default…",
           "Retain the rollback route.",
           "Use the smallest cohort first."
         ],
         "next": [
-          "Test expired cards.",
+          "Test expired cards…",
           "Check the dashboard.",
           "Try the rollback.",
           "Verify the alert.",
@@ -113,6 +113,30 @@
           "text": "Working ledger entry."
         },
         {
+          "id": "f-wiring",
+          "section": "now",
+          "state": "open",
+          "text": "Wiring the updated client behind a flag for a controlled rollout."
+        },
+        {
+          "id": "f-approval",
+          "section": "needs",
+          "state": "open",
+          "text": "Approve the rollout window before inviting the first group."
+        },
+        {
+          "id": "f-flag",
+          "section": "decisions",
+          "state": "open",
+          "text": "Keep the flag off by default until an operator enables it."
+        },
+        {
+          "id": "f-test",
+          "section": "next",
+          "state": "open",
+          "text": "Test expired cards with a saved payment method."
+        },
+        {
           "id": "f-old",
           "section": "done",
           "state": "open",
@@ -133,11 +157,12 @@
       ],
       "regions": {
         "now": [
+          "f-wiring",
           "f-now"
         ],
-        "done": [
-          "f-old"
-        ]
+        "needs": ["f-approval"],
+        "decisions": ["f-flag"],
+        "next": ["f-test"]
       },
       "timeline": [],
       "story": null,

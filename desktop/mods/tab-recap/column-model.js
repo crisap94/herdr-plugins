@@ -120,7 +120,10 @@ export function columnSnapshot(scope, entry, previous) {
   if (!hasBody(same)) return { recap: incoming, revision, stale: false, writing };
   const older = same.meta.at !== null && (incoming?.meta?.at == null || incoming.meta.at < same.meta.at);
   if (!hasBody(incoming) || writing || incoming.error || older || !complete(entry.doc) || (hasItems(same) && !hasItems(incoming))) {
-    return { recap: same, revision: oldRevision, stale: !writing, writing };
+    const recap = !older && valid && (candidate.error || candidate.warnings.length)
+      ? { ...same, error: candidate.error, warnings: candidate.warnings }
+      : same;
+    return { recap, revision: oldRevision, stale: !writing, writing };
   }
   if (incoming.meta.at === same.meta.at && (revision === null || (oldRevision !== null && revision <= oldRevision))) {
     if (recapText(incoming) !== recapText(same)) return { recap: same, revision: oldRevision, stale: true, writing };

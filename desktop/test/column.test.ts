@@ -83,6 +83,11 @@ test('missing, incomplete and older documents retain the displayed version until
     assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: writing }, previous), { ...previous, stale: false, writing: true });
     const older = { ...doc, recapAt: doc.recapAt - 1, at: doc.at + 5 };
     assert.deepEqual(columnSnapshot(doc.tab, { state: 'ok', doc: older }, previous), { ...previous, stale: true, writing: false });
+    const failed = { ...doc, tasks: [], error: 'Writer paused', warnings: ['Remote copy is stale'] };
+    const saved = columnSnapshot(doc.tab, { state: 'ok', doc: failed }, previous);
+    assert.ok(recap);
+    assert.deepEqual(saved.recap, { ...recap, error: failed.error, warnings: failed.warnings });
+    assert.equal(saved.stale, true);
     const newer = { ...doc, recapAt: doc.recapAt + 1, at: doc.at + 10 };
     assert.equal(columnSnapshot(doc.tab, { state: 'ok', doc: newer }, previous).revision, newer.at);
 });

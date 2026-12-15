@@ -26,6 +26,14 @@ interface Section {
     readonly lines: RecapLine[];
 }
 
+const selectedIds = new Map([
+    ['Wiring the updated client…', 'f-wiring'],
+    ['Approve the rollout window…', 'f-approval'],
+    ['Mapped the existing fields…', 'f-map'],
+    ['Keep the flag off by default…', 'f-flag'],
+    ['Test expired cards…', 'f-test'],
+]);
+
 function tuiSections(lines: readonly string[]): Section[] {
     const sections: Section[] = [];
     for (const row of lines) {
@@ -34,7 +42,8 @@ function tuiSections(lines: readonly string[]): Section[] {
             sections.push({ key: heading, lines: [] });
         } else if (row.trim() && row !== '—') {
             const bullet = row.startsWith('• ');
-            sections.at(-1)?.lines.push({ text: bullet ? row.slice(2) : row, bullet });
+            const text = bullet ? row.slice(2) : row;
+            sections.at(-1)?.lines.push({ text: selectedIds.get(text) ?? text, bullet });
         }
     }
     return sections;
@@ -49,10 +58,13 @@ function draw(locale: 'en' | 'es'): string[] {
 test('the same neutral tab document produces identical TUI and desktop section items', () => {
     const resolved = columnRecap(doc)?.groups[0]?.sections;
     assert.ok(resolved);
-    const desktop = resolved.map(({ key, lines }) => ({ key, lines: lines.map(({ selected, text, bullet }) => ({ text: selected ?? text, bullet })) }));
-    const restored = resolved.find(({ key }) => key === 'done')?.lines[0];
-    assert.equal(restored?.fact, 'f-map');
-    assert.equal(restored.text, 'Mapped the existing fields while keeping existing checkout requests compatible.');
+    const desktop = resolved.map(({ key, lines }) => ({ key, lines: lines.map(({ fact, text, bullet }) => ({ text: fact ?? text, bullet })) }));
+    for (const id of selectedIds.values()) {
+        const line = resolved.flatMap((section) => section.lines).find((line) => line.fact === id);
+        const fact = doc.tasks.flatMap((task) => task.facts).find((fact) => fact.id === id);
+        assert.ok(line && fact);
+        assert.equal(line.text, fact.text);
+    }
     assert.deepEqual(tuiSections(draw('en')), desktop);
     assert.deepEqual(tuiSections(draw('es')), desktop);
     assert.equal(desktop.find((section) => section.key === 'done')?.lines.length, 5);
