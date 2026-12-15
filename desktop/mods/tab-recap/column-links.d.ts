@@ -10,3 +10,5 @@ interface Segment {
 }
 
 export declare function linkify(text: string, contexts: readonly (Web | null | undefined)[]): Segment[];
+
+export declare function displayLinks(text: string, contexts: readonly (Web | null | undefined)[], short: boolean): { readonly pieces: readonly Segment[]; readonly fileTip: string | null };

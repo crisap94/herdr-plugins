@@ -440,7 +440,7 @@ async function readingColumn(api?: FakeApi): Promise<{ chip: Mounted; column: Mo
     return { chip, column };
 }
 
-function columnRow(child: object, column: Mounted, top: number, model: { tops: Map<string, number>; heights: ReadonlyMap<string, number> }): number {
+function columnRow(child: object, top: number, model: { tops: Map<string, number>; heights: ReadonlyMap<string, number>; measures: Map<object, number> }): number {
     const id = dataOf(child).id;
     assert.ok(id);
     if (id === 'column-scroll-anchor') {
@@ -449,7 +449,7 @@ function columnRow(child: object, column: Mounted, top: number, model: { tops: M
     }
     model.tops.set(id, top);
     const height = (model.heights.get(id) ?? 20) + Number(callsOf(child, 'pt')[0]?.[0] ?? 0);
-    sizeChange(child, 280, height, column.cx);
+    model.measures.set(child, height);
     return top + height;
 }
 
@@ -461,15 +461,20 @@ function columnFrame(column: Mounted, heights: ReadonlyMap<string, number> = new
     const tops = new Map<string, number>();
     let top = 12;
     const children = dataOf(body).children;
+    const measures = new Map<object, number>();
     for (const child of children) {
         assert.ok(typeof child === 'object');
-        top = columnRow(child, column, top, { tops, heights });
+        top = columnRow(child, top, { tops, heights, measures });
     }
+    scroll.extent = top + 12;
+    const bottom = Math.max(0, scroll.extent - scroll.viewport_size().height);
+    scroll.y = Math.min(scroll.y, bottom);
+    for (const [child, height] of measures) sizeChange(child, 280, height, column.cx);
     const request = scroll.request;
     if (request !== null) {
         const child = children[request];
         assert.ok(typeof child === 'object');
-        if (dataOf(child).id === 'column-scroll-anchor') scroll.y = Math.min(tops.get('column-scroll-anchor') ?? 0, Math.max(0, top + 12 - scroll.viewport_size().height));
+        if (dataOf(child).id === 'column-scroll-anchor') scroll.y = Math.min(tops.get('column-scroll-anchor') ?? 0, bottom);
         scroll.request = null;
     }
     return { tree, scroll, tops };
@@ -572,6 +577,25 @@ test('a lane gaining height above the viewport keeps the same intra-item offset'
         const after = columnFrame(column, heights);
         assert.equal(after.scroll.y, Number(after.tops.get(goal)) + 7);
         assert.equal(after.scroll.y - top, 43);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a shrinking lane restores the first visible item even after the native area clamps its position', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const tall = new Map([['column-lane-row-t1-w1:p1', 640]]);
+        const before = columnFrame(column, tall);
+        const goal = [...before.tops.keys()].find((id) => id.includes('Preserve this goal'));
+        assert.ok(goal);
+        const initial = Number(before.tops.get(goal)) + 7;
+        before.scroll.y = initial;
+        const clamped = columnFrame(column);
+        assert.ok(clamped.scroll.y < initial);
+        const after = columnFrame(column);
+        assert.equal(after.scroll.y, Number(after.tops.get(goal)) + 7);
     } finally {
         await column.close();
         await chip.close();
@@ -738,13 +762,55 @@ test('a daemon interruption retains the cached recap until the recovered API pub
     }
 });
 
+test('a cold column reads a standalone agent recap through the layout terminal owner and stays steady', async () => {
+    const api = await FakeApi.start();
+    const scope = 'hc:t8';
+    const tab = 'workspace-tab';
+    const lane = { pane: 't8', status: 'working' };
+    const doc = build({ tab: scope, lanes: [lane], facts: [] });
+    install([doc]);
+    recapSections(scope, { now: ['Continue the checkout migration'] });
+    const response = world.files.get(docPath(scope));
+    assert.ok(response);
+    api.index = JSON.stringify({ tabs: [{ ...doc.row, lanes: [] }] });
+    api.tabs.set(scope, response);
+    api.advertise();
+    world.layout = { children: [COLUMN] };
+    world.spaces = [{ id: 'space', name: 'workspace', active: true, tabs: [
+        { id: 'placeholder', name: '1', status: null },
+        { id: tab, name: 'Checkout migration', status: 'working', active: true },
+    ] }];
+    world.focusedTab = 'placeholder';
+    world.focusedTerminal = lane.pane;
+    world.agents = [{ tab, title: 'Checkout agent', address: lane.pane, status: lane.status, pane: 'agent' }];
+    world.panes = [{ tab, pane: SHELL_PANE, terminal: 'shell', title: 'Shell', status: null }];
+    const chip = await mount({ role: 'chip' });
+    const column = await mount({ role: 'column' });
+    try {
+        await until(() => text(column.render()).includes('Continue the checkout migration'), 'standalone recap');
+        const writes = world.sharedWrites;
+        for (const terminal of [null, 'shell', lane.pane, null]) {
+            world.focusedTerminal = terminal;
+            chip.render();
+            const body = text(column.render());
+            assert.match(body, /^Checkout migration.*Continue the checkout migration/);
+            assert.doesNotMatch(body, /Loading…|Waiting for an agent/);
+        }
+        assert.equal(world.sharedWrites, writes);
+    } finally {
+        await column.close();
+        await chip.close();
+        await api.stop();
+    }
+});
+
 test('the column updates its shared language from daemon settings without reopening', async () => {
     const api = await FakeApi.start();
     api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'en' } } });
     const { chip, column } = await readingColumn(api);
     try {
+        await until(() => text(column.render()).includes('TAB RECAP'), 'initial English recap');
         const before = columnFrame(column);
-        assert.match(text(before.tree), /TAB RECAP/);
         before.scroll.y = 48;
         api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'es' } } });
         chip.cx.advance(30_000);
