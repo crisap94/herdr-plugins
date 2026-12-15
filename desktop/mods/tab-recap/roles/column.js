@@ -119,7 +119,7 @@ function metadata(t, meta, now) {
 }
 
 const escapeMarkup = (text) => text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-const escapeMarkdown = (text) => escapeMarkup(text).replace(/[\\`*_{}\[\]()#+!|~]/g, "\\$&");
+const escapeMarkdown = (text) => escapeMarkup(text.replace(/[\\`*_{}\[\]()#+!|~]/g, "\\$&"));
 
 function linkMarkup(piece) {
   const label = escapeMarkdown(piece.text);

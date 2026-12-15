@@ -355,7 +355,7 @@ test('a fresh column leaves Loading when the index and then the document arrive 
 
 test('a Spanish column uses the same edges and keeps the quote, link and Brief targets separate', async () => {
     const tab = 'w1:t1';
-    const url = 'https://example.org/notes';
+    const url = 'https://example.org/what\'s-new';
     const prompt = `Confirma la fecha. ${'Lee la nota del proyecto. '.repeat(12)}Fin del mensaje.`;
     const longFact = 'Comprobación de compatibilidad. '.repeat(16) + 'Fin de la comprobación.';
     const built = build({ tab, lanes: [{ pane: agentPane.pane, title: 'Migración', status: 'blocked' }], facts: [] });
@@ -392,6 +392,9 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
         click(quote, column.cx);
         assert.equal(text(byId(column.render(), 'column-lane-0-w1:p1-prompt')), prompt);
         const link = find(tree, (data) => data.kind === 'TextView');
+        const markdown = dataOf(link).extra.get('markdown');
+        assert.ok(typeof markdown === 'string');
+        assert.match(markdown, /what&#39;s-new/);
         dataOf(link).handlers.get('on_link_click')?.(url, column.cx);
         assert.ok(world.execLog.some((call) => call.argv.includes(url)));
         assert.deepEqual(world.overlays, []);
