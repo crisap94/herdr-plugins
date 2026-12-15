@@ -127,15 +127,16 @@ function laneBlock(t, lane, i, state) {
     .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane, quoteId, state, toggle)));
 }
 
-function metadata(t, meta, now, stale, narrow) {
+function metadata(t, meta, now, stale) {
   const age = Number.isFinite(meta?.at) ? now - meta.at < MS.minute ? TEXT.column.justNow : ago(now - meta.at) : "";
   const state = meta?.writing ? TEXT.column.writing : stale ? TEXT.column.cached : "";
-  const tip = [meta?.backend, stale ? TEXT.column.previous : ""].filter(Boolean).join(" · ");
-  const banner = h_flex().id("column-metadata-line").when(narrow, (e) => e.flex_wrap()).gap(SIZE.gapSm).items_start()
-    .when(Boolean(tip), (e) => e.tooltip(tip))
-    .child(cardHead(t, TEXT.column.title, null, t.fg))
-    .when(Boolean(age), (e) => e.child(small().text_color(t.muted).child(`· ${age}`)))
-    .when(Boolean(state), (e) => e.child(small().text_color(t.accent).child(`· ${state}`)));
+  const backend = typeof meta?.backend === "string" ? meta.backend.trim() : "";
+  const model = backend.split("/").at(-1).replace(/[\p{P}\p{S}]/gu, "\u2060$&\u2060");
+  const tip = [backend, stale ? TEXT.column.previous : ""].filter(Boolean).join(" · ");
+  const flow = [TEXT.column.title.toUpperCase(), age, state, model].filter(Boolean)
+    .map((field) => field.replace(/\s+/g, "\u00a0")).join(" ·\u00a0");
+  const banner = small().id("column-metadata-line").w_full().text_color(t.fg)
+    .when(Boolean(tip), (e) => e.tooltip(tip)).child(flow);
   return v_flex().gap(SIZE.gap).child(rule(t)).child(banner)
     .when(Boolean(meta?.stale || meta?.legacy), (e) => e.child(small().text_color(t.working).child(
       meta?.stale ? TEXT.column.stale(meta.stale.daemon, meta.stale.plugin) : TEXT.daemonOlder)));
@@ -220,7 +221,7 @@ function content(t, model, state) {
     return { rows, needsAt };
   }
   const multiple = model.groups.length > 1;
-  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale, state.narrow));
+  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale));
   if (multiple) meta();
   const labels = { goal: TEXT.column.goal, now: TEXT.now, needs: TEXT.pills.blocked, done: TEXT.sections.done, decisions: TEXT.decisions, next: TEXT.next, links: TEXT.column.links };
   const tasks = new Map();
@@ -293,7 +294,7 @@ export default class Column {
     }
     const zoom = settings().zoom || 1;
     if (changedTab) this.promptSizes.clear();
-    const { rows, needsAt } = content(t, model, { now: this.now, open: this.prompts.get(tab), promptSizes: this.promptSizes, zoom, narrow: this.narrow });
+    const { rows, needsAt } = content(t, model, { now: this.now, open: this.prompts.get(tab), promptSizes: this.promptSizes, zoom });
     const marker = this.scroll.layout(tab, rows.map((each) => each.id));
     const go = (_event, cx) => {
       if (needsAt === null) return;

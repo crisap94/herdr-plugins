@@ -384,7 +384,7 @@ test('a Spanish column uses the same edges and keeps the quote, link and Brief t
     try {
         world.shared.set('tab-recap.lang', 'es');
         const tree = column.render();
-        assert.match(text(tree), /RESUMEN DE PESTAÑA.*Escribiendo/);
+        assert.match(text(tree), /RESUMEN\sDE\sPESTAÑA.*Escribiendo/);
         assert.deepEqual(callsOf(byId(tree, 'column-metadata-line'), 'tooltip'), [['claude/haiku']]);
         assert.match(text(tree), /Daemon v1\.7.*plugin v1\.8/);
         assert.match(text(tree), /OBJETIVO.*AHORA.*TE NECESITA.*HECHO —.*DECISIONES —.*SIGUIENTE —.*ENLACES/);
@@ -681,7 +681,7 @@ test('an unreadable or missing document keeps the previous recap at the same off
         await settle();
         const unreadable = columnFrame(column);
         staysVisible(unreadable.tree);
-        assert.match(text(unreadable.tree), /Previous recap/);
+        assert.match(text(unreadable.tree), /Previous\srecap/);
         assert.equal(unreadable.scroll.y, 48);
         world.files.delete(path);
         touch();
@@ -801,7 +801,7 @@ test('a daemon interruption retains the cached recap until the recovered API pub
         world.files.delete(`${GUI_DIR}/api.json`);
         api.eventsStatus = 503;
         api.publish('index');
-        await until(() => text(column.render()).includes('Previous recap'), 'daemon fallback');
+        await until(() => /Previous\srecap/.test(text(column.render())), 'daemon fallback');
         await settle();
         const during = columnFrame(column);
         staysVisible(during.tree);
@@ -820,12 +820,12 @@ test('a daemon interruption retains the cached recap until the recovered API pub
         column.cx.advance(60_000);
         await until(() => {
             const body = text(column.render());
-            return body.includes('Recovered daemon') && !body.includes('Previous recap');
+            return body.includes('Recovered daemon') && !/Previous\srecap/.test(body);
         }, 'daemon recovery');
         const after = columnFrame(column);
         staysVisible(after.tree);
         assert.equal(after.scroll.y, 48);
-        assert.doesNotMatch(text(after.tree), /Previous recap/);
+        assert.doesNotMatch(text(after.tree), /Previous\srecap/);
     } finally {
         await column.close();
         await chip.close();
@@ -880,20 +880,80 @@ test('the column updates its shared language from daemon settings without reopen
     api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'en' } } });
     const { chip, column } = await readingColumn(api);
     try {
-        await until(() => text(column.render()).includes('TAB RECAP'), 'initial English recap');
+        await until(() => /TAB\sRECAP/.test(text(column.render())), 'initial English recap');
         const before = columnFrame(column);
         before.scroll.y = 48;
         api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'es' } } });
         chip.cx.advance(30_000);
         await until(() => world.shared.get('tab-recap.lang') === 'es', 'live language');
         const after = columnFrame(column);
-        assert.match(text(after.tree), /RESUMEN DE PESTAÑA/);
+        assert.match(text(after.tree), /RESUMEN\sDE\sPESTAÑA/);
         assert.equal(after.scroll, before.scroll);
         assert.equal(after.scroll.y, 48);
     } finally {
         await column.close();
         await chip.close();
         await api.stop();
+    }
+});
+
+function wrapMetadata(words: readonly string[], width: number): string[] {
+    const rows: string[] = [];
+    let row = '';
+    for (const word of words) {
+        const next = row ? `${row} ${word}` : word;
+        if (row && next.replaceAll('\u2060', '').length * 6 > width) {
+            rows.push(row);
+            row = word;
+        } else {
+            row = next;
+        }
+    }
+    return [...rows, row];
+}
+
+test('column metadata wraps only between whole fields at 240, 320 and 560 px in both languages', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        patchDoc(FIRST_TAB, (doc) => {
+            doc['at'] = NOW + 100;
+            doc['recapAt'] = NOW - 3 * 60_000;
+            doc['backend'] = 'codex/gpt-6-luna';
+        });
+        touch();
+        await settle();
+        patchDoc(FIRST_TAB, (doc) => { doc['writing'] = 'writing'; });
+        touch();
+        await settle();
+        const cases = [
+            { locale: 'en', fields: ['TAB RECAP', '3 min ago', 'Writing…', 'gpt-6-luna'], lines: [2, 1, 1] },
+            { locale: 'es', fields: ['RESUMEN DE PESTAÑA', 'hace 3 min', 'Escribiendo…', 'gpt-6-luna'], lines: [2, 2, 1] },
+        ];
+        for (const { locale, fields, lines } of cases) {
+            world.shared.set('tab-recap.lang', locale);
+            for (const [index, width] of [240, 320, 560].entries()) {
+                sizeChange(column.render(), width, 500, column.cx);
+                const body = byId(column.render(), `column-body-${FIRST_TAB}`);
+                const meta = byId(body, 'column-metadata-line');
+                const left = callsOf(body, 'pl')[0]?.[0];
+                const right = callsOf(body, 'pr')[0]?.[0];
+                assert.equal(left, 16);
+                assert.equal(right, 24);
+                const [flow] = dataOf(meta).children;
+                assert.equal(dataOf(meta).children.length, 1);
+                assert.ok(typeof flow === 'string');
+                assert.equal(callsOf(meta, 'whitespace_normal').length, 1);
+                assert.equal(callsOf(meta, 'truncate').length, 0);
+                assert.deepEqual(callsOf(meta, 'tooltip'), [['codex/gpt-6-luna']]);
+                const words = flow.split(' ');
+                assert.deepEqual(words.map((word) => word.replaceAll('\u00a0', ' ').replaceAll('\u2060', '')), fields.map((field, at) => at === 0 ? field : `· ${field}`));
+                assert.match(words.at(-1) ?? '', /\u2060-\u2060/);
+                assert.equal(wrapMetadata(words, width - left - right).length, lines[index]);
+            }
+        }
+    } finally {
+        await column.close();
+        await chip.close();
     }
 });
 
