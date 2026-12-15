@@ -376,10 +376,10 @@ test('body loading appears only before the column has any tab information', asyn
         world.panes = [agentPane];
         world.focusedTab = agentPane.tab;
         world.focusedPane = agentPane.pane;
-        const live = column.render();
-        assert.match(text(live), /Blocked/);
-        assert.equal(hasId(live, 'column-empty'), false);
-        assert.ok(hasId(live, 'column-updating'));
+        const withLane = column.render();
+        assert.match(text(withLane), /Blocked/);
+        assert.equal(hasId(withLane, 'column-empty'), false);
+        assert.ok(hasId(withLane, 'column-updating'));
     } finally {
         release();
         await column.close();
