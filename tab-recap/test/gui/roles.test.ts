@@ -721,6 +721,26 @@ test('focus on a shell, mod or Brief keeps the pinned recap, offset and expanded
     }
 });
 
+test('an expanded prompt stays open when its lane moves to another recap group', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const first = column.render();
+        click(byId(first, 'column-lane-t1-w1:p1-prompt'), column.cx);
+        recapSections(FIRST_TAB, READING);
+        patchDoc(FIRST_TAB, (doc) => {
+            doc['tasks'] = [{ id: 'moved', sections: { ...READING, needs: [], decisions: [], links: [] } }];
+        });
+        touch();
+        await until(() => hasId(column.render(), 'column-lane-moved-w1:p1-prompt'), 'new task group');
+        const quote = byId(column.render(), 'column-lane-moved-w1:p1-prompt');
+        assert.equal(callsOf(quote, 'max_h').length, 0);
+        assert.equal(text(quote), PROMPT);
+    } finally {
+        await column.close();
+        await chip.close();
+    }
+});
+
 test('returning to a recently viewed tab shows the cached recap before its pending refetch', async () => {
     const { chip, column } = await readingColumn();
     const release = holdFileRead(docPath(FIRST_TAB));

@@ -88,10 +88,11 @@ function notesOf(t, lane, now) {
   });
 }
 
-function promptQuote(t, prompt, id, state, toggle) {
+function promptQuote(t, lane, id, state, toggle) {
+  const prompt = lane.prompt;
   const measured = state.promptSizes.get(id);
   const large = measured?.text === prompt.full ? measured.large : prompt.preview !== prompt.full;
-  const folded = !state.open.has(id);
+  const folded = !state.open.has(lane.id);
   const body = small().id(`${id}-text`).flex_none().child(prompt.full)
     .on_size_change(({ height }, cx) => {
       const large = height / state.zoom > PROMPT_HEIGHT;
@@ -113,8 +114,8 @@ function laneBlock(t, lane, i, state) {
   const id = `column-lane-${i}-${lane.id}`;
   const quoteId = `${id}-prompt`;
   const toggle = (_event, cx) => {
-    if (state.open.has(quoteId)) state.open.delete(quoteId);
-    else state.open.add(quoteId);
+    if (state.open.has(lane.id)) state.open.delete(lane.id);
+    else state.open.add(lane.id);
     cx.notify();
   };
   const statusRow = h_flex().items_start().gap(SIZE.gap).child(statusLine(t, lane));
@@ -123,7 +124,7 @@ function laneBlock(t, lane, i, state) {
   return v_flex().gap(SIZE.gapSm)
     .when(!lane.duplicate, (e) => e.child(laneAction(t, lane, id, name)))
     .child(lane.duplicate ? laneAction(t, lane, id, statusRow) : statusRow)
-    .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane.prompt, quoteId, state, toggle)));
+    .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane, quoteId, state, toggle)));
 }
 
 function metadata(t, meta, now, stale, narrow) {
