@@ -82,10 +82,11 @@ export function columnRecap(doc) {
 }
 
 const haveSections = (groups) => groups.some((group) => group.sections.length > 0);
-export const hasBody = (recap) => recap?.state === "ok"
-  && (recap.groups.some((group) => group.sections.some((section) => section.lines.length > 0)) || recap.harness.length > 0);
-const complete = (doc) => doc.tasks.every((task) => typeof task.markdown === "string" && task.markdown.trim()
-  || (typeof task.sections?.goal === "string" && ["now", "needs", "done", "decisions", "next", "links"].every((key) => Array.isArray(task.sections[key]))));
+const hasItems = (recap) => recap.groups.some((group) => group.sections.some((section) => section.lines.length > 0));
+export const hasBody = (recap) => recap?.state === "ok" && (hasItems(recap) || recap.harness.length > 0);
+const complete = (doc) => doc.tasks.every((task) => task.sections == null
+  ? typeof task.markdown === "string" && Boolean(task.markdown.trim())
+  : typeof task.sections.goal === "string" && ["now", "needs", "done", "decisions", "next", "links"].every((key) => Array.isArray(task.sections[key])));
 const recapText = (recap) => JSON.stringify([recap.groups.map((group) => group.sections), recap.harness]);
 const unavailable = (source) => source?.daemon === "down" || source?.indexState === "unreadable";
 
@@ -99,7 +100,7 @@ export function columnSnapshot(scope, entry, previous) {
   const oldRevision = previous?.revision ?? null;
   if (!hasBody(same)) return { recap: incoming, revision, stale: false, writing };
   const older = same.meta.at !== null && (incoming?.meta?.at == null || incoming.meta.at < same.meta.at);
-  if (!hasBody(incoming) || writing || incoming.error || older || !complete(entry.doc)) {
+  if (!hasBody(incoming) || writing || incoming.error || older || !complete(entry.doc) || (hasItems(same) && !hasItems(incoming))) {
     return { recap: same, revision: oldRevision, stale: !writing, writing };
   }
   if (incoming.meta.at === same.meta.at && (revision === null || (oldRevision !== null && revision <= oldRevision))) {

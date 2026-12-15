@@ -148,7 +148,7 @@ test('the column follows panes and tabs, reloads through the chip and opens the 
     assert.match(text(first), /Which effort should the curator default to/);
     assert.ok(walk(need).some((node) => callsOf(node, 'text_color').some((args) => args[0] === DARK['blocked'])));
     assert.equal(walk(first).filter((node) => callsOf(node, 'overflow_y_scrollbar').length > 0).length, 1);
-    assert.deepEqual(column.cx.intervals(), []);
+    assert.deepEqual(column.cx.intervals(), [60_000]);
     assert.equal(world.watchWaiters.length, 1);
     scrolled.length = 0;
     click(byId(header, 'column-needs-jump'), column.cx);
@@ -506,6 +506,26 @@ test('the column retains one scroll handle and the same output during a same-doc
         assert.equal(world.sharedWrites, writes);
     } finally {
         release();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('the age clock updates the label without a data refetch or scroll change', async () => {
+    const { chip, column } = await readingColumn();
+    try {
+        const before = columnFrame(column);
+        const label = text(byId(before.tree, 'column-meta'));
+        const reads = world.fileReads.length;
+        before.scroll.y = 48;
+        world.now += 3_600_000;
+        assert.equal(text(byId(column.render(), 'column-meta')), label);
+        column.cx.advance(60_000);
+        const after = columnFrame(column);
+        assert.notEqual(text(byId(after.tree, 'column-meta')), label);
+        assert.equal(world.fileReads.length, reads);
+        assert.equal(after.scroll.y, 48);
+    } finally {
         await column.close();
         await chip.close();
     }

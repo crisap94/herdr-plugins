@@ -12,6 +12,10 @@ import { columnRecap } from '../../desktop/mods/tab-recap/column-model.js';
 import { linkify } from '../../desktop/mods/tab-recap/column-links.js';
 import doc from '../../desktop/test/fixtures/column-tab.json' with { type: 'json' };
 
+declare global {
+    const Bun: { stringWidth(text: string): number };
+}
+
 interface RecapLine {
     readonly text: string;
     readonly bullet: boolean;

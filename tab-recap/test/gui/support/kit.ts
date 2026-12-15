@@ -159,7 +159,7 @@ export const scrolled: number[] = [];
 export class FakeScroll {
     y = 0;
     request: number | null = null;
-    offset(): { x: number; y: number } { return { x: 0, y: this.y }; }
+    "offset"(): { x: number; y: number } { return { x: 0, y: this.y }; }
     viewport_size(): { width: number; height: number } { return { width: 320, height: 100 }; }
     scroll_to_item(index: number): void { this.request = index; scrolled.push(index); }
     release(): boolean { return true; }

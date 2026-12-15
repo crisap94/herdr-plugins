@@ -22,8 +22,7 @@
     "skipLibCheck": true
   },
   "include": [
-    "ci",
-    "packages/recap-view/types/bun.d.ts"
+    "ci"
   ],
   "exclude": [
     "node_modules"

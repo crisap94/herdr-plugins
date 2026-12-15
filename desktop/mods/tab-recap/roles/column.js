@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, ScrollHandle, TextView, v_flex } from "gpui-base";
 import { focused, openOverlay, panes, run, settings, shared, spaces, theme } from "herdr";
-import { COLUMN_ID, DOC, ROLES, SHARED, STATUS, TINT, WEB_URL } from "../constants.js";
+import { COLUMN_ID, DOC, MS, ROLES, SHARED, STATUS, TINT, WEB_URL } from "../constants.js";
 import { COLUMN_DASH } from "../column-content.js";
 import { columnFocus, columnOf } from "../column-model.js";
 import { linkify } from "../column-links.js";
@@ -225,12 +225,18 @@ function content(t, model, state) {
 }
 
 export default class Column {
-  init() {
+  init(_props, cx) {
     this.scroll = new ColumnScroll(ScrollHandle.new());
     this.prompts = new Map();
     this.tab = null;
     this.recapClock = null;
     this.now = Date.now();
+    this.hasRecap = false;
+    cx.timer.every(MS.minute, (clock) => {
+      if (!this.hasRecap) return;
+      this.now = Date.now();
+      clock.notify();
+    });
   }
 
   close() {
@@ -242,6 +248,7 @@ export default class Column {
     const target = columnFocus(focused(), panes(), spaces(), this.tab);
     const model = columnOf(target, shared(SHARED.rows) ?? [], shared(SHARED.column));
     const tab = model.tab?.id ?? null;
+    this.hasRecap = model.meta !== null;
     const changedTab = tab !== this.tab;
     this.tab = tab;
     const recapClock = `${model.recapTab ?? ""}:${model.meta?.at ?? ""}`;
