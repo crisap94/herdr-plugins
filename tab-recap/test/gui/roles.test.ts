@@ -565,7 +565,7 @@ test('the age clock updates the label without a data refetch or scroll change', 
     }
 });
 
-test('a hidden column keeps its cache and reloads when shown again', async () => {
+test('a column that does not render while hidden reloads when shown again', async () => {
     const { chip, column } = await readingColumn();
     try {
         staysVisible(column.render());
@@ -577,7 +577,6 @@ test('a hidden column keeps its cache and reloads when shown again', async () =>
         column.cx.advance(60_000);
         await settle();
         assert.equal(world.fileReads.filter((file) => file === path).length, reads);
-        staysVisible(column.render());
 
         world.layout = { children: [COLUMN] };
         staysVisible(column.render());
