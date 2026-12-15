@@ -6,7 +6,7 @@ const EXTENSION = /\.[A-Za-z0-9]*[A-Za-z]/u;
 const TRAILING = `.,;:!?'"]}>`;
 const encoded = (path) => path.split("/").map(encodeURIComponent).join("/");
 const escaped = (text) => text.replaceAll(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
-export function contextOf(contexts) {
+function contextOf(contexts) {
   const [first, ...rest] = contexts.flatMap((context) => context ?? []);
   if (first === undefined || rest.some((other) => other.base !== first.base)) {
     return null;

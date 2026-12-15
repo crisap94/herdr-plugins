@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankRecap, instant, sectionOf, textOf } from '@stateforge-labs/session-ledger';
-import { linkify as tuiLinks } from '@stateforge-labs/recap-view/unstable/links.ts';
-import { parseBranchName, parseWebBase } from '@stateforge-labs/recap-view';
-import { plain } from '@stateforge-labs/recap-view/unstable/wrap.ts';
-import { present } from '#src/view-model/present.ts';
-import { messagesFor } from '#src/i18n/index.ts';
-import { tabId, paneId } from '#test/support/ids.ts';
-import { viewRecord } from '#test/support/tab-view-records.ts';
-import { columnRecap } from '../../../desktop/mods/tab-recap/column-model.js';
-import { linkify } from '../../../desktop/mods/tab-recap/column-links.js';
-import doc from '../../../desktop/test/fixtures/column-tab.json' with { type: 'json' };
+import { blankRecap, instant, must, sectionOf, textOf } from '../../packages/session-ledger/src/index.ts';
+import { linkify as tuiLinks } from '../../packages/recap-view/src/links.ts';
+import { parseBranchName, parseWebBase } from '../../packages/recap-view/src/index.ts';
+import { plain } from '../../packages/recap-view/src/wrap.ts';
+import { present } from '../../tab-recap/src/view-model/present.ts';
+import { messagesFor } from '../../tab-recap/src/i18n/index.ts';
+import { parsePaneId, parseTabId } from '../../tab-recap/src/recap/domain/ids.ts';
+import { parseTabViewRecord } from '../../tab-recap/src/ports/tab-views.ts';
+import { columnRecap } from '../mods/tab-recap/column-model.js';
+import { linkify } from '../mods/tab-recap/column-links.js';
+import doc from './fixtures/column-tab.json' with { type: 'json' };
 
 interface RecapLine {
     readonly text: string;
@@ -37,14 +37,14 @@ function tuiSections(lines: readonly string[]): Section[] {
 }
 
 function draw(locale: 'en' | 'es'): string[] {
-    const view = viewRecord({
+    const view = must(parseTabViewRecord({
         tab: doc.tab, column: null, at: doc.at,
         lanes: doc.lanes.map((lane) => ({ ...lane, context: null, web: null })),
-    });
+    }));
     const recap = {
-        ...blankRecap(tabId(doc.tab)), at: instant(doc.recapAt), backend: textOf(doc.backend),
+        ...blankRecap(must(parseTabId(doc.tab))), at: instant(doc.recapAt), backend: textOf(doc.backend),
         tasks: doc.tasks.map((task) => ({
-            id: textOf(task.id), name: textOf(task.name), markdown: textOf(''), sessions: doc.lanes.map((lane) => paneId(lane.pane)),
+            id: textOf(task.id), name: textOf(task.name), markdown: textOf(''), sessions: doc.lanes.map((lane) => must(parsePaneId(lane.pane))),
             sections: {
                 goal: textOf(task.sections.goal), now: task.sections.now.map(textOf), needs: task.sections.needs.map(textOf),
                 done: task.sections.done.map(textOf), decisions: task.sections.decisions.map(textOf), next: task.sections.next.map(textOf),

@@ -41,7 +41,7 @@ function laneOf(lane, pane) {
     branch: lane.branch ?? "",
     context: lane.contextPercent ?? null,
     hint: lane.compaction?.hint ?? null,
-    stage: lane.compaction?.stage ?? null,
+    stage: lane.compaction?.stage ? { text: lane.compaction.stage.text } : null,
     git: lane.git ?? null,
     notes: Array.isArray(lane.notes) ? lane.notes.filter((note) => typeof note?.label === "string") : [],
     web: lane.web ?? null,

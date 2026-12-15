@@ -1,3 +1,6 @@
+import type { Prompt, Section } from "./column-content.js";
+import type { Web } from "./column-links.js";
+
 export interface LayoutNode {
     readonly id?: string;
     readonly hidden?: boolean;
@@ -19,6 +22,8 @@ interface Pane {
     readonly status: string | null;
     readonly title?: string;
     readonly name?: string | null;
+    readonly app?: string | null;
+    readonly branch?: string | null;
     readonly program?: { readonly agent: boolean; readonly name: string };
 }
 
@@ -41,10 +46,27 @@ interface IndexRow {
     readonly lanes: readonly (Lane & { readonly terminal: string })[];
 }
 
-interface Section {
-    readonly key: string;
+interface LaneNote {
+    readonly kind: 'alert' | 'git' | 'token' | 'extension';
+    readonly mark: string;
     readonly label: string;
-    readonly lines: readonly { readonly text: string; readonly bullet: boolean }[];
+    readonly at: number | null;
+    readonly details: readonly string[];
+}
+
+interface CompactionHint {
+    readonly percent: number;
+    readonly window: number;
+}
+
+interface CompactionStage {
+    readonly text: string;
+}
+
+interface GitNote {
+    readonly branch: string | null;
+    readonly ahead: number;
+    readonly changed: number;
 }
 
 interface ColumnLane {
@@ -52,9 +74,17 @@ interface ColumnLane {
     readonly name: string;
     readonly status: string;
     readonly agent: string;
+    readonly fromScreen: boolean;
     readonly jump: string | null;
     readonly focused: boolean;
+    readonly prompt: Prompt;
+    readonly branch: string;
     readonly context: number | null;
+    readonly hint: CompactionHint | null;
+    readonly stage: CompactionStage | null;
+    readonly git: GitNote | null;
+    readonly notes: readonly LaneNote[];
+    readonly web: Web | null;
 }
 
 interface Group {

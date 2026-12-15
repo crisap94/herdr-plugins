@@ -1,4 +1,4 @@
-interface Web {
+export interface Web {
     readonly base: string;
     readonly branch: string | null;
     readonly forge: 'gitlab' | 'github';
