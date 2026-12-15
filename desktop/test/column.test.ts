@@ -100,7 +100,7 @@ test('legacy structured and Markdown recaps remain readable, with full long text
     const group = old?.groups[0];
     assert.ok(old && group);
     assert.equal(old.meta.legacy, true);
-    assert.deepEqual(group.sections[0]?.lines, [{ text: goal, bullet: false }]);
+    assert.deepEqual(group.sections[0]?.lines, [{ text: goal, selected: goal, fact: null, bullet: false }]);
     assert.deepEqual(group.sections[4]?.lines, []);
     const legacy = columnRecap({ ...doc, version: 1, tasks: [{ markdown: '## Ahora\n- Una comprobación\n\n## Te necesita\n- Aprobar la fecha\n\n## Decisiones\n—' }] });
     assert.deepEqual(legacy?.groups[0]?.sections.map((entry) => [entry.key, entry.lines.length]), [['now', 1], ['needs', 1], ['decisions', 0]]);
