@@ -127,7 +127,7 @@ function laneBlock(t, lane, i, state) {
     .children(details).when(Boolean(lane.prompt.full), (e) => e.child(promptQuote(t, lane, quoteId, state, toggle)));
 }
 
-function metadata(t, meta, now, stale) {
+function metadata(t, meta, now, stale, loading) {
   const age = Number.isFinite(meta?.at) ? now - meta.at < MS.minute ? TEXT.column.justNow : ago(now - meta.at) : "";
   const state = meta?.writing ? TEXT.column.writing : stale ? TEXT.column.cached : "";
   const backend = typeof meta?.backend === "string" ? meta.backend.trim() : "";
@@ -137,7 +137,11 @@ function metadata(t, meta, now, stale) {
     .map((field) => field.replace(/\s+/g, "\u00a0")).join(" ·\u00a0");
   const banner = small().id("column-metadata-line").w_full().text_color(t.fg)
     .when(Boolean(tip), (e) => e.tooltip(tip)).child(flow);
-  return v_flex().gap(SIZE.gap).child(rule(t)).child(banner)
+  const mark = div().id("column-updating").absolute().top(0).right(0).size(SIZE.lead)
+    .flex().items_center().justify_center().tooltip(TEXT.column.updating).accessibility_label(TEXT.column.updating)
+    .child(div().size(SIZE.headGap).rounded(SIZE.round).bg(t.accent));
+  const line = div().relative().w_full().pr(SIZE.lead).child(banner).when(loading, (e) => e.child(mark));
+  return v_flex().gap(SIZE.gap).child(rule(t)).child(line)
     .when(Boolean(meta?.stale || meta?.legacy), (e) => e.child(small().text_color(t.working).child(
       meta?.stale ? TEXT.column.stale(meta.stale.daemon, meta.stale.plugin) : TEXT.daemonOlder)));
 }
@@ -216,13 +220,10 @@ function content(t, model, state) {
   const warnings = new Map();
   for (const warning of model.warnings) add(uniqueId(`column-warning-${warning}`, warnings), small().text_color(t.working).child(localPaths(warning)));
   if (model.error) add("column-error", small().text_color(t.blocked).child(TEXT.column.error(localPaths(model.error))));
-  if (!model.lanes) {
-    add("column-empty", small().text_color(t.muted).child(TEXT.column.noAgent));
-    return { rows, needsAt };
-  }
   const multiple = model.groups.length > 1;
-  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale));
-  if (multiple) meta();
+  const showMeta = model.meta || model.loading || model.headline;
+  const meta = () => add("column-meta", metadata(t, model.meta, state.now, model.stale, model.loading));
+  if (showMeta && (multiple || !model.groups.length)) meta();
   const labels = { goal: TEXT.column.goal, now: TEXT.now, needs: TEXT.pills.blocked, done: TEXT.sections.done, decisions: TEXT.decisions, next: TEXT.next, links: TEXT.column.links };
   const tasks = new Map();
   model.groups.forEach((group, i) => {
@@ -232,7 +233,7 @@ function content(t, model, state) {
     for (const lane of group.lanes) {
       add(`column-lane-row-${key}-${lane.id}`, laneBlock(t, { ...lane, duplicate: model.lanes === 1 && lane.name === model.tab?.name }, key, state));
     }
-    if (!multiple && model.meta) meta();
+    if (!multiple && showMeta) meta();
     const webs = group.lanes.map((lane) => lane.web);
     const sections = new Map();
     for (const entry of group.sections) {
@@ -246,6 +247,10 @@ function content(t, model, state) {
     const entries = new Map();
     for (const text of model.harness) add(uniqueId(`column-harness-${text}`, entries), prose().child(localPaths(text)));
   }
+  if (model.indexStatus) add("column-index-status", small().text_color(statusColor(t, model.indexStatus))
+    .child(TEXT.column.status[model.indexStatus] ?? TEXT.pills[model.indexStatus] ?? TEXT.pills.unknown));
+  if (model.headline) add("column-headline", small().id("column-headline-text").text_color(t.muted)
+    .truncate().tooltip(localPaths(model.headline)).child(localPaths(model.headline)));
   if (model.empty) add("column-empty", small().text_color(t.muted).child(emptyText(model.empty)));
   return { rows, needsAt };
 }

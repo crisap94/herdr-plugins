@@ -1,4 +1,5 @@
 import { agents, focused, panes, spaces } from "herdr";
+import { cachedColumn, rememberColumn } from "./column-cache.js";
 import { columnFocus, columnOf, columnSnapshot, columnTarget } from "./column-model.js";
 import { INTERVAL, ROLES } from "./constants.js";
 import { copyPlace, copyShown } from "./copy-place.js";
@@ -11,11 +12,12 @@ export class ColumnData {
   constructor() {
     this.debug = debugFor(ROLES.column, () => ({ place: copyPlace(ROLES.column) }));
     this.wasHidden = false;
-    this.store = new Store({ docLimit: RECENT_SCOPES, debug: this.debug, visible: () => this.visible(), mergeDoc: (tab, entry, previous) => this.save(tab, entry, previous) });
+    this.store = new Store({ docLimit: RECENT_SCOPES, reportFetch: true, debug: this.debug, visible: () => this.visible(), mergeDoc: (tab, entry, previous) => this.save(tab, entry, previous) });
     this.tabs = new Map();
     this.tab = null;
     this.rendered = null;
     this.closed = false;
+    this.cached = null;
   }
 
   start(cx) {
@@ -37,8 +39,11 @@ export class ColumnData {
   }
 
   save(tab, entry, previous) {
-    const saved = columnSnapshot(tab, entry, previous);
-    this.debug?.log(saved.recap === previous?.recap ? "cache.keep" : "cache.replace", {
+    const before = previous?.ready ? previous : this.cached?.recap.tab === tab ? this.cached : previous;
+    const saved = columnSnapshot(tab, entry, before);
+    const viewTab = [...this.tabs].findLast(([, scope]) => scope === tab)?.[0];
+    if (saved.recap !== before?.recap) rememberColumn(viewTab, saved);
+    this.debug?.log(saved.recap === before?.recap ? "cache.keep" : "cache.replace", {
       tab, state: entry.state, at: saved.revision, stale: saved.stale, writing: saved.writing,
     });
     return saved;
@@ -51,9 +56,11 @@ export class ColumnData {
     const tab = target.tab?.id ?? null;
     this.tab = tab;
     const rows = this.store.rows;
-    const previous = this.tabs.get(tab);
-    const pinned = previous && (this.store.docOf(previous, null)?.ready || rows.some((row) => row.tab === previous));
-    const scope = (pinned ? previous : columnTarget(target, rows)?.tab) ?? null;
+    const previous = this.tabs.get(tab) ?? null;
+    const pinned = previous && (this.store.docOf(previous, null)?.ready || this.cached?.recap.tab === previous || rows.some((row) => row.tab === previous));
+    const indexed = (pinned ? previous : columnTarget(target, rows)?.tab) ?? null;
+    if (tab !== previousTab || indexed !== previous) this.cached = tab ? cachedColumn(tab, indexed) : null;
+    const scope = indexed ?? this.cached?.recap.tab ?? null;
     if (scope && (previous !== scope || previousTab !== tab)) {
       this.tabs.delete(tab);
       this.tabs.set(tab, scope);
@@ -73,8 +80,10 @@ export class ColumnData {
     } else if (resumed && scope && this.store.running) {
       cx.spawn(async (c) => { if (this.store.running && this.visible()) await this.store.reload(c); });
     }
-    const snapshot = this.store.docOf(scope, null);
-    return columnOf(target, rows, { scope, snapshot, indexState: this.store.indexState, daemon: this.store.daemon });
+    const current = this.store.docOf(scope, null);
+    const snapshot = current?.ready ? current : this.cached?.recap.tab === scope ? this.cached : current;
+    const pending = Boolean(scope && shown && (this.store.fetching.has(scope) || !current));
+    return columnOf(target, rows, { scope, snapshot, pending, indexState: this.store.indexState, daemon: this.store.daemon });
   }
 
   changed(cx) {
@@ -88,7 +97,7 @@ export class ColumnData {
     if (this.debug?.enabled) this.debug.changed("render", {
       place: copyPlace(ROLES.column), tab: model.tab?.id ?? null, scope: model.recapTab, empty: model.empty, notice: model.notice,
       revision: this.store.docOf(model.recapTab, null)?.revision ?? null,
-      at: model.meta?.at ?? null, writing: model.meta?.writing ?? false, stale: model.stale,
+      at: model.meta?.at ?? null, writing: model.meta?.writing ?? false, loading: model.loading, stale: model.stale,
       sections: model.groups.map((group) => group.sections.map((section) => [section.key, section.lines.length])),
     });
     return model;

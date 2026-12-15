@@ -19,7 +19,7 @@ function docEntry(text) {
 }
 
 export class Store {
-  constructor({ docLimit = null, mergeDoc = null, debug = null, visible = () => true } = {}) {
+  constructor({ docLimit = null, mergeDoc = null, debug = null, visible = () => true, reportFetch = false } = {}) {
     this.rows = [];
     this.indexState = "loading";
     this.docs = new Map();
@@ -30,6 +30,7 @@ export class Store {
     this.docLimit = docLimit;
     this.recent = new Map();
     this.mergeDoc = mergeDoc;
+    this.fetching = reportFetch ? new Map() : null;
     this.debug = debug;
     this.visible = visible;
     this.onChange = null;
@@ -130,13 +131,13 @@ export class Store {
   async apply(events, cx) {
     if (!this.visible()) return;
     if (events.some((e) => e.topic === TOPIC.index)) await this.loadIndex();
-    if (this.tracked && events.some((e) => e.topic === TOPIC.tab && e.tab === this.tracked)) await this.refreshDoc(this.tracked);
+    if (this.tracked && events.some((e) => e.topic === TOPIC.tab && e.tab === this.tracked)) await this.refreshDoc(this.tracked, cx);
     this.changed(cx);
   }
 
   async reload(cx) {
     await this.loadIndex();
-    if (this.tracked) await this.refreshDoc(this.tracked);
+    if (this.tracked) await this.refreshDoc(this.tracked, cx);
     this.changed(cx);
   }
 
@@ -186,21 +187,27 @@ export class Store {
     this.recent.delete(evicted);
     this.docs.delete(evicted);
     this.stamped.delete(evicted);
+    this.fetching?.delete(evicted);
   }
 
   async track(tab, cx) {
     this.retain(tab);
     this.tracked = tab;
-    if (tab) await this.refreshDoc(tab);
+    if (tab) await this.refreshDoc(tab, cx);
     this.changed(cx);
   }
 
-  async refreshDoc(tab) {
+  async refreshDoc(tab, cx) {
     this.stamp += 1;
     const mine = this.stamp;
     const ticket = this.recent.get(tab);
     const mode = this.mode;
-    const entry = await this.loadDoc(tab);
+    const alreadyFetching = this.fetching?.has(tab);
+    this.fetching?.set(tab, mine);
+    if (this.fetching && !alreadyFetching) this.changed(cx);
+    const entry = await this.loadDoc(tab).finally(() => {
+      if (this.fetching?.get(tab) === mine) this.fetching.delete(tab);
+    });
     const floor = this.stamped.get(tab) ?? 0;
     const evicted = this.docLimit !== null && this.recent.get(tab) !== ticket;
     const dropped = !this.running || evicted || mine <= floor;

@@ -102,7 +102,7 @@ export function columnRecap(doc) {
 
 const haveSections = (groups) => groups.some((group) => group.sections.length > 0);
 const hasItems = (recap) => recap.groups.some((group) => group.sections.some((section) => section.lines.length > 0));
-const hasBody = (recap) => recap?.state === "ok" && (hasItems(recap) || recap.harness.length > 0);
+export const columnHasBody = (recap) => recap?.state === "ok" && (hasItems(recap) || recap.harness.length > 0);
 const complete = (doc) => doc.tasks.length > 0 && doc.tasks.every((task) => task.sections == null
   ? typeof task.markdown === "string" && Boolean(task.markdown.trim())
   : typeof task.sections.goal === "string" && ["now", "needs", "done", "decisions", "next", "links"].every((key) => Array.isArray(task.sections[key])));
@@ -120,8 +120,8 @@ export function columnSnapshot(scope, entry, previous = null) {
   const incoming = candidate?.tab === scope ? candidate : null;
   const revision = Number.isFinite(entry.doc?.at) ? entry.doc.at : null;
   const writing = incoming?.meta.writing ?? false;
-  const completeDoc = Boolean(incoming && (complete(entry.doc) || (hasBody(incoming) && (entry.doc.version === DOC_VERSIONS[0] || !entry.doc.tasks.length))));
-  const ready = Boolean(incoming && (hasBody(incoming) || (completeDoc && incoming.meta.at !== null)));
+  const completeDoc = Boolean(incoming && (complete(entry.doc) || (columnHasBody(incoming) && (entry.doc.version === DOC_VERSIONS[0] || !entry.doc.tasks.length))));
+  const ready = Boolean(incoming && (columnHasBody(incoming) || (completeDoc && incoming.meta.at !== null)));
   if (!previous?.ready || previous.recap.tab !== scope) {
     const recap = incoming ?? { tab: scope, state: entry.state === "ok" ? "unreadable" : entry.state };
     return { recap, revision, ready, stale: false, writing, error: null, warnings: null };
@@ -135,15 +135,14 @@ export function columnSnapshot(scope, entry, previous = null) {
   return { ...previous, stale: !unchanged, writing, error: null, warnings: unchanged ? null : previous.warnings };
 }
 
-function emptyOf({ lanes, row, recap, source }) {
-  if (!lanes) return "noAgent";
+function emptyOf({ known, row, recap, source, loading }) {
+  if (loading) return known ? null : "loading";
   if (recap?.state === NEWER || recap?.state === "unreadable") return recap.state;
-  if (recap?.state === "ok" && (haveSections(recap.groups) || recap.harness.length || recap.meta.writing || recap.error)) return null;
+  if (recap?.state === "ok" && (haveSections(recap.groups) || recap.harness.length || recap.error)) return null;
   if (unavailable(source)) return null;
-  if (!source || source.indexState === "loading") return "loading";
-  if (source.indexState === "missing") return source.daemon === "running" ? "noIndex" : "loading";
+  if (!known) return "noAgent";
+  if (source?.indexState === "missing" && source.daemon === "running") return "noIndex";
   if (!row && !source?.scope) return "unfollowed";
-  if (!recap) return "loading";
   return "noRecap";
 }
 
@@ -178,19 +177,24 @@ export function columnOf(target, rows, source) {
   const { tab } = target;
   const row = source?.scope ? rows.find((each) => each.tab === source.scope) : columnTarget(target, rows);
   const recapTab = source?.scope ?? row?.tab ?? null;
-  const snapshot = source?.snapshot;
-  const recap = snapshot?.recap?.tab === recapTab ? snapshot?.recap : null;
+  const snapshot = source?.snapshot?.recap.tab === recapTab ? source.snapshot : null;
+  const recap = snapshot?.recap ?? null;
   const ok = recap?.state === "ok" ? recap : null;
   const groups = liveGroups(ok?.groups ?? [], target, rows, row);
   const lanes = groups.reduce((count, group) => count + group.lanes.length, 0);
-  const needs = groups.flatMap((group) => group.sections)
-    .filter((section) => section.key === "needs").reduce((count, section) => count + section.lines.length, 0);
   const ready = Boolean(snapshot?.ready && ok);
-  const stale = ready && Boolean(snapshot.stale || unavailable(source) || source?.indexState === "missing" || !row);
+  const needs = ready ? groups.flatMap((group) => group.sections)
+    .filter((section) => section.key === "needs").reduce((count, section) => count + section.lines.length, 0) : row?.needs ?? 0;
+  const stale = ready && Boolean(snapshot.stale || unavailable(source) || source?.indexState === "missing" || (source?.indexState === "ready" && !row));
+  const writing = !unavailable(source) && (snapshot?.writing ?? row?.writing === WRITING);
+  const loading = Boolean(source?.pending || writing || (!unavailable(source) && (!source || source.indexState === "loading" || (recapTab && !snapshot))));
+  const known = Boolean(lanes || row || ready);
+  const meta = ok ? { ...ok.meta, writing } : row ? { at: row.recapAt, writing, backend: null, stale: null, legacy: false } : null;
   return {
-    tab: tab ? { id: tab.id, name: tab.name } : undefined, recapTab, groups, lanes, needs, empty: emptyOf({ lanes, row, recap, source }),
-    meta: ok ? { ...ok.meta, writing: !unavailable(source) && (snapshot?.writing ?? ok.meta.writing) } : null,
-    error: snapshot?.error ?? ok?.error ?? null, harness: ok?.harness ?? [], warnings: snapshot?.warnings ?? ok?.warnings ?? [],
+    tab: tab ? { id: tab.id, name: tab.name } : undefined, recapTab, groups, lanes, needs, empty: emptyOf({ known, row, recap, source, loading }),
+    meta, error: snapshot?.error ?? ok?.error ?? null, harness: ok?.harness ?? [], warnings: snapshot?.warnings ?? ok?.warnings ?? [],
+    loading, headline: !ready ? row?.headline ?? "" : "",
+    indexStatus: !ready && row && !groups.some((group) => group.lanes.some((lane) => lane.status === row.status)) ? row.status : null,
     stale, notice: ready ? null : source?.daemon === "down" ? "down" : source?.indexState === "unreadable" ? "noIndexRead" : null,
   };
 }

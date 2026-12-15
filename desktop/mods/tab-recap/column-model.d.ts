@@ -69,6 +69,10 @@ interface IndexRow {
     readonly tab: string;
     readonly recapAt?: number | null;
     readonly hintPercent?: number | null;
+    readonly needs?: number;
+    readonly headline?: string;
+    readonly status?: string;
+    readonly writing?: string;
     readonly lanes: readonly (Lane & { readonly terminal: string })[];
 }
 
@@ -160,6 +164,7 @@ interface ColumnSource {
     readonly daemon: 'running' | 'down' | null;
     readonly scope: string | null;
     readonly snapshot: ColumnSnapshot | null;
+    readonly pending?: boolean;
 }
 
 interface Column {
@@ -171,6 +176,9 @@ interface Column {
     readonly empty: 'noAgent' | 'noRecap' | 'unfollowed' | 'noIndex' | 'loading' | 'unreadable' | 'newer' | null;
     readonly stale: boolean;
     readonly notice: 'down' | 'noIndexRead' | null;
+    readonly loading: boolean;
+    readonly headline: string;
+    readonly indexStatus: string | null;
     readonly meta: Metadata | null;
     readonly error: string | null;
     readonly harness: readonly string[];
@@ -180,6 +188,7 @@ interface Column {
 export declare function columnShown(node: LayoutNode | null | undefined): boolean;
 export declare function columnFocus(focus: Focused | null, panes: readonly Pane[], spaces: readonly Space[], previous?: string | null, agents?: readonly Agent[]): ColumnFocus;
 export declare function columnTarget(focus: ColumnFocus, rows: readonly IndexRow[]): IndexRow | undefined;
+export declare function columnHasBody(recap: unknown): boolean;
 export declare function columnRecap(doc: unknown): Snapshot | null;
 export declare function columnSnapshot(scope: string, entry: { readonly state: Snapshot["state"] | UnavailableSnapshot["state"]; readonly doc: unknown }, previous?: ColumnSnapshot | null): ColumnSnapshot;
 export declare function columnOf(focus: ColumnFocus, rows: readonly IndexRow[], source: ColumnSource | null): Column;

@@ -42,15 +42,18 @@ test('the same recap follows the tab when switching panes, including a shell', (
     const other = columnFocus({ space: 'space', tab: 'other', pane: 'p4' }, panes, spaces);
     assert.equal(columnOf(other, rows, snapshot).empty, 'unfollowed');
     const pending = columnOf(other, [...rows, { tab: 'other', lanes: [{ terminal: 't3' }] }], snapshot);
-    assert.equal(pending.empty, 'loading');
+    assert.equal(pending.empty, null);
+    assert.equal(pending.loading, true);
     assert.equal(pending.needs, 0);
 });
 
 test('loading, unfollowed, missing, unreadable, and newer data have distinct states', () => {
-    assert.equal(columnOf(target('p1'), rows, null).empty, 'loading');
-    assert.equal(columnOf(target('p1'), [], { ...source(null), indexState: 'loading' }).empty, 'loading');
+    const cold = columnOf({ tab: undefined, live: [], pane: undefined }, [], null);
+    assert.equal(cold.empty, 'loading');
+    assert.equal(columnOf(target('p1'), rows, null).empty, null);
+    assert.equal(columnOf(target('p1'), [], { ...source(null), indexState: 'loading' }).empty, null);
     assert.equal(columnOf(target('p1'), [], source(null)).empty, 'unfollowed');
-    assert.equal(columnOf(target('p1'), rows, source(null)).empty, 'loading');
+    assert.equal(columnOf(target('p1'), rows, source(null)).empty, null);
     for (const [state, label] of [['missing', 'noRecap'], ['unreadable', 'unreadable'], ['newer', 'newer']] as const) {
         assert.equal(columnOf(target('p1'), rows, source({ tab: doc.tab, state })).empty, label);
     }
@@ -162,7 +165,7 @@ function assertLabel(value: unknown): void {
 }
 
 test('column labels and empty states exist in English and Spanish', () => {
-    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
+    const textKeys = ['noAgent', 'unfollowed', 'loading', 'goal', 'links', 'openBrief', 'title', 'writing', 'updating', 'previous', 'cached', 'justNow', 'lastPrompt', 'screen', 'harness'];
     const formatterArgs = {
         compact: [40, '200k'], gitAhead: [2], gitChanged: [1], stale: ['1.7', '1.8'], error: ['Retry'], task: [1], from: ['t2'],
     } as const;

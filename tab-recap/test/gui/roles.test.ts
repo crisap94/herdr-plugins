@@ -327,7 +327,7 @@ test('the chip renders nothing with the column shown and keeps handling commands
     await chip.close();
 });
 
-test('a fresh column leaves Loading when the index and then the document arrive without a focus change', async () => {
+test('a cold column shows live information and progress before the index and recap arrive', async () => {
     world.layout = { children: [COLUMN] };
     world.panes = [agentPane];
     world.focusedTab = agentPane.tab;
@@ -339,12 +339,18 @@ test('a fresh column leaves Loading when the index and then the document arrive 
     const column = await mount({ role: 'column' });
     try {
         assertEmptyChip(chip);
-        assert.match(text(column.render()), /Loading…/);
+        const liveOnly = column.render();
+        assert.match(text(liveOnly), /Blocked/);
+        assert.doesNotMatch(text(liveOnly), /Loading…/);
+        assert.ok(hasId(liveOnly, 'column-updating'));
         releaseIndex();
         await settle();
         const rows = world.shared.get('tab-recap.rows');
         assert.ok(Array.isArray(rows) && rows.length > 0);
-        assert.match(text(column.render()), /Loading…/);
+        const indexed = column.render();
+        assert.match(text(indexed), /Which effort/);
+        assert.doesNotMatch(text(indexed), /Loading…/);
+        assert.ok(hasId(indexed, 'column-updating'));
         releaseDoc();
         await settle();
         const body = text(column.render());
@@ -355,6 +361,28 @@ test('a fresh column leaves Loading when the index and then the document arrive 
         releaseDoc();
         await column.close();
         await chip.close();
+    }
+});
+
+test('body loading appears only before the column has any tab information', async () => {
+    world.layout = { children: [COLUMN] };
+    world.panes = [];
+    const release = holdFileRead(INDEX);
+    const column = await mount({ role: 'column' });
+    try {
+        const cold = column.render();
+        assert.equal(text(byId(cold, 'column-empty')), 'Loading…');
+        assert.ok(hasId(cold, 'column-updating'));
+        world.panes = [agentPane];
+        world.focusedTab = agentPane.tab;
+        world.focusedPane = agentPane.pane;
+        const live = column.render();
+        assert.match(text(live), /Blocked/);
+        assert.equal(hasId(live, 'column-empty'), false);
+        assert.ok(hasId(live, 'column-updating'));
+    } finally {
+        release();
+        await column.close();
     }
 });
 
@@ -502,17 +530,69 @@ test('two chips and two columns keep the visible recap through a slow and failed
     const otherColumn = await mount({ role: 'column' });
     try {
         assertEmptyChip(otherChip);
-        assert.match(text(otherColumn.render()), /Loading…/);
+        const warm = otherColumn.render();
+        staysVisible(warm);
+        assert.ok(hasId(warm, 'column-updating'));
         staysVisible(column.render());
         world.files.set(path, '{');
         release();
-        await until(() => text(otherColumn.render()).includes('The recap file could not be read'), 'second copy failure');
+        await until(() => /Previous\srecap/.test(text(otherColumn.render())), 'second copy failure');
         staysVisible(column.render());
         assert.equal(world.shared.has('tab-recap.column'), false);
     } finally {
         release();
         await otherColumn.close();
         await otherChip.close();
+        await column.close();
+        await chip.close();
+    }
+});
+
+test('a reloaded column draws the persisted recap in its first frame while both reads are blocked', async () => {
+    const { chip, column } = await readingColumn();
+    staysVisible(column.render());
+    await column.close();
+    const releaseIndex = holdFileRead(INDEX);
+    const releaseDoc = holdFileRead(docPath(FIRST_TAB));
+    const reopened = await mount({ role: 'column' });
+    try {
+        const first = reopened.render();
+        staysVisible(first);
+        assert.ok(hasId(first, 'column-updating'));
+        releaseIndex();
+        await settle();
+        staysVisible(reopened.render());
+        releaseDoc();
+        await until(() => !hasId(reopened.render(), 'column-updating'), 'reload revalidated');
+        staysVisible(reopened.render());
+    } finally {
+        releaseIndex();
+        releaseDoc();
+        await reopened.close();
+        await chip.close();
+    }
+});
+
+test('a first visit shows the index headline and lane while another tab recap is pending', async () => {
+    const { chip, column } = await readingColumn();
+    const release = holdFileRead(docPath(SECOND_TAB));
+    try {
+        patchRow(SECOND_TAB, (row) => { row['headline'] = 'Sketch the release notes'; row['needs'] = 2; });
+        focusTab(column, SECOND_TAB, 'w1:p3');
+        touch();
+        await until(() => text(column.render()).includes('Sketch the release notes'), 'updated index headline');
+        const first = column.render();
+        assert.match(text(first), /Working.*Sketch the release notes/);
+        assert.equal(text(byId(first, 'column-needs-jump')), '2');
+        assert.ok(hasId(first, 'column-updating'));
+        assert.equal(hasId(first, 'column-section-t1-now'), false);
+        assert.doesNotMatch(text(first), /Loading…|Preserve this goal/);
+        release();
+        await until(() => text(column.render()).includes('Work in the other tab'), 'first full recap');
+        assert.equal(hasId(column.render(), 'column-headline-text'), false);
+        assert.equal(hasId(column.render(), 'column-updating'), false);
+    } finally {
+        release();
         await column.close();
         await chip.close();
     }
@@ -528,11 +608,16 @@ test('the column retains one scroll handle and the same output during a same-doc
     try {
         touch();
         await settle();
-        assert.equal(text(columnFrame(column).tree), start);
+        const pending = columnFrame(column);
+        assert.equal(text(pending.tree), start);
+        assert.ok(hasId(pending.tree, 'column-updating'));
+        assert.deepEqual(callsOf(byId(pending.tree, 'column-updating'), 'tooltip'), [['Updating…']]);
+        assert.deepEqual([...pending.tops], [...before.tops]);
         release();
         await settle();
         const after = columnFrame(column);
         assert.equal(text(after.tree), start);
+        assert.equal(hasId(after.tree, 'column-updating'), false);
         assert.equal(after.scroll, before.scroll);
         assert.equal(after.scroll.y, 48);
         assert.equal(world.sharedWrites, writes);
@@ -663,6 +748,7 @@ test('writing and partial rewrites keep the completed recap and its scroll offse
         const after = columnFrame(column);
         staysVisible(after.tree);
         assert.match(text(after.tree), /Writing…/);
+        assert.ok(hasId(after.tree, 'column-updating'));
         assert.equal(after.scroll.y, 48);
     } finally {
         await column.close();
