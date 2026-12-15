@@ -75,7 +75,7 @@
           "Approve the rollout window."
         ],
         "done": [
-          "Mapped the existing fields.",
+          "Mapped the existing fields…",
           "Added the client retry policy.",
           "Verified request timeouts.",
           "Added the test accounts.",
@@ -117,6 +117,18 @@
           "section": "done",
           "state": "open",
           "text": "Historical ledger entry."
+        },
+        {
+          "id": "f-map",
+          "section": "done",
+          "state": "open",
+          "text": "Mapped the existing fields while keeping existing checkout requests compatible."
+        },
+        {
+          "id": "f-not-selected",
+          "section": "done",
+          "state": "open",
+          "text": "An unrelated history item."
         }
       ],
       "regions": {

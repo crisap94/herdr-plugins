@@ -16,19 +16,58 @@ const BULLET = /^\s*[-*+]\s+(.+)$/;
 
 export const texts = (value) => Array.isArray(value) ? value.filter((each) => typeof each === "string" && each.trim()) : [];
 
+const HC_MESSAGE = /^<hc\b[^>]*\bfrom="([^"]+)"[^>]*>([\s\S]*)<\/hc>$/;
+const PASTED = /^<pasted_content id="([^"\s<>]+)">\s*([\s\S]*?)\s*<\/pasted_content(?: id="\1")?>$/;
+const MARKDOWN_ESCAPE = /\\([!-/:-@\[-`{-~])/g;
+const HOME_PATH = /(?:\/(?:home|Users)\/[^/\s]+|\/root)(?=\/)|[A-Za-z]:\\Users\\[^\\\s]+(?=\\)/g;
+
+export const unescapeMarkdown = (text) => text.replace(MARKDOWN_ESCAPE, "$1");
+export const localPaths = (text) => text.replace(HOME_PATH, "~");
+
 export function promptOf(raw) {
-  const full = typeof raw === "string" ? raw.trim() : "";
+  const text = typeof raw === "string" ? raw.trim() : "";
+  const pasted = PASTED.exec(text)?.[2]?.trim() ?? text;
+  const hc = HC_MESSAGE.exec(pasted);
+  const sender = hc?.[1]?.split(/\s+/)[0].split("/").at(-1) ?? null;
+  const full = localPaths((hc?.[2] ?? pasted).trim());
   const chars = Array.from(full);
   const preview = chars.length > PROMPT_PREVIEW ? chars.slice(0, PROMPT_PREVIEW).join("").trimEnd() + ELLIPSIS : full;
-  return { full, preview };
+  return { full, preview, sender };
+}
+
+const normalized = (text) => unescapeMarkdown(text).replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/[*`]+/g, "").replace(/\s+/g, " ").trim();
+
+function candidatesOf(task, key) {
+  const facts = (Array.isArray(task.facts) ? task.facts : []).filter((fact) => fact?.section === key && typeof fact.text === "string");
+  const byId = new Map(facts.map((fact) => [fact.id, fact]));
+  const region = task.regions?.[key];
+  const preferred = Array.isArray(region)
+    ? region.flatMap((id) => byId.get(id) ?? [])
+    : facts.filter((fact) => fact.state === "open").sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+  const first = new Set(preferred);
+  return [...new Set([...preferred, ...facts])].map((fact) => ({ fact, normalized: normalized(fact.text), preferred: first.has(fact) }));
+}
+
+function selectedLines(task, key, selected, bullet) {
+  const remaining = candidatesOf(task, key);
+  return selected.map((line) => {
+    const shown = normalized(line);
+    const clipped = /(?:…|\.\.\.)$/.test(shown);
+    const prefix = shown.replace(/(?:…|\.\.\.)$/, "").trimEnd();
+    const exact = remaining.findIndex((fact) => fact.normalized === shown);
+    const longer = clipped && prefix ? remaining.filter((fact) => fact.normalized.startsWith(prefix) && fact.normalized.length > prefix.length) : [];
+    const best = longer.find((fact) => fact.preferred) ?? (longer.length === 1 ? longer[0] : null);
+    const match = exact >= 0 ? exact : best ? remaining.indexOf(best) : -1;
+    const chosen = match >= 0 ? remaining.splice(match, 1)[0].fact : null;
+    return { text: clipped && chosen && normalized(chosen.text).length > shown.length ? chosen.text : line, selected: line, fact: chosen?.id ?? null, bullet };
+  });
 }
 
 function structuredOf(task) {
   const sections = task.sections ?? {};
   return SECTIONS.map((key) => {
     const bullet = key !== "goal";
-    const lines = texts(bullet ? sections[key] : [sections.goal]).map((text) => ({ text, bullet }));
-    return { key, label: "", lines };
+    return { key, label: "", lines: selectedLines(task, key, texts(bullet ? sections[key] : [sections.goal]), bullet) };
   });
 }
 

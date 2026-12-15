@@ -33,20 +33,21 @@ export class ColumnScroll {
     this.heights = new Map();
     this.anchor = null;
     this.marker = null;
+    this.beforeLayout = null;
   }
 
   offset() {
     return this.handle.offset?.().y ?? 0;
   }
 
-  keep(offset) {
-    if (!this.anchor) this.anchor = firstVisible(this.keys, this.heights, offset);
-  }
-
   measure(tab, key, height, cx) {
     if (tab !== this.tab || !this.keys.includes(key) || this.heights.get(key) === height) return;
     const offset = this.offset();
-    if (!this.marker) this.keep(offset);
+    if (!this.marker && !this.anchor) {
+      const maximum = this.handle.content_size?.().height - this.handle.viewport_size?.().height;
+      const clamped = offset + TOLERANCE < this.beforeLayout?.offset && offset + TOLERANCE >= maximum;
+      this.anchor = clamped ? this.beforeLayout.anchor : firstVisible(this.keys, this.heights, offset);
+    }
     this.heights.set(key, height);
     const y = this.anchor && positionOf(this.keys, this.heights, this.anchor);
     if (y !== null && Math.abs(y - offset) > TOLERANCE) cx.notify();
@@ -60,11 +61,13 @@ export class ColumnScroll {
       this.heights.clear();
       this.anchor = null;
       this.marker = null;
+      this.beforeLayout = null;
       if (offset > TOLERANCE) this.scrollTo(0, offset);
       return this.marker;
     }
     if (this.marker && Math.abs(this.marker.from - offset) > TOLERANCE) this.marker = null;
-    if (!this.marker) this.keep(offset);
+    this.beforeLayout = { offset, anchor: firstVisible(this.keys, this.heights, offset) };
+    if (!this.marker && !this.anchor) this.anchor = this.beforeLayout.anchor;
     this.heights = new Map(keys.flatMap((key) => this.heights.has(key) ? [[key, this.heights.get(key)]] : []));
     this.keys = keys;
     if (!this.anchor) return this.marker;

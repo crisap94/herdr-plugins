@@ -1,3 +1,5 @@
+import { localPaths, unescapeMarkdown } from "./column-content.js";
+
 const TOKEN = /`(?<code>[^`\n]+)`|(?<url>https?:\/\/[^\s\p{Cc}`<>]+)|(?<![\w!])(?<mr>!\d+)\b|(?<![\w&#])(?<issue>#\d+)\b|(?<![\w./@#-])(?<sha>[0-9a-f]{7,40})(?![\w-])/gu;
 const WHOLE_URL = /^https?:\/\/[^\s\p{Cc}]+$/u;
 const FILE = /^(?:\.\/)?(?<path>[\w@.-]+(?:\/[\w@.+-]+)*\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*)(?::(?<line>\d+))?$/u;
@@ -93,4 +95,38 @@ export function linkify(text, contexts) {
     at = match.index + used;
   }
   return [...segments, ...bare(text.slice(at), web)];
+}
+
+const URL_PARTS = /^https?:\/\/([^/?#]+)([^?#]*)/;
+const REQUEST = /\/merge_requests\/(\d+)\/?$/;
+const COMMIT = /\/commits?\/([0-9a-f]{7,40})\/?$/i;
+const SHA = /^[0-9a-f]{7,40}$/u;
+const FILE_URL = /\/blob\//;
+const ABSOLUTE_FILE = /^(?:\/[^\s]+|[A-Za-z]:\\[^\s]+)$/;
+
+function shortUrl(url) {
+  const match = URL_PARTS.exec(url);
+  if (!match) return url;
+  const [, host, path] = match;
+  const mr = REQUEST.exec(path);
+  if (mr) return `!${mr[1]}`;
+  const commit = COMMIT.exec(path);
+  if (commit) return commit[1].slice(0, 7);
+  const parts = path.split("/").filter(Boolean);
+  if (FILE_URL.test(path) && parts.length) return parts.at(-1);
+  const visible = parts.slice(-2).join("/");
+  return [host.split("@").at(-1), ...(parts.length > 2 ? ["…"] : []), visible].filter(Boolean).join("/");
+}
+
+function labelOf(piece, short) {
+  if (short && piece.url === piece.text) return shortUrl(piece.url);
+  if (short && SHA.test(piece.text) && hasLetterAndDigit(piece.text)) return piece.text.slice(0, 7);
+  return localPaths(piece.text);
+}
+
+export function displayLinks(text, contexts, short) {
+  const clean = unescapeMarkdown(text.replaceAll("**", ""));
+  const pieces = linkify(clean, contexts).map((piece) => ({ ...piece, text: labelOf(piece, short) }));
+  const file = clean.replaceAll("`", "").trim();
+  return { pieces, fileTip: short && ABSOLUTE_FILE.test(file) && file !== localPaths(file) ? file : null };
 }
