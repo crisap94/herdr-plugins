@@ -70,4 +70,6 @@ test('a corrupt cache is ignored and a later good recap can replace it', async (
     const stored = JSON.stringify(world.shared.get(KEY));
     assert.match(stored, /Readable recap/);
     assert.doesNotMatch(stored, /"tasks"|"cuts"/);
+    world.shared.set(KEY, JSON.parse(stored.replace('"error":null', '"error":{}')));
+    assert.equal(cache.cachedColumn('tab-one'), null);
 });

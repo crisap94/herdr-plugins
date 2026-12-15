@@ -25,10 +25,11 @@ const line = (value) => string(value?.text) && typeof value.bullet === "boolean"
 const section = (value) => string(value?.key) && string(value.label) && list(value.lines, line);
 const group = (value) => optionalString(value?.id) && optionalString(value.task) && list(value.lanes, lane) && list(value.sections, section);
 const meta = (value) => Boolean(value) && time(value.at) && optionalString(value.backend)
+  && value.writing === false && typeof value.legacy === "boolean"
   && (value.stale === null || optionalString(value.stale?.daemon) && optionalString(value.stale?.plugin));
 
 function usable(recap) {
-  return recap?.state === "ok" && string(recap.tab) && meta(recap.meta) && list(recap.groups, group)
+  return recap?.state === "ok" && recap.error === null && string(recap.tab) && meta(recap.meta) && list(recap.groups, group)
     && strings(recap.harness) && strings(recap.warnings) && columnHasBody(recap);
 }
 
@@ -83,7 +84,7 @@ function canReplace(entry, before) {
 }
 
 export function rememberColumn(tab, snapshot) {
-  if (!tab || !snapshot?.ready || snapshot.stale || snapshot.writing || snapshot.recap.error || !usable(snapshot.recap)) return;
+  if (!tab || !snapshot?.ready || snapshot.stale || snapshot.writing || !usable(snapshot.recap)) return;
   const entries = read();
   const entry = { tab, revision: snapshot.revision, recap: snapshot.recap };
   if (canReplace(entry, entries.find((each) => each.recap.tab === entry.recap.tab))) visit(entries, entry);
