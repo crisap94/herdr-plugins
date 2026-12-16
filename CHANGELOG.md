@@ -13,6 +13,7 @@ All notable changes are documented here. The format follows
 #### Changed
 
 - Show the TUI recap in the desktop column (!649)
+- Stabilize the desktop column language scroll test (!651)
 
 ### [3.22.1] — 2026-12-14
 
