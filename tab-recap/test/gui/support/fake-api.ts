@@ -74,6 +74,7 @@ export class FakeApi {
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
     private readonly server: Server;
     private compactGate: Promise<void> | null = null;
+    private tabGate: Promise<void> | null = null;
 
     private constructor() {
         this.server = createServer((req, res) => { this.handle(req, res); });
@@ -110,6 +111,12 @@ export class FakeApi {
         return (): void => { release?.(); };
     }
 
+    holdTabs(): () => void {
+        let release: (() => void) | undefined;
+        this.tabGate = new Promise<void>((resolve) => { release = resolve; });
+        return (): void => { this.tabGate = null; release?.(); };
+    }
+
     async stop(): Promise<void> {
         this.server.closeAllConnections();
         await new Promise<void>((done) => { this.server.close(() => { done(); }); });
@@ -142,6 +149,10 @@ export class FakeApi {
     }
 
     private tab(res: ServerResponse, name: string): void {
+        if (this.tabGate !== null) {
+            void this.tabGate.then(() => this.tab(res, name));
+            return;
+        }
         const slow = this.slowDocs.shift();
         if (slow !== undefined) {
             setTimeout(() => { res.writeHead(200, JSON_TYPE).end(slow.body); }, slow.ms);
