@@ -1012,20 +1012,31 @@ test('a cold column reads a standalone agent recap through the layout terminal o
 
 test('the column updates its shared language from daemon settings without reopening', async () => {
     const api = await FakeApi.start();
+    const release = api.holdTabs();
     api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'en' } } });
     const { chip, column } = await readingColumn(api);
     try {
-        await until(() => /TAB\sRECAP/.test(text(column.render())), 'initial English recap');
+        await until(() => hasId(column.render(), 'column-headline-text'), 'index headline while recap is held');
+        const loading = columnFrame(column);
+        assert.match(text(loading.tree), /TAB\sRECAP/);
+        assert.equal(hasId(loading.tree, 'column-section-t1-goal'), false);
+        assert.ok(loading.scroll.content_size().height - loading.scroll.viewport_size().height < 48);
+        release();
+        await until(() => hasId(column.render(), 'column-section-t1-goal'), 'full English recap');
         const before = columnFrame(column);
+        staysVisible(before.tree);
+        assert.ok(before.scroll.content_size().height - before.scroll.viewport_size().height >= 48);
         before.scroll.y = 48;
         api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'es' } } });
         chip.cx.advance(30_000);
         await until(() => world.shared.get('tab-recap.lang') === 'es', 'live language');
         const after = columnFrame(column);
         assert.match(text(after.tree), /RESUMEN\sDE\sPESTAÑA/);
+        staysVisible(after.tree);
         assert.equal(after.scroll, before.scroll);
         assert.equal(after.scroll.y, 48);
     } finally {
+        release();
         await column.close();
         await chip.close();
         await api.stop();
