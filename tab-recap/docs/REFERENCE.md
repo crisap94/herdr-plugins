@@ -388,7 +388,7 @@ own `herdr-plugin.toml`.
 The version must differ from the one the daemon started on. It must also stay the same for two checks in a row. Then the
 daemon starts a successor from the root of the active install and stops. The successor starts after the old daemon exits,
 so a restart happens once per upgrade, not in a loop. The process that starts the successor runs
-in the state folder, because the upgrade deletes the folder of the old version.
+in the folder of the new version, because the upgrade can delete the folder of the old one.
 
 - **Idle first.** A restart waits while an autocompact is running, and the next check after it ends rolls the daemon.
 - **No restart without an upgrade.** Nothing rolls while the installed version equals the running one.

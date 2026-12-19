@@ -7,7 +7,7 @@ import { parseVersion, type Line, type Version } from '#src/daemon/slots.ts';
 import { startRoll, type Activity, type RollParts, type Successor } from '#src/daemon/view/roll.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
-import { parseDirectory, parseText, textOf } from '@stateforge-labs/session-ledger';
+import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { parsePid } from '#src/recap/domain/pid.ts';
 import { causeOf } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
@@ -154,10 +154,10 @@ test('the roll slot is on by default', () => {
     assert.equal(entry?.defaultOn, 'on');
 });
 
-test('the waiter starts in the state folder, because an upgrade deletes the checkout the daemon runs in', () => {
+test('the waiter starts in the checkout of the successor, because an upgrade deletes the one the daemon runs in', () => {
     const launcher = must(parseFsPath('/new/bin/tab-recap.mjs'));
-    const waiter = waiterSpawn({ command: must(parseFsPath('/bun')), args: [textOf(launcher), textOf('ensure')] }, must(parsePid(42)), must(parseDirectory('/state/tab-recap')));
-    assert.equal(waiter.options.cwd, '/state/tab-recap');
+    const waiter = waiterSpawn({ command: must(parseFsPath('/bun')), args: [textOf('/new/bin/run.ts'), textOf('ensure')] }, must(parsePid(42)), launcher);
+    assert.equal(waiter.options.cwd, '/new');
     assert.equal(waiter.options.detached, true);
-    assert.deepEqual(waiter.line.args.slice(-4), ['42', '/bun', '/new/bin/tab-recap.mjs', 'ensure']);
+    assert.deepEqual(waiter.line.args.slice(-4), ['42', '/bun', '/new/bin/run.ts', 'ensure']);
 });
