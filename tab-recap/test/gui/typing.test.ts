@@ -50,7 +50,7 @@ test('Compact posts the lane and the note to the daemon, announces it and closes
 test('Compact with no note posts the lane alone', async () => {
     const { api, view } = await composing();
     click(byId(view.render(), 'go'), view.cx);
-    await waitFor(() => compactions(api).length === 1, 'the compaction');
+    await waitFor(() => world.closed.includes('pop-1'), 'the popup to close');
     assert.deepEqual(compactions(api), [`${COMPACT}?pane=w1%3Ap1`]);
 });
 
