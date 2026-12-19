@@ -4,8 +4,6 @@ import type { FsPath } from '#src/recap/domain/fs-path.ts';
 
 export const defaultOn: Mode = 'on';
 
-const WAITER = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
-
 export const slot: SlotModule = {
     start: async (context: SlotContext): Promise<Running> => {
         const children = await import('node:child_process');
@@ -16,13 +14,14 @@ export const slot: SlotModule = {
         const ledger = await import('@stateforge-labs/session-ledger');
         const pids = await import('#src/recap/domain/pid.ts');
         const slots = await import('../slots.ts');
+        const waiters = await import('#src/adapters/os/roll-waiter.ts');
         const view = await import('../view/roll.ts');
         const own = host.launcherOf(host.installOf());
         const herdr = context.installs ?? new installs.HerdrActiveInstalls();
         const processes: Processes = context.processes ?? {
             spawnDetached: (launcher, failed): void => {
-                const line = host.handOverLine(launcher, 'ensure');
-                const child = children.spawn('sh', ['-c', WAITER, 'sh', String(process.pid), line.command, ...line.args], { detached: true, stdio: 'ignore' });
+                const waiter = waiters.waiterSpawn((path) => host.handOverLine(path, 'ensure'), ledger.must(pids.parsePid(process.pid)), launcher);
+                const child = children.spawn(waiter.line.command, waiter.line.args, waiter.options);
                 child.on('error', (error: Error): void => {
                     failed(slots.parseMessage(error));
                 });
