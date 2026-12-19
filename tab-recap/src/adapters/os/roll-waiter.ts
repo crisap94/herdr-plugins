@@ -1,5 +1,5 @@
 import type { SpawnOptions } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { textOf } from '@stateforge-labs/session-ledger';
 import type { LaunchLine } from '#src/host/install.mjs';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
@@ -12,7 +12,13 @@ export interface WaiterSpawn {
     readonly options: SpawnOptions;
 }
 
-export const waiterSpawn = (successor: LaunchLine, daemon: Pid, launcher: FsPath): WaiterSpawn => ({
-    line: { command: fsPathOf('sh'), args: ['-c', WAITER, 'sh', String(daemon), successor.command, ...successor.args].map((arg) => textOf(arg)) },
-    options: { cwd: dirname(dirname(launcher)), detached: true, stdio: 'ignore' },
-});
+export type HandOver = (launcher: FsPath) => LaunchLine;
+
+export const waiterSpawn = (handOver: HandOver, daemon: Pid, given: FsPath): WaiterSpawn => {
+    const launcher = fsPathOf(resolve(given));
+    const successor = handOver(launcher);
+    return {
+        line: { command: fsPathOf('sh'), args: ['-c', WAITER, 'sh', String(daemon), successor.command, ...successor.args].map((arg) => textOf(arg)) },
+        options: { cwd: dirname(dirname(launcher)), detached: true, stdio: 'ignore' },
+    };
+};

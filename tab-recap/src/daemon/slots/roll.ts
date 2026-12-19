@@ -20,7 +20,7 @@ export const slot: SlotModule = {
         const herdr = context.installs ?? new installs.HerdrActiveInstalls();
         const processes: Processes = context.processes ?? {
             spawnDetached: (launcher, failed): void => {
-                const waiter = waiters.waiterSpawn(host.handOverLine(launcher, 'ensure'), ledger.must(pids.parsePid(process.pid)), launcher);
+                const waiter = waiters.waiterSpawn((path) => host.handOverLine(path, 'ensure'), ledger.must(pids.parsePid(process.pid)), launcher);
                 const child = children.spawn(waiter.line.command, waiter.line.args, waiter.options);
                 child.on('error', (error: Error): void => {
                     failed(slots.parseMessage(error));

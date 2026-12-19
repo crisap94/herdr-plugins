@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve as absolute } from 'node:path';
 import { SLOT_TABLE } from '#src/daemon/slot-table.ts';
 import { waiterSpawn } from '#src/adapters/os/roll-waiter.ts';
 import { defaultOn } from '#src/daemon/slots/roll.ts';
 import { parseVersion, type Line, type Version } from '#src/daemon/slots.ts';
 import { startRoll, type Activity, type RollParts, type Successor } from '#src/daemon/view/roll.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
-import { parseFsPath } from '#src/recap/domain/fs-path.ts';
+import { parseFsPath, type FsPath } from '#src/recap/domain/fs-path.ts';
+import type { LaunchLine } from '#src/host/install.mjs';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { parsePid } from '#src/recap/domain/pid.ts';
 import { causeOf } from '@stateforge-labs/session-ledger';
@@ -154,10 +156,17 @@ test('the roll slot is on by default', () => {
     assert.equal(entry?.defaultOn, 'on');
 });
 
+const handOver = (launcher: FsPath): LaunchLine => ({ command: must(parseFsPath('/bun')), args: [textOf(launcher), textOf('ensure')] });
+
 test('the waiter starts in the checkout of the successor, because an upgrade deletes the one the daemon runs in', () => {
-    const launcher = must(parseFsPath('/new/bin/tab-recap.mjs'));
-    const waiter = waiterSpawn({ command: must(parseFsPath('/bun')), args: [textOf('/new/bin/run.ts'), textOf('ensure')] }, must(parsePid(42)), launcher);
+    const waiter = waiterSpawn(handOver, must(parsePid(42)), must(parseFsPath('/new/bin/tab-recap.mjs')));
     assert.equal(waiter.options.cwd, '/new');
     assert.equal(waiter.options.detached, true);
-    assert.deepEqual(waiter.line.args.slice(-4), ['42', '/bun', '/new/bin/run.ts', 'ensure']);
+    assert.deepEqual(waiter.line.args.slice(-4), ['42', '/bun', '/new/bin/tab-recap.mjs', 'ensure']);
+});
+
+test('a relative launcher is made absolute, because the waiter changes folder before it runs it', () => {
+    const waiter = waiterSpawn(handOver, must(parsePid(42)), must(parseFsPath('new/bin/tab-recap.mjs')));
+    assert.equal(waiter.options.cwd, absolute('new'));
+    assert.deepEqual(waiter.line.args.slice(-2), [absolute('new/bin/tab-recap.mjs'), 'ensure']);
 });
