@@ -1,24 +1,8 @@
 import type { Line, Mode, Processes, Running, SlotContext, SlotModule } from '../slots.ts';
 import type { Activity, Successor } from '../view/roll.ts';
-import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import type { LaunchLine } from '#src/host/install.mjs';
-import type { Pid } from '#src/recap/domain/pid.ts';
-import { textOf, type Directory } from '@stateforge-labs/session-ledger';
-import type { SpawnOptions } from 'node:child_process';
+import type { FsPath } from '#src/recap/domain/fs-path.ts';
 
 export const defaultOn: Mode = 'on';
-
-const WAITER = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
-
-export interface WaiterSpawn {
-    readonly line: LaunchLine;
-    readonly options: SpawnOptions;
-}
-
-export const waiterSpawn = (successor: LaunchLine, daemon: Pid, stateFolder: Directory): WaiterSpawn => ({
-    line: { command: fsPathOf('sh'), args: ['-c', WAITER, 'sh', String(daemon), successor.command, ...successor.args].map((arg) => textOf(arg)) },
-    options: { cwd: stateFolder, detached: true, stdio: 'ignore' },
-});
 
 export const slot: SlotModule = {
     start: async (context: SlotContext): Promise<Running> => {
@@ -30,12 +14,13 @@ export const slot: SlotModule = {
         const ledger = await import('@stateforge-labs/session-ledger');
         const pids = await import('#src/recap/domain/pid.ts');
         const slots = await import('../slots.ts');
+        const waiters = await import('#src/adapters/os/roll-waiter.ts');
         const view = await import('../view/roll.ts');
         const own = host.launcherOf(host.installOf());
         const herdr = context.installs ?? new installs.HerdrActiveInstalls();
         const processes: Processes = context.processes ?? {
             spawnDetached: (launcher, failed): void => {
-                const waiter = waiterSpawn(host.handOverLine(launcher, 'ensure'), ledger.must(pids.parsePid(process.pid)), ledger.must(ledger.parseDirectory(context.root)));
+                const waiter = waiters.waiterSpawn(host.handOverLine(launcher, 'ensure'), ledger.must(pids.parsePid(process.pid)), ledger.must(ledger.parseDirectory(context.root)));
                 const child = children.spawn(waiter.line.command, waiter.line.args, waiter.options);
                 child.on('error', (error: Error): void => {
                     failed(slots.parseMessage(error));

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOT_TABLE } from '#src/daemon/slot-table.ts';
-import { defaultOn, waiterSpawn } from '#src/daemon/slots/roll.ts';
+import { waiterSpawn } from '#src/adapters/os/roll-waiter.ts';
+import { defaultOn } from '#src/daemon/slots/roll.ts';
 import { parseVersion, type Line, type Version } from '#src/daemon/slots.ts';
 import { startRoll, type Activity, type RollParts, type Successor } from '#src/daemon/view/roll.ts';
 import { unknown } from '@stateforge-labs/session-ledger';
