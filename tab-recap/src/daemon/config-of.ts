@@ -1,42 +1,30 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xdgPaths } from '#src/adapters/os/config/paths-xdg.ts';
-import { languageSettingOf, messagesFor, recapLanguageOfSetting } from '#src/i18n/index.ts';
-import type { LanguageSource, Locale, Messages } from '#src/i18n/index.ts';
+import { languageSettingOf, messagesFor, recapLanguageOfSetting, type LanguageSource, type Locale, type Messages } from '#src/i18n/index.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
-import { duration, parseDuration, parseNonEmptyText, type NonEmptyText } from '@stateforge-labs/session-ledger';
-import { ANY_KIND, DEFAULT_POLICY, screenKindsOf } from '#src/recap/domain/policy.ts';
-import type { Policy } from '#src/recap/domain/policy.ts';
+import { ANY_KIND, DEFAULT_POLICY, screenKindsOf, type Policy } from '#src/recap/domain/policy.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import type { JobReader } from '#src/recap/domain/job.ts';
-import { compactSettingOf, coverageSettingOf, curateSettingOf, deciderSettingOf, judgeSettingOf, keepDaysCountOf, reviewSettingOf } from '#src/recap/domain/job.ts';
-import { parseBriefRetention, parseCoverageBy, jevFrom } from '@stateforge-labs/session-ledger';
-import { policyFrom as autocompactPolicyFrom } from '@stateforge-labs/session-ledger/compaction-timing';
-import { tuningFrom } from '@stateforge-labs/session-ledger/compaction-timing';
-import { HINT_DEFAULT, hintOf, targetOf, windowOf } from '@stateforge-labs/session-ledger';
+import { compactSettingOf, coverageSettingOf, curateSettingOf, deciderSettingOf, judgeSettingOf, keepDaysCountOf, reviewSettingOf, type JobReader } from '#src/recap/domain/job.ts';
+import { policyFrom as autocompactPolicyFrom, tuningFrom } from '@stateforge-labs/session-ledger/compaction-timing';
 import type { Sizing } from '#src/recap/domain/layout.ts';
-import { BACKEND_IDS, environmentName, harnessLabels, modelOf, type BackendChoice, type BackendId, type EnvironmentName } from '@stateforge-labs/session-ledger';
 import { closedLaneDaysOrDefault, parseClosedLaneDays, tabKeepCountOf } from '#src/recap/domain/retention.ts';
-import { effortOf } from '@stateforge-labs/session-ledger';
 import { herdrEventsFrom } from '#src/recap/domain/herdr-events.ts';
 import { parseHandoffRequests } from '#src/recap/domain/handoff-requests.ts';
-import { parseIdleHold } from '@stateforge-labs/session-ledger';
 import { compactNoteOf } from '#src/recap/domain/compact-note.ts';
 import { telemetryTagsOf } from '#src/recap/domain/telemetry-tags.ts';
-import { CLAUDE_POLICY_ACK_DEFAULT, CLAUDE_POLICY_ACKS } from '#src/recap/domain/claude-policy-ack.ts';
-import { RECONCILE_EVERY } from '@stateforge-labs/session-ledger';
-import { parseRepairMode, repairModeOr } from '@stateforge-labs/session-ledger';
-import { closeEvidenceOr, DEFAULT_PIPELINE, parseCloseEvidence, pipelineOf } from '@stateforge-labs/session-ledger';
-import { debounceOf } from '@stateforge-labs/session-ledger';
-import { parsePacing, type Pacing } from '@stateforge-labs/session-ledger';
-import { FULL_WRITER_VIEW, KEEP_NEWEST_RANGE, NEXT_HOURS_RANGE, keepNewestOf, nextHoursOf, prunedWriterView, type PrunedWriterView } from '@stateforge-labs/session-ledger';
-import { uncheckedRatio } from '#src/recap/domain/ids.ts';
-import { countOf, parseCount, parsePositiveCount, type Count, type PositiveCount } from '@stateforge-labs/session-ledger';
-import type { ParseFailure } from '@stateforge-labs/session-ledger';
-import { err, must, ok, parseText, type Result, type Text } from '@stateforge-labs/session-ledger';
-import { textOf as uncheckedText } from '@stateforge-labs/session-ledger';
-import { parseDirectory, type Directory } from '@stateforge-labs/session-ledger';
-import { parseAgentKind, uncheckedAgentKind, type HarnessKind } from '#src/recap/domain/ids.ts';
+import { CLAUDE_POLICY_ACK_DEFAULT, CLAUDE_POLICY_ACKS, type ClaudePolicyAck } from '#src/recap/domain/claude-policy-ack.ts';
+import { LIBRARY_IDS, ackEnvFor, type LibraryKey } from '#src/adapters/harness/library-constants.ts';
+import { parseAgentKind, uncheckedAgentKind, uncheckedRatio, type HarnessKind } from '#src/recap/domain/ids.ts';
+import {
+    BACKEND_IDS, DEFAULT_PIPELINE, FULL_WRITER_VIEW, HINT_DEFAULT, KEEP_NEWEST_RANGE, NEXT_HOURS_RANGE, RECONCILE_EVERY,
+    closeEvidenceOr, countOf, debounceOf, duration, effortOf, environmentName, err, harnessLabels, hintOf, jevFrom, keepNewestOf,
+    modelOf, must, nextHoursOf, ok, parseBriefRetention, parseCloseEvidence, parseCount, parseCoverageBy, parseDirectory,
+    parseDuration, parseIdleHold, parseNonEmptyText, parsePacing, parsePositiveCount, parseRepairMode, parseText, pipelineOf,
+    prunedWriterView, repairModeOr, targetOf, textOf as uncheckedText, windowOf,
+    type BackendChoice, type BackendId, type Count, type Directory, type EnvironmentName, type NonEmptyText,
+    type Pacing, type ParseFailure, type PositiveCount, type PrunedWriterView, type Result, type Text,
+} from '@stateforge-labs/session-ledger';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
 import { type OptIn, type Setting } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { numberIn, type NumberRange } from '#src/recap/domain/number-in.ts';
@@ -153,6 +141,13 @@ const screenAgentsFrom = (get: SettingGet): readonly HarnessKind[] => screenKind
 
 const pacingOf = (get: SettingGet): Pacing => parsePacing(get('TAB_RECAP_RUN_PACING')?.trim().toLowerCase() === 'turn' ? 'turn' : 'smart', numberIn(get('TAB_RECAP_RUN_QUIET_MS'), QUIET_BOUNDS, 'whole') ?? 45_000, numberIn(get('TAB_RECAP_RUN_MAX_WAIT_MS'), MAX_WAIT_BOUNDS, 'whole') ?? 1_200_000);
 
+const policyAckOf = (raw: Text | undefined): ClaudePolicyAck => CLAUDE_POLICY_ACKS.find((ack) => ack === raw?.trim().toLowerCase()) ?? CLAUDE_POLICY_ACK_DEFAULT;
+const acksOf = (typed: SettingReader): Readonly<Record<LibraryKey, ClaudePolicyAck>> => ({
+    claude: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.claude))),
+    codex: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.codex))),
+    opencode: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.opencode))),
+    antigravity: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.antigravity))),
+});
 const reconcileEveryFrom = (get: SettingGet): PositiveCount => positiveOr(parsePositiveCount(Math.max(1, Math.floor(numberIn(get('TAB_RECAP_RECONCILE_EVERY'), POSITIVE) ?? RECONCILE_EVERY))), must(parsePositiveCount(RECONCILE_EVERY)));
 
 const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
@@ -202,7 +197,8 @@ const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
         writerView: get('TAB_RECAP_WRITER_PRUNE') === 'on' ? writerViewSettings : FULL_WRITER_VIEW,
         writerViewSettings,
         telemetryTags: telemetryTagsOf(get('TAB_RECAP_TELEMETRY_TAGS')),
-        claudePolicyAck: CLAUDE_POLICY_ACKS.find((ack) => ack === get('TAB_RECAP_CLAUDE_POLICY_ACK')?.trim().toLowerCase()) ?? CLAUDE_POLICY_ACK_DEFAULT,
+        claudePolicyAck: policyAckOf(get('TAB_RECAP_CLAUDE_POLICY_ACK')),
+        policyAcks: acksOf(typed),
         sessionShare: sessionShareOf(get('TAB_RECAP_SESSION_SHARE')),
         sessionScopes: sessionScopesOf(get('TAB_RECAP_SESSION_SCOPES')),
     };

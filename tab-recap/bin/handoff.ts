@@ -1,6 +1,4 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { databaseFile } from '#src/adapters/db/database.ts';
-import { notReadyLine, openCliStore } from '#src/daemon/cli-store.ts';
 import { openPrintStore } from '#src/adapters/db/print-store.ts';
 import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
 import { GitWorksite } from '#src/adapters/git/worksite.ts';
@@ -13,29 +11,20 @@ import { codeVersion } from '#src/adapters/os/plugin-version.ts';
 import { loadSettings, messagesOf, stateDirectory } from '#src/daemon/config.ts';
 import type { HandoffPrintService } from '#src/ports/handoff-print.ts';
 import type { RefreshFirst } from '#src/ports/requests.ts';
-import { noteFromRequest } from '#src/recap/application/compact-start.ts';
 import { EditTally } from '#src/recap/application/edit-tally.ts';
 import { PrintedHandoffs } from '#src/recap/application/handoff-print.ts';
-import { deliverHandoff, type DeliverDeps, type DeliverRequest } from '#src/recap/application/handoff-request.ts';
+import { deliverHandoff, type DeliverDeps } from '#src/recap/application/handoff-request.ts';
 import { listClosedLanes, type ClosedListing } from '#src/recap/application/handoff-listing.ts';
 import { serializeClosedListing } from '#src/recap/render/closed-listing.ts';
-import type { ClosedLaneIdentity } from '#src/recap/domain/closures.ts';
 import { exitCodeOf, messageKeyOf, type HandoffOutcome } from '#src/recap/domain/handoff-outcome.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { instant } from '@stateforge-labs/session-ledger';
-import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
-import { closedOf, listingOf, paneOf, problem, sourceProblem, targetProblem } from './handoff-closed.ts';
-import type { HandoffProblem, HandoffValues, ListingArguments } from './handoff-closed.ts';
-import { textOf, type Text } from '@stateforge-labs/session-ledger';
+import type { ScopeId } from '#src/recap/domain/ids.ts';
+import type { DeliverArguments, HandoffArguments } from './handoff-closed.ts';
+import { textOf } from '@stateforge-labs/session-ledger';
 
-export type { HandoffProblem, HandoffValues } from './handoff-closed.ts';
-
-export type DeliverArguments = Omit<DeliverRequest, 'refresh'> & { readonly refresh: boolean };
-
-export type HandoffArguments =
-    | { readonly mode: 'print'; readonly from: SessionKey; readonly to: SessionKey | null; readonly note: string | null; readonly closed: ClosedLaneIdentity | null }
-    | ({ readonly mode: 'deliver' } & DeliverArguments)
-    | ListingArguments;
+export { handoffArgumentsOf } from './handoff-closed.ts';
+export type { DeliverArguments, HandoffArguments, HandoffProblem, HandoffValues } from './handoff-closed.ts';
 
 export interface HandoffWiring {
     readonly printer: HandoffPrintService;
@@ -88,65 +77,12 @@ export async function handoffCommand(args: HandoffArguments, wiring: HandoffWiri
     return report.exit;
 }
 
-function shapeProblem(values: HandoffValues, positionals: readonly string[], closed: ClosedLaneIdentity | null): string | null {
-    if (positionals.length > 1) {
-        return 'handoff takes no argument';
-    }
-    return sourceProblem(values.from ?? [], closed) ?? targetProblem(values, closed);
-}
-
-function printOf(values: HandoffValues, from: SessionKey, note: string | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
-    const raw = values.to?.[0];
-    if (raw === undefined) {
-        return { mode: 'print', from, to: null, note, closed };
-    }
-    const to = paneOf(raw);
-    return to === null ? problem('--to needs a pane id') : { mode: 'print', from, to, note, closed };
-}
-
-function deliverOf(values: HandoffValues, from: SessionKey, note: Text | null, closed: ClosedLaneIdentity | null): HandoffArguments | HandoffProblem {
-    const raw = values.to?.[0];
-    if (raw === undefined) {
-        return problem('--to is required unless --print');
-    }
-    const to = paneOf(raw);
-    return to === null ? problem('--to needs a pane id') : { mode: 'deliver', from, to, note, refresh: values.refresh === true, closed };
-}
-
-export function handoffArgumentsOf(values: HandoffValues, positionals: readonly string[]): HandoffArguments | HandoffProblem {
-    if (values['list-closed'] === true) {
-        return listingOf(values, positionals);
-    }
-    const selector = closedOf(values);
-    if (selector !== null && 'problem' in selector) {
-        return selector;
-    }
-    const shape = shapeProblem(values, positionals, selector);
-    if (shape !== null) {
-        return problem(shape);
-    }
-    const from = selector === null ? paneOf(values.from?.[0]) : selector.pane;
-    if (from === null) {
-        return problem('--from needs a pane id');
-    }
-    const note = values.note === undefined ? null : noteFromRequest(textOf(values.note));
-    return values.print === true ? printOf(values, from, note, selector) : deliverOf(values, from, note, selector);
-}
-
 function deliverDeps(table: ProcessTable): DeliverDeps {
     const pidfile = new Pidfile(fsPathOf(stateDirectory()), { table });
     const version = codeVersion();
     return {
-        pacing: { now: () => instant(Date.now()), sleep },
         daemon: () => ({ pid: pidfile.alive(), version: pidfile.daemonVersion() }),
         cliVersion: version === null ? null : textOf(version),
-        openStore: () => {
-            const store = openCliStore();
-            if (store.kind !== 'ready') {
-                throw new Error(notReadyLine(store, messagesOf()));
-            }
-            return store;
-        },
     };
 }
 

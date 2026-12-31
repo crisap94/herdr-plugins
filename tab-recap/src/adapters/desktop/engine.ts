@@ -1,6 +1,6 @@
 import type { GuardedLedger, GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import type { AgentPanes } from '#src/ports/agents.ts';
-import type { RequestPort } from '#src/ports/requests.ts';
+import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import { withTypingLease, type Lease } from '#src/recap/application/typing-scope.ts';
 import { MESSAGE_LIMIT } from '@stateforge-labs/recap-view';
 import type { HandoffPrintService } from '#src/ports/handoff-print.ts';
@@ -12,6 +12,7 @@ import { AnsweredByHand, type NeedAnswer, type NeedRefusal } from '#src/recap/ap
 import type { SessionKey, ScopeId } from '#src/recap/domain/ids.ts';
 import type { NonEmptyText, Text, Unknown } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
+import { YES } from '#src/recap/domain/gui-tab-parts.ts';
 
 export interface EngineParts {
     readonly ledger: Pick<GuardedLedger, 'keysOf' | 'allOf'>;
@@ -21,12 +22,12 @@ export interface EngineParts {
     readonly printer: HandoffPrintService;
     readonly now: () => Instant;
     readonly republish: (tab: ScopeId) => void;
-    readonly requests: Pick<RequestPort, 'requestCompact'>;
+    readonly commands?: () => Pick<DaemonCommands, 'compact'> | null;
     readonly agents: Pick<AgentPanes, 'prompt'>;
     readonly typing: (pane: SessionKey) => Lease;
 }
 
-export type CompactStart = { readonly kind: 'queued' } | { readonly kind: 'refused'; readonly reason: 'note-too-long' | 'unknown-pane' };
+export type CompactStart = { readonly kind: 'queued' } | { readonly kind: 'refused'; readonly reason: 'note-too-long' | 'unknown-pane' | 'unavailable' };
 
 export type ReplyRefusal = NeedRefusal | 'unknown-pane' | 'reply-too-long' | 'empty-reply' | 'typing-busy' | 'blocked';
 
@@ -55,7 +56,9 @@ export class DesktopEngine {
     compact(tab: ScopeId, pane: SessionKey, note: Text): CompactStart {
         const preview = compactPreviewOf(this.parts, tab, pane, note);
         if (preview.kind === 'refused') { return preview; }
-        this.parts.requests.requestCompact({ tab, pane, note: note === '' ? null : note, origin: 'operator' });
+        const commands = this.parts.commands?.() ?? null;
+        if (commands === null) { return { kind: 'refused', reason: 'unavailable' }; }
+        void commands.compact({ tab, pane, note, origin: 'operator', keepsUnsupported: YES });
         return { kind: 'queued' };
     }
 

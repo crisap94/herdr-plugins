@@ -1,4 +1,5 @@
 import type { Board } from '#src/recap/domain/board.ts';
+import type { ScopeId } from '#src/recap/domain/ids.ts';
 import { uncheckedMilliseconds, type SessionKey } from '#src/recap/domain/ids.ts';
 import { ANSWER_TTL_MS, COMPACT_EXCHANGE, NOT_ACTED, noteOf } from '#src/recap/domain/compact-request.ts';
 import { outcomeOf } from '#src/recap/domain/ask-outcome.ts';
@@ -6,6 +7,7 @@ import { COMPACT_TOKEN } from '#src/recap/domain/lane-tokens.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 import type { AskBook } from '#src/ports/ask-ledger.ts';
 import type { RequestPort } from '#src/ports/requests.ts';
+import type { DaemonCommands } from '#src/ports/daemon-commands.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import { isUnknown } from '@stateforge-labs/session-ledger';
 import { saying } from '#src/recap/domain/saying.ts';
@@ -19,11 +21,20 @@ import type { Instant } from '@stateforge-labs/session-ledger';
 const ANSWER_TTL = uncheckedMilliseconds(ANSWER_TTL_MS);
 const PENDING_MAX = 200;
 const BAD_MAX = 500;
+const offered = new Map<SessionKey, Text>();
+
+export const takeOfferedAnswer = (pane: SessionKey): Text | null => {
+    const answer = offered.get(pane) ?? null;
+    offered.delete(pane);
+    return answer;
+};
+
+export type CompactCommands = Pick<DaemonCommands, 'compact'>;
 
 export interface CompactRequestQueueDeps {
     readonly enabled: () => Presence;
     readonly board: () => Board;
-    readonly requests: Pick<RequestPort, 'requestCompact'>;
+    readonly requests?: Pick<RequestPort, 'requestCompact'>;
     readonly asks: AskBook;
     readonly tokens: LaneTokenReporter;
     readonly now: () => Instant;
@@ -41,6 +52,7 @@ export class CompactRequestQueue {
     private readonly deps: CompactRequestQueueDeps;
     private readonly pending: Incoming[] = [];
     private readonly badSeen = new Set<Text>();
+    private commands: CompactCommands | null = null;
 
     constructor(deps: CompactRequestQueueDeps) {
         this.deps = deps;
@@ -75,6 +87,29 @@ export class CompactRequestQueue {
         }
     }
 
+    useCommands(commands: CompactCommands): void {
+        this.commands = commands;
+    }
+
+    private async start(commands: CompactCommands, incoming: Incoming, tab: ScopeId): Promise<void> {
+        const { pane, id, note } = incoming;
+        offered.set(pane, textOf(id));
+        const asking = commands.compact({ tab, pane, note, origin: 'request' });
+        offered.delete(pane);
+        const answered = await asking;
+        if (answered.kind === 'ok') {
+            this.finish(id, pane, must(wireText(COMPACT_STAGES.queued)));
+            return;
+        }
+        if (answered.kind === 'refused') {
+            const notALane = answered.reason === 'not-a-lane' || answered.reason === 'unknown-pane';
+            this.finish(id, pane, must(wireText(failureStage(notALane ? COMPACT_FAILURES.notALane : COMPACT_FAILURES.error))));
+            return;
+        }
+        this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
+        this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (unknown)`)));
+    }
+
     answer(id: RequestId, pane: SessionKey, stage: WireText): void {
         this.finish(id, pane, stage);
     }
@@ -105,7 +140,7 @@ export class CompactRequestQueue {
     }
 
     private act(incoming: Incoming): void {
-        const { pane, id, note } = incoming;
+        const { pane, id } = incoming;
         const lane = this.deps.board().lanes.get(pane);
         if (lane === undefined) {
             this.remember(incoming);
@@ -113,14 +148,12 @@ export class CompactRequestQueue {
             return;
         }
         this.remember(incoming);
-        try {
-            this.deps.requests.requestCompact({ tab: lane.tab, pane, note, origin: 'request', answer: textOf(id) });
-        } catch (error) {
-            this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
-            this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (${error instanceof Error ? error.message : String(error)})`)));
+        if (this.commands !== null) {
+            void this.start(this.commands, incoming, lane.tab);
             return;
         }
-        this.finish(id, pane, must(wireText(COMPACT_STAGES.queued)));
+        this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
+        this.deps.log(must(parseText(`compaction request ${id} on ${pane}: skipped before daemon commands were ready`)));
     }
 
     private finish(id: RequestId, pane: SessionKey, stage: WireText): void {

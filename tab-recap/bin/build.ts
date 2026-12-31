@@ -10,7 +10,7 @@ import { textOf } from '@stateforge-labs/session-ledger';
 export { BINARY, STAMP };
 export const ENTRY = join('bin', 'compiled.ts');
 export const SOFT_FLAG = '--soft';
-const EXTERNAL = ['@anthropic-ai/claude-agent-sdk'];
+const EXTERNAL = ['@anthropic-ai/claude-agent-sdk', '@modelcontextprotocol/sdk'];
 const FAILED = 1;
 const OK = 0;
 

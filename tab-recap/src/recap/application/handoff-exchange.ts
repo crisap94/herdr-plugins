@@ -1,6 +1,6 @@
-import type { AskEntry, AskBook } from '#src/ports/ask-ledger.ts';
+import type { AskBook } from '#src/ports/ask-ledger.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
-import type { HandoffAskQueue, HandoffAsker } from '#src/ports/requests.ts';
+import type { HandoffAskQueue } from '#src/ports/requests.ts';
 import { answerWrite, idTextOf, requestId, takeRequests, terminalStage, toolName, wireText, type WireText } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
 import { HANDOFF_ID_GRAMMAR } from '#src/protocol/owner.ts';
@@ -11,7 +11,7 @@ import { failureCauseOf, parseThrown } from '@stateforge-labs/session-ledger';
 import type { HandoffOffer, HandoffRefusal, RefreshAsk } from '#src/recap/domain/handoff-ask.ts';
 import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
 import type { SessionKey } from '#src/recap/domain/ids.ts';
-import { parseHandoffId, parsePaneId } from '#src/recap/domain/ids.ts';
+import { parsePaneId } from '#src/recap/domain/ids.ts';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
 import type { Instant } from '@stateforge-labs/session-ledger';
@@ -59,13 +59,6 @@ function unparsedOf(tokens: TokenEntries, asks: AskBook): readonly Unparsed[] {
         }
         return [{ tool: must(parseText(tool.value)), id: must(parseText(id.value)) }];
     });
-}
-
-export function withdrawAsked(requests: Pick<HandoffAsker, 'withdrawHandoff'>, ask: AskEntry): void {
-    const id = parseHandoffId(ask.ref);
-    if (id !== null) {
-        requests.withdrawHandoff(id);
-    }
 }
 
 export class HandoffExchangeResponder {

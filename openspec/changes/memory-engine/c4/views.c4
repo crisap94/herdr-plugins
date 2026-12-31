@@ -1,0 +1,62 @@
+views {
+  view index {
+    title '1 · Context / tab-recap, its engine and memory'
+    description 'Target, not built. Violet is new in this design; grey is existing code or a product we only call. The edge stays on the operator machine; the engine and Hindsight run in the cluster.'
+    autoLayout LeftRight
+
+    include operator, agents, herdr, recapEdge, engine, memory, authentik, gateway
+    include operator -> recapEdge with { title 'runs commands and reads recaps in' }
+    include engine -> memory with { title 'retains and recalls memories in' }
+
+    rank source { operator, agents }
+    rank sink { gateway, authentik }
+
+    style element.tag = #proposed {
+      color proposedFill
+    }
+  }
+
+  view containers {
+    title '2 · Containers / edge, engine, memory'
+    description 'Target, not built. Violet is new in this design; the operator and herdr are left out (see the context view). The trust boundary is the HTTPS call from the daemon to the engine API with a bearer token; the engine reaches Hindsight with its own key.'
+    autoLayout LeftRight 60 25
+
+    include agents
+    include recapEdge, recapEdge.daemon, recapEdge.cli, recapEdge.columns, recapEdge.relay, recapEdge.cache
+    include engine, engine.api, engine.jobs, engine.publisher, engine.db
+    include memory, memory.server, memory.db
+    include authentik, gateway
+
+    rank source { agents }
+    rank sink { gateway, authentik }
+
+    style element.tag = #proposed {
+      color proposedFill
+    }
+  }
+
+  view hexagonEngine {
+    title '4 · Code / Engine core: ports and their adapters'
+    description 'Target, not built. The core module holds the ports, the use cases and the domain; every adapter lives outside it, in packages the image can import. Left to right: the HTTP routes and job adapters, the inbound ports, the use cases, the domain, the outbound ports and their adapters. Dashed lines point at the port an adapter implements. Roles: the job runner runs Run model jobs, the publisher runs Publish memories.'
+    autoLayout LeftRight 60 25
+
+    include engine.core.*, engine.adapters.*
+
+    rank source { engine.adapters.apiRoutes, engine.adapters.jobAdapters }
+    rank sink { engine.adapters.endpointBackend, engine.adapters.postgresStore, engine.adapters.sqliteStore, engine.adapters.hindsightClient }
+  }
+
+  deployment view deployed {
+    title '6 · Deployment / Operator machine and Kubernetes cluster'
+    description 'Target, not built. One daemon per machine. In the cluster everything enters through the Ingress; the NetworkPolicy lets only the engine namespace reach Hindsight. Token checks and Hindsight model calls are in the container view. Violet is new in this design.'
+    autoLayout LeftRight 60 25
+
+    include laptop.**, k8s.**
+    exclude * -> * where tag is #viaIngress
+    exclude k8s.memoryNs.server -> k8s.modelsNs.gateway, k8s.engineNs.api -> k8s.identityNs.authentik
+
+    style laptop.cache, k8s.engineNs.api, k8s.engineNs.jobs, k8s.engineNs.publisher, k8s.memoryNs.server, k8s.dataNs.engineDb, k8s.dataNs.hindsightDb, k8s.identityNs.authentik, k8s.modelsNs.gateway {
+      color proposedFill
+    }
+  }
+}

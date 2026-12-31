@@ -1,0 +1,112 @@
+// Hexagon of the engine library. Target design; see ../design.md D1, D3, D4, D6, D8. The core module holds the ports, the
+// use cases and the domain. Every adapter sits in a second module, outside the core, in packages the image can import.
+model {
+  extend engine {
+    core = module 'Engine core' {
+      #proposed
+      summary 'The ledger logic behind the engine API, with ports for ingest, read, events, model, store and memory. It holds no adapter.'
+      technology 'TypeScript package session-ledger'
+
+      // driving side
+      ingestPort = inboundPort 'Ingest port' {
+        summary 'Takes a redacted chunk with its cursors.'
+        technology 'Engine.ingest'
+      }
+      readPort = inboundPort 'Read port' {
+        summary 'Answers recap, facts, history and brief reads.'
+        technology 'Engine.read'
+      }
+      eventsPort = inboundPort 'Events port' {
+        summary 'Lets a caller follow the event feed.'
+        technology 'Engine.subscribe'
+      }
+
+      // use cases and domain
+      ingestChunk = useCase 'Ingest a chunk' {
+        summary 'Checks the cursor, stores the chunk and queues the recap job. It runs no fold.'
+      }
+      runJobs = useCase 'Run model jobs' {
+        summary 'Writes recaps and reviews proposals, recalls for briefs, then queues memory rows.'
+      }
+      publishMemory = useCase 'Publish memories' {
+        summary 'Sends accepted facts to memory and deletes wrong ones.'
+      }
+      serveReads = useCase 'Serve reads and events' {
+        summary 'Reads recap, facts and the event feed for a session.'
+      }
+      fold = domain 'Run fold' {
+        summary 'Applies a run to the facts: read, fold, then write.'
+        technology 'Pure function apply'
+      }
+      ledger = domain 'Ledger' {
+        summary 'Facts, runs, proposals and verdicts of one session.'
+      }
+
+      // driven side
+      modelPort = outboundPort 'Model port' {
+        summary 'Asks a model for a schema-shaped answer.'
+        technology 'HarnessPort'
+      }
+      storePort = outboundPort 'Store port' {
+        summary 'Reads and writes ledger rows and the queues.'
+        technology 'Records, FactStore, Stories'
+      }
+      memoryPort = outboundPort 'Memory port' {
+        summary 'Retains, deletes and recalls memory documents.'
+        technology 'MemoryPort'
+      }
+    }
+
+    adapters = module 'Engine adapters' {
+      #proposed
+      summary 'The adapters of the engine core, moved out of tab-recap/src/adapters into packages that the image can import.'
+      technology 'TypeScript packages'
+
+      apiRoutes = drivingAdapter 'HTTP routes' {
+        summary 'Map the engine API routes to the inbound ports.'
+        technology 'HTTP handlers, role api'
+      }
+      jobAdapters = drivingAdapter 'Job adapters' {
+        summary 'Run the recap and review jobs from the queue, with the prompts and the proposal review.'
+        technology 'package, role jobs'
+      }
+      endpointBackend = drivenAdapter 'Endpoint backend' {
+        summary 'Calls the model gateway over OpenAI or Anthropic protocol.'
+        technology 'fetch, no runtime package'
+      }
+      postgresStore = drivenAdapter 'Postgres store' {
+        summary 'Keeps the ledger in PostgreSQL with advisory locks.'
+        technology 'drizzle pg-core'
+      }
+      sqliteStore = drivenAdapter 'SQLite store (local mode)' {
+        summary 'Keeps the ledger in SQLite when the engine runs in-process.'
+        technology 'drizzle sqlite-core'
+      }
+      hindsightClient = drivenAdapter 'Hindsight client' {
+        summary 'Calls the Hindsight document and recall routes.'
+        technology 'fetch, API key'
+      }
+    }
+  }
+
+  engine.adapters.apiRoutes -> engine.core.ingestPort 'posts chunks to'
+  engine.adapters.apiRoutes -> engine.core.readPort 'asks reads of'
+  engine.adapters.apiRoutes -> engine.core.eventsPort 'follows events of'
+  engine.adapters.jobAdapters -> engine.core.runJobs 'runs jobs of'
+  engine.core.ingestPort -> engine.core.ingestChunk 'hands the chunk to'
+  engine.core.readPort -> engine.core.serveReads 'hands reads to'
+  engine.core.eventsPort -> engine.core.serveReads 'hands the feed to'
+  engine.core.runJobs -> engine.core.fold 'folds answers with'
+  engine.core.fold -> engine.core.ledger 'updates'
+  engine.core.ingestChunk -> engine.core.storePort 'stores chunks through'
+  engine.core.runJobs -> engine.core.modelPort 'asks models through'
+  engine.core.runJobs -> engine.core.storePort 'writes the ledger through'
+  engine.core.runJobs -> engine.core.memoryPort 'recalls for briefs through'
+  engine.core.publishMemory -> engine.core.storePort 'claims outbox rows through'
+  engine.core.publishMemory -> engine.core.memoryPort 'retains and deletes through'
+  engine.core.serveReads -> engine.core.storePort 'reads the ledger through'
+  engine.adapters.endpointBackend -[implements]-> engine.core.modelPort 'implements'
+  engine.adapters.postgresStore -[implements]-> engine.core.storePort 'implements'
+  engine.adapters.sqliteStore -[implements]-> engine.core.storePort 'implements'
+  engine.adapters.hindsightClient -[implements]-> engine.core.memoryPort 'implements'
+}

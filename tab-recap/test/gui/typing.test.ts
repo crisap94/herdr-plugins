@@ -5,22 +5,22 @@ import { fleet } from './support/fixture.ts';
 import { launched, reset, world } from './support/herdr.ts';
 import type { Mounted } from './support/mount.ts';
 import { loadGui, storage } from './support/register.ts';
-import { Session, SHOP, SHOP_PATH, live, sees, waitFor, words } from './support/serve.ts';
+import { Session, SHOP, live, sees, waitFor, words } from './support/serve.ts';
 import { byId, click, hasHandler, inputState, mouseDown, text } from './support/tree.ts';
 
 const client = await loadGui<{ api: { forget(): void } }>('api.js');
 const session = new Session();
 const LANES = [{ terminal: 'w1:p1', name: 'lane w1:p1', status: 'blocked' }];
-const COMPACT = '/v1/tabs/w1%3At1/compact';
-const REPLY = `${SHOP_PATH}/needs/n1/reply`;
+const COMPACT = '/api/v1/compactions/';
+const REPLY_PATH = '/_/reply/';
 const NEED = 'Which effort should the curator default to';
 
 beforeEach(() => { reset(); storage.map.clear(); client.api.forget(); fleet(); });
 afterEach(async () => { await session.end(); });
 
 const popup = (api = true): Promise<Mounted> => session.open({ role: 'compact', name: 'lane w1:p1', pct: 50, window: 200_000, hint: 40, overlay: 'pop-1', tab: SHOP, terminal: 'w1:p1', api, lanes: LANES });
-const compactions = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.startsWith(`${COMPACT}?`)).map((call) => call.path);
-const replies = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.includes('/reply?')).map((call) => call.path);
+const compactions = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path === COMPACT).map((call) => call.body);
+const replies = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.includes(REPLY_PATH)).map((call) => call.body);
 const write = (view: Mounted, id: string, value: string): void => { const state = inputState(view.render(), id); state.set_value(value); state.fire('change', view.cx); };
 
 async function composing(): Promise<{ api: FakeApi; view: Mounted }> {
@@ -42,16 +42,16 @@ test('Compact posts the lane and the note to the daemon, announces it and closes
     write(view, 'compact', 'keep hello.txt');
     click(byId(view.render(), 'go'), view.cx);
     await waitFor(() => world.closed.includes('pop-1'), 'the popup to close');
-    assert.deepEqual(compactions(api), [`${COMPACT}?pane=w1%3Ap1&note=keep%20hello.txt`]);
-    assert.equal(api.calls.find((call) => call.path.startsWith(`${COMPACT}?`))?.auth, `Bearer ${api.token}`);
+    assert.deepEqual(compactions(api), ['{"tab":"w1:t1","pane":"w1:p1","note":"keep hello.txt"}']);
+    assert.equal(api.calls.find((call) => call.path === COMPACT)?.auth, api.token);
     assert.equal(world.notices[0]?.title, 'Compaction started');
 });
 
-test('Compact with no note posts the lane alone', async () => {
+test('Compact with no note posts the lane with an empty note', async () => {
     const { api, view } = await composing();
     click(byId(view.render(), 'go'), view.cx);
     await waitFor(() => world.closed.includes('pop-1'), 'the popup to close');
-    assert.deepEqual(compactions(api), [`${COMPACT}?pane=w1%3Ap1`]);
+    assert.deepEqual(compactions(api), ['{"tab":"w1:t1","pane":"w1:p1","note":""}']);
 });
 
 test('a refusal shows one short line under the buttons, keeps the popup open and lets the next click through', async () => {
@@ -98,7 +98,7 @@ test('Send posts the typed reply for the need and its lane, announces it and the
     write(view, 'reply', 'Use Postgres: it is (already) in prod_db');
     click(byId(view.render(), 'send'), view.cx);
     await waitFor(() => world.notices.some((one) => one.title === 'Reply sent'), 'the toast');
-    assert.deepEqual(replies(api), [`${REPLY}?pane=w1%3Ap1&text=Use%20Postgres%3A%20it%20is%20(already)%20in%20prod_db`]);
+    assert.deepEqual(replies(api), ['{"pane":"w1:p1","text":"Use Postgres: it is (already) in prod_db"}']);
     await waitFor(() => !text(view.render()).includes(NEED), 'the need to leave');
 });
 
@@ -116,11 +116,30 @@ test('a refused reply shows its reason on the card, keeps the text and the need,
     assert.equal(replies(api).length, 2);
 });
 
+test('a reply to a lane the daemon cannot type into or does not know as a lane has its own line', async () => {
+    const { api, view } = await brief();
+    write(view, 'reply', 'go');
+    api.failing.reply = { status: 409, error: 'unsupported' };
+    click(byId(view.render(), 'send'), view.cx);
+    await waitFor(() => text(view.render()).includes('That agent cannot take typing from tab-recap'), 'the unsupported line');
+    api.failing.reply = { status: 409, error: 'not-a-lane' };
+    click(byId(view.render(), 'send'), view.cx);
+    await waitFor(() => text(view.render()).includes('That is not an agent lane'), 'the not-a-lane line');
+});
+
+test('a daemon that answers 503 unavailable to a reply is shown as not reachable', async () => {
+    const { api, view } = await brief();
+    write(view, 'reply', 'go');
+    api.failing.reply = { status: 503, error: 'unavailable' };
+    click(byId(view.render(), 'send'), view.cx);
+    await waitFor(() => text(view.render()).includes('The daemon is not reachable'), 'the down line');
+});
+
 test('an empty reply is refused by the daemon and shown as such', async () => {
     const { api, view } = await brief();
     click(byId(view.render(), 'send'), view.cx);
     await waitFor(() => text(view.render()).includes('Write a reply first'), 'the refusal');
-    assert.deepEqual(replies(api), [`${REPLY}?pane=w1%3Ap1&text=`]);
+    assert.deepEqual(replies(api), ['{"pane":"w1:p1","text":""}']);
     assert.ok(text(view.render()).includes(NEED));
 });
 

@@ -1,18 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
-import type { HandoffAsk, Withdrawal } from '#src/ports/requests.ts';
+import type { HandoffAsk } from '#src/ports/requests.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import type { EventKind } from '#src/recap/domain/event-token.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { paneId } from '#test/support/ids.ts';
-import type { AskEntry, AskDraft } from '#src/ports/ask-ledger.ts';
-import { HANDOFF_EXCHANGE } from '#src/recap/domain/handoff.ts';
-import type { HandoffId } from '#src/recap/domain/ids.ts';
-import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
+import type { AskDraft } from '#src/ports/ask-ledger.ts';
 import { must } from '@stateforge-labs/session-ledger';
-import { HandoffExchangeResponder, withdrawAsked, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
+import { HandoffExchangeResponder, type TokenEntries } from '#src/recap/application/handoff-exchange.ts';
 import type { HandoffOffer } from '#src/recap/domain/handoff-ask.ts';
 import type { HerdrEvents } from '#src/recap/domain/herdr-events.ts';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
@@ -20,12 +17,11 @@ import { parseText, textOf } from '@stateforge-labs/session-ledger';
 import { HandoffMirror } from '#src/recap/application/handoff-mirror.ts';
 import type { LaneEvents } from '#src/recap/application/lane-events.ts';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
-import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
+import { MemoryAskLedger } from './fakes/ask-ledger.ts';
 import { boardSeeded, seenLane } from '#test/support/seen.ts';
 
 const HID = handoffIdOf(new Uint8Array(16).fill(7));
 
-const ask = (held: HandoffId | null): AskEntry => ({ exchange: HANDOFF_EXCHANGE, requester: must(toolName('coordinator')), id: rid('h1'), pane: paneId('w1:p1'), at: instant(1), ref: held === null ? null : textOf(held), outcome: null });
 
 const lanes = ['w1:p1', 'w1:p2', 'w2:p7'].map((pane) => laneFrom(seenLane({ paneId: pane, tabId: pane.replace(':p', ':t'), workspaceId: pane.split(':')[0] ?? '', agent: 'claude', status: 'idle' })));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map(lanes.map((lane) => [lane.pane, lane])) });
@@ -134,14 +130,6 @@ test('the same id is queued once, also after a restart over the same asks; a rew
     const after = setup('offered', before.asks);
     after.responder.onPaneTokens(paneId('w1:p1'), request('h1:w1:p2'));
     assert.deepEqual([before.queued.length, after.queued.length], [1, 0]);
-});
-
-test('restart withdraws the queued row of an exchange ask, and only one that carries a handoff id', () => {
-    const withdrawn: HandoffId[] = [];
-    const requests = { withdrawHandoff: (id: HandoffId): Withdrawal => { withdrawn.push(id); return 'withdrawn'; } };
-    withdrawAsked(requests, ask(HID));
-    withdrawAsked(requests, ask(null));
-    assert.deepEqual(withdrawn, [HID]);
 });
 
 test('a queue that fails leaves no ask, and the log carries the error name and code, never the message', () => {

@@ -13,6 +13,7 @@ import type { IdleHold } from '@stateforge-labs/session-ledger';
 import type { CompactNote } from '#src/recap/domain/compact-note.ts';
 import type { TelemetryTags } from '#src/recap/domain/telemetry-tags.ts';
 import type { ClaudePolicyAck } from '#src/recap/domain/claude-policy-ack.ts';
+import type { LibraryKey } from '#src/adapters/harness/library-constants.ts';
 import type { RepairMode } from '@stateforge-labs/session-ledger';
 import type { CloseEvidence, Pipeline } from '@stateforge-labs/session-ledger';
 import type { Debounce } from '@stateforge-labs/session-ledger';
@@ -166,6 +167,7 @@ export interface Settings {
     readonly writerViewSettings: PrunedWriterView;
     readonly telemetryTags: TelemetryTags;
     readonly claudePolicyAck: ClaudePolicyAck;
+    readonly policyAcks?: Readonly<Record<LibraryKey, ClaudePolicyAck>>;
     readonly sessionShare: SessionShare;
     readonly sessionScopes: SessionScopes;
 }

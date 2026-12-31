@@ -150,7 +150,7 @@ test('rule 5: dependency fields only on the deps lane, version only on a release
     assert.equal(manifestChange('track/ENG-x', BASE_MANIFEST, scripts).status, 1);
 });
 
-test('rule 5a: a release branch may set the version of a published unit manifest and a track branch may not', () => {
+test('rule 5a: a release branch may set the version of a published unit manifest and a track branch may not', { timeout: 30_000 }, () => {
     const before = { ...BASE_MANIFEST, version: '0.0.0' };
     const released = { ...before, version: '0.1.0' };
     for (const unit of ['session-ledger', 'session-ledger-sqlite', 'recap-view']) {

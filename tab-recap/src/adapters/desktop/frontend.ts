@@ -6,7 +6,6 @@ import { must } from '@stateforge-labs/session-ledger';
 import { guiDirectory, loadSettings, messagesOf, remoteGuiDirectory } from '#src/daemon/config.ts';
 import type { SeenLane } from '#src/recap/domain/lane.ts';
 import { RemoteRecaps } from '#src/recap/application/remote-recaps.ts';
-import { desktopSettings } from '#src/daemon/desktop-settings.ts';
 import type { CurrentSession } from '#src/recap/application/lane-recent.ts';
 import type { NonEmptyText } from '@stateforge-labs/session-ledger';
 import type { Store } from '../db/database.ts';
@@ -17,12 +16,15 @@ import { DesktopReads } from './expanded.ts';
 import type { GuiReads } from '#src/recap/application/gui-tab-reads.ts';
 import { GuiPublisher, type GuiPublisherDeps } from './publisher.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { DesktopBus } from './bus.ts';
+import { DaemonBus } from '../api/bus.ts';
 import type { Lease } from '#src/recap/application/typing-scope.ts';
 import { DesktopEngine, type EngineParts } from './engine.ts';
 import { desktopPrinter } from './handoff.ts';
 import { OpenLeases } from './lease.ts';
-import { startDesktopApi } from './api/start.ts';
+import { startDesktopApi } from '../api/start.ts';
+import type { ApiContext } from '../api/call.ts';
+import type { DaemonApiPort, DaemonCommands } from '#src/ports/daemon-commands.ts';
+import type { AgentRoute } from '#src/ports/agent-tools.ts';
 import { HcCoreFleet } from '../herdr-core/fleet.ts';
 import type { SocketPath } from '../herdr-core/sdk-core.ts';
 import { claudeSessions, defaultClaudeHome } from '../herdr-core/sessions.ts';
@@ -31,7 +33,7 @@ import { PublishingRecords } from './publishing-records.ts';
 import { PaneTypingLease, type Acquired } from '#src/recap/application/typing-lease.ts';
 import { parseMilliseconds, parseNonEmptyText } from '@stateforge-labs/session-ledger';
 import { DETACHED_TIMERS, SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
-import { BUS_RING } from './constants.ts';
+import { BUS_RING } from '../api/constants.ts';
 import { PublishingViews } from './publishing-views.ts';
 
 export function fleetFor(path?: SocketPath, claudeHome: Directory | null = defaultClaudeHome()): HcCoreFleet {
@@ -43,11 +45,45 @@ export function sessionThrough(fleet: HcCoreFleet): CurrentSession {
     return (pane) => fleet.sessionOf(pane);
 }
 
-const guiTree = (): Directory => must(parseDirectory(join(guiDirectory(), 'gui')));
+export const guiTree = (): Directory => must(parseDirectory(join(guiDirectory(), 'gui')));
 
-interface Shared {
-    readonly bus: DesktopBus;
+export type LinkCommands = Pick<DaemonCommands, 'compact' | 'curate'>;
+
+export interface ApiLink {
+    readonly bus: DaemonBus;
     readonly leases: OpenLeases;
+    engine(): DesktopEngine | null;
+    bind(engine: DesktopEngine): () => void;
+    commands(): LinkCommands | null;
+    useCommands(commands: LinkCommands): () => void;
+}
+
+export function apiLinkOf(bus: DaemonBus, now: () => Instant): ApiLink {
+    const slot: { current: DesktopEngine | null } = { current: null };
+    const given: { current: LinkCommands | null } = { current: null };
+    return {
+        bus,
+        leases: new OpenLeases(now),
+        engine: (): DesktopEngine | null => slot.current,
+        bind: (engine): (() => void) => {
+            slot.current = engine;
+            return (): void => { if (slot.current === engine) { slot.current = null; } };
+        },
+        commands: (): LinkCommands | null => given.current,
+        useCommands: (commands): (() => void) => {
+            given.current = commands;
+            return (): void => { if (given.current === commands) { given.current = null; } };
+        },
+    };
+}
+
+export function apiContextOf(link: ApiLink, now: () => Instant, commands?: DaemonApiPort, agentTools?: AgentRoute | null): ApiContext {
+    return {
+        dir: guiTree(), bus: link.bus, leases: link.leases, now,
+        get engine(): DesktopEngine | undefined { return link.engine() ?? undefined; },
+        ...(commands === undefined ? {} : { commands }),
+        ...(agentTools === undefined ? {} : { agentTools }),
+    };
 }
 
 interface Publishing {
@@ -70,6 +106,7 @@ export interface DesktopServeParts {
     readonly flush: FlushTab;
     readonly gate: PublishGate;
     readonly time: DesktopTime;
+    readonly api?: ApiLink;
 }
 
 const unlaned = (store: Store, tab: ScopeId): Presence => ((store.views.readTab(tab)?.lanes.length ?? 0) === 0 ? 'present' : 'absent');
@@ -83,13 +120,13 @@ function remoteFor(parts: DesktopServeParts, publish: (tab: ScopeId) => void): R
     return remote;
 }
 
-function publisherFor(parts: DesktopServeParts, shared: Shared): Publishing {
+function publisherFor(parts: DesktopServeParts, shared: ApiLink): Publishing {
     const { store, log, gate, time } = parts;
     const now = (): Instant => time.clock.now();
     const dir = guiTree();
     const later: { publisher: GuiPublisher | null; remote: RemoteRecaps | null } = { publisher: null, remote: null };
     const publish = (tab: ScopeId): void => { if (gate(tab) === 'present' || later.remote?.hasLanes(tab) === 'present' && unlaned(store, tab) === 'present') { later.publisher?.publish(tab); } };
-    const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS });
+    const reads = new DesktopReads({ store, dir, now, republish: publish, mode: 'daemon', leases: shared.leases, timers: time.timers ?? DETACHED_TIMERS, commands: (): LinkCommands | null => shared.commands() });
     later.remote = remoteFor(parts, publish);
     const deps: GuiPublisherDeps = { dir, records: store.records, views: store.views, now, log, bus: shared.bus, reads: (tab, view): GuiReads => reads.read(tab, view),
         shared: store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare, remote: later.remote };
@@ -105,14 +142,14 @@ function typingOf(fleet: HcCoreFleet, log: (line: NonEmptyText) => void, now: ()
     return (pane): Lease => ({ acquire: (): Promise<Acquired> => lease.acquire(pane, NO_WAIT), release: (): Promise<void> => lease.release(pane) });
 }
 
-function engineFor(parts: DesktopServeParts, publishing: Publishing): DesktopEngine {
+function engineFor(parts: DesktopServeParts, publishing: Publishing, link: ApiLink): DesktopEngine {
     const { store, fleet, flush, log, time } = parts;
     const now = (): Instant => time.clock.now();
     const republish = (tab: ScopeId): void => {
         publishing.forget(tab);
         publishing.publish(tab);
     };
-    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, requests: store.requests, agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
+    return new DesktopEngine({ ledger: store.ledger, stories: store.stories, records: store.records, views: store.views, printer: desktopPrinter(fleet, flush), now, republish, commands: (): LinkCommands | null => link.commands(), agents: fleet.agents(), typing: typingOf(fleet, log, now, time.timers ?? SYSTEM_TIMERS) });
 }
 
 export interface DesktopServing {
@@ -125,14 +162,19 @@ const everyTab: PublishGate = () => 'present';
 export function serveDesktopWith(given: DesktopServeParts): DesktopServing {
     const parts: DesktopServeParts = { ...given, store: scopedStore(given.store) };
     const now = (): Instant => parts.time.clock.now();
-    const shared: Shared = { bus: new DesktopBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), leases: new OpenLeases(now) };
-    const publishing = publisherFor(parts, shared);
-    const api = startDesktopApi({ dir: guiTree(), ...shared, requests: parts.store.requests, now, engine: engineFor(parts, publishing), settings: desktopSettings }, parts.log);
-    return { publish: publishing.publish, close: (): void => { publishing.stop(); api?.close(); } };
+    const link = given.api ?? apiLinkOf(new DaemonBus(now, BUS_RING, parts.time.timers ?? DETACHED_TIMERS), now);
+    const publishing = publisherFor(parts, link);
+    const unbind = link.bind(engineFor(parts, publishing, link));
+    return { publish: publishing.publish, close: (): void => { unbind(); publishing.stop(); } };
 }
 
+const systemNow = (): Instant => SYSTEM_CLOCK.now();
+
 export function serveDesktop(store: Store, fleet: HcCoreFleet, log: (line: NonEmptyText) => void, flush: FlushTab, gate: PublishGate = everyTab): DesktopServing {
-    return serveDesktopWith({ store, fleet, log, flush, gate, time: { clock: SYSTEM_CLOCK } });
+    const link = apiLinkOf(new DaemonBus(systemNow, BUS_RING, DETACHED_TIMERS), systemNow);
+    const serving = serveDesktopWith({ store, fleet, log, flush, gate, time: { clock: SYSTEM_CLOCK }, api: link });
+    const api = startDesktopApi(apiContextOf(link, systemNow), log);
+    return { publish: (tab): void => { serving.publish(tab); }, close: (): void => { serving.close(); api?.close(); } };
 }
 
 export function desktopFrontend(path?: SocketPath, claudeHome?: Directory | null): Frontend {

@@ -3,11 +3,10 @@ import { dirname } from 'node:path';
 import { Pipeline, adapters } from '@stateforge-labs/harness-hooks';
 import type { HandleOptions } from '@stateforge-labs/harness-hooks';
 import { AdmissionMode, createHookHandler, serveBun } from '@stateforge-labs/harness-hooks/endpoint';
-import { agentResponse, isAgentRequest, type AgentRoute } from '#src/adapters/hooks/agent-route.ts';
 import { receiverLayer } from '#src/adapters/hooks/layer.ts';
 import { parseLine, type Line } from '#src/daemon/slots.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
-import { HOOK_EVENTS, HOOK_LIMITS, PRE_COMPACT_CLAUDE_PATH, type HookReceiver, type PreCompactAnswer, type PreCompactTrigger } from '#src/wire/hooks/contract.ts';
+import { HOOK_EVENTS, HOOK_LIMITS, PRE_COMPACT_CLAUDE_PATH, type HookHarness, type HookReceiver, type PreCompactAnswer, type PreCompactTrigger } from '#src/wire/hooks/contract.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { claimSocket } from '#src/wire/socket-claim.ts';
 
@@ -15,7 +14,6 @@ export interface HookEndpointOptions {
     readonly socketPath: FsPath;
     readonly receiver: HookReceiver & PreCompactReceiver;
     readonly log: (line: Line) => void;
-    readonly agentTools?: AgentRoute | null;
 }
 
 export interface HookEndpoint {
@@ -31,6 +29,7 @@ const errorReport = (write: (line: Line) => void): ErrorReport => (message) => w
 type Handler = (request: Request) => Promise<Response>;
 
 export interface PreCompactCall {
+    readonly harness?: HookHarness;
     readonly session: Text | null;
     readonly trigger: PreCompactTrigger | null;
 }
@@ -39,11 +38,11 @@ export interface PreCompactReceiver {
     preCompact(call: PreCompactCall): PreCompactAnswer;
 }
 
-export const parsePreCompactCall = (raw: unknown): PreCompactCall => {
+export const parsePreCompactCall = (raw: unknown, harness: HookHarness = 'claude'): PreCompactCall => {
     const fields = typeof raw === 'object' && raw !== null ? raw : {};
     const session = 'session_id' in fields ? parseText(fields.session_id) : null;
     const trigger = 'trigger' in fields ? fields.trigger : null;
-    return { session: session?.kind === 'ok' ? session.value : null, trigger: trigger === 'manual' || trigger === 'auto' ? trigger : null };
+    return { harness, session: session?.kind === 'ok' ? session.value : null, trigger: trigger === 'manual' || trigger === 'auto' ? trigger : null };
 };
 
 const EMPTY_REPLY = (): Response => new Response('', { status: 200 });
@@ -65,11 +64,8 @@ async function preCompactResponse(request: Request, receiver: PreCompactReceiver
 }
 
 const routeHookRequests =
-    (library: Handler, receiver: HookReceiver & PreCompactReceiver, agentTools: AgentRoute | null): Handler =>
+    (library: Handler, receiver: HookReceiver & PreCompactReceiver): Handler =>
     (request) => {
-        if (isAgentRequest(request, agentTools)) {
-            return agentResponse(request, agentTools);
-        }
         const url = new URL(request.url);
         if (request.method === 'POST' && url.pathname === PRE_COMPACT_CLAUDE_PATH) {
             return preCompactResponse(request, receiver);
@@ -78,7 +74,7 @@ const routeHookRequests =
     };
 
 export async function startHookEndpoint(options: HookEndpointOptions): Promise<HookEndpoint | null> {
-    const { socketPath, receiver, log, agentTools = null } = options;
+    const { socketPath, receiver, log } = options;
     const directory = dirname(socketPath);
     await mkdir(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY });
     await chmod(directory, OWNER_ONLY_DIRECTORY);
@@ -102,7 +98,7 @@ export async function startHookEndpoint(options: HookEndpointOptions): Promise<H
         maxBodyBytes: HOOK_LIMITS.bodyBytes,
         onError: errorReport(log),
     });
-    const handler = routeHookRequests(library, receiver, agentTools);
+    const handler = routeHookRequests(library, receiver);
     const server = await serveBun({ handler, listen: { socketPath }, maxBodyBytes: HOOK_LIMITS.bodyBytes });
     await chmod(socketPath, 0o600);
     const { ino } = await stat(socketPath);

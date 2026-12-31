@@ -55,7 +55,7 @@ describe('compact on a codex lane and an opencode lane of one tab, with a gemini
     test('compact says the compaction was requested', { timeout: 30_000 }, async () => {
         const ran = await made.world.world.command('compact');
         assert.equal(ran.code, 0, ran.stderr);
-        assert.equal(ran.stdout, 'tab-recap: compaction requested\n');
+        assert.equal(ran.stdout, 'tab-recap: 2 compaction(s) queued\n');
     });
 
     test('codex has its own /compact typed as a command, with Enter', { timeout: 30_000 }, async () => {

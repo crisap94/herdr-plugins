@@ -30,7 +30,7 @@ test('the daemon starts on a state directory of the old files: it imports once, 
         if (store === null) {
             assert.fail('the daemon starts');
         }
-        assert.match(lines.join('\n'), /imported 6 recaps, 3 views, 3 requests; the files are in .*legacy-files-/);
+        assert.match(lines.join('\n'), /imported 6 recaps, 3 views, 3 old requests dropped; the files are in .*legacy-files-/);
         assert.deepEqual(told, []);
         assert.equal(storeRead(store.records.readRecap(tabId('w1:t1')))?.tasks.at(0)?.sections?.goal, 'ship');
         store.close();

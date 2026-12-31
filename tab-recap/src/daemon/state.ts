@@ -24,13 +24,11 @@ import { writeLiveHosts, type HostState, type LiveHosts } from '#src/adapters/os
 import type { Frontend } from '#src/ports/frontend.ts';
 import { RECAP_HOST_NAMES, type RecapHostName } from '#src/ports/recap-host.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
-import { must, type Clock } from '@stateforge-labs/session-ledger';
 import type { NotifierPort } from '#src/ports/notifier.ts';
-import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Pid } from '#src/recap/domain/pid.ts';
-import { environmentName, parseDirectory, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { environmentName, instant, must, parseDirectory, parseText, textOf, type Clock, type Directory, type Text } from '@stateforge-labs/session-ledger';
 import { MERGE_BLOCKED } from '#src/adapters/os/hosts-file.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import { announceHosts, type HostFeed } from './host-events.ts';
 import { loadSettings, messagesOf, type Config, type SettingReader } from './config.ts';
 import { parseLine, type Line } from './slots.ts';
 
@@ -63,7 +61,7 @@ export async function openStateAt(root: Directory, notifier: NotifierPort, log: 
     }
     if (outcome.kind === 'imported') {
         const { report } = outcome;
-        log(parseLine(`imported ${report.recaps} recaps, ${report.views} views, ${report.requests + report.visibility} requests; the files are in ${outcome.movedTo ?? '?'}`));
+        log(parseLine(`imported ${report.recaps} recaps, ${report.views} views, ${report.requests + report.visibility} old requests dropped; the files are in ${outcome.movedTo ?? '?'}`));
     }
     return store;
 }
@@ -81,15 +79,9 @@ function recordedSha(root: Directory, path: FsPath): Text | null {
 }
 
 function archive(root: Directory, file: FsPath, merged: Merged, log: (line: Line) => void): void {
-    if (!existsSync(file) || (merged.kind !== 'merged' && merged.kind !== 'already')) {
-        return;
-    }
-    if (merged.kind === 'already' && recordedSha(root, fsPathOf(realpathSync(file))) !== shaOf(file)) {
-        log(parseLine('desktop store changed after merge'));
-    }
-    if ((statSync(file).mode & 0o777) !== ARCHIVE_MODE) {
-        chmodSync(file, ARCHIVE_MODE);
-    }
+    if (!existsSync(file) || (merged.kind !== 'merged' && merged.kind !== 'already')) { return; }
+    if (merged.kind === 'already' && recordedSha(root, fsPathOf(realpathSync(file))) !== shaOf(file)) { log(parseLine('desktop store changed after merge')); }
+    if ((statSync(file).mode & 0o777) !== ARCHIVE_MODE) { chmodSync(file, ARCHIVE_MODE); }
 }
 
 export async function mergeDesktopStore(root: Directory, notifier: NotifierPort, log: (line: Line) => void, showBlocked: () => void): Promise<DesktopBlock> {
@@ -121,9 +113,7 @@ export type DesktopBlock = 'blocked' | 'open';
 
 export const blockOf = (root: Directory): DesktopBlock => (existsSync(join(root, MERGE_BLOCKED)) ? 'blocked' : 'open');
 
-export interface BlockCell {
-    value: DesktopBlock;
-}
+export interface BlockCell { value: DesktopBlock }
 
 export interface Booting {
     readonly root: Directory;
@@ -157,9 +147,24 @@ export const terminalOf = (opened: Opened): Pick<HostWiring, 'terminal'> => {
     return socket === undefined ? {} : { terminal: socket };
 };
 
+type Method = (...args: never[]) => never;
+
+const isMethod = (value: unknown): value is Method => typeof value === 'function';
+
+function retargeting(root: Text, boot: SocketPath | undefined): HerdrFleetPorts {
+    const cell = { env: process.env['HERDR_SOCKET_PATH'], fleet: new HerdrFleetPorts(root, boot) };
+    const current = (): HerdrFleetPorts => {
+        const env = process.env['HERDR_SOCKET_PATH'];
+        const parsed = env === undefined || env === '' || env === cell.env ? null : parseSocketPath(fsPathOf(env));
+        if (env !== undefined && parsed?.kind === 'ok') { cell.env = env; cell.fleet = new HerdrFleetPorts(root, parsed.value); }
+        return cell.fleet;
+    };
+    return new Proxy(cell.fleet, { get: (_target, key) => { const fleet = current(); const value: unknown = Reflect.get(fleet, key); return isMethod(value) ? value.bind(fleet) : undefined; } });
+}
+
 export function notifierOf(at: Booting, desktop: HcCoreFleet, terminal?: SocketPath): Pick<Frontend, 'fleet' | 'bindRouter'> {
     if (at.storeHost === 'terminal') {
-        return frontendFor(() => new HerdrFleetPorts(textOf(at.root), terminal));
+        return frontendFor(() => retargeting(textOf(at.root), terminal));
     }
     const late = new LateNotifier(desktop);
     return { fleet: late, bindRouter: (router): void => { late.bind(router); } };
@@ -194,7 +199,7 @@ export class LiveFile {
         this.sockets = sockets;
     }
 
-    write(hosts: Hosts): void {
+    write(hosts: Pick<Hosts, 'states' | 'socketOf'>): void {
         const states = new Map<RecapHostName, HostState>(hosts.states());
         if (this.at.blocked.value === 'blocked' && this.at.storeHost === 'terminal') {
             states.set('desktop', 'blocked');
@@ -205,7 +210,8 @@ export class LiveFile {
         }
         this.shown = shown;
         const now = this.at.clock.now();
-        const entries: LiveHosts = Object.fromEntries([...states].map(([name, state]) => [name, { socket: this.sockets[name], state, at: now }]));
+        const socketOf = (name: RecapHostName): FsPath | null => { const followed = hosts.socketOf(name); return followed === undefined ? this.sockets[name] : fsPathOf(followed); };
+        const entries: LiveHosts = Object.fromEntries([...states].map(([name, state]) => [name, { socket: socketOf(name), state, at: now }]));
         writeLiveHosts(this.at.root, entries, this.at.self);
     }
 }
@@ -238,17 +244,14 @@ export async function openedFor(at: Booting, log: (line: Line) => void): Promise
     const desktop = fleetFor(desktopSocketOf(sockets), at.claudeHome);
     const frontend = notifierOf(at, desktop, terminalSocketOf(sockets));
     const store = await openStateAt(root, frontend.fleet, log);
-    if (store === null) {
-        pidfile.release(self);
-        return 1;
-    }
+    if (store === null) { pidfile.release(self); return 1; }
     if (at.storeHost === 'terminal') {
         at.blocked.value = await mergeDesktopStore(root, frontend.fleet, log, () => { writeLiveHosts(root, { desktop: { socket: sockets.desktop, state: 'blocked', at: at.clock.now() } }, self); });
     }
     return { store, frontend, desktop, sockets };
 }
 
-export interface Followed {
+export interface Followed extends HostFeed {
     readonly hosts: Hosts;
     readonly wanted: () => readonly RecapHostName[];
     readonly live: LiveFile;
@@ -256,12 +259,10 @@ export interface Followed {
 
 export function followHosts(wired: Followed, stop: () => void): void {
     const wanted = wired.wanted();
-    if (wanted.length === 0) {
-        stop();
-        return;
-    }
+    if (wanted.length === 0) { stop(); return; }
     wired.hosts.follow(wanted);
     wired.live.write(wired.hosts);
+    announceHosts(wired);
 }
 
 export async function serveHosts(wired: Followed, stop: () => void): Promise<0> {

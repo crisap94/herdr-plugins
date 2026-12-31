@@ -127,6 +127,9 @@ export interface SetupMessages {
     readonly saved: Text;
     readonly nothingToSave: Text;
     readonly saveFailed: (why: Text) => Text;
+    readonly daemonSilent: Text;
+    readonly rewritesNeedDaemon: Text;
+    readonly settingUnknown: Text;
     readonly rewriting: Text;
     readonly test: SetupTestMessages;
     readonly keys: readonly Text[];

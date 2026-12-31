@@ -17,7 +17,7 @@ export const CODEX_FALLBACK: readonly ModelPick[] = picks(['gpt-6.2-sol', 'gpt-6
 
 export const OPENCODE_FALLBACK: readonly ModelPick[] = picks(['anthropic/claude-sonnet-4-5', 'anthropic/claude-haiku-4-5', 'openai/gpt-6-sol', 'openai/gpt-6-luna'].map((word) => textOf(word)));
 
-export const FALLBACK_LISTS: ModelLists = { claude: CLAUDE_MODELS, codex: CODEX_FALLBACK, opencode: OPENCODE_FALLBACK };
+export const FALLBACK_LISTS: ModelLists = { claude: CLAUDE_MODELS, codex: CODEX_FALLBACK, opencode: OPENCODE_FALLBACK, antigravity: [] };
 
 const LISTED = 'list';
 const OPENCODE_FILE = 'opencode-models.json';

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { instant } from '@stateforge-labs/session-ledger';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
+import { AGENT_HARNESSES } from '#src/adapters/agent/relay-script.ts';
 import type { HeldSession } from '#src/recap/domain/held-sessions.ts';
 import { MemoryScopeBook } from '#src/engine/scope-book.ts';
 import type { CallerResolution } from '#src/ports/agent-tools.ts';
@@ -57,6 +58,20 @@ test('after a /clear the session before the current one still resolves, to the p
     assert.equal(resolved.scope, scopeOfSession('a-session-0003'));
     assert.equal(resolved.sessionCheck, 'matched');
     assert.equal(shown(callers.resolve(claim(PANE_A, 'never-held'))), 'refused session-mismatch');
+});
+
+test('every registered MCP harness resolves its own lanes and refuses mismatched harnesses', () => {
+    for (const harness of AGENT_HARNESSES) {
+        const callers = callersOver([laneOf(PANE_A, 'w1:t1', SESSION_A, harness)]);
+        const matched = callers.resolve(claim(PANE_A, SESSION_A, harness));
+        assert.ok(matched.kind === 'caller', harness);
+        assert.equal(matched.sessionCheck, 'matched', harness);
+        const byPane = callers.resolve(claim(PANE_A, null, harness));
+        assert.ok(byPane.kind === 'caller', harness);
+        assert.equal(byPane.sessionCheck, 'absent', harness);
+        const wrongHarness = harness === AGENT_HARNESSES[0] ? AGENT_HARNESSES[1] : AGENT_HARNESSES[0];
+        assert.equal(shown(callers.resolve(claim(PANE_A, SESSION_A, wrongHarness))), 'refused not-a-lane', harness);
+    }
 });
 
 test('a session two sessions back is refused, the one before the current one is not', () => {

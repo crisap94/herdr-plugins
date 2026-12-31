@@ -7,7 +7,9 @@ import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { readLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import type { DesktopContext } from './desktop-roots.ts';
-import { ensureDaemon, exitCodeOf, MERGE_BLOCKED, type EnsureDeps } from './ensure-daemon.ts';
+import { afterHealth, healthAnswers } from './cli-actions.ts';
+import { ensureDaemon, exitCodeOf, MERGE_BLOCKED, type Ensured, type EnsureDeps } from './ensure-daemon.ts';
+import type { Locations } from './api/connect.ts';
 import { markStopping } from './stop-marker.ts';
 
 const OK = 0;
@@ -17,6 +19,7 @@ const desktopOf = (context: DesktopContext): string => join(context.roots.root, 
 const blocked = (context: DesktopContext): boolean => existsSync(join(context.roots.root, MERGE_BLOCKED));
 const desktopSwitch = (context: DesktopContext): Pidfile => new Pidfile(fsPathOf(desktopOf(context)), { table: context.deps.processes });
 const ensureDeps = (context: DesktopContext): Partial<EnsureDeps> => ({ sleep: context.deps.sleep, kill: context.deps.kill, ...context.deps.ensure });
+const healthyAfter = (context: DesktopContext, locations: Locations) => async (ensured: Ensured): Promise<number> => exitCodeOf(await afterHealth(ensured, context.env['TAB_RECAP_API'] === 'off' ? (): Promise<boolean> => Promise.resolve(true) : healthAnswers(locations), { sleep: context.deps.sleep, now: context.deps.ensure.now ?? Date.now }));
 
 type Asked = 'ensure' | 'start';
 
@@ -25,14 +28,14 @@ function ensureOwn(context: DesktopContext, asked: Asked): Promise<number> {
     return ensureDaemon({
         root: desktop, line: LINE, mode: 'keep', markerRoots: [], wedged: asked === 'ensure' ? 'spare' : 'quiet', running: asked === 'ensure' ? 'quiet' : 'say', makeRoot: true, markers: 'check',
         env: { ...context.env, TAB_RECAP_STATE: desktop, TAB_RECAP_HOSTS: 'desktop', TAB_RECAP_FRONTEND: 'gui', TAB_RECAP_GUI_DIR: desktop }, deps: ensureDeps(context),
-    }).then(exitCodeOf);
+    }).then(healthyAfter(context, { stateDir: desktop, guiDir: desktop }));
 }
 
 function ensureShared(context: DesktopContext, asked: Asked): Promise<number> {
     return ensureDaemon({
         root: context.roots.root, line: LINE, mode: 'replace', env: context.env, host: 'desktop', markerRoots: [desktopOf(context)],
         wedged: asked === 'ensure' ? 'spare' : 'quiet', running: asked === 'ensure' ? 'quiet' : 'say', makeRoot: true, markers: 'check', deps: ensureDeps(context),
-    }).then(exitCodeOf);
+    }).then(healthyAfter(context, { stateDir: context.roots.root, guiDir: desktopOf(context) }));
 }
 
 export function startDesktopDaemon(context: DesktopContext, asked: Asked): Promise<number> {

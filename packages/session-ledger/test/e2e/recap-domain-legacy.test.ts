@@ -32,13 +32,13 @@ const factOf = (id: string, section: Fact['section'], text: string): Fact => ({
 });
 
 test('the backend table names each harness and picks the first available automatic one', () => {
-    assert.deepEqual(BACKEND_IDS, ['claude', 'codex', 'opencode', 'custom']);
-    assert.deepEqual(AUTO_ORDER, ['claude', 'codex', 'opencode']);
-    assert.equal(JOB_HARNESSES.length, 4);
+    assert.deepEqual(BACKEND_IDS, ['claude', 'codex', 'opencode', 'antigravity', 'custom']);
+    assert.deepEqual(AUTO_ORDER, ['claude', 'codex', 'opencode', 'antigravity']);
+    assert.equal(JOB_HARNESSES.length, 5);
     assert.equal(MODEL_DEFAULTS.claude, 'haiku');
     assert.deepEqual(LEGACY_MODEL_KEYS, ['TAB_RECAP_CLAUDE_MODEL', 'TAB_RECAP_CODEX_MODEL']);
-    assert.deepEqual(INSTALLABLE_HARNESS_NAMES, ['claude', 'codex', 'opencode']);
-    assert.equal(installableHarnessSentence(), 'claude, codex or opencode');
+    assert.deepEqual(INSTALLABLE_HARNESS_NAMES, ['claude', 'codex', 'opencode', 'antigravity']);
+    assert.equal(installableHarnessSentence(), 'claude, codex, opencode or antigravity');
     assert.equal(hasModel('custom'), false);
     assert.equal(modelOf('claude')?.default, 'haiku');
     assert.equal(enumeratesJob('custom'), false);
@@ -71,7 +71,7 @@ test('the compaction settings read their words and the context share', () => {
     assert.deepEqual(kindsWith(REGISTERED_KINDS, 'autocompactDefault'), ['claude']);
     assert.equal(registeredKindOf(textOf('codex')), 'codex');
     assert.equal(registeredKindOf(textOf('custom')), null);
-    assert.deepEqual(REGISTERED_NAMES, ['claude', 'codex', 'opencode']);
+    assert.deepEqual(REGISTERED_NAMES, ['claude', 'codex', 'opencode', 'antigravity']);
     assert.equal(capable(true), true);
     assert.deepEqual(targetOf('Codex, claude'), { kind: 'kinds', kinds: ['codex', 'claude'] });
     assert.deepEqual(targetOf(undefined), { kind: 'focused' });

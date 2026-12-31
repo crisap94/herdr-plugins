@@ -12,10 +12,10 @@ const SCOPED: Readonly<Record<string, string>> = {
     'src/daemon/view/frames.ts': 'frameSource composes through scopedStore',
     'src/recap/application/expanded-view.ts': 'ExpandedModel is built over scopedStore and resolves composed ids',
     'src/daemon/refresh-status.ts': 'refreshVia is handed scoped records by wire()',
-    'src/recap/application/setup-changes.ts': 'requestRewrites reads the store it is handed; the daemon hands a scoped one, the setup reader store reads raw (S1 Behaviour 16)',
     'src/recap/application/handoff-flow.ts': 'wireHandoffs gets scopedStore',
     'src/recap/application/handoff-source.ts': 'the live resolver reads the scoped records and ledger handed to it',
     'src/daemon/autocompact.ts': 'wireAutocompact gets scopedStore',
+    'src/daemon/commands/save-settings.ts': 'the rewrites after a language change read scopedStore(wired.store)',
     'src/recap/application/lane-facts.ts': 'laneTokens reads scoped records and ledger',
 };
 

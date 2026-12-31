@@ -92,7 +92,7 @@ describe('lanes on other machines', () => {
         writeFileSync(join(world.home, '.claude', 'sessions', `${SHARED_PID}.json`), JSON.stringify({ pid: SHARED_PID, sessionId: SESSION }));
         world.daemon();
         await world.awaitLog(/daemon \d+ up, state in \S+/);
-        await until(() => lanesOf(fileOf(MIX)).length === 2 && lanesOf(fileOf(REMOTE_ONLY)).length === 1, 'both tabs were published with their lanes');
+        await until(() => lanesOf(fileOf(MIX)).length === 2 && lanesOf(fileOf(REMOTE_ONLY)).length === 1 && tasksOf(fileOf(MIX)).length === 1 && tasksOf(fileOf(REMOTE_ONLY)).length === 1 && readsOf('index.json') >= 1 && readsOf(`${MIX}.json`) >= 1 && readsOf(`${REMOTE_ONLY}.json`) >= 1, 'both tabs were published with their lanes and initial remote reads');
     });
 
     after(async () => {

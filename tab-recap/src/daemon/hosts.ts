@@ -1,6 +1,6 @@
 import { duration, textOf, type Directory, type NonEmptyText, type Text, type Unknown } from '@stateforge-labs/session-ledger';
 import type { Store } from '#src/adapters/db/database.ts';
-import { fleetFor, serveDesktopWith, sessionThrough, type DesktopTime } from '#src/adapters/desktop/frontend.ts';
+import { fleetFor, serveDesktopWith, sessionThrough, type ApiLink, type DesktopTime } from '#src/adapters/desktop/frontend.ts';
 import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
 import type { SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import { HerdrFleetPorts } from '#src/adapters/herdr/fleet.ts';
@@ -26,7 +26,12 @@ export const storeHostOf = (names: readonly RecapHostName[], gui: Presence): Rec
 
 export type InformerFor = (fleet: Fleet, view: Store) => Informer;
 
+interface SocketCell {
+    path: SocketPath | undefined;
+}
+
 interface Side<F extends Fleet> {
+    readonly cell: SocketCell;
     fresh(): F;
     session(fleet: F, pane: SessionKey): Promise<SessionId | null | Unknown>;
     serve(fleet: F): () => Promise<void>;
@@ -63,6 +68,10 @@ class LiveHost<F extends Fleet> implements RecapHost {
 
     fleet(): Fleet { return this.running?.fleet ?? this.current; }
 
+    socket(): SocketPath | undefined { return this.side.cell.path; }
+
+    retarget(path: SocketPath): void { this.side.cell.path = path; if (this.running === null) { this.current = this.side.fresh(); } }
+
     live(): RecapHostLive | null {
         return this.running === null ? null : { fleet: this.running.fleet, informer: this.running.informer };
     }
@@ -70,9 +79,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
     stopping(): Promise<void> { return this.loop; }
 
     async start(): Promise<void> {
-        if (this.running !== null) {
-            return;
-        }
+        if (this.running !== null) { return; }
         if (this.used === 'present') {
             this.current = this.side.fresh();
         }
@@ -88,9 +95,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
 
     async halt(): Promise<void> {
         const running = this.running;
-        if (running === null || this.halted === 'present') {
-            return;
-        }
+        if (running === null || this.halted === 'present') { return; }
         this.halted = 'present';
         await shutDownWithin(running.fleet, running.informer, this.log);
         await this.loop;
@@ -98,9 +103,7 @@ class LiveHost<F extends Fleet> implements RecapHost {
 
     async release(): Promise<void> {
         const running = this.running;
-        if (running === null) {
-            return;
-        }
+        if (running === null) { return; }
         this.running = null;
         this.halted = 'absent';
         await running.close();
@@ -127,6 +130,7 @@ export interface HostWiring {
     readonly desktop: DesktopEndpoint;
     readonly terminal?: SocketPath;
     readonly time: DesktopTime;
+    readonly api?: ApiLink;
 }
 
 interface HostStage {
@@ -137,25 +141,29 @@ interface HostStage {
 }
 
 function terminalSide(root: Directory, socket?: SocketPath): Side<HerdrFleetPorts> {
+    const cell = { path: socket };
     return {
-        fresh: (): HerdrFleetPorts => new HerdrFleetPorts(textOf(root), socket),
-        session: (_fleet, pane): Promise<SessionId | null | Unknown> => readPaneSession(pane, socket),
+        cell,
+        fresh: (): HerdrFleetPorts => new HerdrFleetPorts(textOf(root), cell.path),
+        session: (_fleet, pane): Promise<SessionId | null | Unknown> => readPaneSession(pane, cell.path),
         serve: (): (() => Promise<void>) => (): Promise<void> => Promise.resolve(),
     };
 }
 
 function desktopSide(stage: HostStage, wiring: HostWiring): Side<HcCoreFleet> {
     const first: { fleet: HcCoreFleet | null } = { fleet: wiring.desktop.first ?? null };
+    const cell = { path: wiring.desktop.path };
     const fresh = (): HcCoreFleet => {
-        const given = first.fleet;
+        const given = cell.path === wiring.desktop.path ? first.fleet : null;
         first.fleet = null;
-        return given ?? fleetFor(wiring.desktop.path, wiring.desktop.claudeHome);
+        return given ?? fleetFor(cell.path, wiring.desktop.claudeHome);
     };
     return {
+        cell,
         fresh,
         session: (fleet, pane): Promise<SessionId | null | Unknown> => sessionThrough(fleet)(pane),
         serve: (fleet): (() => Promise<void>) => {
-            stage.gate.serve(serveDesktopWith({ store: stage.owned, fleet, log: wiring.log, flush: wiring.flush, gate: (tab) => stage.gate.owns(tab), time: wiring.time }));
+            stage.gate.serve(serveDesktopWith({ store: stage.owned, fleet, log: wiring.log, flush: wiring.flush, gate: (tab) => stage.gate.owns(tab), time: wiring.time, ...(wiring.api === undefined ? {} : { api: wiring.api }) }));
             return async (): Promise<void> => {
                 stage.gate.close();
                 await fleet.shutdown();
@@ -173,9 +181,7 @@ const SETTLE_MS = 100;
 
 function stateOf(host: RecapHost): HostState {
     const live = host.live();
-    if (live === null) {
-        return 'off';
-    }
+    if (live === null) { return 'off'; }
     return live.informer.listening === 'present' ? 'connected' : 'blind';
 }
 
@@ -194,6 +200,15 @@ export class Hosts {
     }
 
     names(): readonly RecapHostName[] { return this.hosts.map((host) => host.name); }
+
+    socketOf(name: RecapHostName): SocketPath | undefined { const host = this.hosts.find((each) => each.name === name); return host instanceof LiveHost ? host.socket() : undefined; }
+
+    async retarget(name: RecapHostName, path: SocketPath): Promise<void> {
+        const host = this.hosts.find((each) => each.name === name);
+        if (!(host instanceof LiveHost) || host.socket() === path) { return; }
+        host.retarget(path);
+        if (host.live() !== null) { await this.stop(name); await this.start(name); }
+    }
 
     async start(name?: RecapHostName): Promise<void> {
         if (this.closing === 'present') { return; }
@@ -229,31 +244,21 @@ export class Hosts {
     }
 
     follow(wanted: readonly RecapHostName[]): void {
-        if (this.switching !== null || this.closing === 'present') {
-            return;
-        }
+        if (this.switching !== null || this.closing === 'present') { return; }
         const live = this.hosts.filter((host) => host.live() !== null).map((host) => host.name);
         const stopping = live.filter((name) => !wanted.includes(name));
         const starting = this.names().filter((name) => wanted.includes(name) && !live.includes(name));
-        if (stopping.length === 0 && starting.length === 0) {
-            return;
-        }
+        if (stopping.length === 0 && starting.length === 0) { return; }
         this.switching = (async (): Promise<void> => {
-            for (const name of stopping) {
-                await this.stop(name);
-            }
-            for (const name of starting) {
-                await this.start(name);
-            }
+            for (const name of stopping) { await this.stop(name); }
+            for (const name of starting) { await this.start(name); }
         })().finally(() => { this.switching = null; });
     }
 
     async stopped(): Promise<void> {
         for (;;) {
             await Promise.all(this.hosts.map((host) => host.stopping()));
-            if (this.switching === null && this.hosts.every((host) => host.live() === null)) {
-                return;
-            }
+            if (this.switching === null && this.hosts.every((host) => host.live() === null)) { return; }
             await (this.switching ?? this.timers.sleep(duration(SETTLE_MS)));
         }
     }

@@ -158,7 +158,6 @@ describe('the daemon restarts while a handoff asked by another pane is under way
     test('a request still queued when the daemon died is withdrawn by the restart, and never run', { timeout: 30_000 }, async () => {
         await restart(world, () => { queuedRow(world, 'h2'); });
         await answeredWith(world, `${SOURCE} h2:failed-interrupted`);
-        assert.deepEqual(world.recap.rows("SELECT id FROM request WHERE kind = 'handoff'"), []);
         assert.deepEqual(answersOf(world).filter((each) => each.includes(' h2:')), [`${SOURCE} h2:failed-interrupted`]);
     });
 

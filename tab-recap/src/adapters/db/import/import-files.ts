@@ -52,7 +52,6 @@ export function compareLegacyFiles(store: Store, legacy: LegacyStoreFiles, now: 
         ...recaps.map((file) => attempt(store.db, must(parseText(`recap ${file.scope}`)), () => { writer.recap(file, now); })),
         ...views.map((file) => attempt(store.db, must(parseText(`view ${file.tab}`)), () => { writer.view(file); })),
         attempt(store.db, must(parseText('hidden')), () => { if (hidden !== null) { writer.hidden(hidden); } }),
-        attempt(store.db, must(parseText('requests')), () => { writer.requests(refresh, visibility, now); }),
     ].flatMap((message) => message ?? []);
     const differences = [
         ...refused,

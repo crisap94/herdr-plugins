@@ -74,6 +74,8 @@ export interface CompactionFinish {
 
 export interface CompactionShown {
     shownFor(tab: ScopeId): readonly CompactionRow[];
+    answeredBy(answer: Text): CompactionRow | null;
+    rowOf(id: CompactionId): CompactionRow | null;
     autoInProgress(): CompactionActivity;
 }
 

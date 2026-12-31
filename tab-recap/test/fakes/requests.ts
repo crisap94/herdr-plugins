@@ -1,8 +1,13 @@
 import { handoffIdOf } from '#src/adapters/db/handoff-ids.ts';
 import { ids } from '#src/adapters/db/uuid7.ts';
-import type { AnsweredPane, CompactAsk, HandoffAskRecord, HandoffAsk, RequestPort, VisibilityAsk, Withdrawal } from '#src/ports/requests.ts';
-import type { HandoffId, ScopeId } from '#src/recap/domain/ids.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import type { CompactAsk, HandoffAskRecord, HandoffAsk, RequestPort, VisibilityAsk, Withdrawal } from '#src/ports/requests.ts';
+import type { HandoffId, ScopeId, SessionKey } from '#src/recap/domain/ids.ts';
+import { instant, type Text } from '@stateforge-labs/session-ledger';
+
+interface AnsweredPane {
+    readonly pane: SessionKey;
+    readonly answer: Text;
+}
 
 export class MemoryRequests implements RequestPort {
     private readonly now: () => number;

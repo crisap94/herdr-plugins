@@ -1,6 +1,7 @@
 import { ClaudeTranscripts } from './claude/transcripts.ts';
 import { CodexTranscripts } from './codex/transcripts.ts';
 import { OpencodeTranscripts } from './opencode/transcripts.ts';
+import { AntigravityTranscripts } from './antigravity/transcripts.ts';
 import { ScreenTranscripts } from './screen.ts';
 import type { ScreenWants } from './screen.ts';
 import type { ScreenReader } from '#src/ports/screens.ts';
@@ -33,12 +34,14 @@ const READERS = {
     claude: supported(() => new ClaudeTranscripts()),
     codex: supported(() => new CodexTranscripts()),
     opencode: supported(() => new OpencodeTranscripts()),
+    antigravity: supported(() => new AntigravityTranscripts()),
 } satisfies ReaderSet;
 
 export const IN_FLIGHT_CAPABILITIES = {
     claude: supported('reader'),
     codex: supported('reader'),
     opencode: supported('reader'),
+    antigravity: supported('reader'),
 } satisfies Readonly<Record<RegisteredKind, Support<'reader', InFlightWhy>>>;
 
 function readersOf(readers: ReaderSet): TranscriptReaders {
@@ -62,8 +65,5 @@ export function modalTranscriptRegistry(): TranscriptRegistry {
 }
 
 export function replayTranscriptRegistry(): TranscriptRegistry {
-    const claude = READERS.claude;
-    const codex = READERS.codex;
-    if (claude.kind !== 'supported' || codex.kind !== 'supported') throw new Error('Replay readers are unavailable');
-    return new TranscriptRegistry(new Map<HarnessKind, SessionReader>([[must(parseAgentKind('claude')), claude.value()], [must(parseAgentKind('codex')), codex.value()]]), null, unavailableReason);
+    return new TranscriptRegistry(readersOf(READERS), null, unavailableReason);
 }

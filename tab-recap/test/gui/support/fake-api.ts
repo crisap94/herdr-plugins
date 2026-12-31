@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { API_PREFIX, errorJson, FEATURES, type ErrorWord, type Feature } from '#src/wire/api/index.ts';
 import { GUI_DIR, world } from './herdr.ts';
 
 interface Hold {
@@ -12,6 +13,8 @@ export interface Call {
     readonly method: string;
     readonly path: string;
     readonly auth: string;
+    readonly key: string;
+    body: string;
 }
 
 export interface Failure {
@@ -30,7 +33,25 @@ export type Route = 'answer' | 'compact' | 'handoff' | 'compactRun' | 'reply';
 const JSON_TYPE = { 'Content-Type': 'application/json' };
 const DISCOVERY = `${GUI_DIR}/api.json`;
 const WAIT = 5_000;
+const NEW_HEALTH = `${API_PREFIX}health/`;
+const NEW_TAB = /^\/api\/v1\/tabs\/([^/]+)\/(.*)$/u;
 
+function fieldOf(fields: Record<string, unknown>, name: string): string {
+    const value = fields[name];
+    return typeof value === 'string' ? value : '';
+}
+
+function featureOf(path: string): Feature {
+    const rest = path.slice(API_PREFIX.length);
+    const word = rest.split('/')[0] ?? '';
+    if (word === 'tabs' && rest.includes('/lease/')) {
+        return 'lease';
+    }
+    if (word === 'tabs' && rest.includes('/needs/')) {
+        return 'needs';
+    }
+    return (FEATURES as readonly string[]).includes(word) ? (word as Feature) : 'tabs';
+}
 export async function until(done: () => boolean, label = 'condition'): Promise<void> {
     const started = process.hrtime.bigint();
     while (!done()) {
@@ -43,6 +64,7 @@ export async function until(done: () => boolean, label = 'condition'): Promise<v
 
 export class FakeApi {
     readonly token = randomBytes(32).toString('hex');
+    features: Feature[] = [...FEATURES];
     readonly calls: Call[] = [];
     readonly holds: Hold[] = [];
     seq = 0;
@@ -69,11 +91,21 @@ export class FakeApi {
     compactText: ((pane: string, note: string) => string) | null = null;
     settingsReply: ((method: string, sent: unknown) => SettingsAnswer) | null = null;
     settingsSent: unknown[] = [];
+    healthFailures = 0;
+    restarts = 0;
+    hostOn = true;
+    hostReads = 0;
+    restartFailure: Failure | null = null;
+    leaseFailure: Failure | null = null;
+    compacted: unknown[] = [];
+    previews: unknown[] = [];
+    replyKeys: string[] = [];
     inflight = 0;
     peak = 0;
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
     private readonly server: Server;
     private compactGate: Promise<void> | null = null;
+    private handoffGates: Promise<void>[] = [];
     private tabGate: Promise<void> | null = null;
 
     private constructor() {
@@ -111,12 +143,21 @@ export class FakeApi {
         return (): void => { release?.(); };
     }
 
+    holdHandoff(): () => void {
+        let release: (() => void) | undefined;
+        this.handoffGates.push(new Promise<void>((resolve) => { release = resolve; }));
+        return (): void => { release?.(); };
+    }
+
     holdTabs(): () => void {
         let release: (() => void) | undefined;
         this.tabGate = new Promise<void>((resolve) => { release = resolve; });
         return (): void => { this.tabGate = null; release?.(); };
     }
 
+    reads(path: string): number {
+        return this.calls.filter((call) => call.path === path).length;
+    }
     async stop(): Promise<void> {
         this.server.closeAllConnections();
         await new Promise<void>((done) => { this.server.close(() => { done(); }); });
@@ -129,12 +170,12 @@ export class FakeApi {
     }
 
     private answer(res: ServerResponse, since: number): void {
-        const fresh = this.events.filter((one) => one.seq > since);
+        const later = this.events.filter((one) => one.seq > since);
         const stale = since > this.seq;
-        const events = stale ? [] : fresh.map((one) => ({ seq: one.seq, topic: one.topic, tab: one.tab, at: 0 }));
+        const events = stale ? [] : later.map((one) => ({ seq: one.seq, topic: one.topic, tab: one.tab, at: 0 }));
         const reset = stale || this.resetNext;
         this.resetNext = false;
-        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ seq: this.seq, epoch: this.epoch, reset, events }));
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ results: events, seq: this.seq, epoch: this.epoch, isReset: reset }));
     }
 
     private poll(res: ServerResponse, query: URLSearchParams): void {
@@ -178,95 +219,14 @@ export class FakeApi {
         this.publish('tab', tab);
     }
 
-    private answerNeed(res: ServerResponse, tab: string, id: string): void {
-        if (this.fail(res, 'answer')) {
-            return;
-        }
-        setTimeout(() => {
-            this.answered.push(`${tab}:${id}`);
-            if (this.closeOnAnswer) {
-                this.close(tab, id);
-            }
-            if (this.dropAfterAnswer) {
-                res.socket?.destroy();
-                return;
-            }
-            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ answered: true, id }));
-        }, this.answerDelay);
-    }
-
-    private typed(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): boolean {
-        const reply = /^\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/reply$/.exec(path);
-        if (req.method !== 'POST') {
-            return false;
-        }
-        if (path.endsWith('/compact')) {
-            this.compactRun(res);
-        } else if (reply) {
-            this.replyNeed(res, decodeURIComponent(reply[1] ?? ''), decodeURIComponent(reply[2] ?? ''), query);
-        } else {
-            return false;
-        }
-        return true;
-    }
-
-    private compactRun(res: ServerResponse): void {
-        if (!this.fail(res, 'compactRun')) {
-            res.writeHead(202, JSON_TYPE).end('{"queued":true}');
-        }
-    }
-
-    private replyNeed(res: ServerResponse, tab: string, id: string, query: URLSearchParams): void {
-        if (this.fail(res, 'reply')) {
-            return;
-        }
-        const text = query.get('text');
-        if (text === null || text.trim() === '') {
-            res.writeHead(400, JSON_TYPE).end(JSON.stringify({ error: text === null ? 'bad-request' : 'empty-reply' }));
-            return;
-        }
-        this.replied.push(`${tab}:${id}:${query.get('pane') ?? ''}:${query.get('text') ?? ''}`);
-        this.close(tab, id);
-        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ replied: true, id }));
-    }
-
-    private messageBody(route: Route, query: URLSearchParams): Record<string, unknown> {
-        const pane = query.get('pane') ?? query.get('from') ?? '';
-        if (route !== 'compact') {
-            return { kind: 'handoff', text: `Handoff from ${pane} to ${query.get('to') ?? ''}` };
-        }
-        const note = query.get('note') ?? '';
-        return { kind: 'guidance', text: this.compactText?.(pane, note) ?? `Guidance for ${pane}: ${note}`, limit: 3000, noteLimit: 280, model: false };
-    }
-
-    private message(res: ServerResponse, route: Route, query: URLSearchParams): void {
-        if (this.fail(res, route)) {
-            return;
-        }
-        const body = this.messageBody(route, query);
-        const delay = route === 'compact' ? this.slowCompact.shift() : this.slowHandoff.shift();
-        this.inflight += 1;
-        this.peak = Math.max(this.peak, this.inflight);
-        const send = (): void => {
-            setTimeout(() => {
-                this.inflight -= 1;
-                res.writeHead(200, JSON_TYPE).end(JSON.stringify(body));
-            }, delay ?? 0);
-        };
-        if (route === 'compact' && this.compactGate !== null) {
-            void this.compactGate.then(send);
-        } else {
-            send();
-        }
-    }
-
     private plain(res: ServerResponse, path: string): boolean {
-        if (path === '/v1/health') {
-            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ ok: true, version: 1, pid: this.pid, startedAt: this.startedAt, seq: this.seq }));
+        if (path === NEW_HEALTH && this.healthFailures > 0) {
+            this.healthFailures -= 1;
+            res.writeHead(500, JSON_TYPE).end('{"error":"broken"}');
             return true;
         }
-        if (path === '/v1/index') {
-            res.writeHead(200, JSON_TYPE).end(this.index ?? world.files.get(`${GUI_DIR}/index.json`) ?? '{}');
+        if (path === NEW_HEALTH) {
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ isOk: true, version: 1, plugin: '0.0.0', pid: this.pid, startedAt: this.startedAt, seq: this.seq, features: this.features }));
             return true;
         }
         return false;
@@ -280,67 +240,15 @@ export class FakeApi {
         this.poll(res, query);
     }
 
-    private route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): void {
-        const tab = /^\/v1\/tabs\/([^/]+)$/.exec(path)?.[1];
-        if (this.plain(res, path) || this.guided(req, res, path, query) || this.typed(req, res, path, query)) {
-            return;
-        }
-        if (path === '/v1/settings') {
-            this.settingsRoute(req, res);
-        } else if (tab !== undefined) {
-            this.tab(res, tab);
-        } else if (path === '/v1/events') {
-            this.stream(res, query);
-        } else {
-            this.mutate(req, res);
-        }
-    }
-
-    private settingsRoute(req: IncomingMessage, res: ServerResponse): void {
-        const chunks: Buffer[] = [];
-        req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
-        req.on('end', () => {
-            const raw = Buffer.concat(chunks).toString('utf8');
-            const sent: unknown = raw === '' ? null : JSON.parse(raw);
-            if (req.method === 'PUT') {
-                this.settingsSent.push(sent);
-            }
-            const answer = this.settingsReply?.(req.method ?? '', sent) ?? { status: 404, body: { error: 'not-found' } };
-            res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
-        });
-    }
-
-    private guided(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): boolean {
-        const answer = /^\/v1\/tabs\/([^/]+)\/needs\/([^/]+)\/answer$/.exec(path);
-        const message = /^\/v1\/tabs\/([^/]+)\/(compact|handoff)-message$/.exec(path);
-        if (answer && req.method === 'POST') {
-            this.answerNeed(res, decodeURIComponent(answer[1] ?? ''), decodeURIComponent(answer[2] ?? ''));
-        } else if (message && req.method === 'GET') {
-            this.message(res, message[2] === 'compact' ? 'compact' : 'handoff', query);
-        } else {
-            return false;
-        }
-        return true;
-    }
-
-    private mutate(req: IncomingMessage, res: ServerResponse): void {
-        if (req.method === 'POST') {
-            res.writeHead(202, JSON_TYPE).end('{"queued":true}');
-        } else if (req.method === 'PUT' || req.method === 'DELETE') {
-            res.writeHead(204).end();
-        } else {
-            res.writeHead(404, JSON_TYPE).end('{"error":"not-found"}');
-        }
-    }
-
     private denied(res: ServerResponse, auth: string): boolean {
-        if (auth !== `Bearer ${this.token}`) {
-            res.writeHead(401, JSON_TYPE).end('{"error":"unauthorized"}');
+        const refusal = JSON.stringify(errorJson('unauthorized', 'unauthorized'));
+        if (auth !== this.token) {
+            res.writeHead(401, JSON_TYPE).end(refusal);
         } else if (this.status !== 200) {
             res.writeHead(this.status, JSON_TYPE).end('{"error":"broken"}');
         } else if (this.unauthorizedNext > 0) {
             this.unauthorizedNext -= 1;
-            res.writeHead(401, JSON_TYPE).end('{"error":"unauthorized"}');
+            res.writeHead(401, JSON_TYPE).end(refusal);
         } else {
             return false;
         }
@@ -362,12 +270,254 @@ export class FakeApi {
 
     private handle(req: IncomingMessage, res: ServerResponse): void {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        const auth = req.headers.authorization ?? '';
-        this.calls.push({ method: req.method ?? '', path: `${url.pathname}${url.search}`, auth });
-        req.resume();
-        if (url.pathname !== '/v1/health' && (this.denied(res, auth) || this.dropped(req, res))) {
+        const key = req.headers['idempotency-key'];
+        const token = req.headers['x-auth-token'];
+        const call: Call = { method: req.method ?? '', path: `${url.pathname}${url.search}`, auth: (Array.isArray(token) ? token[0] : token) ?? '', key: (Array.isArray(key) ? key[0] : key) ?? '', body: '' };
+        this.calls.push(call);
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+        req.on('end', () => {
+            call.body = Buffer.concat(chunks).toString('utf8');
+            this.dispatch(req, res, url, call);
+        });
+    }
+
+    private dispatch(req: IncomingMessage, res: ServerResponse, url: URL, call: Call): void {
+        if (!url.pathname.startsWith(API_PREFIX)) {
+            res.writeHead(404, JSON_TYPE).end(JSON.stringify(errorJson('not-found', 'not-found')));
             return;
         }
-        this.route(req, res, url.pathname, url.searchParams);
+        if (url.pathname !== NEW_HEALTH && (this.denied(res, call.auth) || this.dropped(req, res))) {
+            return;
+        }
+        this.fresh(req, res, url, call);
+    }
+
+    private refuse(res: ServerResponse, status: number, word: ErrorWord, detail?: string): void {
+        res.writeHead(status, JSON_TYPE).end(JSON.stringify(errorJson(word, word, detail)));
+    }
+
+    private failed(res: ServerResponse, route: Route): boolean {
+        const failure = this.failing[route];
+        if (failure === null) {
+            return false;
+        }
+        this.refuse(res, failure.status, failure.error as ErrorWord, failure.detail);
+        return true;
+    }
+
+    private bodyOf(call: Call, res: ServerResponse): Record<string, unknown> | null {
+        try {
+            const parsed: unknown = call.body === '' ? {} : JSON.parse(call.body);
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+                return Object.fromEntries(Object.entries(parsed));
+            }
+        } catch {
+            this.refuse(res, 400, 'bad-request');
+            return null;
+        }
+        this.refuse(res, 400, 'validation');
+        return null;
+    }
+
+    private fresh(req: IncomingMessage, res: ServerResponse, url: URL, call: Call): void {
+        const path = url.pathname;
+        const method = req.method ?? '';
+        if (path === NEW_HEALTH) {
+            this.plain(res, path);
+            return;
+        }
+        const served = this.features.includes(featureOf(path)) && (this.restartFresh(res, path, method) || this.tabsFresh(res, url, method, call) || this.settingsFresh(res, path, method, call) || this.workFresh(res, path, method, call));
+        if (!served) {
+            this.refuse(res, 404, 'not-found');
+        }
+    }
+
+    private restartFresh(res: ServerResponse, path: string, method: string): boolean {
+        if (path !== `${API_PREFIX}daemon/_/restart/` || method !== 'POST') {
+            return false;
+        }
+        const failure = this.restartFailure;
+        if (failure !== null) {
+            this.refuse(res, failure.status, failure.error as ErrorWord, failure.detail);
+            return true;
+        }
+        this.restarts += 1;
+        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ pid: this.pid, plugin: '0.0.0', startedAt: this.startedAt, beatAt: this.startedAt, state: 'stopping', slots: {} }));
+        return true;
+    }
+
+    private rows(): Record<string, unknown>[] {
+        const index = JSON.parse(this.index ?? world.files.get(`${GUI_DIR}/index.json`) ?? '{}') as { tabs?: Record<string, unknown>[] };
+        return (index.tabs ?? []).map((row) => Object.assign({}, row, { id: row['tab'], url: `/api/v1/tabs/${encodeURIComponent(fieldOf(row, 'tab'))}/`, host: 'desktop', isColumnHidden: false, updatedAt: 0 }));
+    }
+
+    private hostFresh(res: ServerResponse): boolean {
+        this.hostReads += 1;
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ id: 'desktop', url: `${API_PREFIX}hosts/desktop/`, isOn: this.hostOn, state: this.hostOn ? 'connected' : 'off', socket: null, daemon: 'serving', text: 'desktop' }));
+        return true;
+    }
+
+    private tabsFresh(res: ServerResponse, url: URL, method: string, call: Call): boolean {
+        const path = url.pathname;
+        if (path === `${API_PREFIX}tabs/` && method === 'GET') {
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ results: this.rows() }));
+            return true;
+        }
+        if (path === `${API_PREFIX}hosts/desktop/` && method === 'GET') {
+            return this.hostFresh(res);
+        }
+        if (path === `${API_PREFIX}events/` && method === 'GET') {
+            this.stream(res, url.searchParams);
+            return true;
+        }
+        const found = NEW_TAB.exec(path);
+        return found === null ? false : this.tabFresh(res, decodeURIComponent(found[1] ?? ''), found[2] ?? '', method, call);
+    }
+
+    private tabFresh(res: ServerResponse, tab: string, rest: string, method: string, call: Call): boolean {
+        if (rest === '' && method === 'GET') {
+            this.tab(res, encodeURIComponent(tab));
+        } else if (rest === '_/refresh/' && method === 'POST') {
+            res.writeHead(202, JSON_TYPE).end(JSON.stringify({ tab, isQueued: true }));
+        } else if (rest === 'lease/' && (method === 'POST' || method === 'DELETE')) {
+            this.lease(res, tab, method);
+        } else {
+            return this.needFresh(res, tab, rest, call);
+        }
+        return true;
+    }
+
+    private lease(res: ServerResponse, tab: string, method: string): void {
+        if (method === 'POST' && this.leaseFailure !== null) {
+            this.refuse(res, this.leaseFailure.status, this.leaseFailure.error as ErrorWord);
+            return;
+        }
+        if (method === 'DELETE') {
+            res.writeHead(204).end();
+            return;
+        }
+        res.writeHead(200, JSON_TYPE).end(JSON.stringify({ tab, expiresAt: 0 }));
+    }
+
+    private needFresh(res: ServerResponse, tab: string, rest: string, call: Call): boolean {
+        const found = /^needs\/([^/]+)\/_\/(answer|reply)\/$/u.exec(rest);
+        if (found === null) {
+            return false;
+        }
+        const id = decodeURIComponent(found[1] ?? '');
+        if (found[2] === 'answer') {
+            this.answerFresh(res, tab, id);
+        } else {
+            this.replyFresh(res, tab, id, call);
+        }
+        return true;
+    }
+
+    private answerFresh(res: ServerResponse, tab: string, id: string): void {
+        if (this.failed(res, 'answer')) {
+            return;
+        }
+        setTimeout(() => {
+            this.answered.push(`${tab}:${id}`);
+            if (this.closeOnAnswer) {
+                this.close(tab, id);
+            }
+            if (this.dropAfterAnswer) {
+                res.socket?.destroy();
+                return;
+            }
+            res.writeHead(200, JSON_TYPE).end(JSON.stringify({ id, tab, isOpen: false }));
+        }, this.answerDelay);
+    }
+
+    private replyFresh(res: ServerResponse, tab: string, id: string, call: Call): void {
+        if (this.failed(res, 'reply')) {
+            return;
+        }
+        const body = this.bodyOf(call, res);
+        if (body === null) {
+            return;
+        }
+        const text = body['text'];
+        if (typeof text !== 'string' || typeof body['pane'] !== 'string') {
+            this.refuse(res, 400, 'validation');
+            return;
+        }
+        if (text.trim() === '') {
+            this.refuse(res, 400, 'empty-reply');
+            return;
+        }
+        this.replied.push(`${tab}:${id}:${body['pane']}:${text}`);
+        this.replyKeys.push(call.key);
+        this.close(tab, id);
+        res.writeHead(202, JSON_TYPE).end(JSON.stringify({ id, tab, isOpen: false }));
+    }
+
+    private settingsFresh(res: ServerResponse, path: string, method: string, call: Call): boolean {
+        if (path !== `${API_PREFIX}settings/` || (method !== 'GET' && method !== 'PATCH')) {
+            return false;
+        }
+        const sent: unknown = call.body === '' ? null : JSON.parse(call.body);
+        if (method === 'PATCH') {
+            this.settingsSent.push(sent);
+        }
+        const answer = this.settingsReply?.(method, sent) ?? { status: 404, body: errorJson('not-found', 'not-found') };
+        res.writeHead(answer.status, JSON_TYPE).end(JSON.stringify(answer.body));
+        return true;
+    }
+
+    private workFresh(res: ServerResponse, path: string, method: string, call: Call): boolean {
+        const route: Route | null = this.workRoute(path);
+        if (route === null || method !== 'POST') {
+            return false;
+        }
+        if (this.failed(res, route)) {
+            return true;
+        }
+        const body = this.bodyOf(call, res);
+        if (body !== null) {
+            this.work(res, route, body, call);
+        }
+        return true;
+    }
+
+    private workRoute(path: string): Route | null {
+        const routes: Record<string, Route> = { [`${API_PREFIX}compactions/`]: 'compactRun', [`${API_PREFIX}compactions/_/preview/`]: 'compact', [`${API_PREFIX}handoffs/_/preview/`]: 'handoff' };
+        return routes[path] ?? null;
+    }
+
+    private work(res: ServerResponse, route: Route, body: Record<string, unknown>, call: Call): void {
+        if (route === 'compactRun') {
+            this.compacted.push(Object.assign({}, body, { key: call.key }));
+            res.writeHead(202, JSON_TYPE).end(JSON.stringify({ results: [], isAskingNote: false, text: 'compaction queued' }));
+            return;
+        }
+        this.previews.push(body);
+        const delay = route === 'compact' ? this.slowCompact.shift() : this.slowHandoff.shift();
+        this.inflight += 1;
+        this.peak = Math.max(this.peak, this.inflight);
+        const send = (): void => {
+            setTimeout(() => {
+                this.inflight -= 1;
+                res.writeHead(200, JSON_TYPE).end(JSON.stringify(this.previewOf(route, body)));
+            }, delay ?? 0);
+        };
+        const handoffGate = route === 'handoff' ? this.handoffGates.shift() : undefined;
+        if (route === 'compact' && this.compactGate !== null) {
+            void this.compactGate.then(send);
+        } else if (handoffGate !== undefined) {
+            void handoffGate.then(send);
+        } else {
+            send();
+        }
+    }
+
+    private previewOf(route: Route, body: Record<string, unknown>): Record<string, unknown> {
+        const [tab, pane, note, to] = [fieldOf(body, 'tab'), fieldOf(body, route === 'compact' ? 'pane' : 'from'), fieldOf(body, 'note'), fieldOf(body, 'to')];
+        if (route === 'compact') {
+            return { tab, pane, laneKind: 'agent', text: this.compactText?.(pane, note) ?? `Guidance for ${pane}: ${note}`, limit: 3000, noteLimit: 280 };
+        }
+        return { tab, from: pane, to, text: `Handoff from ${pane} to ${to}`, info: null };
     }
 }

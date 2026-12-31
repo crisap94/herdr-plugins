@@ -74,12 +74,20 @@ test('doc for a tab without a recap or a view fails with exit 1 and prints nothi
     });
 });
 
-test('refresh queues a request for the tab and says so', async () => {
+test('the local refresh path says to start or restart the daemon and writes no request', async () => {
     await inFolder(async (home) => {
         withStore(home);
         const done = await desktop(home, ['refresh', 't-one'], { TAB_RECAP_STATE: join(home, 'desktop'), HERDR_PLUGIN_CONFIG_DIR: home });
-        assert.equal(done.status, 0);
-        assert.match(done.out, /t-one/);
+        assert.equal(done.status, 1);
+        assert.equal(done.out, '');
+        assert.match(done.err, /start it, or restart it if it is older/);
+        const store = openStoreAt(databaseFile(home as Directory));
+        assert.equal(store.kind, 'ready');
+        try {
+            assert.deepEqual(store.db.prepare('SELECT id FROM request').all(), []);
+        } finally {
+            store.close();
+        }
     });
 });
 

@@ -13,6 +13,7 @@ import type { Shown } from '@stateforge-labs/session-ledger';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { coloured, plain, type Style } from '@stateforge-labs/recap-view/unstable/wrap.ts';
 import { claimOwnedSocket } from '#src/daemon/view/socket-folder.ts';
+import { socketPathMax } from '#src/host/bun-host.mjs';
 import { LineSplitter, decodeClient, encode } from '#src/wire/view/codec.ts';
 import type { Ignored, Malformed } from '#src/wire/view/codec.ts';
 import { intentOf } from '#src/wire/view/keys.ts';
@@ -31,6 +32,7 @@ export interface ViewServerOptions {
     readonly texts: () => StatusTexts;
     readonly version: Version;
     readonly log: (line: Line) => void;
+    readonly socketMax?: Count;
 }
 
 export interface ViewServer {
@@ -216,23 +218,15 @@ const accept = (hub: Hub, socket: Socket): void => {
 };
 
 const listen = (server: Server, path: SocketPath): Promise<Error | null> => new Promise((resolve) => {
-    server.once('error', (error: Error) => {
-        resolve(error);
-    });
-    server.listen(path, () => {
-        resolve(null);
-    });
+    server.once('error', resolve);
+    server.listen(path, () => { resolve(null); });
 });
 
 const stopAll = async (hub: Hub, server: Server, path: SocketPath, bound: Stats, why: 'shutdown'): Promise<void> => {
     const closed = new Promise<void>((resolve) => {
-        server.close(() => {
-            resolve();
-        });
+        server.close(() => { resolve(); });
     });
-    for (const socket of hub.live) {
-        hangUp(hub, socket, why);
-    }
+    for (const socket of hub.live) { hangUp(hub, socket, why); }
     await closed;
     let same = false;
     try {
@@ -246,6 +240,11 @@ const stopAll = async (hub: Hub, server: Server, path: SocketPath, bound: Stats,
 };
 
 export async function startViewServer(options: ViewServerOptions): Promise<ViewServer | null> {
+    const bytes = Buffer.byteLength(options.socketPath);
+    if (bytes > (options.socketMax ?? socketPathMax())) {
+        options.log(parseLine(`view socket not started: path too long (${bytes} bytes)`));
+        return null;
+    }
     const claim = await claimOwnedSocket(options.socketPath);
     if (claim.kind !== 'free') {
         options.log(parseLine(`view socket not free: ${claim.kind}`));

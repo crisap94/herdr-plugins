@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { policyOf, tuningOf } from './fakes/settings-readers.ts';
 import { test } from 'node:test';
-import { wireAutocompact } from '#src/daemon/autocompact.ts';
+import { bindAutocompact, wireAutocompact, type AutocompactCommands } from '#src/daemon/autocompact.ts';
+import type { CompactionAskIn } from '#src/ports/daemon-commands.ts';
+import { fakeDaemonCommands } from './fakes/daemon-commands.ts';
 import type { Settings } from '#src/daemon/config.ts';
 import type { Informer } from '#src/recap/application/informer.ts';
 import type { LaneContexts } from '#src/recap/application/lane-contexts.ts';
@@ -25,6 +27,7 @@ import { seenLane } from '#test/support/seen.ts';
 
 interface Scripted {
     readonly store: ReturnType<typeof memoryStore>;
+    readonly asked: CompactionAskIn[];
     readonly events: string[];
     readonly flushed: string[];
     readonly service: ReturnType<typeof wireAutocompact>;
@@ -56,14 +59,19 @@ function scripted(claims: LaneClaims): Scripted {
         events: { lane: (pane, kind, detail) => { events.push(`${pane} ${kind} ${detail ?? ''}`); }, inWorkspace: () => undefined }, log: () => undefined,
     });
     const lane = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }));
-    return { store, events, flushed, service, lane };
+    const commands = fakeDaemonCommands();
+    const asked: CompactionAskIn[] = [];
+    const compact: AutocompactCommands['compact'] = async (ask) => { asked.push(ask); return commands.compact(ask); };
+    bindAutocompact(service, { compact });
+    return { store, asked, events, flushed, service, lane };
 }
 
 test('wireAutocompact over fake store, claims and events: a safe lane flushes the recap, requests one compaction and emits the decided value', async () => {
     const world = scripted(new LaneClaims());
     await world.service.consider(candidateFor(world.lane));
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
     assert.deepEqual(world.flushed, ['w1:t1']);
-    assert.deepEqual(world.store.requests.takeCompactions().map((ask) => [ask.tab, ask.pane, ask.origin]), [['w1:t1', 'w1:p1', 'auto']]);
+    assert.deepEqual(world.asked.map((ask) => [ask.tab, ask.pane, ask.origin]), [['w1:t1', 'w1:p1', 'auto']]);
     assert.deepEqual(world.events, ['w1:p1 autocompact-decided compact-62']);
 });
 
@@ -72,7 +80,8 @@ test('wireAutocompact: a claimed lane is skipped as busy through the activity po
     claims.claim(paneId('w1:p1'), 'compaction');
     const world = scripted(claims);
     await world.service.consider(candidateFor(world.lane));
-    assert.deepEqual(world.store.requests.takeCompactions(), []);
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    assert.deepEqual(world.asked, []);
     assert.deepEqual(world.events, ['w1:p1 autocompact-skipped busy']);
 });
 

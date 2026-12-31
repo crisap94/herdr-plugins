@@ -106,10 +106,10 @@ describe('eval --replay reads a transcript and prints the report', () => {
     });
 
     test('a --kind that names no replay reader exits 2, and a file that cannot be read exits 3', { timeout: 30_000 }, async () => {
-        for (const kind of ['zed', 'constructor', 'opencode']) {
+        for (const kind of ['zed', 'constructor']) {
             const ran = await world.run(['eval', '--replay', CLAUDE_FILE, '--kind', kind]);
             assert.equal(ran.code, 2, kind);
-            assert.match(ran.stderr, /--kind takes claude or codex/);
+            assert.match(ran.stderr, /--kind takes claude, codex, opencode or antigravity/);
         }
         const missing = await world.run(['eval', '--replay', join(world.root, 'absent.jsonl')]);
         assert.equal(missing.code, 3);

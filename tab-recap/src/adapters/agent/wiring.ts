@@ -1,10 +1,9 @@
 import { instant, must, type Instant } from '@stateforge-labs/session-ledger';
 import { PaneSessionsRepository } from '#src/adapters/db/pane-sessions.ts';
-import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
+import type { AgentRoute, Proposals } from '#src/ports/agent-tools.ts';
 import { parseLine, parseMessage, type SlotContext } from '#src/daemon/slots.ts';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import { refreshRelay } from './install.ts';
-import type { Proposals } from '#src/ports/agent-tools.ts';
 import { AgentTools } from '#src/recap/application/agent-tools.ts';
 import { bundledSkills } from './skills.ts';
 import { BoardCallers } from './callers.ts';

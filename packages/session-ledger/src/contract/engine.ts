@@ -11,6 +11,11 @@ import type { LedgerEvent } from './events.ts';
 
 export type Attention = 'needs-you' | 'none';
 export type FlushWhy = 'requested' | 'shutdown' | 'closed' | 'handoff' | 'handoff print' | 'autocompact';
+export type HeldRun = 'force' | 'as-facts';
+
+export interface CurateOptions {
+    readonly held?: HeldRun;
+}
 
 export interface RestoreFacts {
     readonly at: Instant;
@@ -112,6 +117,6 @@ export interface Engine {
     flushAll(): Promise<void>;
     compacted(scope: ScopeId, key: SessionKey): RestoreText;
     history(scope: ScopeId, key: SessionKey): readonly HistoryFact[];
-    curate(scope: ScopeId): Promise<void>;
+    curate(scope: ScopeId, options?: CurateOptions): Promise<void>;
 }
 export type CreateEngine = (plugs: EnginePlugs) => Engine;

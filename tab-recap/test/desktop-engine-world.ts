@@ -3,19 +3,23 @@ import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
-import { desktopFrontend } from '#src/adapters/desktop/frontend.ts';
+import { apiLinkOf, desktopFrontend, serveDesktopWith } from '#src/adapters/desktop/frontend.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
+import type { HcCoreFleet } from '#src/adapters/herdr-core/fleet.ts';
+import type { DesktopEngine } from '#src/adapters/desktop/engine.ts';
 import type { Frontend } from '#src/ports/frontend.ts';
 import { must } from '@stateforge-labs/session-ledger';
 import { parseSocketPath, type SocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
 import type { Operation } from '@stateforge-labs/session-ledger';
 import { cursor, recordOps } from '#test/db/support.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { tabId } from '#test/support/ids.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { usdOf } from '@stateforge-labs/session-ledger';
 import { paneIdOf, tabIdOf } from '#src/recap/domain/ids.ts';
 import { overlay } from '#test/support/env-overlay.ts';
 import { viewRecord } from '#test/support/tab-view-records.ts';
+import { fakeDaemonCommands, type FakeDaemonCommands } from '#test/fakes/daemon-commands.ts';
 
 export const OTHER_TAB = 'w2:t9';
 export const OTHER_PANE = 'w2:p9';
@@ -35,6 +39,8 @@ export interface World {
     readonly fleet: Frontend['fleet'];
     readonly port: number;
     readonly token: string;
+    readonly engine: DesktopEngine;
+    readonly commands: FakeDaemonCommands;
     close(): void;
 }
 
@@ -44,6 +50,8 @@ export interface Answer {
 }
 
 export const add = (section: 'now' | 'needs' | 'goal' | 'decisions' | 'next' | 'rules', text: string, at: number | null = null): Operation => ({ op: 'add', section, text: textOf(text), why: null, ref: null, at: at === null ? null : instant(at), agent: null });
+
+const now = (): Instant => instant(Date.now());
 
 export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World> {
     const root = mkdtempSync(join(tmpdir(), 'desktop-engine-'));
@@ -55,7 +63,13 @@ export async function startWorld(core: SocketPath = DEAD_SOCKET): Promise<World>
     const path = join(root, 'desktop', 'gui', 'api.json');
     for (let n = 0; n < 100 && !existsSync(path); n += 1) { await sleep(20); }
     const found = JSON.parse(readFileSync(path, 'utf8'));
-    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, close: (): void => { wrapped.close(); restore(); } };
+    const link = apiLinkOf(new DaemonBus(now), now);
+    const commands = fakeDaemonCommands();
+    link.useCommands(commands);
+    const serving = serveDesktopWith({ store: opened, fleet: frontend.fleet as HcCoreFleet, log: (): void => undefined, flush: () => Promise.resolve(), gate: () => 'present', time: { clock: { now } }, api: link });
+    const engine = link.engine();
+    if (engine === null) { throw new Error('engine'); }
+    return { root, store: opened, wrapped, fleet: frontend.fleet, port: found.port, token: found.token, engine, commands, close: (): void => { serving.close(); wrapped.close(); restore(); } };
 }
 
 export function seedRun(world: World, at: number, ops: readonly Operation[]): void {
@@ -64,12 +78,12 @@ export function seedRun(world: World, at: number, ops: readonly Operation[]): vo
 }
 
 export async function api(world: World, method: string, path: string, token: string | null = world.token): Promise<Answer> {
-    const reply = await fetch(`http://127.0.0.1:${world.port}${path}`, { method, headers: token === null ? {} : { authorization: `Bearer ${token}` } });
+    const reply = await fetch(`http://127.0.0.1:${world.port}${path}`, { method, headers: token === null ? {} : { 'x-auth-token': token } });
     return { status: reply.status, body: await reply.json() };
 }
 
 export async function seqOf(world: World): Promise<number> {
-    return ((await api(world, 'GET', '/v1/health')).body as { seq: number }).seq;
+    return ((await api(world, 'GET', '/api/v1/health/')).body as { seq: number }).seq;
 }
 
 export function seedOther(world: World, ops: readonly Operation[]): void {

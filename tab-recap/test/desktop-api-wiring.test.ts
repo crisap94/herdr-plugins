@@ -8,9 +8,10 @@ import { join } from 'node:path';
 import { openStoreAt, type Store } from '#src/adapters/db/database.ts';
 import { desktopFrontend } from '#src/adapters/desktop/frontend.ts';
 import { parseSocketPath } from '#src/adapters/herdr-core/sdk-core.ts';
-import { DesktopBus } from '#src/adapters/desktop/bus.ts';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
 import { GuiPublisher } from '#src/adapters/desktop/publisher.ts';
-import { must } from '@stateforge-labs/session-ledger';
+import { must, duration, parseNonEmptyText } from '@stateforge-labs/session-ledger';
+import { YES, NO } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseCount } from '@stateforge-labs/session-ledger';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
 import { tabId } from '#test/support/ids.ts';
@@ -53,7 +54,7 @@ test('the desktop frontend starts the API with the store and stops it before the
     const path = join(root, 'desktop', 'gui', 'api.json');
     assert.ok(await appears(path));
     const found = JSON.parse(readFileSync(path, 'utf8'));
-    const reply = await fetch(`http://127.0.0.1:${found.port}/v1/health`, { headers: { authorization: `Bearer ${found.token}` } });
+    const reply = await fetch(`http://127.0.0.1:${found.port}/api/v1/health/`);
     assert.equal(reply.status, 200);
     assert.ok(await reachable(found.port));
     wrapped.close();
@@ -78,7 +79,7 @@ test('the publisher feeds the bus after each file write and leaves api.json alon
     const dir = must(parseDirectory(mkdtempSync(join(tmpdir(), 'desktop-pub-'))));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'api.json'), '{"keep":true}');
-    const bus = new DesktopBus((): Instant => instant(1));
+    const bus = new DaemonBus((): Instant => instant(1));
     const records = { readRecap: (tab: string): Recap => ({ ...blankRecap(tabId(tab)), at: instant(1000), backend: textOf('custom') }) } as unknown as Records;
     const views: TabViewStore = { readTab: (): null => null, writeTab: (): void => undefined, tabOf: (): null => null };
     const publisher = new GuiPublisher({ dir, records, views, now: (): Instant => instant(5), log: (): void => undefined, bus });
@@ -86,4 +87,19 @@ test('the publisher feeds the bus after each file write and leaves api.json alon
     publisher.publish(tabId('t2'));
     assert.deepEqual(bus.since(must(parseCount(0))).events.map((event) => [event.topic, event.tab]), [['tab', 't1'], ['index', null], ['tab', 't2'], ['index', null]]);
     assert.equal(readFileSync(join(dir, 'api.json'), 'utf8'), '{"keep":true}');
+});
+
+test('waitFor answers yes on changed and no on timeout and on abort, and adds nothing to the ring', async () => {
+    const bus = new DaemonBus((): Instant => instant(1));
+    const id = must(parseNonEmptyText('h1'));
+    const woken = bus.waitFor('handoff', id, duration(5000), new AbortController().signal);
+    bus.changed('handoff', id);
+    assert.equal(await woken, YES);
+    assert.equal(await bus.waitFor('handoff', id, duration(20), new AbortController().signal), NO);
+    const gone = new AbortController();
+    const aborted = bus.waitFor('compaction', id, duration(5000), gone.signal);
+    gone.abort();
+    assert.equal(await aborted, NO);
+    assert.equal(bus.current(), must(parseCount(0)));
+    assert.equal(bus.since(must(parseCount(0))).events.length, 0);
 });

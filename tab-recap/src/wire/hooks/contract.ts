@@ -20,9 +20,13 @@ export interface HookReceiver {
 export const HOOK_EVENTS: {
     readonly claude: readonly ['Stop', 'SessionStart', 'PreCompact', 'UserPromptSubmit'];
     readonly codex: readonly ['Stop', 'SessionStart', 'PreCompact'];
+    readonly opencode: readonly ['session.experimental.idle', 'session.context', 'session.compaction', 'session.prompt'];
+    readonly antigravity: readonly ['Stop', 'SessionStart', 'PreInvocation'];
 } = {
     claude: ['Stop', 'SessionStart', 'PreCompact', 'UserPromptSubmit'],
     codex: ['Stop', 'SessionStart', 'PreCompact'],
+    opencode: ['session.experimental.idle', 'session.context', 'session.compaction', 'session.prompt'],
+    antigravity: ['Stop', 'SessionStart', 'PreInvocation'],
 };
 export const PRE_COMPACT_CLAUDE_PATH = '/pre-compact/claude';
 export const HOOK_LIMITS: { readonly bodyBytes: 1_048_576; readonly layerMs: 1500; readonly shimMs: 5000; readonly contextBytes: 9000; readonly feedBytes: 1500 } = {

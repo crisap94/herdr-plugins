@@ -8,7 +8,7 @@ import { Session, SHOP, SHOP_PATH, live, sees, waitFor, words } from './support/
 import { all, byId, callsOf, click, hasCall, iconsOf, idsOf, inputState, press, text, walk } from './support/tree.ts';
 import { dataOf } from './support/kit.ts';
 
-const ANSWER = `${SHOP_PATH}/needs/n1/answer`;
+const ANSWER = `${SHOP_PATH}needs/n1/_/answer/`;
 const client = await loadGui<{ api: { forget(): void } }>('api.js');
 const session = new Session();
 
@@ -26,7 +26,7 @@ async function ready(): Promise<{ api: FakeApi; view: Awaited<ReturnType<typeof 
 
 const idsIn = (node: Parameters<typeof walk>[0]): string[] => walk(node).flatMap((child) => dataOf(child).id ?? []);
 
-const posts = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/answer')).map((call) => call.path);
+const posts = (api: FakeApi): string[] => api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/_/answer/')).map((call) => call.path);
 
 test('an open need with a fact id gets a quiet Mark done next to Jump to lane, before Reply and Send', async () => {
     const { view } = await ready();
@@ -121,7 +121,7 @@ test('success posts the fact id, shows the toast, refetches the tab and the clos
     click(byId(view.render(), 'mark-yes-0'), view.cx);
     await waitFor(() => world.notices.length === 1, 'the toast');
     assert.deepEqual(posts(api), [ANSWER]);
-    assert.equal(api.calls.find((call) => call.path === ANSWER)?.auth, `Bearer ${api.token}`);
+    assert.equal(api.calls.find((call) => call.path === ANSWER)?.auth, api.token);
     assert.equal(world.notices[0]?.title, 'Marked as done');
     assert.equal(world.noticeSpecs[0]?.['level'], 'success');
     await waitFor(() => !sees(view, 'mark-0') && !sees(view, 'mark-confirm-0'), 'the need to leave');

@@ -3,37 +3,27 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStore } from './support.ts';
 import { tabId, paneId } from '#test/support/ids.ts';
+import { countOfRows, requestRows } from '#test/support/request-rows.ts';
 
-test('refresh requests are taken once; one tab asked twice is one request', () => {
-    const { requests } = memoryStore();
-    assert.deepEqual(requests.takeRequests(), []);
-    requests.request(tabId('w1:t1'));
-    requests.request(tabId('w1:t2'));
-    requests.request(tabId('w1:t1'));
-    assert.deepEqual(requests.takeRequests().map(String).toSorted(), ['w1:t1', 'w1:t2']);
-    assert.deepEqual(requests.takeRequests(), []);
+test('a refresh, a visibility, a compaction, a curation and a handoff each write one row of their own kind', () => {
+    const store = memoryStore();
+    store.requests.request(tabId('w1:t1'));
+    store.requests.requestVisibility({ target: paneId('w1:t1'), visibility: 'hidden' });
+    store.requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p2'), note: textOf('the retry test') });
+    store.requests.requestCurate(tabId('w1:t7'));
+    store.requests.requestHandoff({ tab: tabId('w1:t1'), pane: paneId('w1:p1'), toPane: paneId('w1:p2'), note: null, refresh: 'as-is', source: { kind: 'live' } });
+    assert.equal(countOfRows(store), 5);
+    const rows = requestRows(store);
+    assert.deepEqual(rows.refreshes(), ['w1:t1']);
+    assert.deepEqual(rows.visibilities(), [{ target: 'w1:t1', visibility: 'hidden' }]);
+    assert.deepEqual(rows.compactions(), [{ tab: 'w1:t1', pane: 'w1:p2', note: 'the retry test', origin: 'operator' }]);
+    assert.deepEqual(rows.curations(), ['w1:t7']);
+    assert.equal(rows.handoffs().length, 1);
 });
 
-test('visibility requests are taken once, in the order they were made — explicit and toggle alike', () => {
-    const { requests } = memoryStore();
-    requests.requestVisibility({ target: paneId('w1:t1'), visibility: 'hidden' });
-    requests.requestVisibility({ target: paneId('all'), visibility: 'toggle' });
-    requests.requestVisibility({ target: paneId('w1:t1'), visibility: 'shown' });
-    requests.request(tabId('w1:t5'));
-    assert.deepEqual(requests.takeVisibility(), [{ target: 'w1:t1', visibility: 'hidden' }, { target: 'all', visibility: 'toggle' }, { target: 'w1:t1', visibility: 'shown' }]);
-    assert.deepEqual(requests.takeVisibility(), []);
-    assert.deepEqual(requests.takeRequests().map(String), ['w1:t5'], 'the two queues do not take each other\'s');
-});
-
-test('compact requests keep their pane and note, come out once in order, and do not touch the other queues', () => {
-    const { requests } = memoryStore();
-    requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p2'), note: textOf('the retry test') });
-    requests.requestCompact({ tab: tabId('w1:t1'), pane: null, note: null });
-    requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p3'), note: null, origin: 'auto' });
-    requests.request(tabId('w1:t9'));
-    assert.deepEqual(requests.takeCompactions(), [
-        { tab: 'w1:t1', pane: 'w1:p2', note: 'the retry test', origin: 'operator' }, { tab: 'w1:t1', pane: null, note: null, origin: 'operator' }, { tab: 'w1:t1', pane: 'w1:p3', note: null, origin: 'auto' },
-    ]);
-    assert.deepEqual(requests.takeCompactions(), []);
-    assert.deepEqual(requests.takeRequests().map(String), ['w1:t9']);
+test('a compaction keeps its origin and its answer id', () => {
+    const store = memoryStore();
+    store.requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p3'), note: null, origin: 'auto' });
+    store.requests.requestCompact({ tab: tabId('w1:t1'), pane: paneId('w1:p2'), note: null, answer: textOf('r9') });
+    assert.deepEqual(requestRows(store).compactions().map((row) => [row.origin, row.answer ?? null]), [['auto', null], ['operator', 'r9']]);
 });

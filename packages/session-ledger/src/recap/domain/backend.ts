@@ -33,6 +33,7 @@ export const JOB_HARNESSES = [
     { id: 'claude', label: 'claude', model: { default: textOf('haiku'), legacyEnv: environmentName(textOf('TAB_RECAP_CLAUDE_MODEL')) }, automatic: true, availabilityMark: true, customCommand: false, job: { contract: 'strict', enumerates: true, envScrub: [environmentName(textOf('CLAUDECODE')), environmentName(textOf('CLAUDE_CODE_ENTRYPOINT'))] } },
     { id: 'codex', label: 'codex', model: { default: textOf(''), legacyEnv: environmentName(textOf('TAB_RECAP_CODEX_MODEL')) }, automatic: true, availabilityMark: true, customCommand: false, job: { contract: 'strict', enumerates: true, envScrub: [] } },
     { id: 'opencode', label: 'opencode', model: { default: textOf(''), legacyEnv: null }, automatic: true, availabilityMark: true, customCommand: false, job: { contract: 'strict', enumerates: true, envScrub: [] } },
+    { id: 'antigravity', label: 'antigravity', model: { default: textOf(''), legacyEnv: null }, automatic: true, availabilityMark: true, customCommand: false, job: { contract: 'strict', enumerates: true, envScrub: [] } },
     { id: 'custom', label: 'custom', model: null, automatic: false, availabilityMark: false, customCommand: true, job: { contract: 'free-text', enumerates: false, envScrub: [] } },
 ] as const satisfies readonly JobHarness[];
 
@@ -42,10 +43,10 @@ export type JobContract = (typeof JOB_HARNESSES)[number]['job']['contract'];
 export type JobEnvironmentName = (typeof JOB_HARNESSES)[number]['job']['envScrub'][number];
 export type HarnessEntry = (typeof JOB_HARNESSES)[number];
 
-export const HARNESS_BY_ID: Readonly<Record<BackendId, HarnessEntry>> = { claude: JOB_HARNESSES[0], codex: JOB_HARNESSES[1], opencode: JOB_HARNESSES[2], custom: JOB_HARNESSES[3] };
+export const HARNESS_BY_ID: Readonly<Record<BackendId, HarnessEntry>> = { claude: JOB_HARNESSES[0], codex: JOB_HARNESSES[1], opencode: JOB_HARNESSES[2], antigravity: JOB_HARNESSES[3], custom: JOB_HARNESSES[4] };
 
 export const backendRecord = <Value>(valueOf: (id: BackendId) => Value): Readonly<Record<BackendId, Value>> =>
-    ({ claude: valueOf('claude'), codex: valueOf('codex'), opencode: valueOf('opencode'), custom: valueOf('custom') });
+    ({ claude: valueOf('claude'), codex: valueOf('codex'), opencode: valueOf('opencode'), antigravity: valueOf('antigravity'), custom: valueOf('custom') });
 
 export const BACKEND_IDS: readonly BackendId[] = JOB_HARNESSES.map(({ id }) => id);
 export const AUTO_ORDER: readonly BackendId[] = JOB_HARNESSES.filter(({ automatic }) => automatic).map(({ id }) => id);

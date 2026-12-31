@@ -319,7 +319,7 @@ test('a registered transcript reader without in-flight support shows its declare
 });
 
 test('every BACKEND_IDS id has a maker that names itself; custom has no model or enumerator; pins today: custom label ignores model setting', () => {
-    const config = { backend: 'auto', models: { claude: 'haiku', codex: '', opencode: '', custom: '' }, effort: 'default', customCommand: 'my-llm --model x', timeoutMs: 1000 } as unknown as Settings;
+    const config = { backend: 'auto', models: { claude: 'haiku', codex: '', opencode: '', antigravity: '', custom: '' }, effort: 'default', customCommand: 'my-llm --model x', timeoutMs: 1000 } as unknown as Settings;
     assert.deepEqual(Object.keys(MAKERS).toSorted(), [...BACKEND_IDS].toSorted());
     for (const id of BACKEND_IDS) {
         assert.equal(MAKERS[id](config, must(parseDirectory(dir)), runtime).id, id);
@@ -354,20 +354,24 @@ test('gemini refuses: not compactable, `no reader for gemini` in the recap, and 
     assert.deepEqual(await skipOf(registryWith({}), gemini, 'gemini'), { gate: 'in-flight', detail: 'no transcript reader for gemini' });
 });
 
-interface HandoffPin {
-    readonly kind: 'supported';
-    readonly settleMs: number;
-    readonly trials: number;
-    readonly locatedBy: LocatedBy;
-}
+type HandoffPin =
+    | { readonly kind: 'supported'; readonly settleMs: number; readonly trials: number; readonly locatedBy: LocatedBy }
+    | { readonly kind: 'unsupported'; readonly reason: 'no-plan' };
 
 const HANDOFF_PINS = {
     claude: { kind: 'supported', settleMs: 10_000, trials: 130, locatedBy: 'session' },
     codex: { kind: 'supported', settleMs: 3_000, trials: 130, locatedBy: 'directory' },
     opencode: { kind: 'supported', settleMs: 60_000, trials: 77, locatedBy: 'directory' },
+    antigravity: { kind: 'unsupported', reason: 'no-plan' },
 } satisfies Record<RegisteredKind, HandoffPin>;
 
 function handoffRows(kind: RegisteredKind, pin: HandoffPin): void {
+    if (pin.kind === 'unsupported') {
+        test(`${kind} handoff: explicitly unsupported (${pin.reason})`, () => {
+            assert.deepEqual(handoffPlanner.forKind(kindOf(kind)), { kind: 'unsupported', reason: pin.reason });
+        });
+        return;
+    }
     const deliveryOf = (over: Partial<World> = {}): World => worldOf({ agent: kind, locatedBy: pin.locatedBy, ...over });
     const flowOf = (world: World, typing: LeaseSpy, over: Partial<FlowWorld> = {}): ReturnType<typeof handoffHarness> => handoffHarness({ targetAgent: kind, ...over }, senderOf(world, typing.port));
     const working = { kind: 'agent', agent: agentKind(kind), status: 'working' } as const;

@@ -15,11 +15,12 @@ interface Forgetful {
 const client = await loadGui<Forgetful>('api.js');
 const commands = await loadGui<Commands>('commands.js');
 const TAB = 'w1:t2';
+const HEALTHS = new Set(['/api/v1/health/']);
 const FROM_FILES = 'Drafting posts';
 const FROM_API = 'Headline served by the API';
 const SHOP = 'w1:t1';
-const DOC_PATH = '/v1/tabs/w1%3At1';
-const OPEN_PATH = '/v1/tabs/w1%3At1/open';
+const DOC_PATH = '/api/v1/tabs/w1%3At1/';
+const OPEN_PATH = '/api/v1/tabs/w1%3At1/lease/';
 
 let live: FakeApi[] = [];
 let views: Mounted[] = [];
@@ -58,17 +59,17 @@ afterEach(async () => {
     await Promise.all(live.map((api) => api.stop()));
 });
 
-test('with the API up the rows come from it, the files are not watched, and the bearer token is sent', async () => {
+test('with the API up the rows come from it, the files are not watched, and the token is sent in its header', async () => {
     const api = await serve();
     api.index = served(FROM_API);
     api.advertise();
     const view = await open();
     await shows(view, FROM_API);
     assert.equal(parked(), 0);
-    const authed = api.calls.filter((call) => call.path !== '/v1/health');
-    assert.ok(authed.length > 0 && authed.every((call) => call.auth === `Bearer ${api.token}`));
+    const authed = api.calls.filter((call) => !HEALTHS.has(call.path));
+    assert.ok(authed.length > 0 && authed.every((call) => call.auth === api.token));
     await until(() => api.holds.length === 1, 'a held long-poll');
-    assert.match(api.calls.at(-1)?.path ?? '', /^\/v1\/events\?since=0&wait=25$/);
+    assert.match(api.calls.at(-1)?.path ?? '', /^\/api\/v1\/events\/\?since=0&wait=25$/);
 });
 
 test('an index event refetches the index', async () => {
@@ -81,7 +82,7 @@ test('an index event refetches the index', async () => {
     api.publish('index');
     await shows(view, FROM_API);
     await until(() => api.holds.length === 1);
-    assert.equal(api.count('/v1/index'), 2);
+    assert.equal(api.reads('/api/v1/tabs/'), 2);
 });
 
 test('a tab event refetches the tracked document and ignores other tabs', async () => {
@@ -91,11 +92,11 @@ test('a tab event refetches the tracked document and ignores other tabs', async 
     const docs = (): number => api.calls.filter((call) => call.path === DOC_PATH).length;
     await until(() => docs() === 1 && api.holds.length === 1);
     api.publish('tab', 'w1:t3');
-    await until(() => api.holds.length === 1 && api.count('/v1/events') === 2);
+    await until(() => api.holds.length === 1 && api.count('/api/v1/events/') === 2);
     assert.equal(docs(), 1);
     api.publish('tab', SHOP);
     await until(() => docs() === 2);
-    assert.equal(api.count('/v1/index'), 1);
+    assert.equal(api.reads('/api/v1/tabs/'), 1);
 });
 
 test('a reset answer refetches everything', async () => {
@@ -180,14 +181,14 @@ test('closing the window ends the long-poll loop and nothing is left running', a
     api.advertise();
     const view = await open();
     await until(() => api.holds.length === 1);
-    const asked = api.count('/v1/events');
+    const asked = api.count('/api/v1/events/');
     await view.close();
     api.publish('index');
     await settle();
     await until(() => api.holds.length === 0);
     view.cx.advance(120_000);
     await settle();
-    assert.equal(api.count('/v1/events'), asked);
+    assert.equal(api.count('/api/v1/events/'), asked);
     assert.equal(api.holds.length, 0);
 });
 
@@ -207,7 +208,7 @@ test('with the API up the commands use it and exec nothing', async () => {
     await commands.touchMarker(SHOP);
     await commands.clearMarker(SHOP);
     await commands.refreshTab(SHOP);
-    assert.deepEqual(api.calls.filter((call) => call.path !== '/v1/health').map((call) => `${call.method} ${call.path}`), [`PUT ${OPEN_PATH}`, `DELETE ${OPEN_PATH}`, 'POST /v1/tabs/w1%3At1/refresh']);
+    assert.deepEqual(api.calls.filter((call) => !HEALTHS.has(call.path)).map((call) => `${call.method} ${call.path}`), [`POST ${OPEN_PATH}`, `DELETE ${OPEN_PATH}`, 'POST /api/v1/tabs/w1%3At1/_/refresh/']);
     assert.deepEqual(world.execLog.filter((call) => call.command !== 'printenv' && call.argv[0] !== 'settings'), []);
 });
 
@@ -217,7 +218,7 @@ test('a brief uses the lease and refresh through the API', async () => {
     const view = await open({ role: 'brief', tab: SHOP });
     await until(() => api.count(OPEN_PATH) === 1);
     press(view.render(), 'r', view.cx);
-    await until(() => api.count('/v1/tabs/w1%3At1/refresh') === 1);
+    await until(() => api.count('/api/v1/tabs/w1%3At1/_/refresh/') === 1);
     press(view.render(), 'escape', view.cx);
     await until(() => api.calls.some((call) => call.method === 'DELETE'));
     assert.deepEqual(world.execLog.filter((call) => ['touch', 'rm', 'tab-recap-desktop'].includes(call.command) && call.argv[0] !== 'ensure' && call.argv[0] !== 'settings'), []);
@@ -249,7 +250,7 @@ test('a broken events route with a healthy daemon is retried with a pause, not i
     api.advertise();
     await open();
     await new Promise<void>((resume) => { setTimeout(resume, 400); });
-    assert.ok(api.count('/v1/events') <= 3, `${api.count('/v1/events')} event polls in 400ms`);
+    assert.ok(api.count('/api/v1/events/') <= 3, `${api.count('/api/v1/events/')} event polls in 400ms`);
 });
 
 test('an older document answer arriving late never replaces a newer one', async () => {

@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
+import { parseOpencodeConfig } from './opencode-config.ts';
 import type { Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -165,11 +166,15 @@ class ParsedFile<T> {
     }
 }
 
+export type { OpencodeProviderLimits } from './opencode-config.ts';
+export { parseOpencodeConfig } from './opencode-config.ts';
+
 export class CompactLimitFiles implements CompactLimits {
     private readonly paths: CompactLimitPaths;
     private readonly launches: ClaudeLaunches | null;
     private readonly claudeFiles = new ParsedFile(parseClaudeFile);
     private readonly codexFiles = new ParsedFile(codexLimitIn);
+    private readonly opencodeFiles = new ParsedFile(parseOpencodeConfig);
 
     constructor(paths: CompactLimitPaths, launches: ClaudeLaunches | null = null) {
         this.paths = paths;
@@ -182,6 +187,10 @@ export class CompactLimitFiles implements CompactLimits {
                 return this.claude(model, cwd, session);
             case 'codex':
                 return { window: this.codex(), percent: null };
+            case 'opencode':
+                return { window: this.opencode(model, cwd), percent: null };
+            case 'antigravity':
+                return NO_LIMIT;
             default:
                 return NO_LIMIT;
         }
@@ -210,6 +219,23 @@ export class CompactLimitFiles implements CompactLimits {
 
     private codex(): Count | null {
         return this.codexFiles.read(must(parseFsPath(join(this.paths.home, '.codex', 'config.toml')))) ?? null;
+    }
+
+    private opencode(model: Text | null, cwd: Directory | null): Count | null {
+        if (model === null) {
+            return null;
+        }
+        const candidates = [
+            ...(cwd === null ? [] : [must(parseFsPath(join(cwd, 'opencode.json')))]),
+            must(parseFsPath(join(this.paths.home, '.config', 'opencode', 'opencode.json'))),
+        ];
+        for (const file of candidates) {
+            const found = this.opencodeFiles.read(file)?.get(model);
+            if (found !== undefined) {
+                return found;
+            }
+        }
+        return null;
     }
 }
 

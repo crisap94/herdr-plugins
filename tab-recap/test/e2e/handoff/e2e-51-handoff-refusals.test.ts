@@ -10,6 +10,7 @@ import type { Ran } from '../support/daemon-world.ts';
 import { fakeCliDeps, runCli } from '#test/support/cli-in-process.ts';
 import { FakeProcessTable, processRow } from '#test/support/fake-process-table.ts';
 import { handoffWorld, SOURCE, TARGET, type HandoffWorld } from '../support/handoff-world.ts';
+import { requestRows } from '#test/support/request-rows.ts';
 
 const refusal = (text: string): string => `tab-recap: 1 — ${text}\n`;
 const database = (world: DaemonWorld): boolean => existsSync(join(world.stateDir, 'tab-recap.db'));
@@ -70,20 +71,20 @@ describe('a handoff the command refuses before a daemon is asked', () => {
     test('a daemon recording another code version is refused by name and writes no row', { timeout: 30_000 }, async () => {
         daemonRecorded(world, '0.0.1');
         const ran = await world.command('handoff', '--from', 'w1:p1', '--to', 'w1:p2');
-        assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('the running daemon is another version: restart it, then try again')]);
+        assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('the daemon does not serve this command: restart the daemon')]);
         assert.equal(database(world), false);
     });
 
-    test('a source that is a label rather than a lane is refused as unknown and nothing is queued', { timeout: 30_000 }, async () => {
+    test('the local path asks for a restart at the same version and queues nothing', { timeout: 30_000 }, async () => {
         const owner = openStoreAt(databaseFile(world.stateDir as Directory));
         assert.equal(owner.kind, 'ready');
         owner.close();
         daemonRecorded(world, codeVersion() ?? 'unknown');
         const ran = await world.command('handoff', '--from', 'my agent', '--to', 'w1:p2');
-        assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('tab-recap does not know the source lane')]);
+        assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('the daemon does not serve this command: restart the daemon')]);
         const store = openStoreAt(databaseFile(world.stateDir as Directory));
         assert.equal(store.kind, 'ready');
-        assert.deepEqual(store.requests.takeHandoffs(), []);
+        assert.deepEqual(requestRows(store).handoffs(), []);
         store.close();
     });
 
@@ -170,10 +171,10 @@ describe('a handoff to a lane the daemon does not follow', () => {
         await world.close();
     });
 
-    test('is refused because the target is not a lane it can hand work to, exits 1, sends nothing and stores the answer', { timeout: 30_000 }, async () => {
+    test('is refused because the target is not a lane it can hand work to, exits 1, sends nothing and stores no answer', { timeout: 30_000 }, async () => {
         const ran = await world.recap.world.command('handoff', '--from', SOURCE, '--to', TARGET);
         assert.deepEqual([ran.code, ran.stdout, ran.stderr], [1, '', refusal('the target is not a lane tab-recap can hand work to')]);
         assert.deepEqual(world.prompts(), []);
-        assert.deepEqual(world.recap.rows('SELECT outcome, reason FROM handoff_answer_readable'), [{ outcome: 'refused', reason: 'not-a-lane' }]);
+        assert.deepEqual(world.recap.rows('SELECT outcome, reason FROM handoff_answer_readable'), []);
     });
 });

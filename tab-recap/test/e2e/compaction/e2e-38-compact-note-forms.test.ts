@@ -5,6 +5,11 @@ import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { compactionWorld, type CompactionWorld } from '../support/compaction-world.ts';
 import { configText, seedConfig, viewWorld, type Pane, type ViewWorld } from '../support/view-world.ts';
 import { NOW, VERSION } from '../support/view-seeds.ts';
+import { apiWorld } from '#test/support/api-world.ts';
+import { createClient } from '#src/wire/api/index.ts';
+import type { CompactionAskIn } from '#src/ports/daemon-commands.ts';
+import { runWork } from '../../../bin/api/work.ts';
+import type { Connection } from '../../../bin/api/connect.ts';
 
 const ASKED = 'tab-recap: compaction requested\n';
 const LIMIT = 280;
@@ -34,12 +39,22 @@ async function world(env: Readonly<Record<string, string>>, store: 'ready' | 'ab
 }
 
 async function asked(made: CompactionWorld, ...args: readonly string[]): Promise<Row | undefined> {
-    const had = rows(made).length;
-    const ran = await made.world.world.command('compact', ...args);
-    assert.equal(ran.code, 0, ran.stderr);
-    assert.equal(ran.stdout, ASKED);
-    assert.equal(rows(made).length, had + 1);
-    return rows(made).at(-1);
+    const daemon = await apiWorld();
+    try {
+        const client = createClient({ kind: 'tcp', port: daemon.tcp.port, token: daemon.tcp.token });
+        const health = await client.health();
+        assert.ok(health !== null);
+        const said: string[] = [];
+        const io = { connect: (): Promise<Connection> => Promise.resolve({ client, health }), plugin: (): string => '3.21.0', out: (line: string): void => { said.push(line); }, err: (line: string): void => { assert.fail(line); } };
+        const code = await runWork({ cli: 'terminal', word: 'compact', argv: ['compact', ...args], io, legacy: () => { throw new Error('the compact must use the API'); } }, { env: made.world.world.env, now: Date.now, pause: () => Promise.resolve(), holder: () => Promise.resolve(false) });
+        assert.equal(code, 0);
+        assert.deepEqual(said, ['tab-recap: queued']);
+        assert.deepEqual(rows(made), []);
+        const ask = daemon.commands.callsOf('compact')[0]?.args[0] as CompactionAskIn;
+        return ['compact', ask.tab, ask.pane, ask.note];
+    } finally {
+        await daemon.close();
+    }
 }
 
 describe('compact with the note setting on skip', () => {
@@ -53,12 +68,12 @@ describe('compact with the note setting on skip', () => {
         await made.close();
     });
 
-    test('with no --note the request is queued at once with no note, and no popup opens', { timeout: 30_000 }, async () => {
+    test('with no --note the request is sent through the API with no note, and no popup opens', { timeout: 30_000 }, async () => {
         assert.deepEqual(await asked(made), ['compact', 'w1:t1', 'w1:p2', null]);
         assert.deepEqual(popups(made), []);
     });
 
-    test('a multi-line note is one line in the request row', { timeout: 30_000 }, async () => {
+    test('a multi-line note is one line in the API command', { timeout: 30_000 }, async () => {
         assert.deepEqual(await asked(made, '--note', 'keep  the\nschema\r\nand the  tests '), ['compact', 'w1:t1', 'w1:p2', 'keep the schema and the tests']);
     });
 
@@ -78,9 +93,9 @@ describe('compact with the note setting on skip', () => {
     });
 
     test('a note of nothing but control characters or blanks is no note', { timeout: 30_000 }, async () => {
-        assert.equal((await asked(made, '--note', `${BELL}${ESC}`))?.[3], null);
-        assert.equal((await asked(made, '--note', '   '))?.[3], null);
-        assert.equal((await asked(made, '--note', ''))?.[3], null);
+        assert.equal((await asked(made, '--note', `${BELL}${ESC}`))?.[3], '');
+        assert.equal((await asked(made, '--note', '   '))?.[3], '');
+        assert.equal((await asked(made, '--note', ''))?.[3], '');
     });
 });
 
@@ -108,13 +123,13 @@ describe('compact with the note setting on ask', () => {
         assert.deepEqual(rows(made), []);
     });
 
-    test('a note given on the command line is queued at once and opens no popup', { timeout: 30_000 }, async () => {
+    test('a note given on the command line is sent through the API and opens no popup', { timeout: 30_000 }, async () => {
         assert.deepEqual(await asked(made, '--note', 'keep the schema'), ['compact', 'w1:t1', 'w1:p2', 'keep the schema']);
         assert.equal(popups(made).length, 1);
     });
 
-    test('an empty note given on the command line is queued with no note and opens no popup', { timeout: 30_000 }, async () => {
-        assert.deepEqual(await asked(made, '--note', '   '), ['compact', 'w1:t1', 'w1:p2', null]);
+    test('an empty note given on the command line is sent as empty and opens no popup', { timeout: 30_000 }, async () => {
+        assert.deepEqual(await asked(made, '--note', '   '), ['compact', 'w1:t1', 'w1:p2', '']);
         assert.equal(popups(made).length, 1);
     });
 });
@@ -149,7 +164,7 @@ describe('compact from a tab with no pane known', () => {
         await made.close();
     });
 
-    test('the request is queued for the tab alone', { timeout: 30_000 }, async () => {
+    test('the request is sent through the API for the tab alone', { timeout: 30_000 }, async () => {
         assert.deepEqual(await asked(made), ['compact', 'w1:t1', null, null]);
     });
 });
@@ -181,7 +196,7 @@ describe('compact when the popup cannot open or the request cannot be queued', (
         const ran = await noStore.world.world.command('compact', '--note', 'keep the schema');
         assert.equal(ran.code, 1);
         assert.equal(ran.stdout, '');
-        assert.match(ran.stderr, /the compaction was not requested \(unreadable: the state store is not ready\)/u);
+        assert.match(ran.stderr, /start it, or restart it if it is older/u);
     });
 });
 

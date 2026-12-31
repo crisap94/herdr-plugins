@@ -265,8 +265,9 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   install would write, install removes the registration and adds it again. `tab-recap mcp uninstall` runs
   `claude mcp remove -s user tab-recap` and deletes the file. Uninstall works when the key is `off`; only install needs it `on`. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
 - **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
-  stdio; it uses only Bun's own APIs and no package. It answers `initialize`, `server/discover` and `ping` itself and forwards `tools/list`, `tools/call` and every other method to the daemon on the hook
-  socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
+  stdio; it uses only Bun's own APIs and no package. It answers `initialize`, `server/discover` and `ping` itself and
+  forwards `tools/list`, `tools/call` and every other method to the daemon on `api.sock`,
+  route `/api/v1/agent/mcp/`. When the daemon is down or the key is off, a tool call returns an error text and the agent
   carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
   controls only the tool arguments. The daemon finds the lane from the session id, as the hooks do, and so it works in herdr
   and in herdr-app alike: the Claude Code lane whose current session is the sent id. When no lane has that session, the
@@ -959,7 +960,7 @@ off unless `TAB_RECAP_HERDR_EVENTS=on`; with it off, nothing below is written an
 | token | value | when |
 | --- | --- | --- |
 | `tab-recap-api` | `1`, the protocol version | with the lane's other lane tokens |
-| `tab-recap-x` | `compact1,kinds2`, the exchanges and kinds offered (see below) | with the lane's other lane tokens |
+| `tab-recap-x` | `compact1,kinds3`, the exchanges and kinds offered (see below) | with the lane's other lane tokens |
 | `tab-recap-share` | the context share, in percent | when it changes |
 | `tab-recap-recap` | epoch ms of the tab's last recap | when a recap is written |
 | `tab-recap-needs` | the number of open needs of the tab | when it changes |
@@ -1029,7 +1030,7 @@ answer whose id is not its own as foreign and keeps waiting for its own id. A st
 a `failed-` stage a tool does not know should be read as a failure. The id grammar belongs to the exchange: `compact` keeps the legacy one
 (1 to 16 characters, anything but `:`), and an exchange added later takes `token-safe` (`[A-Za-z0-9_-]`, 1 to 16 characters).
 
-**The capability token.** `tab-recap-x` = `compact1,kinds2` on a lane's pane when sharing is on: `<exchange><version>` for every exchange
+**The capability token.** `tab-recap-x` = `compact1,kinds3` on a lane's pane when sharing is on: `<exchange><version>` for every exchange
 tab-recap answers and has enabled, then `kinds<version>`, the version of the agent kinds list in `protocol/vectors/kinds.json`. An exchange
 missing from the list is not offered, so do not wait for it. A pane without `tab-recap-x` offers nothing: sharing is off, or the tab-recap
 predates this token.

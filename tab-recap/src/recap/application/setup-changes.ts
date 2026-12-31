@@ -1,10 +1,4 @@
-import { must } from '@stateforge-labs/session-ledger';
-import { knownOr, type GuardedRecapRecords } from '#src/ports/guarded-reads.ts';
 import { BACKEND_IDS, environmentName, LEGACY_MODEL_KEYS, type EnvironmentName } from '@stateforge-labs/session-ledger';
-import { blankRecap, hasRecap } from '@stateforge-labs/session-ledger';
-import type { RequestPort } from '#src/ports/requests.ts';
-import type { LiveLanes } from '#src/ports/tab-views.ts';
-import { type ScopeId, parseTabId } from '#src/recap/domain/ids.ts';
 import type { DeciderBy, JobBy } from '#src/recap/domain/job.ts';
 import type { Draft, DraftState, EnvironmentReader, FieldId, Locks, Setup } from './setup-state.ts';
 import { FIELDS } from './setup-state.ts';
@@ -84,18 +78,3 @@ export function changes(state: Setup): ReadonlyMap<EnvironmentName, Text> {
 }
 
 export const dirty = (state: Setup): DraftState => (changes(state).size > 0 ? 'dirty' : 'clean');
-
-export interface RewriteStore {
-    readonly views: LiveLanes;
-    readonly records: GuardedRecapRecords;
-    readonly requests: RequestPort;
-}
-
-export function requestRewrites(opener: ScopeId | null, store: RewriteStore): readonly ScopeId[] {
-    const live = store.views.liveLanes();
-    const seen = live.kind === 'read' ? live.lanes.map((lane) => lane.tab) : [];
-    const tabs = [...new Set([...(opener === null ? [] : [opener]), ...seen])]
-        .filter((tab) => tab === opener || hasRecap(knownOr(store.records.readRecap(must(parseTabId(String(tab)))), null) ?? blankRecap(must(parseTabId(String(tab))))));
-    tabs.forEach((tab) => { store.requests.request(tab); });
-    return tabs;
-}

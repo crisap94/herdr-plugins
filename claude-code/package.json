@@ -12,7 +12,7 @@
     "test": "bash gates/run.sh test"
   },
   "dependencies": {
-    "@stateforge-labs/harness-adapters": "0.6.0",
+    "@stateforge-labs/harness-adapters": "0.10.0",
     "@stateforge-labs/recap-view": "workspace:*",
     "@stateforge-labs/session-ledger": "workspace:*",
     "@stateforge-labs/session-ledger-sqlite": "workspace:*",

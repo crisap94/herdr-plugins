@@ -27,7 +27,7 @@ function setup(ledger = new MemoryLedger().seed(fact('f1', 'now', 'Running the t
     const store = memoryStore();
     seed(store, { ...blankRecap(tabId('w1:t1')), at: instant(NOW - 3 * 60 * MIN), sessions: [cursor('w1:p1')], tasks: [{ id: textOf('t1'), name: textOf(''), sessions: [paneIdOf('w1:p1')], sections: null, markdown: textOf('## Goal\n- x') }] });
     const asked: string[] = [];
-    const deps: ExpandedDeps = { records: store.records, ledger, stories: store.stories, session: store.session, boundaries: store.boundaries, requests: { requestCurate: (tab) => { asked.push(tab); } }, edits: () => [{ path: textOf('src/a.ts'), count: countOf(3) }] };
+    const deps: ExpandedDeps = { records: store.records, ledger, stories: store.stories, session: store.session, boundaries: store.boundaries, curate: () => ({ curate: (tab) => { asked.push(tab); return Promise.resolve({ kind: 'ok', value: { tab, outcome: 'ran' } }); } }), edits: () => [{ path: textOf('src/a.ts'), count: countOf(3) }] };
     return { model: new ExpandedModel(deps), ledger, store, asked };
 }
 

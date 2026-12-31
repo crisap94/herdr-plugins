@@ -100,15 +100,16 @@ export const STEP_STATE = { ok: "ok", now: "now", idle: "idle" };
 export const ICON = { working: "working", refresh: "refresh" };
 
 export const MODE = { api: "api", files: "files" };
-export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, bearer: "Bearer" };
-export const HTTP = { get: "GET", post: "POST", put: "PUT", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, json: "application/json" };
-export const ROUTE = { health: "/v1/health", index: "/v1/index", events: "/v1/events", tabs: "/v1/tabs/", refresh: "/refresh", open: "/open",
-  needs: "/needs/", answer: "/answer", compact: "/compact-message", handoff: "/handoff-message", compactRun: "/compact", reply: "/reply", settings: "/v1/settings" };
-export const TOPIC = { index: "index", tab: "tab" };
+export const API = { version: 1, origin: "http://127.0.0.1", token: /^[0-9a-f]{64}$/, portMax: 65536, attempts: 2, prefix: "/api/v1/", tokenHeader: "X-Auth-Token", keyHeader: "Idempotency-Key",
+  feature: { daemon: "daemon" } };
+export const HTTP = { get: "GET", post: "POST", put: "PUT", patch: "PATCH", del: "DELETE", badRequest: 400, unauthorized: 401, notFound: 404, conflict: 409, tooMany: 429, unavailable: 503, json: "application/json" };
+export const ROUTE = { health: "/api/v1/health/", events: "/api/v1/events/", tabs: "/api/v1/tabs/", settings: "/api/v1/settings/", compactions: "/api/v1/compactions/", compactionPreview: "/api/v1/compactions/_/preview/",
+  handoffPreview: "/api/v1/handoffs/_/preview/", restart: "/api/v1/daemon/_/restart/", desktopHost: "/api/v1/hosts/desktop/", refresh: "_/refresh/", lease: "lease/", needs: "needs/", answer: "_/answer/", reply: "_/reply/" };
+export const TOPIC = { index: "index", tab: "tab", hosts: "hosts" };
 export const API_TIMEOUT = { health: 2000, call: 10000, pollMargin: 5000 };
 export const LONG_POLL = { wait: 25, backoffBase: 2000, backoffMax: 30000 };
-export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply" };
-export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", busy: "busy", blocked: "blocked", replyTooLong: "replyTooLong", emptyReply: "emptyReply", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed" };
+export const ERR = { notOpen: "not-open", notNeed: "not-a-need", unknownTab: "unknown-tab", unknownNeed: "unknown-need", unknownPane: "unknown-pane", noteTooLong: "note-too-long", refused: "handoff-refused", typingBusy: "typing-busy", blocked: "blocked", replyTooLong: "reply-too-long", emptyReply: "empty-reply", unavailable: "unavailable", unsupported: "unsupported", notALane: "not-a-lane", sourceUnavailable: "source-unavailable" };
+export const REASON = { closed: "closed", notNeed: "notNeed", unknownTab: "unknownTab", unknownNeed: "unknownNeed", unknownPane: "unknownPane", noteTooLong: "noteTooLong", refused: "refused", busy: "busy", blocked: "blocked", replyTooLong: "replyTooLong", emptyReply: "emptyReply", tooMany: "tooMany", down: "down", rejected: "rejected", failed: "failed", unsupported: "unsupported", notALane: "notALane", sourceUnavailable: "sourceUnavailable" };
 export const NEED_PHASE = { idle: "idle", confirm: "confirm", pending: "pending" };
 export const GUIDE = { loading: "loading", ready: "ready", error: "error", compact: "compact", handoff: "handoff", kind: { compact: "guidance", handoff: "handoff" } };
 export const MESSAGE_LIMIT = 3000;
@@ -117,4 +118,3 @@ export const ELLIPSIS = "\u2026";
 export const NAME = { max: 48, minCut: 24, markup: /[`*#>]/g, sentence: /^(.+?[.!?])(\s|$)/ };
 export const NOT_FOUND = { [ERR.unknownTab]: REASON.unknownTab, [ERR.unknownPane]: REASON.unknownPane };
 export const FENCE = "`";
-export const QUERY = { pane: "pane", note: "note", from: "from", to: "to" };

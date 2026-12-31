@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { desktopSettings, readSettings } from '#src/daemon/desktop-settings.ts';
-import { call, json, startRig, type Rig } from '#test/desktop-api-support.ts';
+import { readSettings, saveSettings } from '#src/daemon/desktop-settings.ts';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { OpencodeModelLister } from '#src/adapters/capability/model-lists.ts';
 import { homeOf, modelListFileIn, startModelRefresh } from '#src/daemon/model-lists.ts';
@@ -12,7 +11,6 @@ import type { ProcessOptions, ProcessOutcome } from '#src/ports/process-control.
 import type { Timers } from '#src/ports/timers.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
 
-let rig: Rig;
 let config: string;
 let state: string;
 let codexFile: string;
@@ -28,7 +26,6 @@ const CODEX_CACHE = { fetched_at: 'now', identity: { email: IDENTITY }, models: 
 ] };
 const kept: Record<string, string | undefined> = {};
 const envFile = (): string => (existsSync(join(config, 'config.env')) ? readFileSync(join(config, 'config.env'), 'utf8') : '');
-const put = (body: string, token?: string | null): ReturnType<typeof call> => call(rig, 'PUT', '/v1/settings', { body, ...(token === undefined ? {} : { token }) });
 
 before(async () => {
     for (const key of KEYS) { kept[key] = process.env[key]; delete process.env[key]; }
@@ -40,11 +37,9 @@ before(async () => {
     codexFile = join(state, 'codex-models.json');
     writeFileSync(codexFile, JSON.stringify(CODEX_CACHE));
     process.env['TAB_RECAP_CODEX_MODELS'] = codexFile;
-    rig = await startRig({ settings: desktopSettings });
 });
 
 after(() => {
-    rig.api.close();
     for (const key of KEYS) {
         if (kept[key] === undefined) { delete process.env[key]; } else { process.env[key] = kept[key]; }
     }
@@ -55,57 +50,32 @@ after(() => {
 interface Row { readonly id: string; readonly kind: string; readonly value: string; readonly options: readonly string[]; readonly locked: boolean; readonly labels?: Readonly<Record<string, string>>; readonly other?: boolean }
 interface Body { readonly settings: readonly Row[]; readonly saved?: readonly string[]; readonly rejected?: readonly { id: string; why: string }[] }
 
-const read = async (): Promise<{ body: Body; text: string }> => { const reply = await call(rig, 'GET', '/v1/settings'); return { body: json(reply) as Body, text: reply.text }; };
+const read = (): Promise<{ body: Body; text: string }> => { const text = readSettings(); return Promise.resolve({ body: JSON.parse(text) as Body, text }); };
 const rowOf = (body: Body, id: string): Row => { const row = body.settings.find((each) => each.id === id); assert.ok(row, id); return row; };
-const save = async (set: Readonly<Record<string, string>>): Promise<Body> => json(await put(JSON.stringify({ set }))) as Body;
+const save = (set: Readonly<Record<string, string>>): Promise<Body> => Promise.resolve(JSON.parse(saveSettings(new Map(Object.entries(set).map(([id, value]): [Text, Text] => [textOf(id), textOf(value)]))).report) as Body);
 
 const runner = (stdout: string, code = 0) => (_command: FsPath, _args: readonly Text[], _options: ProcessOptions): Promise<ProcessOutcome> =>
     Promise.resolve({ code: code as ProcessOutcome['code'], stdout: textOf(stdout), stderr: textOf(code === 0 ? '' : 'no opencode'), ending: 'finished' });
 
 const firing: Timers = { after: (_wait, fire) => { fire(); return () => undefined; }, sleep: () => Promise.resolve(), every: () => () => undefined };
 
-test('GET answers the same list the shared settings function reports', { timeout: 30_000 }, async () => {
+test('a save shows in the next read and in config.env', { timeout: 30_000 }, async () => {
     assert.equal(saved, config);
-    const reply = await call(rig, 'GET', '/v1/settings');
-    assert.equal(reply.status, 200);
-    assert.equal(reply.text, readSettings());
-    assert.ok(Array.isArray((json(reply) as { settings: unknown[] }).settings));
-});
-
-test('PUT saves a value that the next GET shows and config.env holds', { timeout: 30_000 }, async () => {
-    const reply = await put(JSON.stringify({ set: { gitNote: 'off', effort: 'high' } }));
-    assert.equal(reply.status, 200);
-    const body = json(reply) as { saved: string[]; rejected: unknown[]; settings: { id: string; value: string }[] };
-    assert.deepEqual(body.saved.toSorted(), ['TAB_RECAP_EFFORT', 'TAB_RECAP_GIT_NOTE']);
+    const body = await save({ gitNote: 'off', effort: 'high' });
+    assert.deepEqual((body.saved ?? []).toSorted(), ['TAB_RECAP_EFFORT', 'TAB_RECAP_GIT_NOTE']);
     assert.deepEqual(body.rejected, []);
-    const later = json(await call(rig, 'GET', '/v1/settings')) as { settings: { id: string; value: string }[] };
-    assert.equal(later.settings.find((each) => each.id === 'gitNote')?.value, 'off');
-    assert.equal(later.settings.find((each) => each.id === 'effort')?.value, 'high');
+    const later = (await read()).body;
+    assert.equal(rowOf(later, 'gitNote').value, 'off');
+    assert.equal(rowOf(later, 'effort').value, 'high');
     assert.match(envFile(), /TAB_RECAP_GIT_NOTE=off/u);
 });
 
 test('a rejected value is listed under rejected and nothing is written for it', { timeout: 30_000 }, async () => {
     const written = envFile();
-    const reply = await put(JSON.stringify({ set: { gitNote: 'maybe', nope: 'x' } }));
-    assert.equal(reply.status, 200);
-    const body = json(reply) as { saved: string[]; rejected: { id: string; why: string }[] };
-    assert.deepEqual(body.rejected.map((each) => [each.id, each.why]), [['gitNote', 'invalid'], ['nope', 'unknown']]);
+    const body = await save({ gitNote: 'maybe', nope: 'x' });
+    assert.deepEqual((body.rejected ?? []).map((each) => [each.id, each.why]), [['gitNote', 'invalid'], ['nope', 'unknown']]);
     assert.deepEqual(body.saved, []);
     assert.equal(envFile(), written);
-});
-
-test('bad bodies answer 400 bad-request', { timeout: 30_000 }, async () => {
-    for (const body of ['', 'not json', '[]', '{}', '{"set":null}', '{"set":[]}', '{"set":{}}', '{"set":{"gitNote":1}}', '{"set":{"gitNote":"on","effort":true}}']) {
-        const reply = await put(body);
-        assert.deepEqual([reply.status, json(reply)], [400, { error: 'bad-request' }], body);
-    }
-});
-
-test('a wrong token fails like every other route', { timeout: 30_000 }, async () => {
-    for (const reply of [await call(rig, 'GET', '/v1/settings', { token: 'wrong' }), await put('{"set":{"gitNote":"on"}}', 'wrong'), await put('{"set":{"gitNote":"on"}}', null)]) {
-        assert.deepEqual([reply.status, json(reply)], [401, { error: 'unauthorized' }]);
-    }
-    assert.deepEqual((await call(rig, 'PUT', '/v1/index', { token: 'wrong' })).status, 401);
 });
 
 test('a model is a choice of the models its agent offers: claude aliases, codex from its own cache without the hidden ones or anything else of the file', { timeout: 30_000 }, async () => {

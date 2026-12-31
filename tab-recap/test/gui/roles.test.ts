@@ -1013,7 +1013,7 @@ test('a cold column reads a standalone agent recap through the layout terminal o
 test('the column updates its shared language from daemon settings without reopening', async () => {
     const api = await FakeApi.start();
     const release = api.holdTabs();
-    api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'en' } } });
+    api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { results: [], effectiveLocale: 'en' } });
     const { chip, column } = await readingColumn(api);
     try {
         await until(() => hasId(column.render(), 'column-headline-text'), 'index headline while recap is held');
@@ -1027,7 +1027,7 @@ test('the column updates its shared language from daemon settings without reopen
         staysVisible(before.tree);
         assert.ok(before.scroll.content_size().height - before.scroll.viewport_size().height >= 48);
         before.scroll.y = 48;
-        api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { settings: [], locale: { effective: 'es' } } });
+        api.settingsReply = (): SettingsAnswer => ({ status: 200, body: { results: [], effectiveLocale: 'es' } });
         chip.cx.advance(30_000);
         await until(() => world.shared.get('tab-recap.lang') === 'es', 'live language');
         const after = columnFrame(column);

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { paneTokensOf } from '#src/adapters/herdr/snapshot-reading.ts';
 import { sessionOfForKind } from '#src/adapters/herdr/session-registry.ts';
 import { AsyncQueue } from '#src/recap/application/async-queue.ts';
-import { CompactRequestQueue } from '#src/recap/application/compact-requests.ts';
+import { CompactRequestQueue, takeOfferedAnswer } from '#src/recap/application/compact-requests.ts';
+import { fakeDaemonCommands } from './fakes/daemon-commands.ts';
 import { paneId } from '#test/support/ids.ts';
 import { wireOf } from './fakes/wire-tokens.ts';
 import { Informer } from '#src/recap/application/informer.ts';
@@ -13,7 +14,7 @@ import type { Board } from '#src/recap/domain/board.ts';
 import { emptyBoard } from '#src/recap/domain/board.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { DEFAULT_POLICY } from '#src/recap/domain/policy.ts';
-import { instant } from '@stateforge-labs/session-ledger';
+import { causeOf, instant, textOf, unknown, type Instant } from '@stateforge-labs/session-ledger';
 import type { FleetFeed, FleetFrame, FleetSnapshotResult, FleetStreamResult } from '#src/ports/fleet-source.ts';
 import type { CompactAsk } from '#src/ports/requests.ts';
 import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
@@ -21,7 +22,6 @@ import { must } from '@stateforge-labs/session-ledger';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
 import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { type Instant } from '@stateforge-labs/session-ledger';
 import { boardSeeded, reconciliation, seenLane } from '#test/support/seen.ts';
 
 const PANE = 'w1:p1';
@@ -91,18 +91,20 @@ function harness(): Harness {
     const asked: CompactAsk[] = [];
     const asks = new MemoryAskLedger();
     const tokens = new RecordingTokens();
-    const requests = {
-        requestCompact: (request: CompactAsk): void => {
+    const board = (): Board => informer.current;
+    const answers = new CompactRequestQueue({ enabled: (): Presence => (control.on ? 'present' : 'absent'), board, asks, tokens, now: (): Instant => instant(1000), log: (): void => undefined });
+    answers.useCommands(fakeDaemonCommands({
+        compact: (ask) => {
             control.attempts += 1;
+            const answer = takeOfferedAnswer(ask.pane ?? paneId(PANE));
             if (control.refuseNext) {
                 control.refuseNext = false;
-                throw new Error('the queue is full');
+                return Promise.resolve(unknown({ why: 'unreadable', detail: causeOf(textOf('the queue is full')) }));
             }
-            asked.push(request);
+            asked.push({ tab: ask.tab, pane: ask.pane ?? paneId(PANE), note: ask.note, origin: ask.origin, ...(answer === null ? {} : { answer }) });
+            return Promise.resolve({ kind: 'ok', value: { compactions: [], isAskingNote: 'no', text: textOf('queued') } });
         },
-    };
-    const board = (): Board => informer.current;
-    const answers = new CompactRequestQueue({ enabled: (): Presence => (control.on ? 'present' : 'absent'), board, requests, asks, tokens, now: (): Instant => instant(1000), log: (): void => undefined });
+    }));
     const informer = new Informer(herdr, { now: (): ReturnType<typeof instant> => instant(0) }, DEFAULT_POLICY, {
         onIntents: (): Promise<void> => Promise.resolve(),
         onBlind: (): void => undefined,
@@ -184,25 +186,30 @@ test('the snapshot carries the token map of every pane that has one, and keeps o
     assert.deepEqual([...found].map(([pane, tokens]) => [pane, Object.fromEntries(tokens)]), [['w1:p1', { 'compact-req-coordinator': 'r9' }]]);
 });
 
-test('the ledger decides, not the value: a map read again with the same request acts on nothing, even after a refusal', () => {
+test('the ledger decides, not the value: a map read again with the same request acts on nothing, even after a refusal', async () => {
     const asked: CompactAsk[] = [];
     let attempts = 0;
-    const requests = {
-        requestCompact: (request: CompactAsk): void => {
-            attempts += 1;
-            if (attempts === 1) {
-                throw new Error('the queue is full');
-            }
-            asked.push(request);
-        },
-    };
     const seeded = laneFrom(lane);
     const board: Board = { ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[seeded.pane, seeded]]) };
-    const answers = new CompactRequestQueue({ enabled: (): Presence => 'present', board: (): Board => board, requests, asks: new MemoryAskLedger(), tokens: new RecordingTokens(), now: (): Instant => instant(1000), log: (): void => undefined });
+    const answers = new CompactRequestQueue({ enabled: (): Presence => 'present', board: (): Board => board, asks: new MemoryAskLedger(), tokens: new RecordingTokens(), now: (): Instant => instant(1000), log: (): void => undefined });
+    answers.useCommands(fakeDaemonCommands({
+        compact: (ask) => {
+            attempts += 1;
+            const answer = takeOfferedAnswer(ask.pane ?? paneId(PANE));
+            if (attempts === 1) {
+                return Promise.resolve(unknown({ why: 'unreadable', detail: causeOf(textOf('the queue is full')) }));
+            }
+            asked.push({ tab: ask.tab, pane: ask.pane ?? paneId(PANE), note: ask.note, origin: ask.origin, ...(answer === null ? {} : { answer }) });
+            return Promise.resolve({ kind: 'ok', value: { compactions: [], isAskingNote: 'no', text: textOf('queued') } });
+        },
+    }));
     const tokens = { 'compact-req-coordinator': 'r9' };
     answers.onPaneTokens(paneId(PANE), wireOf(tokens));
+    await flush();
     answers.onPaneTokens(paneId(PANE), wireOf(tokens));
+    await flush();
     answers.onPaneTokens(paneId(PANE), wireOf(tokens));
+    await flush();
     assert.equal(attempts, 2);
     assert.deepEqual(asked.map((request) => request.answer), ['r9']);
 });

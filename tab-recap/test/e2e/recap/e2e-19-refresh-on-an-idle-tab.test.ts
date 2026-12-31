@@ -56,7 +56,7 @@ describe('refresh and compact asked at the same moment', () => {
         asked.push(world.world.command('refresh'), world.world.command('compact'));
         const [refresh, compact] = await Promise.all(asked);
         assert.equal(refresh?.stdout, 'tab-recap: recap requested for w1:t1\n');
-        assert.equal(compact?.stdout, 'tab-recap: compaction requested\n');
+        assert.equal(compact?.stdout, 'tab-recap: 1 compaction(s) queued\n');
         await world.until(() => (world.rows('SELECT kind FROM request').length === 0 && world.rows('SELECT id FROM compaction').length > 0 ? true : undefined), 'both requests taken');
         assert.equal(world.rows('SELECT id FROM run').length, 3, 'the refresh ran a recap of the new turn');
         assert.deepEqual(world.rows('SELECT cause FROM run ORDER BY at').map((row) => row['cause']).slice(0, 3), ['turn-ended', 'requested', 'requested']);

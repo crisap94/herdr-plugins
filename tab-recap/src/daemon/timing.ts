@@ -1,4 +1,4 @@
-export const REQUEST_POLL_MS = 1000;
+export const BEAT_MS = 1000;
 export const RESYNC_MS = 60_000;
 export const CHECKPOINT_EVERY = 10;
 export const RETENTION_EVERY = 1440;

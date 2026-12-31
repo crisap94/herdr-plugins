@@ -1,0 +1,9 @@
+export const FEATURES = ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events', 'agent'] as const;
+export type Feature = (typeof FEATURES)[number];
+export const API_PREFIX = '/api/v1/';
+export const API_SOCKET_DIR = 'api';
+export const API_SOCKET_FILE = 'api.sock';
+export const HOLD_CAP_SECONDS = 28;
+export const IDLE_TIMEOUT_SECONDS = 32;
+export const BODY_CAP_BYTES = 65_536;
+export const IDEMPOTENCY_TTL_MS = 600_000;

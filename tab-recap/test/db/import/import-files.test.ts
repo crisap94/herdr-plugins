@@ -12,6 +12,7 @@ import { recapRunningOf, type Recap } from '@stateforge-labs/session-ledger';
 import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { textOf } from '@stateforge-labs/session-ledger';
 import { usdOf } from '@stateforge-labs/session-ledger';
+import { countOfRows } from '#test/support/request-rows.ts';
 
 const options = { now: (): Instant => instant(Date.UTC(2026, 9, 5, 12, 0, 0)) };
 const count = (store: ReturnType<typeof memoryStore>, table: string): number => (store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
@@ -32,7 +33,7 @@ test('every historical shape imports and reads back equal to what the legacy rea
             assert.deepEqual(viewDifferenceLines({ ...view, column: view.column ?? null }, store.views.readTab(tabId(view.tab))), [], view.tab);
         }
         assert.deepEqual(store.visibility.readHidden(), legacy.readHidden());
-        assert.deepEqual(store.requests.takeVisibility(), [{ target: 'w1:t1', visibility: 'toggle' }, { target: 'all', visibility: 'hidden' }]);
+        assert.equal(countOfRows(store), 0, 'the old request files are dropped, not turned into rows');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

@@ -12,7 +12,7 @@ import { apply, modelBackends, settingIds, settingsOf } from '#src/daemon/deskto
 import { changes, draftFrom, FIELDS, initial, ROWS } from '#src/recap/application/setup-keys.ts';
 import type { Draft } from '#src/recap/application/setup-keys.ts';
 
-const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
 const draft: Draft = draftFrom({ backend: 'codex', models }, { locale: undefined, recapLanguage: undefined });
 const byId = (id: string): ReturnType<typeof settingsOf>[number] | undefined => settingsOf(draft, {}).find((each) => each.id === id);
 
@@ -92,8 +92,9 @@ test('settings set writes config.env through the terminal writer and reports the
         writeFileSync(join(home, 'config.env'), 'TAB_RECAP_BACKEND=codex\n# kept\n');
         const done = await desktop(['settings', 'set', 'locale=es', 'effort=high'], home);
         assert.equal(done.status, 0);
-        const body = JSON.parse(done.out) as { locale: { setting: string; effective: string }; saved: string[]; rejected: unknown[] };
+        const body = JSON.parse(done.out) as { locale: { setting: string; effective: string }; saved: string[]; rejected: unknown[]; rewrites: string };
         assert.deepEqual([body.locale.setting, body.locale.effective, body.saved.toSorted((a, b) => a.localeCompare(b)), body.rejected], ['es', 'es', ['TAB_RECAP_EFFORT', 'TAB_RECAP_LOCALE'], []]);
+        assert.match(body.rewrites, /reinicia el daemon/u);
         const file = readFileSync(join(home, 'config.env'), 'utf8');
         assert.match(file, /^TAB_RECAP_BACKEND=codex$/m);
         assert.match(file, /^# kept$/m);

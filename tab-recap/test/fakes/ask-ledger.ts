@@ -16,6 +16,10 @@ export class MemoryAskLedger implements AskBook {
         return this.rows.has(keyOf(exchange, requester, id)) ? 'seen' : 'unseen';
     }
 
+    lookup(exchange: ExchangeName, requester: Requester, id: RequestId): AskEntry | null {
+        return this.rows.get(keyOf(exchange, requester, id)) ?? null;
+    }
+
     record(ask: AskDraft): void {
         const key = keyOf(ask.exchange, ask.requester, ask.id);
         if (!this.rows.has(key)) {
@@ -26,6 +30,14 @@ export class MemoryAskLedger implements AskBook {
     attach(match: AskKey, ref: Text): void {
         for (const [key, ask] of this.rows) {
             if (ask.exchange === match.exchange && ask.id === match.id && ask.pane === match.pane && ask.ref === null) {
+                this.rows.set(key, { ...ask, ref });
+            }
+        }
+    }
+
+    amend(match: AskKey, ref: Text): void {
+        for (const [key, ask] of this.rows) {
+            if (ask.exchange === match.exchange && ask.id === match.id && ask.pane === match.pane && ask.outcome === null) {
                 this.rows.set(key, { ...ask, ref });
             }
         }

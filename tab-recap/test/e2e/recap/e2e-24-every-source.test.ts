@@ -486,11 +486,11 @@ test('the modal registry has no screen fallback: an agent without a transcript r
     }
 });
 
-test('every registry names its readers: the modal one claude, codex and opencode; replay only claude and codex', () => {
+test('every registry names its readers: the modal one and replay claude, codex, opencode and antigravity', () => {
     const modal = underScratchHome(modalTranscriptRegistry);
-    assert.deepEqual(['claude', 'codex', 'opencode', 'gemini'].map((kind) => modal.exact(agentKind(kind))?.agent), ['claude', 'codex', 'opencode', undefined]);
+    assert.deepEqual(['claude', 'codex', 'opencode', 'antigravity', 'gemini'].map((kind) => modal.exact(agentKind(kind))?.agent), ['claude', 'codex', 'opencode', 'antigravity', undefined]);
     const replay = underScratchHome(replayTranscriptRegistry);
-    assert.deepEqual(['claude', 'codex', 'opencode'].map((kind) => replay.exact(agentKind(kind))?.agent), ['claude', 'codex', undefined]);
+    assert.deepEqual(['claude', 'codex', 'opencode', 'antigravity', 'gemini'].map((kind) => replay.exact(agentKind(kind))?.agent), ['claude', 'codex', 'opencode', 'antigravity', undefined]);
     const daemon = underScratchHome(() => daemonTranscriptRegistry(screens(), () => 'present'));
     assert.equal(daemon.exact(agentKind('gemini')), undefined);
     assert.equal(daemon.readerFor(agentKind('claude'))?.agent, 'claude');

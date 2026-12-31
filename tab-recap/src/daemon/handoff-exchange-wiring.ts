@@ -1,5 +1,6 @@
 import type { Store } from '#src/adapters/db/database.ts';
 import { HandoffQueueRepository } from '#src/adapters/db/handoff-queue.ts';
+import type { HandoffAskRecord } from '#src/ports/requests.ts';
 import type { LaneTokenReporter } from '#src/ports/lane-tokens.ts';
 import { HandoffExchangeResponder } from '#src/recap/application/handoff-exchange.ts';
 import { HandoffMirror, type HandoffLog } from '#src/recap/application/handoff-mirror.ts';
@@ -12,7 +13,8 @@ import type { Clock, Instant } from '@stateforge-labs/session-ledger';
 import { SYSTEM_CLOCK, SYSTEM_TIMERS, type Timers } from '#src/ports/timers.ts';
 
 export interface HandoffExchangeParts {
-    readonly store: Pick<Store, 'asks' | 'db' | 'requests'>;
+    readonly store: Pick<Store, 'asks' | 'db'>;
+    readonly start: (row: HandoffAskRecord) => void;
     readonly tokens: LaneTokenReporter;
     readonly events: LaneEvents;
     readonly board: () => Board;
@@ -38,7 +40,7 @@ const offerOf = (sharing: HerdrEvents, requests: HandoffRequests): HandoffOffer 
 export function handoffExchangeOf(parts: HandoffExchangeParts): HandoffExchangeWiring {
     const clock = parts.clock ?? SYSTEM_CLOCK;
     const mirror = new HandoffMirror({ asks: parts.store.asks, tokens: parts.tokens, events: parts.events, sharing: parts.sharing, log: parts.log, timers: parts.timers ?? SYSTEM_TIMERS });
-    const queue = new HandoffQueueRepository(parts.store.db, parts.store.asks, parts.store.requests);
+    const queue = new HandoffQueueRepository(parts.store.db, parts.store.asks, { now: (): Instant => clock.now(), start: parts.start });
     const responder = new HandoffExchangeResponder({ offer: (): HandoffOffer => offerOf(parts.sharing(), parts.requests()), board: parts.board, queue, asks: parts.store.asks, mirror, tokens: parts.tokens, now: (): Instant => clock.now(), log: parts.log });
     return { mirror, responder };
 }

@@ -9,6 +9,7 @@ import { REGISTERED_KINDS } from '@stateforge-labs/session-ledger';
 const PUBLISHED_KINDS: Readonly<Record<number, readonly string[]>> = {
     1: ['claude', 'codex', 'opencode', 'hermes'],
     2: ['claude', 'codex', 'opencode'],
+    3: ['claude', 'codex', 'opencode', 'antigravity'],
 };
 
 const VECTORS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'protocol', 'vectors');
