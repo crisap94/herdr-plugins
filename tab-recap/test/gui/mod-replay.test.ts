@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { instant, must, parseNonEmptyText, parseScopeId, parseSessionKey, parseText } from '@stateforge-labs/session-ledger';
+import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
+import { parsePid } from '#src/recap/domain/pid.ts';
+import type { DaemonView } from '#src/ports/daemon-commands.ts';
+import { apiWorld } from '#test/support/api-world.ts';
 import { FakeApi, until } from './support/fake-api.ts';
 import { docPath, fleet, patchDoc, type Json } from './support/fixture.ts';
 import { GUI_DIR, reset, world } from './support/herdr.ts';
@@ -35,8 +42,20 @@ interface Commands {
     refreshTab(tab: string): Promise<unknown>;
     restartDaemon(): Promise<boolean>;
     ensureDaemon(): Promise<boolean>;
+    jumpToLane(tab: string, terminal: string): void;
     compactLane(tab: string, terminal: string, note: string): Promise<Outcome>;
     replyToLane(tab: string, terminal: string, need: string, text: string): Promise<Outcome>;
+}
+
+interface StoreModule {
+    Store: new () => {
+        daemon: string | null;
+        mode: string;
+        feed: { attach(): Promise<boolean> };
+        followHost(): Promise<void>;
+        indexFromApi(): Promise<{ rows: Json[]; state: string } | null>;
+        docFromApi(tab: string): Promise<{ state: string; doc: Json | null } | null>;
+    };
 }
 
 interface Messages {
@@ -58,11 +77,14 @@ const commands = await loadGui<Commands>('commands.js');
 const messages = await loadGui<Messages>('messages.js');
 const answers = await loadGui<Answers>('answer.js');
 const settings = await loadGui<SettingsModule>('settings.js');
+const storeMod = await loadGui<StoreModule>('store.js');
 const SHOP = 'w1:t1';
 const TAB = 'w1%3At1';
 const HEALTHS = new Set(['/api/v1/health/']);
 const NEW_SETTING = { id: 'locale', env: 'TAB_RECAP_LOCALE', kind: 'choice', value: 'es', options: ['auto', 'en', 'es'], isLocked: false, appliesOn: 'now', labels: { es: 'Español' }, isOtherAllowed: false };
 const MOD_SETTING = { id: 'locale', env: 'TAB_RECAP_LOCALE', kind: 'choice', value: 'es', options: ['auto', 'en', 'es'], locked: false, labels: { es: 'Español' }, other: false };
+
+const realDaemonView = (state: 'serving' | 'stopping'): DaemonView => ({ pid: must(parsePid(1)), plugin: must(parseText('3.22.3')), startedAt: instant(1), beatAt: instant(1), state, slots: { hooks: 'on', view: 'on', roll: 'off', timing: 'on', agent: 'off' } });
 
 let live: FakeApi[] = [];
 let views: Mounted[] = [];
@@ -344,5 +366,72 @@ describe('answers of the daemon', () => {
         assert.equal((await commands.replyToLane(SHOP, 'w1:p1', 'n1', 'hello')).ok, false);
         assert.equal(api.calls.filter((call) => call.path.includes('reply')).length, 1);
         assert.deepEqual(api.replied, []);
+    });
+});
+
+describe('the mod modules against the real API router', () => {
+    test('every mod route builder (commands including hc: skip, messages, answer, settings, store, feed) matches the real router contract', async () => {
+        const settingView = { id: must(parseNonEmptyText('locale')), env: must(parseNonEmptyText('TAB_RECAP_LOCALE')), kind: 'choice' as const, value: must(parseText('es')), options: [must(parseText('auto')), must(parseText('en')), must(parseText('es'))], labels: new Map([[must(parseText('es')), must(parseText('Español'))]]), isOtherAllowed: NO, isLocked: NO, appliesOn: 'now' as const };
+        const real = await apiWorld({
+            commands: {
+                hosts: () => Promise.resolve({ kind: 'ok', value: [{ id: 'desktop', isOn: YES, state: 'connected', socket: null, daemon: 'serving', text: must(parseText('desktop')) }] }),
+                compact: () => Promise.resolve({ kind: 'ok', value: { compactions: [], isAskingNote: NO, text: must(parseText('queued')) } }),
+                replyToNeed: () => Promise.resolve({ kind: 'ok', value: { id: must(parseNonEmptyText('n1')), tab: must(parseScopeId(SHOP)), isOpen: NO } }),
+                answerNeed: () => Promise.resolve({ kind: 'ok', value: { id: must(parseNonEmptyText('n1')), tab: must(parseScopeId(SHOP)), isOpen: NO } }),
+                previewCompaction: () => Promise.resolve({ kind: 'ok', value: { tab: must(parseScopeId(SHOP)), pane: must(parseSessionKey('w1:p1')), laneKind: must(parseText('agent')), text: must(parseText('guide')) } }),
+                previewHandoff: () => Promise.resolve({ kind: 'ok', value: { tab: must(parseScopeId(SHOP)), from: must(parseSessionKey('w1:p1')), to: must(parseSessionKey('w1:p2')), text: must(parseText('handoff')), info: null } }),
+                settings: () => Promise.resolve({ kind: 'ok', value: { settings: [settingView], effectiveLocale: must(parseText('es')) } }),
+                saveSettings: () => Promise.resolve({ kind: 'ok', value: { settings: [settingView], effectiveLocale: must(parseText('es')), saved: [must(parseNonEmptyText('locale'))], rejected: [], isRewriting: NO, isRestartNeeded: NO } }),
+                daemon: () => Promise.resolve({ kind: 'ok', value: realDaemonView('serving') }),
+                restart: () => Promise.resolve({ kind: 'ok', value: realDaemonView('stopping') }),
+            },
+        });
+        try {
+            world.files.set(`${GUI_DIR}/api.json`, readFileSync(join(real.dir, 'api.json'), 'utf8'));
+            client.api.forget();
+
+            commands.jumpToLane('hc:claude:123', 'term-hc');
+            commands.jumpToLane(SHOP, 'w1:p1');
+            assert.deepEqual(world.runLog, [
+                { name: 'pane.focus', args: { terminal: 'term-hc' } },
+                { name: 'tab.select', args: { id: SHOP } },
+                { name: 'pane.focus', args: { terminal: 'w1:p1' } },
+            ]);
+
+            const store = new storeMod.Store();
+            assert.equal(await store.feed.attach(), true);
+            await store.followHost();
+            assert.equal(store.daemon, 'running');
+            assert.equal((await store.indexFromApi())?.state, 'ready');
+            assert.equal((await store.docFromApi(SHOP))?.state, 'missing');
+
+            real.bus.publish('index', null);
+            const polled = await client.api.single('/api/v1/events/?since=0&wait=5');
+            assert.equal(polled.res?.ok, true);
+
+            await commands.touchMarker(SHOP);
+            await commands.clearMarker(SHOP);
+            const refreshed = await commands.refreshTab(SHOP) as Answer | null;
+            assert.notEqual(refreshed?.status, 404);
+            assert.notEqual(refreshed?.status, 400);
+
+            const compact = await commands.compactLane(SHOP, 'w1:p1', 'keep it');
+            assert.equal(compact.ok, true);
+            const reply = await commands.replyToLane(SHOP, 'w1:p1', 'n1', 'yes');
+            assert.equal(reply.ok, true);
+            const compactPreview = await messages.compactMessage(SHOP, 'w1:p1', 'note');
+            assert.equal(compactPreview.ok, true);
+            const handoffPreview = await messages.handoffMessage(SHOP, 'w1:p1', 'w1:p2');
+            assert.equal(handoffPreview.ok, true);
+            assert.equal((await answers.answerNeed(SHOP, 'n1')).ok, true);
+
+            const read = await settings.readSettings();
+            assert.equal(read.failure, null);
+            const saved = await settings.saveSettings([['locale', 'es']]);
+            assert.equal(saved.failure, null);
+            assert.equal(await commands.restartDaemon(), true);
+        } finally {
+            await real.close();
+        }
     });
 });

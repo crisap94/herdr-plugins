@@ -1,4 +1,3 @@
-import { tabRoute } from "./api.js";
 import { ERR, HTTP, REASON, ROUTE } from "./constants.js";
 import { errorCode, statusReason } from "./reasons.js";
 
@@ -8,7 +7,7 @@ const REJECTED = { [ERR.noteTooLong]: REASON.noteTooLong, [ERR.replyTooLong]: RE
 
 export const compactBody = (tab, terminal, note) => ({ tab, pane: terminal, note: note ?? "" });
 
-export const replyRoute = (tab, need) => `${tabRoute(tab)}${ROUTE.needs}${encodeURIComponent(need)}/${ROUTE.reply}`;
+export const replyRoute = (tab, need) => `${ROUTE.tabs}${encodeURIComponent(tab)}/${ROUTE.needs}${encodeURIComponent(need)}/${ROUTE.reply}`;
 
 export function typingReason(res) {
   if (res?.ok) return null;
