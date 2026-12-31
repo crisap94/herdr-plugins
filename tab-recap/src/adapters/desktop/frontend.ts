@@ -25,6 +25,7 @@ import { startDesktopApi } from '../api/start.ts';
 import type { ApiContext } from '../api/call.ts';
 import type { DaemonApiPort, DaemonCommands } from '#src/ports/daemon-commands.ts';
 import type { AgentRoute } from '#src/ports/agent-tools.ts';
+import type { OutboxCounts } from '#src/ports/memory-tools.ts';
 import { HcCoreFleet } from '../herdr-core/fleet.ts';
 import type { SocketPath } from '../herdr-core/sdk-core.ts';
 import { claudeSessions, defaultClaudeHome } from '../herdr-core/sessions.ts';
@@ -77,12 +78,13 @@ export function apiLinkOf(bus: DaemonBus, now: () => Instant): ApiLink {
     };
 }
 
-export function apiContextOf(link: ApiLink, now: () => Instant, commands?: DaemonApiPort, agentTools?: AgentRoute | null): ApiContext {
+export function apiContextOf(link: ApiLink, now: () => Instant, commands?: DaemonApiPort, agentTools?: AgentRoute | null, outbox?: () => OutboxCounts): ApiContext {
     return {
         dir: guiTree(), bus: link.bus, leases: link.leases, now,
         get engine(): DesktopEngine | undefined { return link.engine() ?? undefined; },
         ...(commands === undefined ? {} : { commands }),
         ...(agentTools === undefined ? {} : { agentTools }),
+        ...(outbox === undefined ? {} : { outbox }),
     };
 }
 

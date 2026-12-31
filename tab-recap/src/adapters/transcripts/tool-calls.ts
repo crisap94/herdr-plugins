@@ -1,10 +1,6 @@
 import { toolClass, toolTarget, ToolClass } from '@stateforge-labs/harness-adapters';
-import type { CallKind, Entry } from '@stateforge-labs/session-ledger';
-import { must } from '@stateforge-labs/session-ledger';
-import { parseCount, type Count } from '@stateforge-labs/session-ledger';
+import { isMemoryToolName, must, parseCount, parseText, type CallKind, type Count, type Entry, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { parseText, type Text } from '@stateforge-labs/session-ledger';
-import type { Instant } from '@stateforge-labs/session-ledger';
 import { parseFilledText, toolBriefOf } from './jsonl.ts';
 import type { Row } from './jsonl.ts';
 
@@ -52,6 +48,9 @@ const webOf = (input: Row): Text => squashText(textAt(input, 'url') ?? textAt(in
 const agentOf = (name: Text, input: Row): Text => squashText(textAt(input, 'description') ?? textAt(input, 'prompt') ?? name);
 
 export function namedCallOf(harness: HarnessKind, name: Text, input: Row): ToolCall {
+    if (isMemoryToolName(name)) {
+        return { kind: 'memory', text: toolBriefOf(name, input) };
+    }
     const target = must(parseText(toolTarget(harness, name, input) ?? ''));
     switch (LOCAL_CLASSES[harness]?.[name] ?? toolClass(harness, name)) {
         case ToolClass.Shell:

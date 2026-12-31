@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DaemonApiPort } from '#src/ports/daemon-commands.ts';
 import type { AgentRoute } from '#src/ports/agent-tools.ts';
+import type { OutboxCounts } from '#src/ports/memory-tools.ts';
 import type { Feature } from '#src/wire/api/index.ts';
 import type { Directory } from '@stateforge-labs/session-ledger';
 import type { Instant } from '@stateforge-labs/session-ledger';
@@ -35,6 +36,7 @@ export interface ApiContext {
     readonly engine?: DesktopEngine | undefined;
     readonly commands?: DaemonApiPort;
     readonly agentTools?: AgentRoute | null;
+    readonly outbox?: () => OutboxCounts;
     readonly groups?: readonly (Feature | 'health')[];
     readonly identity?: ApiIdentity;
 }

@@ -31,6 +31,7 @@ import type { SessionScopes } from '#src/ports/session-scopes.ts';
 
 export type SettingReader = (key: EnvironmentName) => Text | undefined;
 export type Glow = 'auto' | 'on' | 'off';
+export type MemoryMode = 'on' | 'off';
 export type Models = Readonly<Record<BackendId, Text>>;
 
 export type SettingName =
@@ -96,6 +97,10 @@ export type SettingName =
     | 'TAB_RECAP_ENDPOINT_URL'
     | 'TAB_RECAP_ENDPOINT_PROTOCOL'
     | 'TAB_RECAP_ENDPOINT_KEY_ENV'
+    | 'TAB_RECAP_MEMORY'
+    | 'TAB_RECAP_REDACT_PATTERNS'
+    | 'TAB_RECAP_HINDSIGHT_URL'
+    | 'TAB_RECAP_HINDSIGHT_KEY_ENV'
     | 'TAB_RECAP_AGENT_TOOLS'
     | 'TAB_RECAP_AUTOCOMPACT'
     | 'TAB_RECAP_AUTOCOMPACT_AT'
@@ -181,6 +186,10 @@ export interface Settings {
     readonly endpointUrl: Text;
     readonly endpointProtocol: EndpointProtocol;
     readonly endpointKeyEnv: Text;
+    readonly memory: MemoryMode;
+    readonly redactPatterns: Text;
+    readonly hindsightUrl: Text;
+    readonly hindsightKeyEnv: Text;
 }
 
 export type SettingGet = (name: SettingName) => Text | undefined;

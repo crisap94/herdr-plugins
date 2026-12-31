@@ -1,6 +1,5 @@
 import type { CodexToolUse } from '@stateforge-labs/harness-adapters/codex';
-import { must } from '@stateforge-labs/session-ledger';
-import { parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { isMemoryToolName, must, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
 import { toolBriefOf } from '../jsonl.ts';
 import type { Row } from '../jsonl.ts';
 import { shellCall, squashText } from '../tool-calls.ts';
@@ -24,5 +23,8 @@ function callsOf(use: CodexToolUse, name: Text, input: Row): readonly ToolCall[]
 }
 
 export function codexCallsOf(name: Text, uses: readonly CodexToolUse[], input: Row): readonly ToolCall[] {
+    if (isMemoryToolName(name)) {
+        return [{ kind: 'memory', text: toolBriefOf(name, input) }];
+    }
     return uses.flatMap((use) => callsOf(use, name, input));
 }

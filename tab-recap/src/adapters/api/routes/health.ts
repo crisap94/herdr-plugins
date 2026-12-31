@@ -16,6 +16,7 @@ const health: RouteHandler = (_request, context) => {
         startedAt: identity?.startedAt() ?? instant(0),
         seq: context.bus.current(),
         features: identity?.features ?? [],
+        ...(context.outbox === undefined ? {} : { outbox: context.outbox() }),
     }))));
 };
 

@@ -1,4 +1,4 @@
-import { AGENT_LIMITS, type AgentToolDefinition, type AgentToolName } from '#src/wire/agent/contract.ts';
+import { AGENT_LIMITS, type AgentToolDefinition, type AgentToolName, type MemoryToolName } from '#src/wire/agent/contract.ts';
 
 const ARGUMENT = { type: 'string', maxLength: AGENT_LIMITS.argumentChars, description: 'Why tab-recap should accept this: what you did or saw, in a few sentences.' };
 
@@ -50,5 +50,36 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
         name: 'recap_proposals',
         description: 'List your proposals of this conversation with their answers: pending, accepted, rejected or asked, with the reason.',
         inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+};
+
+export const MEMORY_TOOL_DEFINITIONS: Readonly<Record<MemoryToolName, AgentToolDefinition>> = {
+    memory_recall: {
+        name: 'memory_recall',
+        description: 'Search long-lived memories across allowed memory banks by query. Returned entries carry source metadata and may be stale; they are never evidence by themselves for a new fact.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: { type: 'string', maxLength: 400, description: 'What to search for in memory.' },
+                banks: { type: 'array', items: { type: 'string' }, description: 'Optional bank ids to restrict the search.' },
+                tags: { type: 'array', items: { type: 'string' }, description: 'Optional tag filters.' },
+                budget: { type: 'number', minimum: 1, description: 'Optional token budget.' },
+            },
+            required: ['query'],
+            additionalProperties: false,
+        },
+    },
+    memory_reflect: {
+        name: 'memory_reflect',
+        description: 'Ask a single memory bank to synthesize relevant stored memories for a question. Returned text carries source metadata and may be stale.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: { type: 'string', maxLength: 400, description: 'Question to reflect on.' },
+                bank: { type: 'string', description: 'Optional bank id; defaults to the personal bank.' },
+            },
+            required: ['query'],
+            additionalProperties: false,
+        },
     },
 };

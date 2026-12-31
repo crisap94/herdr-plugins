@@ -11,7 +11,7 @@ export interface FollowedSession {
 }
 export type RecapCause = 'turn-ended' | 'focused' | 'requested';
 
-export type CallKind = 'shell' | 'edit' | 'web' | 'agent' | 'other' | 'read';
+export type CallKind = 'shell' | 'edit' | 'web' | 'agent' | 'other' | 'read' | 'memory';
 
 export interface Entry {
     readonly role: 'user' | 'agent' | 'tool';

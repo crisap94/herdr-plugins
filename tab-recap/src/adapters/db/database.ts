@@ -25,7 +25,7 @@ import type { ClosedLaneDays } from '#src/recap/domain/retention.ts';
 import { CompactionLogRepository } from './compaction-records.ts';
 import type { DecisionBriefs } from '#src/ports/autocompact-briefs.ts';
 import { ColumnVisibilityRepository } from './column-visibility.ts';
-import { LedgerRepository } from './ledger.ts';
+import { LedgerRepository, type LedgerMemoryHook } from './ledger.ts';
 import { DecisionLedgerRepository } from './autocompact-records.ts';
 import { DecisionBriefsRepository } from './autocompact-briefs.ts';
 import { BoundaryLogRepository } from './boundary-read.ts';
@@ -65,6 +65,7 @@ import { SessionScopesRepository } from './session-scopes.ts';
 import { ScopeRetention } from './scope-retention.ts';
 import { FeedCursorRepository } from './feed-cursors.ts';
 import type { FeedCursors, PaneScopes } from '#src/ports/change-feed.ts';
+import { MemoryOutboxRepository } from './memory-outbox.ts';
 import { PaneScopesRepository } from './pane-scopes.ts';
 import { StatGrowth } from '#src/adapters/transcripts/growth.ts';
 import { adoptedHistory } from '#src/recap/application/scope-view.ts';
@@ -102,6 +103,7 @@ export interface Store {
     readonly additions: LedgerAdditions;
     readonly feedCursors: FeedCursors;
     readonly paneScopes: PaneScopes;
+    readonly memoryOutbox: MemoryOutboxRepository;
     checkpoint(): void;
     close(): void;
 }
@@ -112,14 +114,17 @@ export interface StoreSettings {
     readonly log?: (line: Text) => void;
     readonly closedDays?: ClosedLaneDays;
     readonly share?: () => SessionShare;
+    readonly memoryHook?: (outbox: MemoryOutboxRepository) => LedgerMemoryHook;
 }
 
 const quiet = (): void => undefined;
 
 export function storeOver(db: Database, options: StoreSettings = {}): Store {
-    const ledger = new LedgerRepository(db);
+    const memoryOutbox = new MemoryOutboxRepository(db);
+    const ledger = new LedgerRepository(db, options.memoryHook?.(memoryOutbox) ?? null);
     const now = options.now ?? ((): Instant => SYSTEM_CLOCK.now());
-    const scopes = new MemoryScopeBook({ rows: new SessionScopesRepository(db, options.log ?? quiet), now, closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS });
+    const closedDays = options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS;
+    const scopes = new MemoryScopeBook({ rows: new SessionScopesRepository(db, options.log ?? quiet), now, closedDays });
     const tabHosts = new TabHostsRepository(db);
     const floors = new TranscriptFloors(db);
     return {
@@ -128,12 +133,13 @@ export function storeOver(db: Database, options: StoreSettings = {}): Store {
         inputs: new RunInputStore(db), verdicts: new VerdictRowStore(db),
         stories: new StoriesRepository(db, ledger), session: new SessionSourceStore(db),
         boundaries: new BoundaryLogRepository(db), retention: new RetentionRepository(db),
-        closedLanes: new ClosedLanesRepository(db, options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS),
-        closedDays: options.closedDays ?? DEFAULT_CLOSED_LANE_DAYS,
+        closedLanes: new ClosedLanesRepository(db, closedDays),
+        closedDays,
         worktrees: new WorktreeStatusRepository(db), paneNotes: new PaneNotesRepository(db), paneAlerts: new PaneAlertsRepository(db), tabHosts,
         sessionHistory: adoptedHistory(new SessionHistoryRepository(db, tabHosts, now), scopes), floors, scopes, scopeRetention: new ScopeRetention(db, new StatGrowth()),
         proposals: new ProposalRowsRepository(db), additions: new LedgerAdditionsRepository(db, ledger),
         feedCursors: new FeedCursorRepository(db), paneScopes: new PaneScopesRepository(db),
+        memoryOutbox,
         checkpoint: (): void => { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); },
         close: (): void => { closeDatabase(db); },
     };

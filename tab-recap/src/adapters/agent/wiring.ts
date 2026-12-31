@@ -8,14 +8,16 @@ import { AgentTools } from '#src/recap/application/agent-tools.ts';
 import { bundledSkills } from './skills.ts';
 import { BoardCallers } from './callers.ts';
 import { StoreAgentLedger } from './ledger.ts';
+import type { MemoryToolsPort } from '#src/ports/memory-tools.ts';
 
-export function agentRouteOf(context: Pick<SlotContext, 'board' | 'store' | 'clock'>, proposals: Proposals): AgentRoute {
+export function agentRouteOf(context: Pick<SlotContext, 'board' | 'store' | 'clock'>, proposals: Proposals, memory?: MemoryToolsPort): AgentRoute {
     const { board, store, clock } = context;
     return new AgentTools({
         callers: new BoardCallers({ board, targets: store.scopes, held: new PaneSessionsRepository(store.db) }),
         ledger: new StoreAgentLedger({ records: store.records, ledger: store.ledger, now: (): Instant => instant(clock.now()) }),
         proposals,
         skills: bundledSkills(),
+        ...(memory === undefined ? {} : { memory }),
     });
 }
 

@@ -1,5 +1,5 @@
 {
- "version": 25,
+ "version": 26,
  "tables": {
   "ask": [],
   "autocompact_brief": [],
@@ -26,6 +26,8 @@
   "handoff_answer": [],
   "item": [],
   "lane": [],
+  "memory_document": [],
+  "memory_outbox": [],
   "merged_store": [],
   "pane_alert": [],
   "pane_note": [],

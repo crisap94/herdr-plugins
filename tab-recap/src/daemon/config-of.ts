@@ -29,7 +29,7 @@ import {
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
 import { type OptIn, type Setting } from '@stateforge-labs/herdr-sdk/pane-tokens';
 import { numberIn, type NumberRange } from '#src/recap/domain/number-in.ts';
-import type { CompactionSettings, Glow, Models, SettingGet, SettingName, SettingReader, Settings } from './settings.ts';
+import type { CompactionSettings, Glow, MemoryMode, Models, SettingGet, SettingName, SettingReader, Settings } from './settings.ts';
 import { parseRecapHosts, type RecapHostName } from '#src/ports/recap-host.ts';
 import { sessionShareOf } from '#src/ports/session-history.ts';
 import { sessionScopesOf } from '#src/ports/session-scopes.ts';
@@ -140,13 +140,19 @@ const reconcileEveryFrom = (get: SettingGet): PositiveCount => positiveOr(parseP
 
 const ENGINE_MODES: readonly EngineMode[] = ['local', 'remote'];
 const engineModeFrom = (raw: Text | undefined): EngineMode => ENGINE_MODES.find((mode) => mode === raw?.trim().toLowerCase()) ?? 'local';
+const MEMORY_MODES: readonly MemoryMode[] = ['on', 'off'];
+const memoryModeFrom = (raw: Text | undefined): MemoryMode => MEMORY_MODES.find((mode) => mode === raw?.trim().toLowerCase()) ?? 'off';
 const trimmedOf = (raw: Text | undefined): Text => must(parseText(raw?.trim() ?? ''));
-const remoteFrom = (get: SettingGet): Pick<Settings, 'engine' | 'engineUrl' | 'endpointUrl' | 'endpointProtocol' | 'endpointKeyEnv'> => ({
+const remoteFrom = (get: SettingGet): Pick<Settings, 'engine' | 'engineUrl' | 'endpointUrl' | 'endpointProtocol' | 'endpointKeyEnv' | 'memory' | 'redactPatterns' | 'hindsightUrl' | 'hindsightKeyEnv'> => ({
     engine: engineModeFrom(get('TAB_RECAP_ENGINE')),
     engineUrl: trimmedOf(get('TAB_RECAP_ENGINE_URL')),
     endpointUrl: trimmedOf(get('TAB_RECAP_ENDPOINT_URL')),
     endpointProtocol: parseEndpointProtocol(get('TAB_RECAP_ENDPOINT_PROTOCOL')),
     endpointKeyEnv: trimmedOf(get('TAB_RECAP_ENDPOINT_KEY_ENV')),
+    memory: memoryModeFrom(get('TAB_RECAP_MEMORY')),
+    redactPatterns: get('TAB_RECAP_REDACT_PATTERNS') ?? NO_VALUE,
+    hindsightUrl: trimmedOf(get('TAB_RECAP_HINDSIGHT_URL')),
+    hindsightKeyEnv: trimmedOf(get('TAB_RECAP_HINDSIGHT_KEY_ENV')),
 });
 
 const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {

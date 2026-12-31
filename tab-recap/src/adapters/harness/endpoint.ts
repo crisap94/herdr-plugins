@@ -127,8 +127,10 @@ const resolveUrl = (config: EndpointConfig): Text => {
     return base.endsWith('/chat/completions') || base.endsWith('/responses') ? base : textOf(`${base}/chat/completions`);
 };
 
-const fail = (code: Count, detail: Text): HarnessRun =>
-    unknown({ why: 'failed', code: exitCodeOf(code), detail: causeOf(must(parseText(detail.slice(0, DETAIL_LIMIT)))) });
+const fail = (code: Count, detail: Text, apiKey: ApiKeyState): HarnessRun => {
+    const scrubbed = apiKey.kind === 'key' ? detail.replaceAll(apiKey.value, '[redacted]') : detail;
+    return unknown({ why: 'failed', code: exitCodeOf(code), detail: causeOf(must(parseText(scrubbed.slice(0, DETAIL_LIMIT)))) });
+};
 
 const apiKeyOf = (keyEnv: Text): ApiKeyState => {
     const name = keyEnv.trim();
@@ -261,15 +263,15 @@ export class EndpointHarnessPort implements BackendHarness {
         if (apiKey.kind === 'missing') return unknown({ why: 'not-found', what: must(parseText(`API key env var ${this.config.keyEnv.trim()}`)) });
         const timeoutMs = settings.timeoutMs ?? this.config.timeoutMs;
         const built = buildRequest(this.config, call, settings, apiKey);
-        const headers = new Headers(built.headers.map((entry) => [entry.name, entry.value]));
         let response: Response;
         try {
+            const headers = new Headers(built.headers.map((entry) => [entry.name, entry.value]));
             response = await activeFetch(built.url, { method: 'POST', headers, body: built.body, signal: AbortSignal.timeout(timeoutMs) });
         } catch (error) {
             return fetchErrorOf(textOf(error instanceof Error ? error.name : 'error'), timeoutMs);
         }
         const raw = must(parseText(await response.text()));
-        if (!response.ok) return fail(countOf(response.status), must(parseText(`HTTP ${response.status}: ${raw}`)));
+        if (!response.ok) return fail(countOf(response.status), must(parseText(`HTTP ${response.status}: ${raw}`)), apiKey);
         const reply = parseReply(this.config.protocol, raw);
         if (reply === null) return unknown({ why: 'unreadable', detail: causeOf(must(parseText('endpoint answered without readable content'))) });
         const cost = costForReply(reply, settings.model);

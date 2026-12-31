@@ -42,6 +42,12 @@ export function writeTransaction<T>(db: Database, work: () => T): T {
 
 const queues = new WeakMap<Database, Promise<void>>();
 
+const rollbackIfOpen = (db: Database): void => {
+    if (db.inTransaction) {
+        db.exec('ROLLBACK');
+    }
+};
+
 export function writeTransactionAsync<T>(db: Database, work: () => Promise<T>): Promise<T> {
     const previous = queues.get(db) ?? Promise.resolve();
     const run = previous.then(async (): Promise<T> => {
@@ -54,7 +60,7 @@ export function writeTransactionAsync<T>(db: Database, work: () => Promise<T>): 
             db.exec('COMMIT');
             return done;
         } catch (error) {
-            db.exec('ROLLBACK');
+            rollbackIfOpen(db);
             throw error;
         }
     });

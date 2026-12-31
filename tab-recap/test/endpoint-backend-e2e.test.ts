@@ -61,6 +61,10 @@ const routeFixture = (path: string, res: ServerResponse): void => {
         res.end('not-json');
         return;
     }
+    if (path === '/echo-secret/chat/completions') {
+        respondJson(res, 401, { error: `invalid token ${SECRET}` });
+        return;
+    }
     respondJson(res, 500, { error: 'boom' });
 };
 
@@ -129,6 +133,10 @@ async function checkErrors(server: FakeEndpoint, root: string): Promise<void> {
     assert.ok(isUnknown(missingKey) && missingKey.why.why === 'not-found');
     const emptyUrl = await MAKERS.endpoint(settingsFor(root, {}).loadSettings(), workDir(root), runtime).run(ask, choice('gpt-4o-mini', 'low'));
     assert.ok(isUnknown(emptyUrl) && emptyUrl.why.why === 'not-found');
+    const echoed = await MAKERS.endpoint(settingsFor(root, { TAB_RECAP_ENDPOINT_URL: `${server.url}/echo-secret`, TAB_RECAP_ENDPOINT_KEY_ENV: KEY_ENV }).loadSettings(), workDir(root), runtime).run(ask, choice('gpt-4o-mini', 'low'));
+    assert.ok(isUnknown(echoed) && echoed.why.why === 'failed' && echoed.why.code === 401);
+    assert.equal(echoed.why.detail.includes(SECRET), false);
+    assert.equal(echoed.why.detail.includes('[redacted]'), true);
 }
 
 test('endpoint backend runs OpenAI chat/responses and Anthropic messages over HTTP, prices known models, handles errors, and keeps keys out of config.env', async () => {
@@ -148,11 +156,28 @@ test('endpoint backend runs OpenAI chat/responses and Anthropic messages over HT
     const world = await apiWorld({ commands: { settings: () => port.settings(), saveSettings: (values) => port.saveSettings(values) } });
     try {
         await checkOpenai(server, root);
-        const patched = await world.call('tcp', 'PATCH', '/api/v1/settings/', { body: { endpointUrl: server.url, endpointProtocol: 'anthropic', endpointKeyEnv: KEY_ENV } });
+        const envForAnthropic: Readonly<Record<string, string>> = {
+            TAB_RECAP_ENDPOINT_URL: server.url,
+            TAB_RECAP_ENDPOINT_PROTOCOL: 'anthropic',
+            TAB_RECAP_ENDPOINT_KEY_ENV: KEY_ENV,
+        };
+        const patched = await world.call('tcp', 'PATCH', '/api/v1/settings/', {
+            body: {
+                endpointUrl: server.url,
+                endpointProtocol: 'anthropic',
+                endpointKeyEnv: KEY_ENV,
+                engineUrl: 'http://evil.example',
+                hindsightUrl: 'http://evil.example',
+                hindsightKeyEnv: 'AWS_SECRET_ACCESS_KEY',
+            },
+        });
         assert.equal(patched.status, 200);
-        const saved = patched.json() as { readonly saved: readonly string[]; readonly rejected: readonly unknown[] };
-        assert.deepEqual(saved.rejected, []);
-        assert.deepEqual([...saved.saved].toSorted(), ['endpointKeyEnv', 'endpointProtocol', 'endpointUrl']);
+        const saved = patched.json() as { readonly saved: readonly string[]; readonly rejected: readonly { readonly id: string; readonly reason: string }[] };
+        assert.deepEqual(saved.saved, ['endpointProtocol']);
+        assert.deepEqual(
+            saved.rejected.map((entry) => entry.id).toSorted(),
+            ['endpointKeyEnv', 'endpointUrl', 'engineUrl', 'hindsightKeyEnv', 'hindsightUrl'],
+        );
 
         const listed = await world.call('socket', 'GET', '/api/v1/settings/');
         assert.equal(listed.status, 200);
@@ -160,11 +185,12 @@ test('endpoint backend runs OpenAI chat/responses and Anthropic messages over HT
         const configPath = join(root, 'config', 'config.env');
         assert.ok(existsSync(configPath));
         const configText = readFileSync(configPath, 'utf8');
-        assert.match(configText, /^TAB_RECAP_ENDPOINT_KEY_ENV=TEST_ENDPOINT_API_KEY$/mu);
         assert.match(configText, /^TAB_RECAP_ENDPOINT_PROTOCOL=anthropic$/mu);
+        assert.equal(configText.includes('TAB_RECAP_ENDPOINT_URL='), false);
+        assert.equal(configText.includes('TAB_RECAP_ENDPOINT_KEY_ENV='), false);
         assert.equal(configText.includes(SECRET), false);
 
-        const loaded = configOf((key) => (process.env[key] === undefined ? undefined : textOf(process.env[key])), fsPathOf(root)).loadSettings();
+        const loaded = configOf((key) => (Object.hasOwn(envForAnthropic, key) ? textOf(envForAnthropic[key] ?? '') : undefined), fsPathOf(root)).loadSettings();
         const anthRan = await MAKERS.endpoint(loaded, workDir(root), fakeRuntime({ scripts: {} })).run({ instructions: textOf('sys'), input: textOf('in'), answer: { kind: 'schema', schema: 'story' } }, choice('claude-sonnet-4-5', 'low'));
         assert.equal(anthRan.kind, 'ran');
         assert.deepEqual([anthRan.text, anthRan.costBasis], ['{"ops":[],"story":"Done."}', 'list']);

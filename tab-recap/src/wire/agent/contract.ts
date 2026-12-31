@@ -30,6 +30,14 @@ export const AGENT_TOOL_NAMES = ['recap_open', 'recap_search', 'recap_propose_cl
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
+export const MEMORY_TOOL_NAMES = ['memory_recall', 'memory_reflect'] as const;
+
+export type MemoryToolName = (typeof MEMORY_TOOL_NAMES)[number];
+
+export const ALL_AGENT_TOOL_NAMES = [...AGENT_TOOL_NAMES, ...MEMORY_TOOL_NAMES] as const;
+
+export type AnyAgentToolName = (typeof ALL_AGENT_TOOL_NAMES)[number];
+
 export const AGENT_ENV = { pane: 'HERDR_PANE_ID', session: 'CLAUDE_CODE_SESSION_ID' } as const;
 
 export const AGENT_LIMITS: {

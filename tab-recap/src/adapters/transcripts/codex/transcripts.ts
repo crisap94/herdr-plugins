@@ -1,15 +1,8 @@
-import { must } from '@stateforge-labs/session-ledger';
+import { countOf, grewOf, hasMemoryMarker, isMemoryToolName, markMemoryEntry, must, parseInstant, parseText, sourcePathOf, textOf, unknown, type Chunk, type ChunkResult, type Count, type Entry, type InFlightResult, type Instant, type LegacyFollowedSession, type LegacySessionReader as SessionReader, type Located, type ObservedResult, type Position, type PromptResult, type SourcePath, type Text } from '@stateforge-labs/session-ledger';
 import { CodexItemType, codexRolloutRoot, findRolloutByCwd, isInjectedContext, parseCodexToolCall, readRollout } from '@stateforge-labs/harness-adapters/codex';
 import type { CodexRow } from '@stateforge-labs/harness-adapters/codex';
-import { sourcePathOf, grewOf, type Chunk, type ChunkResult, type Entry, type InFlightResult, type Located, type ObservedResult, type Position, type PromptResult, type SourcePath } from '@stateforge-labs/session-ledger';
-import { type LegacySessionReader as SessionReader } from '@stateforge-labs/session-ledger';
-import { unknown } from '@stateforge-labs/session-ledger';
-import type { LegacyFollowedSession } from '@stateforge-labs/session-ledger';
 import { parseAgentKind } from '#src/recap/domain/ids.ts';
-import { countOf, type Count } from '@stateforge-labs/session-ledger';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { parseInstant, type Instant } from '@stateforge-labs/session-ledger';
-import { type Text, textOf } from '@stateforge-labs/session-ledger';
 import { parseFilledTextOrNull, parseLine, readJsonlFrom, parseRowOrEmpty, parseRowsOrEmpty, tailSpan, parseUnreadable, type SupportedReading } from '../jsonl.ts';
 import type { Row } from '../jsonl.ts';
 import { toolEntryOf } from '../tool-calls.ts';
@@ -32,17 +25,34 @@ function messageEntry(payload: Row, at: Instant | undefined): Entry | null {
     if (text === '' || isInjectedContext(text)) {
         return null;
     }
-    return { role: role === 'user' ? 'user' : 'agent', text: textOf(text), ...(at === undefined ? {} : { at }) };
+    const parsed = parseText(text);
+    return parsed.kind === 'ok' ? markMemoryEntry({ role: role === 'user' ? 'user' : 'agent', text: parsed.value, ...(at === undefined ? {} : { at }) }) : null;
 }
 
-function toolEntries(payload: Row, at: Instant | undefined): readonly Entry[] {
+function toolEntries(payload: Row, at: Instant | undefined, memoryCallIds: Set<Text>): readonly Entry[] {
     const raw = payload['arguments'] ?? payload['input'];
     const input = typeof raw === 'string' ? (parseLine(textOf(raw)) ?? {}) : parseRowOrEmpty(raw);
     const name = textOf(parseFilledTextOrNull(payload['name']) ?? 'tool');
+    const callId = parseFilledTextOrNull(payload['call_id']);
+    if (isMemoryToolName(name) && callId !== null) {
+        memoryCallIds.add(callId);
+    }
     return codexCallsOf(name, parseCodexToolCall(name, raw), input).map((call) => toolEntryOf(call, at ?? null));
 }
 
-function entriesOf(row: CodexRow): readonly Entry[] {
+function toolOutputEntries(payload: Row, at: Instant | undefined, memoryCallIds: ReadonlySet<Text>): readonly Entry[] {
+    const callId = parseFilledTextOrNull(payload['call_id']);
+    const rawOutput = payload['output'];
+    const text = typeof rawOutput === 'string'
+        ? textOf(rawOutput)
+        : textOf(parseRowsOrEmpty(rawOutput).map((part) => parseFilledTextOrNull(part['text']) ?? '').join('\n'));
+    if ((callId !== null && memoryCallIds.has(callId)) || hasMemoryMarker(text)) {
+        return [{ role: 'tool', kind: 'memory', text, ...(at === undefined ? {} : { at }) }];
+    }
+    return [];
+}
+
+function entriesOf(row: CodexRow, memoryCallIds: Set<Text>): readonly Entry[] {
     if (row.kind !== 'response_item') {
         return [];
     }
@@ -51,12 +61,18 @@ function entriesOf(row: CodexRow): readonly Entry[] {
         const entry = messageEntry(row.payload, at);
         return entry === null ? [] : [entry];
     }
-    return row.item === CodexItemType.enum.function_call || row.item === CodexItemType.enum.custom_tool_call ? toolEntries(row.payload, at) : [];
+    if (row.item === CodexItemType.enum.function_call || row.item === CodexItemType.enum.custom_tool_call) {
+        return toolEntries(row.payload, at, memoryCallIds);
+    }
+    return row.item === CodexItemType.enum.function_call_output || row.item === CodexItemType.enum.custom_tool_call_output
+        ? toolOutputEntries(row.payload, at, memoryCallIds)
+        : [];
 }
 
 export function extractCodexOf(lines: readonly Text[]): Omit<Chunk, 'kind' | 'position' | 'grew'> {
     const rows = readRollout(lines).rows;
-    const entries = rows.flatMap((row) => entriesOf(row));
+    const memoryCallIds = new Set<Text>();
+    const entries = rows.flatMap((row) => entriesOf(row, memoryCallIds));
     return { entries, notes: [], marks: marksOf(rows), title: null, lastPrompt: entries.findLast((entry) => entry.role === 'user')?.text ?? null, harnessRecap: null };
 }
 

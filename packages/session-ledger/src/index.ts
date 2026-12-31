@@ -118,6 +118,8 @@ export { PACING_TURN, parsePacing } from './recap/domain/pacing.ts';
 export { closeEvidenceOr, DEFAULT_PIPELINE, gatesOf, parseCloseEvidence, parsePipeline, pipelineOf, PIPELINES, retriesTargeted } from './recap/domain/pipeline.ts';
 export { parseProbability } from './recap/domain/probability.ts';
 export { READBACK } from './recap/domain/questions.ts';
+export { parseRedactPatterns, redactFact, redactMark, redactText, type RedactRule, stripRemoteCredentials } from './recap/domain/redact.ts';
+export { factToMemoryDocument, hasMemoryMarker, isMemoryToolName, LOCAL_PERSONAL_BANK, LOCAL_TENANT, markMemoryEntry, MEMORY_METADATA_MAX_BYTES, type HashHex, type MemoryDocument, type MemoryDocumentInput, type MemoryDocumentMetadata, type MemoryFlag, type MemoryIntent, memoryIntentOf, needsMemoryEvidenceRefusal, normalizeRemote, personalBankId, projectBankId, truncateRefJson, wrapMemoryText } from './recap/domain/memory.ts';
 export { pieceOf, QUOTE_CHARS, quotedIn } from './recap/domain/quote.ts';
 export { RECAP_CAUSES } from './recap/domain/recap-cause.ts';
 export { EVIDENCE_CHARS, reconciliationOf } from './recap/domain/reconciliation.ts';
