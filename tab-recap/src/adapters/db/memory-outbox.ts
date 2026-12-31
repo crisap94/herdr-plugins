@@ -125,6 +125,18 @@ export class MemoryOutboxRepository {
             .map((row) => must(parseText(row.bank)));
     }
 
+    knownBanks(): readonly Text[] {
+        const retained = this.orm.select({ bank: memoryDocument.bank }).from(memoryDocument)
+            .where(eq(memoryDocument.state, 'retained'))
+            .all()
+            .map((row) => must(parseText(row.bank)));
+        const queued = this.orm.select({ bank: memoryOutbox.bank }).from(memoryOutbox)
+            .where(eq(memoryOutbox.intent, 'retain'))
+            .all()
+            .map((row) => must(parseText(row.bank)));
+        return [...new Set<Text>([...retained, ...queued])];
+    }
+
     counts(): OutboxCounts {
         const rows = this.orm.select({ state: memoryOutbox.state }).from(memoryOutbox).all();
         let waiting = 0;

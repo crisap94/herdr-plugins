@@ -6,7 +6,7 @@ import { LocalMemoryPort } from '#src/adapters/memory/publisher.ts';
 import type { AgentRoute } from '#src/ports/agent-tools.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { apiSocketPath } from '#src/wire/paths.ts';
-import { must, parseText } from '@stateforge-labs/session-ledger';
+import { LOCAL_PERSONAL_BANK, must, parseText, type Text } from '@stateforge-labs/session-ledger';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
 import { settingGetOf, stateDirectory, type Config } from './config.ts';
 import { parseLine, parseRoot } from './slots.ts';
@@ -32,7 +32,9 @@ async function agentRouteFor(wired: Wired, root: FsPath, config: Config, log: Lo
         const s = config.loadSettings();
         return { url: s.hindsightUrl, keyEnv: s.hindsightKeyEnv };
     });
-    const memory = new LocalMemoryPort(client, () => config.loadSettings());
+    const memory = new LocalMemoryPort(client, () => config.loadSettings(), () => [
+        ...new Set<Text>([LOCAL_PERSONAL_BANK, ...wired.store.memoryOutbox.knownBanks()]),
+    ]);
     return wired.proposals === null ? null : agentRouteOf({ board: () => wired.router.current, store: wired.store, clock: wired.clock }, wired.proposals, memory);
 }
 

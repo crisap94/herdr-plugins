@@ -341,6 +341,14 @@ test('memory step 4 e2e: redaction, off no-op, transactional outbox, retain/dele
         assert.deepEqual(await publisher.publishDue(instant(3_000)), { retained: 4, deleted: 0, failed: 0, deferred: 0 });
         assert.equal(hs.requests.find((r) => r.method === 'POST' && r.path.endsWith('/memories'))?.auth, `Bearer ${SECRET}`);
         assert.equal(store.memoryOutbox.banksHolding(textOf(decision.id)).length, 2);
+        const derivedProjectBank = store.memoryOutbox.knownBanks().find((bank) => bank.startsWith('project-'));
+        assert.ok(derivedProjectBank !== undefined);
+        const wiredMemoryPort = new LocalMemoryPort(client, () => ({ memory: modeRef.current, redactPatterns: textOf(''), hindsightUrl: textOf(hs.url), hindsightKeyEnv: textOf(KEY_ENV) }), () => [
+            ...new Set([LOCAL_PERSONAL_BANK, ...store.memoryOutbox.knownBanks()]),
+        ]);
+        const projectRecall = await wiredMemoryPort.recall(textOf('note'), { banks: [derivedProjectBank] });
+        assert.equal(projectRecall.includes(`bank=${derivedProjectBank}`), true);
+        await assert.rejects(() => wiredMemoryPort.recall(textOf('note'), { banks: [textOf('project-unknown')] }), /unauthorized memory bank/i);
 
         ledger.apply({ id: runId, task, at: instant(4_000), language: textOf('en'), mint: mintFactId }, [{ op: 'close', id: decision.id, why: 'wrong' }, { op: 'close', id: rule.id, why: 'done' }]);
         assert.deepEqual(await publisher.publishDue(instant(4_000)), { retained: 0, deleted: 2, failed: 0, deferred: 0 });
