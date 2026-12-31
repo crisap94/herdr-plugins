@@ -433,7 +433,7 @@ describe('handoff and closed-lane migrations (17 and 19)', () => {
         const dir = scratchDir('handoff-upgrade');
         try {
             const path = join(dir, 'tab-recap.db');
-            const old = openDatabase(fsPathOf(path), MIGRATIONS.slice(0, 18));
+            const old = openDatabase(fsPathOf(path), MIGRATIONS.slice(0, 16));
             assert.equal(old.kind, 'ready');
             old.db.exec("INSERT INTO tab (id, first_seen, last_seen) VALUES ('w1:t1', 1, 1)");
             old.db.exec("INSERT INTO compaction (id, tab_id, pane, agent, stage, started_at, stage_at, finished_at) VALUES (X'0190a0b1c2d3e4f5a6b7c8d9e0f1a2b3', 'w1:t1', 'w1:p1', 'claude', 'failed', 5, 6, 6)");

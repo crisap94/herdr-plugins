@@ -342,8 +342,13 @@ describe('helpers and transcript shapes', () => {
         const pipedGround = groundOf({ scope: textOf('tab-1'), tasks: [{ id: textOf('task-1'), name: textOf('CI'), sessions: [] }], built: { input, numbering }, entries: [], ledger: { openOf: () => [], recentlyClosed: () => [], allOf: () => [] } as never, now: HELPER_NOW, language: textOf('en') });
         assert.equal(pipedGround.now, HELPER_NOW);
         assert.deepEqual(pipedGround.grounds.map((one) => one.key), ['task-1']);
-        const result = await extractPiped({ backend: 'test', contract: { contract: 'free-text', enumerates: false, envScrub: [] }, write: async () => ({ kind: 'written', text: '', costUsd: 0 }) } as never, { input, language: textOf('en'), previousLanguage: textOf('en') }, pipedGround, { pipeline: 'one', enumerator: null, log: () => {} });
-        assert.ok(['ops', 'failed'].includes(result.kind));
+        const result = await extractPiped({ backend: 'test', contract: { contract: 'free-text', enumerates: false, envScrub: [] }, write: async () => ({ kind: 'written', text: JSON.stringify({ ops: [] }), costUsd: 0 }) } as never, { input, language: textOf('en'), previousLanguage: textOf('en') }, pipedGround, { pipeline: 'one', enumerator: null, log: () => {} });
+        assert.equal(result.kind, 'ops');
+        if (result.kind === 'ops') {
+            assert.deepEqual(result.tasks.flatMap((task) => task.ops), []);
+        }
+        const emptyResult = await extractPiped({ backend: 'test', contract: { contract: 'free-text', enumerates: false, envScrub: [] }, write: async () => ({ kind: 'written', text: '', costUsd: 0 }) } as never, { input, language: textOf('en'), previousLanguage: textOf('en') }, pipedGround, { pipeline: 'one', enumerator: null, log: () => {} });
+        assert.equal(emptyResult.kind, 'failed');
     });
 
     test('ask-back, triggers and recap rendering', () => {
