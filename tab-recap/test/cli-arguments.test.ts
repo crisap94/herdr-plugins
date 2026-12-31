@@ -109,11 +109,11 @@ test('`eval --replay --kind` refuses kinds outside the replay readers with statu
     const file = join(root, 'transcript.jsonl');
     writeFileSync(file, '');
     try {
-        for (const kind of ['opencode', 'foo', 'constructor']) {
+        for (const kind of ['foo', 'constructor']) {
             const ran = await run('eval', '--replay', file, '--kind', kind);
             try {
                 assert.equal(ran.status, 2, kind);
-                assert.match(ran.stderr, /--kind takes claude or codex/, kind);
+                assert.match(ran.stderr, /--kind takes claude, codex or opencode/, kind);
                 assert.equal(ran.stdout, '', kind);
             } finally {
                 ran.done();

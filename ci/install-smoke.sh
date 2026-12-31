@@ -14,6 +14,9 @@ bun install --frozen-lockfile --production
 for tool in node_modules/oxlint ../node_modules/oxlint; do
     [ ! -e "$tool" ] || { echo "install-smoke: 1 — a production install brought a dev tool ($tool)" >&2; exit 1; }
 done
+for sdk in node_modules/@anthropic-ai/claude-agent-sdk ../node_modules/@anthropic-ai/claude-agent-sdk; do
+    [ ! -e "$sdk" ] || { echo "install-smoke: 1 — a production install brought an optional peer SDK ($sdk)" >&2; exit 1; }
+done
 mkdir -p "$work/home" "$work/state" "$work/config"
 isolated() {
     env -i PATH="$PATH" HOME="$work/home" HERDR_PLUGIN_STATE_DIR="$work/state" HERDR_PLUGIN_CONFIG_DIR="$work/config" TAB_RECAP_SCOPE=off ${TAB_RECAP_FROM_SOURCE:+"TAB_RECAP_FROM_SOURCE=$TAB_RECAP_FROM_SOURCE"} "$@"

@@ -145,7 +145,7 @@ test('the roster is reachable by pane after a snapshot', async () => {
     const core = await FakeHcCore.start();
     const fleet = fleetOf(core);
     try {
-        assert.deepEqual(await fleet.agents().status(paneId('t1')), { kind: 'agent', agent: 'claude-code', status: 'working' });
+        assert.deepEqual(await fleet.agents().status(paneId('t1')), { kind: 'agent', agent: 'claude', status: 'working' });
     } finally {
         await fleet.shutdown();
         await core.stop();

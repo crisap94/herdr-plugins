@@ -9,12 +9,13 @@ import type { Unknown } from '@stateforge-labs/session-ledger';
 import { must } from '@stateforge-labs/session-ledger';
 import { causeOf } from '@stateforge-labs/session-ledger';
 import { uncheckedAgentKind, type SessionKey } from '#src/recap/domain/ids.ts';
-import { parseText, textOf } from '@stateforge-labs/session-ledger';
+import { parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { duration as ledgerDuration } from '@stateforge-labs/session-ledger';
 import { duration, parseHcParams, unknownOfCore } from './sdk-core.ts';
 import type { CoreLink, Duration as CoreDuration, HcParams, HcPayload, HcTerminal, NonEmptyText as CoreText } from './sdk-core.ts';
 import { isRemoteLane } from '#src/recap/domain/remote-lane.ts';
 import { HC_ENTER, keysOf } from './keys.ts';
+import { agentOfApp } from './kinds.ts';
 import { HC_KEYS_METHOD, HC_LINE_REFUSED, HC_NO_TYPING, HC_WORD_REFUSED, HC_SEND_METHOD, HC_TYPING_TIMEOUT, HC_WAIT_MARGIN_MS, HC_WAIT_METHOD } from '../desktop/constants.ts';
 
 export interface HcSeen {
@@ -80,7 +81,9 @@ export class HcCoreAgents implements AgentPanes {
         if (terminal === null) {
             return unknown({ why: 'not-found', what: textOf(`agent ${pane}`) });
         }
-        return { kind: 'agent', agent: uncheckedAgentKind(terminal.app), status: laneStatus(textOf(terminal.status)) };
+        const app = parseNonEmptyText(terminal.app);
+        const normalized = app.kind === 'ok' ? agentOfApp(app.value) : null;
+        return { kind: 'agent', agent: normalized ?? uncheckedAgentKind(terminal.app), status: laneStatus(textOf(terminal.status)) };
     }
 
     private async keyed(pane: SessionKey, keys: readonly Text[]): Promise<Prompted> {

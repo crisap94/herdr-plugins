@@ -28,7 +28,7 @@ export const DEFAULT_SAMPLE = 20;
 
 const DEFAULT_COUNT = must(parsePositiveCount(DEFAULT_SAMPLE));
 
-export const EVAL_USAGE = 'USAGE: tab-recap eval [--sample <n>] [--tab <id>] [--since <days>] [--json] | --label <n> [--check <I1…I7|S-section>] | --agree | --gates [--since <days>] | --replay <transcript-file> [--kind claude|codex] [--tab <label>] [--compare-imported <tab>] [--pipeline one|enumerate|enumerate+gates|full] [--merge-turns <n>] [--prune]';
+export const EVAL_USAGE = 'USAGE: tab-recap eval [--sample <n>] [--tab <id>] [--since <days>] [--json] | --label <n> [--check <I1…I7|S-section>] | --agree | --gates [--since <days>] | --replay <transcript-file> [--kind claude|codex|opencode] [--tab <label>] [--compare-imported <tab>] [--pipeline one|enumerate|enumerate+gates|full] [--merge-turns <n>] [--prune]';
 
 const SECTIONS = ['goal', 'now', 'needs', 'done', 'decisions', 'next', 'links', 'rules'] as const;
 

@@ -216,7 +216,7 @@ test('an agent whose labels go empty keeps its pane and gets a terminal-backed s
 });
 
 test('the agent status of a pane is read from the roster, and an unknown pane is unknown', { timeout: 30_000 }, async () => {
-    assert.deepEqual(await fleet.agents().status(paneId('t4')), { kind: 'agent', agent: 'claude-code', status: 'idle' });
+    assert.deepEqual(await fleet.agents().status(paneId('t4')), { kind: 'agent', agent: 'claude', status: 'idle' });
     assert.equal((await fleet.agents().status(paneId('t99'))).kind, 'unknown');
 });
 

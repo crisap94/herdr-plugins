@@ -10,7 +10,7 @@ import type { Unknown } from './unknowable.ts';
 
 export type CallKind = 'shell' | 'edit' | 'web' | 'agent' | 'other' | 'read';
 
-export interface Entry { readonly role: 'user' | 'agent' | 'tool'; readonly text: Text; readonly at?: Instant; readonly queued?: boolean; readonly kind?: CallKind; readonly what?: Text; }
+export interface Entry { readonly role: 'user' | 'agent' | 'tool'; readonly text: Text; readonly at?: Instant; readonly queued?: boolean; readonly kind?: CallKind; readonly what?: Text; readonly result?: Text; }
 
 export interface AgentNote { readonly kind: 'away_summary' | 'compaction'; readonly at: Instant | null; readonly text: Text; }
 

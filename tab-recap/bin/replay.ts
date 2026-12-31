@@ -125,7 +125,7 @@ export function replayCommand(options: EvalRequest): Promise<number> {
     const kind = replayKindOfPath(options.kind === null ? null : textOf(options.kind), fsPathOf(file));
     const reader = kind === null ? undefined : readers.exact(must(parseAgentKind(kind)));
     if (reader === undefined) {
-        console.error('tab-recap: 2 — --kind takes claude or codex');
+        console.error('tab-recap: 2 — --kind takes claude, codex or opencode');
         return Promise.resolve(2);
     }
     const size = sizeOf(file);

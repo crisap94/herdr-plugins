@@ -16,6 +16,8 @@ export type SettingsDocument = Brand<Fields, 'SettingsDocument'>;
 
 export type PreCompactHook = 'script' | 'library';
 
+export type HookTransport = 'curl-shim' | 'antigravity-hooks' | 'opencode-plugin';
+
 export interface HookCommands {
     readonly shim: FsPath;
     readonly preCompactScript: FsPath;
@@ -26,6 +28,7 @@ export interface HarnessSettings {
     readonly path: FsPath;
     readonly events: readonly HookEvent[];
     readonly preCompactScript: PreCompactHook;
+    readonly transport?: HookTransport;
     add(document: SettingsDocument, commands: HookCommands): SettingsDocument;
     remove(document: SettingsDocument, commands: HookCommands): SettingsDocument;
 }

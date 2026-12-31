@@ -14,7 +14,7 @@ import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { duration, type Milliseconds } from '@stateforge-labs/session-ledger';
 import { parseUsd } from '@stateforge-labs/session-ledger';
 import { scrubbedFrom } from '../os/process/control.ts';
-import { LIBRARY_HARNESS } from './library-constants.ts';
+import { LIBRARY_HARNESS, ackMessageFor } from './library-constants.ts';
 
 export { LIBRARY_IDS } from './library-constants.ts';
 
@@ -126,9 +126,9 @@ export class LibraryHarnessPort implements BackendHarness {
     private readonly library: LibraryId;
     private readonly timeoutMs: Milliseconds;
     private readonly jobTag: JobTag | undefined;
-    private readonly claudeAck: Acknowledgement;
+    private readonly policyAck: Acknowledgement;
 
-    constructor(runtime: HarnessRuntime, library: LibraryId, timeoutMs: Milliseconds, jobTag?: JobTag, claudeAck: Acknowledgement = 'unacknowledged') {
+    constructor(runtime: HarnessRuntime, library: LibraryId, timeoutMs: Milliseconds, jobTag?: JobTag, policyAck: Acknowledgement = 'unacknowledged') {
         this.runtime = runtime;
         this.library = library;
         this.id = uncheckedBackendText(library);
@@ -137,7 +137,7 @@ export class LibraryHarnessPort implements BackendHarness {
         this.structured = structuredOf(runtime.capabilities(library));
         this.timeoutMs = timeoutMs;
         this.jobTag = jobTag;
-        this.claudeAck = claudeAck;
+        this.policyAck = policyAck;
     }
 
     label(settings: HarnessChoice): Text {
@@ -146,8 +146,8 @@ export class LibraryHarnessPort implements BackendHarness {
     }
 
     private refusalOf(call: HarnessAsk): HarnessRun | null {
-        if (this.runtime.policyNotice(this.library, LIBRARY_HARNESS.loginStore) !== null && this.claudeAck === 'unacknowledged') {
-            return unknown({ why: 'failed', code: exitCodeOf(LIBRARY_HARNESS.failedCode), detail: causeOf(must(parseText(LIBRARY_HARNESS.ackMessage))) });
+        if (this.runtime.policyNotice(this.library, LIBRARY_HARNESS.loginStore) !== null && this.policyAck === 'unacknowledged') {
+            return unknown({ why: 'failed', code: exitCodeOf(LIBRARY_HARNESS.failedCode), detail: causeOf(must(parseText(ackMessageFor(this.library)))) });
         }
         if (call.answer?.kind === 'schema' && this.structured !== 'schema') {
             return unknown({ why: 'failed', code: exitCodeOf(LIBRARY_HARNESS.failedCode), detail: causeOf(must(parseText('structured output is not available in this harness library'))) });
