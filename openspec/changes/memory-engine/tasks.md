@@ -15,24 +15,30 @@ in the test process, on mock data: no real service, CLI or process.
 ## 2. Async ports and `EnginePort` (D3, D12 step 2)
 
 - [ ] 2.1 `Records`, `FactStore` and `Stories` return `Promise` (`packages/session-ledger/src/contract/records.ts`). The SQLite
-      adapter wraps its sync code. Verify: the SQLite conformance test passes unchanged.
-- [ ] 2.2 `Engine.history` and `Engine.compacted` return `Promise` (`contract/engine.ts`), and every caller awaits them.
+      adapter wraps its sync code. Note: `engineOver` (`packages/session-ledger/src/facade/create-engine.ts:120-128`) plugs
+      `source.transcripts` and `store.ledger`, not `source.sessions` / `store.facts`. Verify: the SQLite conformance test passes
+      unchanged.
+- [ ] 2.2 `Engine.history` and `Engine.compacted` return `Promise` (`contract/engine.ts`), and every caller awaits them. Coordinate
+      any `Engine.curate` signature change with `daemon-api` MR 2.
 - [ ] 2.3 `run-fold.ts` reads, folds with the pure `apply`, then writes. `throwingLedger` and `foldedRun` stop reading inside a
       sync callback. Verify: a test on the fold runs with an async fake store.
-- [ ] 2.4 `source.sessions` becomes `Engine.ingest(scope, key, chunk)`. A local `SessionSource` shim at the edge keeps reading
-      files. Verify: a recap run in local mode gives the same facts as before on a recorded transcript.
+- [ ] 2.4 `source.transcripts` (the legacy plug wired in `create-engine.ts:120-128`, not `source.sessions`) becomes
+      `Engine.ingest(scope, key, chunk)`. A local `SessionSource` shim at the edge keeps reading files. Verify: a recap run in
+      local mode gives the same facts as before on a recorded transcript.
 - [ ] 2.5 Events (`turn-recorded`, `accomplishment-established`, `recap-written`) become a subscription (`Engine.subscribe`).
       `afterRun` and `republish` stop closing over the daemon (S6).
 - [ ] 2.6 One copy of the forbidden words in `session-ledger`, kept by the engine (S8). The settings snapshot carries `keepInput`
       and the other per-call settings (`language`, `writerView`, `pipeline`, `closeEvidence`, `debounce`, `pacing`), not a word
       list. The engine image takes only `session-ledger/src/i18n/` (S9).
-- [ ] 2.7 `EnginePort` and the `in-process` adapter. The settings `engine` and `engineUrl`. `src/daemon/engine-wire.ts` builds
-      the adapter chosen by the setting `engine`. Verify: with `engine` `local`, every existing end-to-end test passes unchanged.
+- [ ] 2.7 `EnginePort` and the `in-process` adapter. The settings `engine` and `engineUrl` (added to `RESTART_ENVS` in
+      `daemon-api`). `src/daemon/engine-wire.ts` builds the adapter chosen by the setting `engine`. Verify: with `engine` `local`,
+      every existing end-to-end test passes unchanged.
 
 ## 3. The `endpoint` backend (D4, D12 step 3)
 
 - [ ] 3.1 `src/adapters/harness/endpoint.ts` implements `HarnessPort` with `fetch`. Add `endpoint` to `MAKERS`
-      (`src/daemon/harness-makers.ts`). Group 5 moves it into a package.
+      (`src/daemon/harness-makers.ts`) as a stateless model-job runner, distinct from local agent harnesses such as `antigravity`.
+      Group 5 moves it into a package.
 - [ ] 3.2 The `openai` protocol: chat or responses, structured output from a schema. Verify: an end-to-end test against an
       in-process fake endpoint.
 - [ ] 3.3 The `anthropic` protocol: Messages, structured output from a schema. Verify: the same test on a fake.
@@ -63,11 +69,13 @@ in the test process, on mock data: no real service, CLI or process.
 - [ ] 4.9 The tools `memory_recall` and `memory_reflect` in the agent-tools relay (`src/adapters/hooks/agent-route.ts`,
       `src/recap/application/agent-tools.ts`), listed only when `memory` is `on`, calling the in-process memory port. Recall over
       several banks merges by score. Reflect takes one bank.
-- [ ] 4.10 The loop guard: the transcript readers (`claude`, `codex`, `opencode`) mark a result of a tool whose name ends with
-      `memory_recall` or `memory_reflect` as `kind: memory`, and map a marked `<memory ref="…">` span to `kind: memory`. The proposal
-      reviewer and the writer gates refuse a fact whose only support is a memory result, and assistant text alone does not support
-      a fact when a memory entry is in the same chunk. Recalled memories carry source and "may be stale". Verify: a test per
-      reader, and a test for a memory restated by the assistant.
+- [ ] 4.10 The loop guard: every registered transcript reader (currently `claude`, `codex`, `opencode`, and the planned
+      `antigravity` JSONL reader) marks a result of a tool whose name ends with `memory_recall` or `memory_reflect` as
+      `kind: memory`, and maps a marked `<memory ref="…">` span to `kind: memory`. Prerequisite for OpenCode: extend
+      `src/adapters/transcripts/opencode/parts.ts:23` to emit tool results (today it emits tool calls only). The proposal reviewer
+      and the writer gates refuse a fact whose only support is a memory result, and assistant text alone does not support a fact
+      when a memory entry is in the same chunk. Recalled memories carry source and "may be stale". Verify: a test over all
+      registered readers, and a test for a memory restated by the assistant.
 - [ ] 4.11 The engine recalls for compaction briefs and handoffs (project bank, current repo tag) and wraps the text in the marker.
 - [ ] 4.12 Run it for a week against one real Hindsight instance, single user. Probe: the gateway as Hindsight's LLM, its
       embeddings and its reranker; whether a bank is created on first retain; that a delete after a retain with `async: false`
@@ -78,8 +86,8 @@ in the test process, on mock data: no real service, CLI or process.
 - [ ] 5.1 Move the job adapters (`src/adapters/job/`), the prompts and the proposal review into a package. Verify: the package
       imports nothing from `tab-recap/`, and every existing end-to-end test passes unchanged.
 - [ ] 5.2 Move the `endpoint` backend (`src/adapters/harness/endpoint.ts`) into a package. Verify: the same.
-- [ ] 5.3 Move the engine repositories (`src/adapters/db/`) into `packages/session-ledger-sqlite`. Verify: the SQLite conformance
-      test passes there.
+- [ ] 5.3 Move the engine repositories (`src/adapters/db/`) into `packages/session-ledger-sqlite`, **excluding**
+      `src/adapters/db/merge/` (`v3.21.0` `import-sessions`), which is edge-only. Verify: the SQLite conformance test passes there.
 - [ ] 5.4 A build check that the engine image's entry imports only packages. Verify: a test fails when `tab-recap/src` is imported.
 
 ## 6. The engine service (D8, D9, D11, D12 step 6)
@@ -106,7 +114,8 @@ in the test process, on mock data: no real service, CLI or process.
 - [ ] 6.9 The engine keeps the entries of each session's chunks for `chunkRetentionDays` (7). The edge pushes the pending chunk
       before it posts a proposal. The engine resolves a `TurnRef` to an entry and reads its `kind`. Verify: a proposal citing a
       memory entry is refused, and old entries are deleted.
-- [ ] 6.10 The `remote` adapter of `EnginePort`. `remote` needs `sessionScopes` `on`, and a lane with no session id gets no recap.
+- [ ] 6.10 The `remote` adapter of `EnginePort`. `remote` needs both `sessionScopes` `on` and `sessionShare` `on`
+      (`src/daemon/engine-wire.ts:73-74`, `src/adapters/db/scoped-reads.ts:150`), and a lane with no session id gets no recap.
       Verify: the same end-to-end tests as the `in-process` adapter pass against an in-process engine API (the tests that use
       `view` scopes run on session scopes).
 - [ ] 6.11 The edge read cache (recap per scope, open facts, facts closed inside the feed's window), keyed by `sub`, fed by the
@@ -115,15 +124,17 @@ in the test process, on mock data: no real service, CLI or process.
       `list` reads the cache, `submit` goes to the engine.
 - [ ] 6.12 The resume state (the engine's cursor per session), keyed by `sub`, and the "engine offline" state. Verify: after an
       offline time the edge reads the engine's cursor and pushes from there, with no gap and no repeat; a missing transcript file
-      pushes a `gap` note; a sign-in with another `sub` drops the cache and the resume state.
+      pushes a `gap` note; a sign-in with another `sub` drops the cache, the resume state, and the desktop mod's
+      `SHARED.columnCache` (`desktop/mods/tab-recap/column-cache.js`).
 - [ ] 6.13 Briefs split into "gather at the edge" and "write at the engine" (S5), through `POST .../briefs/`, with the brief body
       limit of its own. Handoff and the expanded view await the engine. The job runner recalls for the brief.
 - [ ] 6.14 The engine owns pending proposals. `src/daemon/proposals.ts` stops dropping them at start (S7).
 - [ ] 6.15 With `engine` `remote`, session scopes are the only scopes. Remove the `view` fallback in
       `src/engine/scoped-recaps.ts:17-21,27-40` for that adapter. `proposal.view` and `proposal.pane` move to the edge. Verify: a
       proposal at the engine holds neither.
-- [ ] 6.16 The edge maps a session's events back to its tab and lanes (B5). Verify: a `recap-written` event for a session updates
-      the right column.
+- [ ] 6.16 The edge maps a session's events back to its tab and lanes (B5), including `hc:` pseudo-tabs for standalone
+      `herdr-core` terminals (`src/adapters/herdr-core/seen.ts:6,11`, `src/ports/recap-host.ts:21`). Verify: a `recap-written`
+      event for a session updates the right column and `hc:` lane.
 - [ ] 6.17 The `recap-engine` image with the roles `api`, `jobs` and `publisher`, and the Helm manifests. NetworkPolicy: only the
       engine reaches Hindsight.
 - [ ] 6.18 CloudNativePG databases `engine`, `hindsight` and `authentik`. Hindsight by its chart with the model gateway as LLM

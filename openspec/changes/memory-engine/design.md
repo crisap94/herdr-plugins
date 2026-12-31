@@ -2,10 +2,12 @@
 
 ## Context
 
-Paths are under `tab-recap/` unless they start with `packages/`. Every row was checked in the code on `main` at 7b9f4d8b
-(release 3.20.3), read with `git show main:<path>`. The worktree branch is older: migrations 024 and 025, the agent tools and
-the change feed exist only on `main`. The code map is in `seams.md`, and the facts about Hindsight 1.3.2 and Authentik 2026.11.0
-are in `research.md` (H1-H7, A1-A6). This design cites both and does not re-derive them.
+Paths are under `tab-recap/` unless they start with `packages/`. Every row was originally checked on `main` at 7b9f4d8b
+(release 3.20.3) and re-baselined against `main` at `5ff40533` (release 3.22.3) for drift in `sessionShare`, `db/merge/`,
+`SHARED.columnCache`, `hc:` pseudo-tabs, `compaction-briefing.ts`, `opencode/parts.ts`, `engineOver`, and Antigravity parity.
+Migrations 024 and 025, the agent tools, the change feed, `db/merge/` (`v3.21.0`), and the desktop recap column modules exist on
+`main`. The code map is in `seams.md`, and the facts about Hindsight 1.3.2 and Authentik 2026.11.0 are in `research.md`
+(H1-H7, A1-A6). This design cites both and does not re-derive them.
 
 The contract of the engine API is `api/main.tsp`. The diagrams are in `c4/`. Both are in this change folder. The local API is
 `openspec/changes/daemon-api/`: it stays as it is, and decision D10 grows it a little.
@@ -20,7 +22,9 @@ The contract of the engine API is `api/main.tsp`. The diagrams are in `c4/`. Bot
 | A run records the new cursor, and `more: true` queues another run. Cursor advance is stateful on both sides. One `slot.flight` per scope keeps two runs of a scope apart | `recap-job.ts:122-124,127,249` |
 | Every store port is synchronous. `writeTransaction` takes a sync callback | `contract/records.ts:114-128`; `packages/session-ledger-sqlite/src/connection.ts:28` |
 | The model jobs go through `HarnessPort.run`, built by `MAKERS` over `@stateforge-labs/harness-adapters` runtimes and a `custom` command | `src/ports/harness.ts:53`; `src/daemon/harness-makers.ts:22-27`; `src/adapters/harness/library.ts` |
-| Session scopes (`ss:<agent>:<session>`) are on by default, and the fact table is keyed `(scope, task)`. `view` scopes (tab-keyed) are the fallback | `src/ports/session-scopes.ts:8,97-100`; `src/engine/scoped-recaps.ts:17-21,27-40` |
+| Session scopes (`ss:<agent>:<session>`) require both `sessionScopes === 'on'` and `sessionShare === 'on'`, and the fact table is keyed `(scope, task)`. `view` scopes (tab-keyed) are the fallback | `src/daemon/engine-wire.ts:73-74`; `src/adapters/db/scoped-reads.ts:150`; `src/ports/session-scopes.ts:8,97-100`; `src/engine/scoped-recaps.ts:17-21,27-40` |
+| Legacy facade plug nuance: `engineOver` passes `source.transcripts` and `store.ledger` (via `keptOver(plugs.store)`) to `createLegacyEngine`, not `source.sessions` / `store.facts` | `packages/session-ledger/src/facade/create-engine.ts:120-128`; `src/daemon/engine-wire.ts:86-90` |
+| `Engine.curate` signature must be coordinated with `daemon-api` MR 2 | `packages/session-ledger/src/contract/engine.ts` |
 | `proposal` carries `scope`, `view`, `pane`, `session`, with a foreign key from `scope` to `tab(id)` | `src/adapters/db/schema/024-proposals.ts` |
 | The ops fold `apply` is pure over facts. The caller `run-fold.ts` reads and writes around it | `packages/session-ledger/src/recap/domain/ops.ts:127`; `run-fold.ts` |
 | Settings are read per call by `loadSettings()`. Visibility reads the board and the view panes. `keepInput` is a settings plug and is in no snapshot | `src/daemon/engine-wire.ts:39-45,93-102` (`keepInput` at 95) |
@@ -95,7 +99,7 @@ Answers B2, B4, S1, S2, S3, S4 and S10.
 - **Key:** `(tenant, agent kind, session id)`. Tenant is the Authentik `sub`. Machine, pane and tab are attributes, never keys.
   A session id is unique for a tenant, so a path with only the session id is not ambiguous.
 - **`view` scopes go away for the remote engine** (`scoped-recaps.ts:17-21,27-40`). Session scopes are the only scopes, so
-  `remote` needs `sessionScopes` `on`. A lane with no session id gets no recap in remote mode (D9). `proposal.view` and
+  `remote` needs both `sessionScopes` `on` **and** `sessionShare` `on` (`src/daemon/engine-wire.ts:73-74`, `src/adapters/db/scoped-reads.ts:150`). A lane with no session id gets no recap in remote mode (D9). `proposal.view` and
   `proposal.pane` move to the edge. The engine's own `scope` table replaces the foreign key to `tab(id)` (`seams.md` Q6, item 3).
 - **The chunk.** The edge reads the transcript with its own readers, **redacts** it (the table below) and pushes a `Chunk` with
   `cursorBefore` and `cursorAfter`. The engine stores no file path. `SessionCursor.transcript` and the `transcript` rows stay at
@@ -148,8 +152,11 @@ Answers B3, S6, S8 and S9.
 - `Records`, `FactStore`, `Stories`, `Engine.history` and `Engine.compacted` return `Promise`.
 - `run-fold.ts` changes to **read, fold (pure `apply`), then write**. `throwingLedger` and `foldedRun` stop reading inside a sync callback.
   The write checks `Recap.version` and runs the fold again on a mismatch (D8).
-- `source.sessions` becomes `Engine.ingest(scope, key, chunk)`. A local `SessionSource` shim at the edge keeps local mode reading files.
-  The ports that the engine core names are `Engine.ingest`, `Engine.read`, `Engine.subscribe` and `MemoryPort`.
+- `source.transcripts` (note: the legacy facade `engineOver` in `packages/session-ledger/src/facade/create-engine.ts:120-128`
+  wires `source.transcripts` and `store.ledger`, not `source.sessions` / `store.facts`) becomes `Engine.ingest(scope, key, chunk)`.
+  A local `SessionSource` shim at the edge keeps local mode reading files. The ports that the engine core names are `Engine.ingest`,
+  `Engine.read`, `Engine.subscribe` and `MemoryPort`.
+- Coordinate any `Engine.curate` signature change with `daemon-api` MR 2 so both contracts agree on its async shape.
 - Events (`turn-recorded`, `accomplishment-established`, `recap-written`) become a **subscription** (S6: the `afterRun` and
   `republish` callbacks stop closing over the daemon).
 - **One copy of the forbidden words** (S8) lives in `session-ledger`, and the engine keeps it. The settings snapshot carries
@@ -171,7 +178,7 @@ Answers B1.
 
 **Decision: C.**
 
-- `endpoint` sits beside `claude`, `codex`, `opencode` and `custom` in `MAKERS` (`harness-makers.ts:22-27`). It implements `HarnessPort`.
+- `endpoint` sits beside the local CLI backends (`claude`, `codex`, `opencode`, `custom`, and future `antigravity`) in `MAKERS` (`harness-makers.ts:22-27`). It implements `HarnessPort`. Unlike `antigravity` (a local coding-agent harness whose transcripts the edge reads), `endpoint` is a stateless HTTP model-job runner used by the engine service and optional in local mode.
 - Protocols: `openai` (chat or responses, OpenAI-compatible) and `anthropic` (Messages).
 - A schema answer maps to structured output. Cost comes from usage tokens and a price table. A model with no price has cost `unknown`.
 - The key comes from an env var that a setting names (`endpointKeyEnv`). It is never stored in `config.env`.
@@ -218,8 +225,9 @@ Answers B1.
     refreshes and asks again;
   - when the refresh fails the account state is `expired`: the edge stops pushing, keeps its cache and its resume state, and
     resumes from the engine's cursor when a user signs in again;
-  - **one tenant per cache.** The read cache and the resume state are keyed by `sub`. A sign-in with another `sub` drops both
-    (M2). A sign-out with the same user later keeps them.
+  - **one tenant per cache.** The daemon's read cache, the resume state, and the desktop mod's `SHARED.columnCache`
+    (`desktop/mods/tab-recap/column-cache.js`) are scoped to `sub`. A sign-in with another `sub` drops all three (M2). A sign-out
+    with the same user later keeps them.
 
 ### D6. Facts to memories
 
@@ -289,8 +297,12 @@ Answers B1.
   - **A recalled memory is not evidence.** The proposal reviewer and the writer gates refuse a fact whose only support is a memory
     tool result.
   - **The reader's match rule.** A transcript entry is `kind: memory` when it is the result of a tool call whose name ends with
-    `memory_recall` or `memory_reflect`. The three readers (`claude`, `codex`, `opencode`) use that one rule, because each
-    harness spells the tool name in its own way (an MCP prefix in one, a plain name in another).
+    `memory_recall` or `memory_reflect`. Every registered transcript reader uses that one harness-agnostic contract (currently
+    `claude`, `codex`, `opencode`, and the planned `antigravity` JSONL reader), because each harness spells the tool name in its
+    own way (an MCP prefix in one, a plain name in another).
+  - **OpenCode tool-result gap.** On `v3.22.3`, `src/adapters/transcripts/opencode/parts.ts:23` only emits tool **calls**, not
+    tool **results**. Emitting tool results there is a prerequisite for OpenCode to participate in the `kind: memory` loop guard
+    and D2 chunk redaction.
   - **The marker.** Recalled text that the engine puts into a restore text or into a brief is wrapped as
     `<memory ref="<fact id>">…</memory>`. The edge types that text into the lane and the harness may echo it, so every reader
     maps a marked span in a transcript entry to `kind: memory`.
@@ -325,6 +337,7 @@ Answers B1.
 - **Packages the image can import (M14).** Today the job adapters and prompts, the proposal review and the engine repositories
   sit in `tab-recap/src/adapters/job/` and `.../db/`, and 3.1 builds the `endpoint` backend in `src/adapters/harness/`. The image
   cannot import `tab-recap/`. Group 5 moves them into packages (D12). The core module `session-ledger` holds no adapter.
+  `src/adapters/db/merge/` (`v3.21.0` `import-sessions`) is edge-only and stays out of `packages/session-ledger-sqlite`.
 - **Postgres** by an operator (CloudNativePG): databases `engine`, `hindsight` (pgvector) and `authentik`.
 - **Hindsight** by its Helm chart (`oci://images.hindsight.ai/charts/hindsight`, H6), with an external Postgres, the API key on,
   and MCP off or not routed. A NetworkPolicy lets only the engine reach Hindsight. The LLM, the embeddings and the reranker
@@ -350,10 +363,11 @@ Answers B5, S5 and S7.
 
 **Decision: B.**
 
-- **`remote` needs `sessionScopes` `on`.** A lane with no session id gets no recap in remote mode. This is why the `view`
+- **`remote` needs `sessionScopes` `on` and `sessionShare` `on`** (`src/daemon/engine-wire.ts:73-74`, `src/adapters/db/scoped-reads.ts:150`). A lane with no session id gets no recap in remote mode. This is why the `view`
   fallback goes away in the same step as the service (D12 step 6).
 - **Cache tables at the edge:** the recap per scope, the open facts per session, and the facts closed inside the hook feed's
-  window. All are keyed by `sub` (D5). They are fed by the engine's event stream (`GET /api/v1/events/`, D11).
+  window. All are keyed by `sub` (D5). They are fed by the engine's event stream (`GET /api/v1/events/`, D11). On a `sub`/tenant
+  change, the edge also invalidates the desktop mod's `SHARED.columnCache` (`desktop/mods/tab-recap/column-cache.js`).
 - **Who reads the cache.** The column render, the Desktop publisher, the hook feed on `UserPromptSubmit` (deadline 1.5 s,
   fail-open: a cache read must fit it), and the restore after `/clear` and `PreCompact` read the cache (`seams.md` Q4, rows 1-5).
   The hook feed needs the open facts, `recentlyClosed` and `allOf` (`feed-facts.ts:41,83-84`): the cache holds open facts and the
@@ -366,9 +380,10 @@ Answers B5, S5 and S7.
 - **No chunk outbox.** When the engine is unreachable, the edge pushes nothing and keeps its place by the resume state. It
   reads the transcript again from the engine's cursor when the engine returns (D2). The column shows "engine offline" and the
   last cached recap. A drain after an offline time can meet `429002`: the edge obeys `Retry-After`.
-- **Events (B5).** The edge subscribes to the engine's stream and maps a `scope` back to tab and lanes. The Desktop bus keeps
-  its own topics and shape. An event does not carry the data: the edge reads `GET …/recap/` (or the facts) after an event and
-  then writes the cache.
+- **Events (B5).** The edge subscribes to the engine's stream and maps a `scope` back to tab and lanes, including `hc:`
+  pseudo-tabs for standalone `herdr-core` terminals (`src/adapters/herdr-core/seen.ts:6,11`, `src/ports/recap-host.ts:21`, where
+  `tabId` is `hc:<encoded address>` when `terminal.tab` is null). The Desktop bus keeps its own topics and shape. An event does not
+  carry the data: the edge reads `GET …/recap/` (or the facts) after an event and then writes the cache.
 - **The edge no longer drops pending proposals at start** (S7). The engine owns them. A restarted edge asks the engine.
 
 ### D10. Effect on `daemon-api`
@@ -388,7 +403,8 @@ Answers B5, S5 and S7.
 They serve `tab-recap login`, `logout`, `whoami` and the mod.
 
 - **Settings** gain `engine` (`local|remote`), `engineUrl`, `memory` (`on|off`) and `redactPatterns` (extra redaction patterns,
-  one per line). `backend` gains `endpoint`, with `endpointUrl`, `endpointProtocol` and `endpointKeyEnv`. The settings ship with
+  one per line). Add `engine` and `engineUrl` to `daemon-api`'s `RESTART_ENVS` (`appliesOn: 'restart'`), because the daemon
+  chooses the `EnginePort` adapter once at boot. `backend` gains `endpoint`, with `endpointUrl`, `endpointProtocol` and `endpointKeyEnv`. The settings ship with
   the step that needs them: `engine` and `engineUrl` in step 2, `endpoint*` in step 3, `memory` and `redactPatterns` in step 4.
 - **Health** `features` gain `account`, `engine-remote` and `memory`. **Events** gain the topics `account` and `engine`
   (connected, offline).
@@ -470,7 +486,7 @@ body and cannot change after it (`400001`). The tenant comes from the token, nev
 5. Move the job adapters, the prompts, the proposal review, the `endpoint` backend and the engine repositories into packages that
    the image can import (D8). No behaviour change.
 6. The engine service: the Postgres adapter, the engine API, the `remote` adapter, the edge cache (D8, D9, D11). `remote` needs
-   `sessionScopes` `on`, and the `view` fallback goes away for the remote engine (D2).
+   `sessionScopes` `on` and `sessionShare` `on`, and the `view` fallback goes away for the remote engine (D2).
 7. Authentik: device flow, JWT check, project banks by group (D5, D10).
 
 ## The blockers and the softer couplings
@@ -491,12 +507,12 @@ Each row of `seams.md` Q7 has an answer.
 | S2 | `visible(scope)` reads the board and the viewers (`engine-wire.ts:101`) | **D2**: `visibility` on each push and on follow |
 | S3 | `DisplayedWriter` reads the scope book (`engine-wire.ts:87`) | **D2**: `title` on `POST /sessions/` |
 | S4 | `FlooredRegistry` reads floors in the engine's DB (`engine-wire.ts:89`) | **D2**: floors stay at the edge |
-| S5 | `Briefing` mixes edge reads and engine calls (`compaction-briefing.ts:42`) | **D9**: gather at the edge, write at the engine (`briefs`, D11) |
+| S5 | `Briefing` mixes edge reads and engine calls (`src/recap/application/compaction-briefing.ts:42`) | **D9**: gather at the edge, write at the engine (`briefs`, D11) |
 | S6 | `afterRun` and `republish` close over the daemon (`engine-wire.ts:108-110`, `daemon/proposals.ts:24,46`) | **D3**: events become a subscription |
 | S7 | A daemon start drops every pending proposal (`daemon/proposals.ts:49`) | **D9**: the engine owns proposals |
 | S8 | Two copies of the forbidden words (`engine-wire.ts:24`) | **D3**: one copy in `session-ledger`, kept by the engine |
 | S9 | The i18n catalogs are split in two | **D3**: the engine image carries only `session-ledger/src/i18n/` |
-| S10 | The time zone is read where the document is built (`compaction-briefing.ts:65`) | **D2**: the edge sends its time zone |
+| S10 | The time zone is read where the document is built (`src/recap/application/compaction-briefing.ts:65`) | **D2**: the edge sends its time zone |
 
 ## Risks
 
@@ -505,7 +521,7 @@ Each row of `seams.md` Q7 has an answer.
 | A secret reaches the engine or Hindsight in a chunk, a brief, a proposal or a fact | The redaction rules (D2) run at the edge before any push and on a fact before its outbox row. A test feeds known secret shapes into each field of the table. O2 |
 | A recalled memory feeds a new fact, and a wrong fact loops | The loop guard (D7): marked memory results, the marker in restore texts and briefs, and the support rule. Closing a fact deletes its memory |
 | A wrong or stale memory misleads an agent | Every recalled memory carries source, date and "may be stale". Closing `wrong` deletes it |
-| One tenant's data reaches another tenant | The cache and the resume state are keyed by `sub` and dropped on a sign-in with another `sub` (D5). A project bank needs a `project` row and the group (D6) |
+| One tenant's data reaches another tenant | The daemon cache, the resume state, and `SHARED.columnCache` are scoped to `sub` and dropped/invalidated on a sign-in with another `sub` (D5). A project bank needs a `project` row and the group (D6) |
 | Authentik tokens carry no `groups`, or `sub`, `aud` or the scope claim differ from the design | A probe before step 7 (O5, 7.1). Fallback for `groups`: the engine reads userinfo and caches it |
 | Hindsight has no OIDC and one shared key | Only the engine reaches Hindsight (NetworkPolicy). The engine checks banks on every call |
 | The async refactor breaks local mode | Behaviour-neutral steps first, with the existing e2e tests unchanged (D3, D12 step 2) |
