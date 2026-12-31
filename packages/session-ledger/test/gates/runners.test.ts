@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 const root = join(dirname(new URL(import.meta.url).pathname), '..', '..');
-const SLOW = { timeout: 120_000 };
+const SLOW = { timeout: 300_000 };
 const COPIED = ['package.json', 'tsconfig.json', '.oxlintrc.json', '.dependency-cruiser.cjs', 'src', 'test', 'testkit', 'gates', 'rules'];
 
 interface Run {

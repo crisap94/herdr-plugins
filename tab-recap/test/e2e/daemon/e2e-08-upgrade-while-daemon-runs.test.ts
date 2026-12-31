@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { Database } from 'bun:sqlite';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';
+import { recapDaemonWorld, type Column, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';
 
 const PLUGIN_VERSION = /^version\s*=\s*"(\d+\.\d+\.\d+)"/mu.exec(readFileSync(join(import.meta.dirname, '..', '..', '..', 'herdr-plugin.toml'), 'utf8'))?.[1] ?? '';
 const OLD = '0.0.1';
 
 describe('the code is upgraded while the daemon keeps running', () => {
     let world: RecapDaemonWorld;
+    let column: Column | null = null;
     let pid = 0;
 
     const views = (): readonly Record<string, unknown>[] => world.rows('SELECT daemon_version FROM tab WHERE id = \'w1:t1\'');
@@ -30,6 +31,10 @@ describe('the code is upgraded while the daemon keeps running', () => {
     });
 
     after(async () => {
+        if (column !== null) {
+            await column.close();
+            column = null;
+        }
         await world.close();
     });
 
@@ -56,7 +61,7 @@ describe('the code is upgraded while the daemon keeps running', () => {
     });
 
     test('the column names the old daemon and asks for a restart, in the interface language', { timeout: 30_000 }, async () => {
-        const column = world.column(100, 40);
+        column = world.column(100, 40);
         await column.painted((screen) => screen.text.includes('TAB RECAP') || screen.text.includes('No recap yet'), 'the column paints');
         assert.doesNotMatch(column.screen()?.text ?? '', /daemon v/);
         const db = new Database(join(world.world.stateDir, 'tab-recap.db'));
@@ -69,8 +74,9 @@ describe('the code is upgraded while the daemon keeps running', () => {
     });
 
     test('a restart brings the daemon to the new version: the view is rewritten with the lanes as they are now, and the column loses the line', { timeout: 30_000 }, async () => {
-        const column = world.column(100, 40);
-        await column.painted((screen) => screen.text.includes(`daemon v${OLD} — restart`), 'the column still names the old daemon');
+        const active = column ?? world.column(100, 40);
+        column = active;
+        await active.painted((screen) => screen.text.includes(`daemon v${OLD} — restart`), 'the column still names the old daemon');
         await world.world.stop();
         world.announce(['w1:p1', 'w1:p3']);
         const started = await world.world.command('start');
@@ -79,7 +85,8 @@ describe('the code is upgraded while the daemon keeps running', () => {
         assert.deepEqual(lanes().map((lane) => [lane[0], lane[1]]), [['w1:p1', 0], ['w1:p3', 1]]);
         assert.deepEqual(views(), [{ daemon_version: PLUGIN_VERSION }]);
         assert.equal(await daemonLine(), `daemon   pid ${Number(world.world.pidfile().pid)} v${PLUGIN_VERSION}`);
-        await column.painted((screen) => !screen.text.includes('daemon v'), 'the column no longer names a stale daemon');
-        await column.close();
+        await active.painted((screen) => !screen.text.includes('daemon v'), 'the column no longer names a stale daemon');
+        await active.close();
+        column = null;
     });
 });
