@@ -26,16 +26,16 @@ interface Shown {
     readonly open: readonly Fact[];
 }
 
-const factsFor = (io: CommandIo, note: SessionNote): Shown | null => {
+const factsFor = (io: CommandIo, note: SessionNote): Promise<Shown | null> => {
     const followed = followedOf(note);
     return readingWith<Shown | null>(
         io.stateDir,
         io.clock,
         io.log,
-        (reading) => {
+        async (reading) => {
             reading.engine.follow(followed.scope, followed.session);
-            const last = reading.records.lastRunOf(followed.scope);
-            const open = reading.openFacts(followed.scope, followed.session.key).filter((fact) => fact.state === 'open');
+            const last = await reading.records.lastRunOf(followed.scope);
+            const open = (await reading.openFacts(followed.scope, followed.session.key)).filter((fact) => fact.state === 'open');
             return { updatedAt: last === null || 'kind' in last ? null : last.at, open };
         },
         null,
@@ -64,7 +64,7 @@ export function showArgsOf(args: readonly string[]): ShowArgs {
 
 export const USAGE = 'usage: session-ledger show [--session <id>]\n       session-ledger line < status-line.json\n';
 
-export function showAnswer(io: CommandIo, args: readonly string[]): CommandAnswer {
+export async function showAnswer(io: CommandIo, args: readonly string[]): Promise<CommandAnswer> {
     const parsed = showArgsOf(args);
     if (parsed.kind === 'usage') {
         return { code: 2, out: '', err: USAGE };
@@ -74,7 +74,7 @@ export function showAnswer(io: CommandIo, args: readonly string[]): CommandAnswe
         const which = parsed.kind === 'session' ? `the session ${parsed.session}` : `a session started in ${io.cwd}`;
         return { code: 1, out: '', err: `session-ledger: no ledger is kept for ${which}\n` };
     }
-    const shown = factsFor(io, note);
+    const shown = await factsFor(io, note);
     return shown === null ? { code: 1, out: '', err: `session-ledger: the ledger in ${io.stateDir} cannot be read\n` } : { code: 0, out: ledgerText(note, shown), err: '' };
 }
 
@@ -88,10 +88,10 @@ const sessionIdOf = (payload: string): string => {
     }
 };
 
-export function lineAnswer(io: CommandIo, payload: string): CommandAnswer {
+export async function lineAnswer(io: CommandIo, payload: string): Promise<CommandAnswer> {
     const session = sessionIdOf(payload);
     const note = session === '' ? null : sessionNamed(io.stateDir, session);
-    const shown = note === null ? null : factsFor(io, note);
+    const shown = note === null ? null : await factsFor(io, note);
     if (shown === null || shown.updatedAt === null) {
         return { code: 0, out: '', err: '' };
     }

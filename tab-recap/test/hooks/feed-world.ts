@@ -104,7 +104,7 @@ export async function feedWorld(): Promise<FeedWorld> {
         lanesOf: () => (current === null ? [] : [current]),
         observe: () => undefined,
         recaps: { turnEnded: () => undefined },
-        engine: { sessionStarted: () => undefined, compacted: () => must(parseRestoreText('')) },
+        engine: { sessionStarted: () => undefined, compacted: () => Promise.resolve(must(parseRestoreText(''))) },
         targets: { targetOf: (tab, lane) => store.scopes.targetOf(tab, lane) },
         turnEnds: createTurnEnds(clock),
         preCompacts: createPreCompacts(),

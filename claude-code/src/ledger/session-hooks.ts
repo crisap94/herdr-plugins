@@ -108,13 +108,13 @@ export function createSessionLedger(
         return entry;
     };
 
-    const matcher = (run: (input: HookInput, entry: Followed) => HookOutput): HookMatcher => ({
-        hooks: [async (input) => run(input, ensureFollowed(input))],
+    const matcher = (run: (input: HookInput, entry: Followed) => HookOutput | Promise<HookOutput>): HookMatcher => ({
+        hooks: [async (input) => await run(input, ensureFollowed(input))],
     });
 
     const hooks: HookSet = {
         SessionStart: [
-            matcher((input, entry) => {
+            matcher(async (input, entry) => {
                 engine.sessionStarted(entry.scope, entry.key, {
                     session: must(parseSessionId(input.session_id), 'session id'),
                     cwd: directoryOf(input.cwd),
@@ -122,7 +122,7 @@ export function createSessionLedger(
                 if (input.source !== 'compact' && input.source !== 'resume') {
                     return {};
                 }
-                const text = engine.compacted(entry.scope, entry.key);
+                const text = await engine.compacted(entry.scope, entry.key);
                 return text === ''
                     ? {}
                     : { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } };

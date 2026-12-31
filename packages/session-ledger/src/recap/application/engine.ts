@@ -37,8 +37,8 @@ export interface Engine {
     refresh(scope: ScopeId, sessions: readonly LegacyFollowedSession[]): Promise<void>;
     sessionStarted(scope: ScopeId, sessions: readonly LegacyFollowedSession[]): void;
     compacted(scope: ScopeId, sessions: readonly LegacyFollowedSession[]): Promise<void>;
-    history(scope: ScopeId, session: LegacyFollowedSession): readonly HistoryFact[];
-    restore(scope: ScopeId, session: LegacyFollowedSession): RestoreFacts;
+    history(scope: ScopeId, session: LegacyFollowedSession): Promise<readonly HistoryFact[]>;
+    restore(scope: ScopeId, session: LegacyFollowedSession): Promise<RestoreFacts>;
     idle(scope: ScopeId): Promise<void>;
     flush(scope: ScopeId, why?: FlushWhy): Promise<void>;
     flushAll(): Promise<void>;
@@ -46,21 +46,20 @@ export interface Engine {
 
 const heldBy = (session: LegacyFollowedSession): SessionKey => session.key;
 
-function restoreFactsOf(store: EngineStore, environment: EngineEnvironment, at: Instant, scope: ScopeId, session: LegacyFollowedSession): RestoreFacts {
+async function restoreFactsOf(store: EngineStore, environment: EngineEnvironment, at: Instant, scope: ScopeId, session: LegacyFollowedSession): Promise<RestoreFacts> {
     const id = scopeIdOf(String(scope));
-    const recap = store.records.readRecap(id);
+    const recap = await store.records.readRecap(id);
     if (recap !== null && 'kind' in recap) {
         environment.log(`restore ${id}: skipped, ${saying(recap.why)}`);
         return { at, lastRun: null, open: [], closed: [] };
     }
     const tasks = (recap === null ? [] : recap.tasks).filter((task) => task.sessions.includes(heldBy(session)));
-    const facts = tasks.map((task) => {
+    const facts = await Promise.all(tasks.map(async (task) => {
         const owned = { scope: id, key: task.id };
-        const open = store.ledger.openOf(owned);
-        const closed = store.ledger.recentlyClosed(owned, instant(at - CLOSED_SHOWN_MS));
+        const [open, closed] = await Promise.all([store.ledger.openOf(owned), store.ledger.recentlyClosed(owned, instant(at - CLOSED_SHOWN_MS))]);
         return { open: 'kind' in open ? [] : open, closed: 'kind' in closed ? [] : closed };
-    });
-    const last = store.records.lastRunOf(id);
+    }));
+    const last = await store.records.lastRunOf(id);
     const lastKnown = last === null || !('kind' in last);
     if (!lastKnown) {
         environment.log(`restore ${id}: last run unknown, ${saying(last.why)}`);
@@ -76,8 +75,8 @@ export function createEngine(plugs: EnginePlugs): Engine {
         refresh: (scope, sessions): Promise<void> => job.refreshNow(scope, sessions),
         sessionStarted: (): void => undefined,
         compacted: (scope, sessions): Promise<void> => job.refreshNow(scope, sessions),
-        history: (scope, session): readonly HistoryFact[] => store.ledger.historyOf(scopeIdOf(String(scope)), heldBy(session)),
-        restore: (scope, session): RestoreFacts => restoreFactsOf(store, environment, environment.clock.now(), scope, session),
+        history: async (scope, session): Promise<readonly HistoryFact[]> => await store.ledger.historyOf(scopeIdOf(String(scope)), heldBy(session)),
+        restore: (scope, session): Promise<RestoreFacts> => restoreFactsOf(store, environment, environment.clock.now(), scope, session),
         idle: (scope): Promise<void> => job.idle(scope),
         flush: (scope, why): Promise<void> => job.flush(scope, why),
         flushAll: (): Promise<void> => job.flushAll(),

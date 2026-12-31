@@ -69,12 +69,12 @@ test('sessionStarted rebinds the followed session to the one it names', () => {
     assert.deepEqual(engine.followedBy(harness('claude'), session('s2')), { scope: 'tab-1', key: 'a' });
 });
 
-test('compacted returns the scripted restore text for a followed key and the empty text otherwise', () => {
+test('compacted returns the scripted restore text for a followed key and the empty text otherwise', async () => {
     const engine = createFakeEngine({ restore: restore('compacted text') });
-    assert.equal(engine.compacted(scope('tab-1'), key('a')), '');
+    assert.equal(await engine.compacted(scope('tab-1'), key('a')), '');
     engine.follow(scope('tab-1'), followed(key('a'), { session: session('s1') }));
-    assert.equal(engine.compacted(scope('tab-1'), key('a')), 'compacted text');
-    assert.equal(engine.compacted(scope('tab-2'), key('a')), '');
+    assert.equal(await engine.compacted(scope('tab-1'), key('a')), 'compacted text');
+    assert.equal(await engine.compacted(scope('tab-2'), key('a')), '');
     assert.equal(engine.restoreText(), 'compacted text');
 });
 
@@ -118,38 +118,38 @@ test('the default writer answers with the open facts joined by newlines', async 
     assert.deepEqual(await world.plugs.models.writer().write(request()), { kind: 'written', text: 'one\nthree', costUsd: 0 });
 });
 
-test('failReads makes the next read of that name Unknown, then the store answers again', () => {
+test('failReads makes the next read of that name Unknown, then the store answers again', async () => {
     const world = createEngineWorld();
     world.store.failReads('readRecap', 1);
-    const first = world.plugs.store.records.readRecap(scope('tab-1'));
+    const first = await world.plugs.store.records.readRecap(scope('tab-1'));
     assert.deepEqual(first, { kind: 'unknown', why: { why: 'failed', code: 1, detail: 'scripted readRecap failure' } });
-    assert.equal(world.plugs.store.records.readRecap(scope('tab-1')), null);
+    assert.equal(await world.plugs.store.records.readRecap(scope('tab-1')), null);
     assert.deepEqual(world.store.calls(), ['readRecap', 'readRecap']);
 });
 
-test('openOf and recentlyClosed read the seeded facts of one task', () => {
+test('openOf and recentlyClosed read the seeded facts of one task', async () => {
     const world = createEngineWorld();
     world.store.seed(null, [
         factOf('f1', { text: textOf('one') }),
         factOf('f2', { text: textOf('two'), state: 'closed', closedWhy: 'done', closedAt: instant(3) }),
         factOf('f3', { text: textOf('three') }),
     ]);
-    const open = listed(world.plugs.store.facts.openOf(taskA));
+    const open = listed(await world.plugs.store.facts.openOf(taskA));
     assert.deepEqual(
         open.map((fact) => fact.id),
         ['f1', 'f3'],
     );
     assert.deepEqual(
-        listed(world.plugs.store.facts.recentlyClosed(taskA, instant(0))).map((fact) => fact.id),
+        listed(await world.plugs.store.facts.recentlyClosed(taskA, instant(0))).map((fact) => fact.id),
         ['f2'],
     );
-    assert.deepEqual(listed(world.plugs.store.facts.recentlyClosed(taskA, instant(5))), []);
+    assert.deepEqual(listed(await world.plugs.store.facts.recentlyClosed(taskA, instant(5))), []);
 });
 
-test('the memory store records each call name in order', () => {
+test('the memory store records each call name in order', async () => {
     const store = createMemoryStore({ recap: null, lastRun: null });
-    store.records.beginRun(scope('tab-1'), null, instant(1));
-    assert.equal(store.records.lastRunOf(scope('tab-1')), null);
+    await store.records.beginRun(scope('tab-1'), null, instant(1));
+    assert.equal(await store.records.lastRunOf(scope('tab-1')), null);
     assert.deepEqual(store.calls(), ['beginRun', 'lastRunOf']);
 });
 
@@ -168,11 +168,11 @@ test('the world hands out a manual clock, counter ids, and captures the log and 
 
 const recordedOf = (changed: readonly Fact[]): RecordedRun => ({ scope: scopeIdOf('tab-1'), at: instant(9), cause: 'requested', backend: null, language: text('en'), costUsd: usd(0), error: null, sessions: [], tasks: [], changed, refused: [] });
 
-test('recordRun keeps the changed facts it is given, and allOf returns them', () => {
+test('recordRun keeps the changed facts it is given, and allOf returns them', async () => {
     const store = createMemoryStore();
     const kept = factOf('f1', { task: taskA, section: 'now', text: textOf('first') });
-    store.records.recordRun(recordedOf([kept]));
-    assert.deepEqual(listed(store.facts.allOf(taskA)), [kept]);
+    await store.records.recordRun(recordedOf([kept]));
+    assert.deepEqual(listed(await store.facts.allOf(taskA)), [kept]);
 });
 
 const subject: Subject<EngineWorld, FakeEngine> = {

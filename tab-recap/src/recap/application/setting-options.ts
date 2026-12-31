@@ -144,6 +144,8 @@ const CHOICE_SETS = {
     coverage: ['auto', 'jev', 'decider'],
     effort: ['', 'low', 'medium', 'high', 'default'],
     review: ['', 'recap', 'auto', ...BACKEND_IDS, 'off'],
+    engineMode: ['local', 'remote'],
+    endpointProtocol: ['openai', 'anthropic'],
 } as const;
 
 const EXTRA_SPECS = {
@@ -167,6 +169,10 @@ const EXTRA_SPECS = {
     TAB_RECAP_WIDTH: ['number', '0.3'], TAB_RECAP_MIN_COLS: ['number', '36'], TAB_RECAP_MAX_COLS: ['number', '64'], TAB_RECAP_MIN_TAB_COLS: ['number', '110'],
     TAB_RECAP_CLOSE_GRACE_MS: ['number', '30000'], TAB_RECAP_AGENTS: ['text', 'claude,codex,opencode'], TAB_RECAP_REMOTE_GUI_DIR: ['text', ''],
     TAB_RECAP_TABS: ['text', ''], TAB_RECAP_GLOW: ['glow', 'auto'],
+    TAB_RECAP_ENGINE: ['engineMode', 'local'], TAB_RECAP_ENGINE_URL: ['text', ''],
+    TAB_RECAP_ENDPOINT_URL: ['text', ''], TAB_RECAP_ENDPOINT_PROTOCOL: ['endpointProtocol', 'openai'], TAB_RECAP_ENDPOINT_KEY_ENV: ['text', ''],
+    TAB_RECAP_MEMORY: ['switch', 'off'], TAB_RECAP_REDACT_PATTERNS: ['text', ''],
+    TAB_RECAP_HINDSIGHT_URL: ['text', ''], TAB_RECAP_HINDSIGHT_KEY_ENV: ['text', ''],
 } as const;
 
 const PREFIX = 'TAB_RECAP_';
@@ -182,7 +188,16 @@ function extraOf(env: Text, shape: Shape, fallback: Text): ExtraSetting {
 
 export const EXTRA_SETTINGS: readonly ExtraSetting[] = Object.entries(EXTRA_SPECS).map(([env, [shape, fallback]]) => extraOf(textOf(env), shape, textOf(fallback)));
 
-export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([textOf('TAB_RECAP_CUSTOM_CMD'), textOf('TAB_RECAP_JEV_URL'), textOf('TAB_RECAP_REMOTE_GUI_DIR')]);
+export const READ_ONLY_EXTRAS: ReadonlySet<Text> = new Set([
+    textOf('TAB_RECAP_CUSTOM_CMD'),
+    textOf('TAB_RECAP_JEV_URL'),
+    textOf('TAB_RECAP_REMOTE_GUI_DIR'),
+    textOf('TAB_RECAP_ENGINE_URL'),
+    textOf('TAB_RECAP_ENDPOINT_URL'),
+    textOf('TAB_RECAP_ENDPOINT_KEY_ENV'),
+    textOf('TAB_RECAP_HINDSIGHT_URL'),
+    textOf('TAB_RECAP_HINDSIGHT_KEY_ENV'),
+]);
 
 const NUMBER_BOUNDS = {
     TAB_RECAP_WRITER_KEEP_NEWEST: ['whole', 1, 50], TAB_RECAP_WRITER_NEXT_HOURS: ['whole', 1, 720], TAB_RECAP_RECONCILE_EVERY: ['whole', 1, 10_000],

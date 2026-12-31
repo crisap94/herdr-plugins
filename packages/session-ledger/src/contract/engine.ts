@@ -1,5 +1,5 @@
 import type { Directory, HarnessKind, RestoreText, ScopeId, SessionId, SessionKey } from './ids.ts';
-import type { FollowedSession, RecapCause, SessionSource } from './session.ts';
+import type { Chunk, FollowedSession, RecapCause, SessionSource } from './session.ts';
 import type { Applied, CloseOp, Fact, HistoryFact, TaskId, UpdateOp } from './facts.ts';
 import type { LastRun } from './records.ts';
 import type { FactStore, Records } from './records.ts';
@@ -42,8 +42,8 @@ export interface KeptStory {
 }
 
 export interface Stories {
-    read(task: TaskId): KeptStory | null;
-    keep(run: CurationRun, change: StoryChange): Applied;
+    read(task: TaskId): Promise<KeptStory | null>;
+    keep(run: CurationRun, change: StoryChange): Promise<Applied>;
 }
 
 export type KeepInput = 'keep' | 'drop';
@@ -106,6 +106,9 @@ export interface SessionNow {
     readonly cwd: Directory | null;
 }
 
+export type EngineMode = 'local' | 'remote';
+export type EngineListener = (event: LedgerEvent) => void;
+
 export interface Engine {
     follow(scope: ScopeId, session: FollowedSession): void;
     unfollow(scope: ScopeId, key: SessionKey): void;
@@ -115,8 +118,16 @@ export interface Engine {
     refresh(scope: ScopeId): Promise<void>;
     flush(scope: ScopeId, why?: FlushWhy): Promise<void>;
     flushAll(): Promise<void>;
-    compacted(scope: ScopeId, key: SessionKey): RestoreText;
-    history(scope: ScopeId, key: SessionKey): readonly HistoryFact[];
+    compacted(scope: ScopeId, key: SessionKey): Promise<RestoreText>;
+    history(scope: ScopeId, key: SessionKey): Promise<readonly HistoryFact[]>;
     curate(scope: ScopeId, options?: CurateOptions): Promise<void>;
+    ingest?(scope: ScopeId, key: SessionKey, chunk: Chunk): Promise<void>;
+    subscribe?(listener: EngineListener): () => void;
+}
+
+export interface EnginePort extends Engine {
+    readonly mode: EngineMode;
+    ingest(scope: ScopeId, key: SessionKey, chunk: Chunk): Promise<void>;
+    subscribe(listener: EngineListener): () => void;
 }
 export type CreateEngine = (plugs: EnginePlugs) => Engine;

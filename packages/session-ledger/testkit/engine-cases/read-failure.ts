@@ -10,8 +10,8 @@ const SCRIPT_FAILED = 1000;
 
 const runCount = (world: EngineWorld): number => countOf(world, 'beginRun');
 
-const keysOfTab = (world: EngineWorld): readonly string[] => {
-    const found = world.store.facts.keysOf(SCOPE);
+const keysOfTab = async (world: EngineWorld): Promise<readonly string[]> => {
+    const found = await world.store.facts.keysOf(SCOPE);
     if ('kind' in found) {
         throw new Error('keysOf is unknown');
     }
@@ -51,9 +51,9 @@ export const RDF_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(3));
             world.setWriter(writtenOps([addOf('now', 'alpha')]));
             await engine.refresh(SCOPE);
-            const cursorsBefore = cursorsOf(world, SCOPE);
-            const languageBefore = recapOf(world, SCOPE)?.language;
-            const keysBefore = keysOfTab(world);
+            const cursorsBefore = await cursorsOf(world, SCOPE);
+            const languageBefore = (await recapOf(world, SCOPE))?.language;
+            const keysBefore = await keysOfTab(world);
             world.store.failReads('readRecap', SCRIPT_FAILED);
             world.setRead(chunkAt(9));
             world.setWriter(writtenOps([addOf('now', 'beta')]));
@@ -64,8 +64,8 @@ export const RDF_CASES: readonly Case<EngineWorld, Engine>[] = [
             const readsBefore = world.positions().length;
             await engine.refresh(SCOPE);
             assert.deepEqual(world.positions().slice(readsBefore).map((position) => position.cursor), cursorsBefore.map((cursor) => cursor.cursor));
-            assert.equal(recapOf(world, SCOPE)?.language, languageBefore);
-            assert.deepEqual(keysOfTab(world), keysBefore);
+            assert.equal((await recapOf(world, SCOPE))?.language, languageBefore);
+            assert.deepEqual(await keysOfTab(world), keysBefore);
         },
     },
     {
@@ -92,7 +92,7 @@ export const RDF_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(3));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            const cursorsBefore = cursorsOf(world, SCOPE);
+            const cursorsBefore = await cursorsOf(world, SCOPE);
             const beginsBefore = countOf(world, 'beginRun');
             const failsBefore = countOf(world, 'failRun');
             world.store.failReads('openOf', SCRIPT_FAILED);
@@ -102,7 +102,7 @@ export const RDF_CASES: readonly Case<EngineWorld, Engine>[] = [
             const begins = countOf(world, 'beginRun') - beginsBefore;
             const fails = countOf(world, 'failRun') - failsBefore;
             assert.equal(fails, begins);
-            assert.deepEqual(cursorsOf(world, SCOPE), cursorsBefore);
+            assert.deepEqual(await cursorsOf(world, SCOPE), cursorsBefore);
         },
     },
     {

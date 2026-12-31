@@ -52,7 +52,7 @@ const laneAt = (pane: string, agent: string, session: string): SeenLane =>
 type Fetch = () => Promise<FleetSnapshotResult>;
 
 interface World {
-    readonly handle: (call: HookCall) => HookAnswer;
+    readonly handle: (call: HookCall) => HookAnswer | Promise<HookAnswer>;
     readonly effects: string[];
     readonly observed: Observation[];
     readonly logged: Line[];
@@ -102,7 +102,7 @@ function world(mode: RebindMode, followedCase: HookCase | null, fetch: Fetch): W
             sessionStarted: () => { effects.push('sessionStarted'); },
             compacted: () => {
                 effects.push('compacted');
-                return (followedCase !== null && followedCase.answer.kind === 'context' ? followedCase.answer.text : '') as ReturnType<NonNullable<Parameters<typeof createReceiver>[0]['engine']['compacted']>>;
+                return Promise.resolve((followedCase !== null && followedCase.answer.kind === 'context' ? followedCase.answer.text : '')) as ReturnType<NonNullable<Parameters<typeof createReceiver>[0]['engine']['compacted']>>;
             },
         },
         turnEnds,
@@ -148,9 +148,9 @@ const callOf = (c: HookCase): HookCall =>
     c.call ?? { harness: c.harness, kind: 'other', native: c.event, session: typeof c.request['session_id'] === 'string' ? c.request['session_id'] : null, source: null, cwd: null };
 
 for (const c of readHookCases()) {
-    test(`with the key unset ${c.name} keeps its answer and effects and never reads herdr`, () => {
+    test(`with the key unset ${c.name} keeps its answer and effects and never reads herdr`, async () => {
         const w = world('off', c, never);
-        assert.deepEqual(w.handle(callOf(c)), c.answer);
+        assert.deepEqual(await w.handle(callOf(c)), c.answer);
         assert.deepEqual(w.effects, c.effects.map((effect) => EFFECT_NAMES[effect]));
         assert.equal(w.snapshots(), 0);
     });
@@ -158,7 +158,7 @@ for (const c of readHookCases()) {
 
 test('with the key unset an unknown session start answers nothing, observes nothing and never reads herdr', async () => {
     const w = world('off', null, never);
-    assert.deepEqual(w.handle(startCall('claude', 's-new')), NOTHING);
+    assert.deepEqual(await w.handle(startCall('claude', 's-new')), NOTHING);
     await w.settled();
     assert.deepEqual(w.observed, []);
     assert.equal(w.snapshots(), 0);
@@ -166,7 +166,7 @@ test('with the key unset an unknown session start answers nothing, observes noth
 
 test('with the key on, a session start herdr reports on one pane answers nothing at once and rebinds that pane once', async () => {
     const w = world('on', null, found([laneAt('w1:p1', 'claude', 's-new')]));
-    assert.deepEqual(w.handle(startCall('claude', 's-new')), NOTHING);
+    assert.deepEqual(await w.handle(startCall('claude', 's-new')), NOTHING);
     assert.deepEqual(w.observed, []);
     await w.settled();
     assert.deepEqual(w.observed, [sessionObservation({ kind: 'session', pane: PANE, session: 's-new' })]);
@@ -176,7 +176,7 @@ test('with the key on, a session start herdr reports on one pane answers nothing
 
 test('with the key on, a Codex session start rebinds the codex lane', async () => {
     const w = world('on', null, found([laneAt('w1:p1', 'claude', 'cx-new'), laneAt('w1:p2', 'codex', 'cx-new')]));
-    assert.deepEqual(w.handle(startCall('codex', 'cx-new')), NOTHING);
+    assert.deepEqual(await w.handle(startCall('codex', 'cx-new')), NOTHING);
     await w.settled();
     assert.deepEqual(w.observed, [sessionObservation({ kind: 'session', pane: OTHER, session: 'cx-new' })]);
 });
@@ -191,7 +191,7 @@ const noMatch: readonly (readonly [string, readonly SeenLane[]])[] = [
 for (const [name, lanes] of noMatch) {
     test(`with the key on, nothing is observed when ${name}`, async () => {
         const w = world('on', null, found(lanes));
-        assert.deepEqual(w.handle(startCall('claude', 's-new')), NOTHING);
+        assert.deepEqual(await w.handle(startCall('claude', 's-new')), NOTHING);
         await w.settled();
         assert.deepEqual(w.observed, []);
         assert.equal(w.snapshots(), 1);
@@ -200,14 +200,14 @@ for (const [name, lanes] of noMatch) {
 
 test('with the key on, an unreadable herdr observes nothing', async () => {
     const w = world('on', null, () => Promise.resolve(unknown({ why: 'unreadable', detail: causeOf('locked') })));
-    assert.deepEqual(w.handle(startCall('claude', 's-new')), NOTHING);
+    assert.deepEqual(await w.handle(startCall('claude', 's-new')), NOTHING);
     await w.settled();
     assert.deepEqual(w.observed, []);
 });
 
 test('with the key on, a throwing herdr logs one hook rebind line and does not reject', async () => {
     const w = world('on', null, () => Promise.reject(new Error('socket gone')));
-    assert.deepEqual(w.handle(startCall('claude', 's-new')), NOTHING);
+    assert.deepEqual(await w.handle(startCall('claude', 's-new')), NOTHING);
     await w.settled();
     assert.deepEqual(w.observed, []);
     assert.deepEqual(w.logged, ['hook rebind: socket gone']);
@@ -216,7 +216,7 @@ test('with the key on, a throwing herdr logs one hook rebind line and does not r
 for (const kind of ['stop', 'pre-compact', 'other'] as const) {
     test(`with the key on, a ${kind} call for an unknown session never reads herdr`, async () => {
         const w = world('on', null, never);
-        assert.deepEqual(w.handle(callOfKind(kind)), NOTHING);
+        assert.deepEqual(await w.handle(callOfKind(kind)), NOTHING);
         await w.settled();
         assert.equal(w.snapshots(), 0);
         assert.deepEqual(w.observed, []);
@@ -227,7 +227,7 @@ test('with the key on, a session start for a followed session still starts the s
     const followed = readHookCases().find((c) => c.followed && c.call?.kind === 'session-start' && c.call.source !== 'compact');
     assert.ok(followed !== undefined, 'the fixture has a followed session start');
     const w = world('on', followed, never);
-    assert.deepEqual(w.handle(callOf(followed)), followed.answer);
+    assert.deepEqual(await w.handle(callOf(followed)), followed.answer);
     assert.deepEqual(w.effects, followed.effects.map((effect) => EFFECT_NAMES[effect]));
     assert.ok(w.effects.includes('sessionStarted'));
     assert.equal(w.snapshots(), 0);

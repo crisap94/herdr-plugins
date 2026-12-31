@@ -1,3 +1,4 @@
+import type { EndpointProtocol } from '#src/adapters/harness/endpoint.ts';
 import type { Locale } from '#src/i18n/index.ts';
 import type { Policy } from '#src/recap/domain/policy.ts';
 import type { DeciderSetting, JobAnswer, JobSetting } from '#src/recap/domain/job.ts';
@@ -19,7 +20,7 @@ import type { CloseEvidence, Pipeline } from '@stateforge-labs/session-ledger';
 import type { Debounce } from '@stateforge-labs/session-ledger';
 import type { Pacing } from '@stateforge-labs/session-ledger';
 import type { Effort } from '@stateforge-labs/session-ledger';
-import type { BackendChoice, BackendId, EnvironmentName } from '@stateforge-labs/session-ledger';
+import type { BackendChoice, BackendId, EngineMode, EnvironmentName } from '@stateforge-labs/session-ledger';
 import type { PrunedWriterView, WriterView } from '@stateforge-labs/session-ledger';
 import type { Count, PositiveCount } from '@stateforge-labs/session-ledger';
 import type { Duration } from '@stateforge-labs/session-ledger';
@@ -30,6 +31,7 @@ import type { SessionScopes } from '#src/ports/session-scopes.ts';
 
 export type SettingReader = (key: EnvironmentName) => Text | undefined;
 export type Glow = 'auto' | 'on' | 'off';
+export type MemoryMode = 'on' | 'off';
 export type Models = Readonly<Record<BackendId, Text>>;
 
 export type SettingName =
@@ -90,6 +92,15 @@ export type SettingName =
     | 'TAB_RECAP_CLAUDE_POLICY_ACK'
     | 'TAB_RECAP_SESSION_SHARE'
     | 'TAB_RECAP_SESSION_SCOPES'
+    | 'TAB_RECAP_ENGINE'
+    | 'TAB_RECAP_ENGINE_URL'
+    | 'TAB_RECAP_ENDPOINT_URL'
+    | 'TAB_RECAP_ENDPOINT_PROTOCOL'
+    | 'TAB_RECAP_ENDPOINT_KEY_ENV'
+    | 'TAB_RECAP_MEMORY'
+    | 'TAB_RECAP_REDACT_PATTERNS'
+    | 'TAB_RECAP_HINDSIGHT_URL'
+    | 'TAB_RECAP_HINDSIGHT_KEY_ENV'
     | 'TAB_RECAP_AGENT_TOOLS'
     | 'TAB_RECAP_AUTOCOMPACT'
     | 'TAB_RECAP_AUTOCOMPACT_AT'
@@ -170,6 +181,15 @@ export interface Settings {
     readonly policyAcks?: Readonly<Record<LibraryKey, ClaudePolicyAck>>;
     readonly sessionShare: SessionShare;
     readonly sessionScopes: SessionScopes;
+    readonly engine: EngineMode;
+    readonly engineUrl: Text;
+    readonly endpointUrl: Text;
+    readonly endpointProtocol: EndpointProtocol;
+    readonly endpointKeyEnv: Text;
+    readonly memory: MemoryMode;
+    readonly redactPatterns: Text;
+    readonly hindsightUrl: Text;
+    readonly hindsightKeyEnv: Text;
 }
 
 export type SettingGet = (name: SettingName) => Text | undefined;

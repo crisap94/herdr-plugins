@@ -1,5 +1,5 @@
 import type { Count } from '#src/contract/kernel.ts';
-import type { FactStore } from '#src/ports/ledger.ts';
+import type { AnyFactStore, FactStore } from '#src/ports/ledger.ts';
 import type { InputAgent, InputFact, InputLedger } from '#src/ports/recap-input.ts';
 import type { Fact, Section, TaskId } from '#src/recap/domain/fact.ts';
 import { SECTION_IDS } from '#src/recap/domain/fact.ts';
@@ -29,6 +29,11 @@ export interface TaskFacts {
 
 export function taskFactsOf(ledger: Pick<FactStore, 'openOf' | 'recentlyClosed'>, task: TaskId, at: Instant): TaskFacts {
     return { key: textOf(task.key), open: ledger.openOf(task), closed: ledger.recentlyClosed(task, instant(at - CLOSED_SHOWN_MS)) };
+}
+
+export async function taskFactsOfAsync(ledger: Pick<AnyFactStore, 'openOf' | 'recentlyClosed'>, task: TaskId, at: Instant): Promise<TaskFacts> {
+    const [open, closed] = await Promise.all([ledger.openOf(task), ledger.recentlyClosed(task, instant(at - CLOSED_SHOWN_MS))]);
+    return { key: textOf(task.key), open, closed };
 }
 
 export interface Numbering {

@@ -1,11 +1,7 @@
 import type { ClaudeCompact, ClaudeRecord } from '@stateforge-labs/harness-adapters/claude';
 import * as claude from '@stateforge-labs/harness-adapters/claude';
-import type { AgentNote, Chunk, Entry, Mark } from '@stateforge-labs/session-ledger';
-import { must } from '@stateforge-labs/session-ledger';
-import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
+import { countOf, duration, hasMemoryMarker, instant, isMemoryToolName, markMemoryEntry, must, parseText, textOf, type AgentNote, type Chunk, type Entry, type Instant, type Mark, type Text } from '@stateforge-labs/session-ledger';
 import { namedCallOf, toolEntryOf } from '../tool-calls.ts';
-import { instant, duration, type Instant } from '@stateforge-labs/session-ledger';
-import { countOf } from '@stateforge-labs/session-ledger';
 
 const AWAY_SUBTYPE = claude.ClaudeSystemSubtype.enum['away_summary'];
 
@@ -50,7 +46,7 @@ function noteMeta(record: ClaudeRecord, meta: Meta): void {
     meta.harnessRecap = awayOf(record) ?? meta.harnessRecap;
 }
 
-function agentEntries(record: ClaudeRecord): Entry[] {
+function agentEntries(record: ClaudeRecord, memoryToolIds: Set<Text>): Entry[] {
     if (record.kind !== 'assistant' || record.sidechain) {
         return [];
     }
@@ -58,19 +54,40 @@ function agentEntries(record: ClaudeRecord): Entry[] {
     const at = record.at === null ? {} : { at: instant(record.at) };
     for (const block of record.blocks) {
         if (block.kind === 'text' && block.text.trim() !== '') {
-            entries.push({ role: 'agent', text: textOf(block.text), ...at });
+            entries.push(markMemoryEntry({ role: 'agent', text: textOf(block.text), ...at }));
         } else if (block.kind === 'tool_use') {
+            if (isMemoryToolName(textOf(block.name)) && block.id !== null) {
+                memoryToolIds.add(textOf(block.id));
+            }
             entries.push(toolEntryOf(namedCallOf('claude', textOf(block.name), block.input), atOf(record)));
         }
     }
     return entries;
 }
 
-function entriesOf(record: ClaudeRecord): Entry[] {
+function memoryResultEntries(record: ClaudeRecord, memoryToolIds: ReadonlySet<Text>): Entry[] {
+    if (record.kind !== 'user') {
+        return [];
+    }
+    const at = record.at === null ? {} : { at: instant(record.at) };
+    const entries: Entry[] = [];
+    for (const block of record.blocks) {
+        if (block.kind !== 'tool_result') {
+            continue;
+        }
+        const fromMemoryTool = block.toolUseId !== null && memoryToolIds.has(textOf(block.toolUseId));
+        if (fromMemoryTool || hasMemoryMarker(textOf(block.text))) {
+            entries.push({ role: 'tool', kind: 'memory', text: textOf(block.text), ...at });
+        }
+    }
+    return entries;
+}
+
+function entriesOf(record: ClaudeRecord, memoryToolIds: Set<Text>): Entry[] {
     const prompt = claude.humanPrompt(record);
     const at = record.at === null ? {} : { at: instant(record.at) };
-    const user: Entry[] = prompt === null ? [] : [{ role: 'user', text: textOf(prompt), ...at, ...(record.kind === 'attachment' ? { queued: true } : {}) }];
-    return [...user, ...agentEntries(record)];
+    const user: Entry[] = prompt === null ? [] : [markMemoryEntry({ role: 'user', text: textOf(prompt), ...at, ...(record.kind === 'attachment' ? { queued: true } : {}) })];
+    return [...user, ...memoryResultEntries(record, memoryToolIds), ...agentEntries(record, memoryToolIds)];
 }
 
 function notesOf(record: ClaudeRecord): AgentNote[] {
@@ -99,9 +116,10 @@ export function extractClaudeOf(lines: readonly Text[]): Omit<Chunk, 'kind' | 'p
     const entries: Entry[] = [];
     const notes: AgentNote[] = [];
     const marks: Mark[] = [];
+    const memoryToolIds = new Set<Text>();
     for (const record of claude.readClaudeRecords(lines).records) {
         noteMeta(record, meta);
-        entries.push(...entriesOf(record));
+        entries.push(...entriesOf(record, memoryToolIds));
         notes.push(...notesOf(record));
         marks.push(...marksOf(record));
     }

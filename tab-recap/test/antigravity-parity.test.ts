@@ -12,7 +12,7 @@ import type { FollowedSession } from '#src/recap/domain/lane.ts';
 import { BoardCallers } from '#src/adapters/agent/callers.ts';
 import { compactionPlanner } from '#src/adapters/capability/compaction-plans.ts';
 import { handoffPlanner } from '#src/adapters/capability/handoff-plans.ts';
-import { AntigravityTranscripts } from '#src/adapters/transcripts/antigravity/transcripts.ts';
+import { AntigravityTranscripts, extractAntigravityOf } from '#src/adapters/transcripts/antigravity/transcripts.ts';
 import { daemonTranscriptRegistry, replayKindOfPath, replayTranscriptRegistry } from '#src/adapters/transcripts/registry.ts';
 import { configOf } from '#src/daemon/config-of.ts';
 import { MAKERS } from '#src/daemon/harness-makers.ts';
@@ -142,6 +142,11 @@ test('Antigravity end-to-end: store -> locate -> read -> observed -> in-flight -
         const agLane = laneOf('w1:p9', 'w1:t7', CONV_ID, 'antigravity');
         await verifyTranscript(appRoot, dbPath, transcriptPath, agLane);
         await verifyRegistriesAndCallers(root, transcriptPath, agLane);
+        const memChunk = extractAntigravityOf([
+            textOf(JSON.stringify({ step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-12-30T10:00:00Z', content: '<USER_REQUEST>\n<memory ref="fct_1">recalled fact</memory>\n</USER_REQUEST>' })),
+            textOf(JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-12-30T10:00:01Z', content: '', tool_calls: [{ name: 'tab_recap_memory_recall', args: { query: 'auth' } }] })),
+        ]);
+        assert.deepEqual(memChunk.entries.map((entry) => entry.kind), ['memory', 'memory']);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

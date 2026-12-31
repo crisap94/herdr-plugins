@@ -112,7 +112,7 @@ export const PRT_CASES: readonly Case<EngineWorld, Engine>[] = [
             const runs = world.store.recorded();
             assert.ok(runs.length >= 1);
             assert.ok(runs.every((run) => run.at === 7000));
-            const recap = world.store.records.readRecap(SCOPE);
+            const recap = await world.store.records.readRecap(SCOPE);
             assert.ok(recap !== null && !('kind' in recap));
             assert.equal(recap.at, 7000);
             assert.ok(world.store.marksOf(SCOPE).every((mark) => mark.at === 7000));

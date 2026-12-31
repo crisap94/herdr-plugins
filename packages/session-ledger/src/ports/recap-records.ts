@@ -101,3 +101,13 @@ export interface Records {
 export type CheckedRecapRecords = Omit<Records, 'readRecap' | 'lastRunOf'> & {
     readonly [K in 'readRecap' | 'lastRunOf']: (...args: Parameters<Records[K]>) => ReturnType<Records[K]> | Unknown;
 };
+
+export type AsyncRecords = {
+    readonly [K in keyof Records]: (...args: Parameters<Records[K]>) => Promise<ReturnType<Records[K]>>;
+};
+
+export type AsyncCheckedRecapRecords = {
+    readonly [K in keyof CheckedRecapRecords]: (...args: Parameters<CheckedRecapRecords[K]>) => Promise<ReturnType<CheckedRecapRecords[K]>>;
+};
+
+export type AnyCheckedRecapRecords = CheckedRecapRecords | AsyncCheckedRecapRecords;

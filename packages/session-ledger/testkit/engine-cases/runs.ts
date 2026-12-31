@@ -111,7 +111,7 @@ export const RUN_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setWriter({ kind: 'throw', message: 'boom' });
             await engine.refresh(SCOPE);
             assert.equal(countOf(world, 'failRun'), 1);
-            const recap = recapOf(world, SCOPE);
+            const recap = await recapOf(world, SCOPE);
             assert.ok(recap !== null && recap.error !== null && recap.error.includes('boom'));
             assert.equal(recap.running, false);
         },
@@ -128,7 +128,7 @@ export const RUN_CASES: readonly Case<EngineWorld, Engine>[] = [
             await engine.refresh(SCOPE);
             assert.ok(settlesInOrder(runCalls(world)));
             assert.equal(countOf(world, 'failRun'), 1);
-            const recap = recapOf(world, SCOPE);
+            const recap = await recapOf(world, SCOPE);
             assert.ok(recap !== null && recap.error !== null && recap.error.includes('boom'));
             assert.equal(recap.running, false);
             assert.ok(world.lines().some((line) => line.includes('boom')));

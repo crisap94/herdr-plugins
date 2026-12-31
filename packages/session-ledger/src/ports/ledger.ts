@@ -34,3 +34,14 @@ type Reads = 'openOf' | 'recentlyClosed' | 'keysOf' | 'allOf';
 export type CheckedLedger = Omit<FactStore, Reads> & {
     readonly [K in Reads]: (...args: Parameters<FactStore[K]>) => ReturnType<FactStore[K]> | Unknown;
 };
+
+export type AsyncFactStore = {
+    readonly [K in keyof FactStore]: (...args: Parameters<FactStore[K]>) => Promise<ReturnType<FactStore[K]>>;
+};
+
+export type AsyncCheckedLedger = {
+    readonly [K in keyof CheckedLedger]: (...args: Parameters<CheckedLedger[K]>) => Promise<ReturnType<CheckedLedger[K]>>;
+};
+
+export type AnyFactStore = FactStore | AsyncFactStore;
+export type AnyCheckedLedger = CheckedLedger | AsyncCheckedLedger;

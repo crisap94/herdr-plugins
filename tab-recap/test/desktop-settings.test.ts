@@ -12,7 +12,7 @@ import { apply, modelBackends, settingIds, settingsOf } from '#src/daemon/deskto
 import { changes, draftFrom, FIELDS, initial, ROWS } from '#src/recap/application/setup-keys.ts';
 import type { Draft } from '#src/recap/application/setup-keys.ts';
 
-const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
 const draft: Draft = draftFrom({ backend: 'codex', models }, { locale: undefined, recapLanguage: undefined });
 const byId = (id: string): ReturnType<typeof settingsOf>[number] | undefined => settingsOf(draft, {}).find((each) => each.id === id);
 

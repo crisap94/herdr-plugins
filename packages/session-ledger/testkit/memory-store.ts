@@ -108,13 +108,13 @@ const keepMarks = (state: State, scope: string, marks: readonly SessionMark[] | 
 };
 
 const recordsOf = (state: State): Records => ({
-    readRecap: (scope: ScopeId) => read(state, 'readRecap', () => state.recaps.get(scope) ?? null),
-    lastRunOf: (scope: ScopeId) => read(state, 'lastRunOf', () => state.lastRuns.get(scope) ?? null),
-    beginRun: (scope: ScopeId, backend: Text | null, at: Instant) => {
+    readRecap: async (scope: ScopeId) => read(state, 'readRecap', () => state.recaps.get(scope) ?? null),
+    lastRunOf: async (scope: ScopeId) => read(state, 'lastRunOf', () => state.lastRuns.get(scope) ?? null),
+    beginRun: async (scope: ScopeId, backend: Text | null, at: Instant) => {
         state.log.push('beginRun');
         state.recaps.set(scope, { ...ensure(state, scope, at), running: running(true), backend });
     },
-    recordRun: (run: RecordedRun) => {
+    recordRun: async (run: RecordedRun) => {
         state.log.push('recordRun');
         state.recordedRuns.push(run);
         if (state.recordFailures > 0) { state.recordFailures -= 1; throw new Error('scripted recordRun failure'); }
@@ -134,12 +134,12 @@ const recordsOf = (state: State): Records => ({
         state.lastRuns.set(run.scope, { at: run.at, cause: run.cause });
         keepMarks(state, run.scope, run.marks);
     },
-    failRun: (run) => {
+    failRun: async (run) => {
         state.log.push('failRun');
         state.recaps.set(run.scope, { ...ensure(state, run.scope, run.at), sessions: run.sessions, running: running(false), backend: run.backend, error: run.error });
         keepMarks(state, run.scope, run.marks);
     },
-    advance: (move) => {
+    advance: async (move) => {
         state.log.push('advance');
         state.recaps.set(move.scope, { ...ensure(state, move.scope, move.at), sessions: move.sessions, error: move.error });
         keepMarks(state, move.scope, move.marks);
@@ -147,22 +147,22 @@ const recordsOf = (state: State): Records => ({
 });
 
 const factsOf = (state: State): FactStore => ({
-    openOf: (task: TaskId) =>
+    openOf: async (task: TaskId) =>
         read(state, 'openOf', () =>
             state.stored.filter((fact) => fact.state === 'open' && sameTask(fact.task, task)).toSorted((a, b) => b.lastAt - a.lastAt),
         ),
-    recentlyClosed: (task: TaskId, sinceMs: number) =>
+    recentlyClosed: async (task: TaskId, sinceMs: number) =>
         read(state, 'recentlyClosed', () =>
             state.stored
                 .filter((fact) => fact.state === 'closed' && sameTask(fact.task, task) && fact.closedAt !== null && fact.closedAt >= sinceMs)
                 .toSorted((a, b) => (a.closedAt ?? 0) - (b.closedAt ?? 0)),
         ),
-    allOf: (task: TaskId) => read(state, 'allOf', () => state.stored.filter((fact) => sameTask(fact.task, task)).toSorted((a, b) => a.firstAt - b.firstAt)),
-    keysOf: (scope: ScopeId) =>
+    allOf: async (task: TaskId) => read(state, 'allOf', () => state.stored.filter((fact) => sameTask(fact.task, task)).toSorted((a, b) => a.firstAt - b.firstAt)),
+    keysOf: async (scope: ScopeId) =>
         read(state, 'keysOf', () =>
             [...new Set(state.stored.filter((fact) => fact.task.scope === scopeIdOf(scope)).map((fact) => fact.task.key))].toSorted(),
         ),
-    historyOf: (scope: ScopeId, key: SessionKey) => {
+    historyOf: async (scope: ScopeId, key: SessionKey) => {
         state.log.push('historyOf');
         return state.stored
             .filter((fact) => fact.task.scope === scopeIdOf(scope) && fact.task.key === textOf(key))

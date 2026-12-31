@@ -20,7 +20,7 @@ export type LabelledRecord = LabelledMoment;
 
 const GATES: readonly Gate[] = [...SKIP_GATES, 'ceiling', 'ask'];
 const ROLES: readonly Entry['role'][] = ['user', 'agent', 'tool'];
-const KINDS: readonly CallKind[] = ['shell', 'edit', 'web', 'agent', 'other', 'read'];
+const KINDS: readonly CallKind[] = ['shell', 'edit', 'web', 'agent', 'other', 'read', 'memory'];
 const STATES: readonly HistoryFact['state'][] = ['open', 'closed'];
 const LABELS: readonly Label[] = [0, 1];
 

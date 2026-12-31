@@ -12,7 +12,7 @@ const log = fileLog(stateDir);
 const [expected = ''] = process.argv.slice(2);
 
 try {
-    const answer = answerOf(expected, await stdinText(), { env, stateDir, clock: systemClock, log, startRunner: detachedRunner(stateDir, env, log) });
+    const answer = await answerOf(expected, await stdinText(), { env, stateDir, clock: systemClock, log, startRunner: detachedRunner(stateDir, env, log) });
     if (answer.kind === 'print') {
         process.stdout.write(answer.text);
     }

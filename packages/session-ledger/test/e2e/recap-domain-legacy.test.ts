@@ -32,9 +32,9 @@ const factOf = (id: string, section: Fact['section'], text: string): Fact => ({
 });
 
 test('the backend table names each harness and picks the first available automatic one', () => {
-    assert.deepEqual(BACKEND_IDS, ['claude', 'codex', 'opencode', 'antigravity', 'custom']);
+    assert.deepEqual(BACKEND_IDS, ['claude', 'codex', 'opencode', 'antigravity', 'custom', 'endpoint']);
     assert.deepEqual(AUTO_ORDER, ['claude', 'codex', 'opencode', 'antigravity']);
-    assert.equal(JOB_HARNESSES.length, 5);
+    assert.equal(JOB_HARNESSES.length, 6);
     assert.equal(MODEL_DEFAULTS.claude, 'haiku');
     assert.deepEqual(LEGACY_MODEL_KEYS, ['TAB_RECAP_CLAUDE_MODEL', 'TAB_RECAP_CODEX_MODEL']);
     assert.deepEqual(INSTALLABLE_HARNESS_NAMES, ['claude', 'codex', 'opencode', 'antigravity']);

@@ -58,14 +58,14 @@ runConformance({
     pending: PENDING,
 });
 
-test('a file written by this library reopens at the same version and keeps its rows', () => {
+test('a file written by this library reopens at the same version and keeps its rows', async () => {
     const path = temporaryFile();
     const first = readyAt(path);
-    first.records.beginRun(scope('tab-1'), text('codex'), instant(400));
+    await first.records.beginRun(scope('tab-1'), text('codex'), instant(400));
     first.close();
     const again = readyAt(path);
     equal(again.kind, 'ready');
-    const recap = again.records.readRecap(scope('tab-1'));
+    const recap = await again.records.readRecap(scope('tab-1'));
     ok(recap !== null && 'running' in recap && recap.running === true && recap.backend === 'codex');
     again.close();
 });
@@ -87,17 +87,17 @@ after(() => {
     }
 });
 
-test('the history of a store that cannot be read is empty, as in the plugin', () => {
+test('the history of a store that cannot be read is empty, as in the plugin', async () => {
     const store = readyAt(temporaryFile());
     store.close();
-    equal(store.facts.historyOf(scope('one'), key('a')).length, 0);
+    equal((await store.facts.historyOf(scope('one'), key('a'))).length, 0);
 });
 
-test('a recorded run is stored under the keys the file has always carried', () => {
+test('a recorded run is stored under the keys the file has always carried', async () => {
     const path = temporaryFile();
     const first = readyAt(path);
     const lane = { key: sessionKeyOf('p1'), agent: agentKind('claude'), transcript: sourcePath('/t/p1.jsonl'), cursor: cursorAt(3), tail: null, title: text('T'), lastPrompt: text('P'), harnessRecap: text('R') };
-    first.records.recordRun({
+    await first.records.recordRun({
         scope: scope('tab-1'),
         at: instant(100),
         cause: 'requested',

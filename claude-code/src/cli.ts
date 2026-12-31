@@ -14,9 +14,9 @@ const [command = '', ...args] = process.argv.slice(2);
 async function answerFor(): Promise<CommandAnswer> {
     switch (command) {
         case 'show':
-            return showAnswer(io, args);
+            return await showAnswer(io, args);
         case 'line':
-            return args.length === 0 ? lineAnswer(io, await stdinText()) : { code: 2, out: '', err: USAGE };
+            return args.length === 0 ? await lineAnswer(io, await stdinText()) : { code: 2, out: '', err: USAGE };
         default:
             return { code: 2, out: '', err: USAGE };
     }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accomplishedOf, foldedRun, throwingLedger } from '@stateforge-labs/session-ledger';
+import { accomplishedOf, foldedRun, foldedRunAsync, taskFactsOfAsync, throwingLedger, throwingLedgerAsync } from '@stateforge-labs/session-ledger';
 import { brand } from '@stateforge-labs/session-ledger';
 import type { Fact, TaskId } from '@stateforge-labs/session-ledger';
 import type { Operation } from '@stateforge-labs/session-ledger';
@@ -73,4 +73,28 @@ test('accomplishedOf reports the done facts that are new after the run, and an u
     assert.deepEqual(logged, []);
     assert.deepEqual(accomplishedOf([{ task, facts: [old] }], [{ task, facts: unknown({ why: 'not-found', what: text('the ledger') }) }], instant(AT), unreported), []);
     assert.deepEqual(logged, ['not-found']);
+});
+
+test('foldedRunAsync and throwingLedgerAsync work over an async fake store', async () => {
+    const add: Operation = { op: 'add', section: 'needs', text: textOf('ship async'), why: null, ref: null, at: null, agent: null };
+    const asyncLedger: CheckedLedger extends never ? never : {
+        openOf(task: TaskId): Promise<readonly Fact[] | Unknown>;
+        recentlyClosed(task: TaskId, sinceMs: Instant): Promise<readonly Fact[] | Unknown>;
+        allOf(task: TaskId): Promise<readonly Fact[] | Unknown>;
+        keysOf(scope: Fact['task']['scope']): Promise<readonly Text[] | Unknown>;
+        historyOf(scope: Fact['task']['scope'], key: Parameters<CheckedLedger['historyOf']>[1]): Promise<ReturnType<CheckedLedger['historyOf']>>;
+    } = {
+        openOf: (): Promise<readonly Fact[] | Unknown> => Promise.resolve([]),
+        recentlyClosed: (): Promise<readonly Fact[] | Unknown> => Promise.resolve([]),
+        allOf: (): Promise<readonly Fact[] | Unknown> => Promise.resolve(unknown({ why: 'not-found', what: text('async ledger') })),
+        keysOf: (): Promise<readonly Text[] | Unknown> => Promise.resolve([]),
+        historyOf: (): Promise<ReturnType<CheckedLedger['historyOf']>> => Promise.resolve([]),
+    };
+    const wrapped = throwingLedgerAsync(asyncLedger);
+    const facts = await taskFactsOfAsync(wrapped, { ...OWNER, key: textOf('a') }, instant(AT));
+    assert.deepEqual(facts, { key: textOf('a'), open: [], closed: [] });
+    const folded = await foldedRunAsync(wrapped, [{ task: textOf('a'), ops: [add] }], runOf(['fct_async']));
+    assert.deepEqual(folded.refused, []);
+    assert.deepEqual(folded.changed.map((fact) => fact.id), ['fct_async']);
+    await assert.rejects(() => wrapped.allOf({ ...OWNER, key: textOf('a') }), { message: 'async ledger not found' });
 });

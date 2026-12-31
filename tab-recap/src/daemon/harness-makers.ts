@@ -1,5 +1,6 @@
 import { noticing } from '#src/adapters/harness/confinement-notice.ts';
 import { CustomHarnessPort } from '#src/adapters/harness/custom.ts';
+import { EndpointHarnessPort } from '#src/adapters/harness/endpoint.ts';
 import { LIBRARY_IDS, LibraryHarnessPort } from '#src/adapters/harness/library.ts';
 import type { Acknowledgement, HarnessRuntime, LibraryId } from '#src/adapters/harness/library.ts';
 import type { BackendHarness, LogLine } from '#src/ports/harness.ts';
@@ -30,4 +31,5 @@ export const MAKERS: Readonly<Record<BackendId, Make>> = {
     opencode: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.opencode, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.opencode)), log),
     antigravity: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.antigravity, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.antigravity)), log),
     custom: (config, work) => new CustomHarnessPort(textOf(config.customCommand), fsPathOf(work), timeoutOf(config)),
+    endpoint: (config) => new EndpointHarnessPort({ url: config.endpointUrl, protocol: config.endpointProtocol, keyEnv: config.endpointKeyEnv, timeoutMs: timeoutOf(config) }),
 };

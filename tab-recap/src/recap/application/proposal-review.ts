@@ -1,4 +1,4 @@
-import { duration, isUnknown, must, parseText, textOf, usdOf, type FactId, type Instant, type Text, type Usd } from '@stateforge-labs/session-ledger';
+import { duration, isUnknown, must, needsMemoryEvidenceRefusal, parseText, textOf, usdOf, type FactId, type Instant, type Text, type Usd } from '@stateforge-labs/session-ledger';
 import type { AgentCaller, CallerFacts, ProposalVerdict } from '#src/ports/agent-tools.ts';
 import type { CallerSource, Decision, ProposalRow, ProposalRows } from '#src/ports/proposal-rows.ts';
 import type { Reviewers } from '#src/ports/proposal-review.ts';
@@ -32,11 +32,17 @@ interface Verdicted {
     readonly applied: FactId | null;
 }
 
+interface BuiltDocument {
+    readonly text: Text;
+    readonly recent: Evidence;
+}
+
 interface Recording {
     readonly reading: ReadAnswer;
     readonly asked: Asked;
     readonly reviewer: Reviewers;
     readonly started: Instant;
+    readonly recent: Evidence;
 }
 
 const LOG_WHERE = 'proposal review';
@@ -75,7 +81,8 @@ export class ProposalReview {
                 return;
             }
             const started = deps.now();
-            const asked = await this.ask(reviewer, await this.document(row, facts));
+            const built = await this.document(row, facts);
+            const asked = await this.ask(reviewer, built.text);
             if (asked === null || asked.reading.kind === 'unreadable') {
                 deps.log(must(parseText(`${LOG_WHERE} ${row.id}: ${reviewer.backend} gave no readable verdict`)));
                 deps.rows.drop(row.id);
@@ -86,7 +93,7 @@ export class ProposalReview {
                 deps.rows.drop(row.id);
                 return;
             }
-            this.record(row, fresh, { reading: asked.reading, asked, reviewer, started });
+            this.record(row, fresh, { reading: asked.reading, asked, reviewer, started, recent: built.recent });
         } catch (error) {
             deps.log(must(parseText(`${LOG_WHERE} ${row.id}: ${error instanceof Error ? error.message : String(error)}`)));
             deps.rows.drop(row.id);
@@ -107,9 +114,16 @@ export class ProposalReview {
         return isUnknown(second) ? null : { reading: readAnswer(second.text), cost: usdOf(first.costUsd + second.costUsd), retried: 'retried' };
     }
 
-    private verdictOf(row: ProposalRow, facts: CallerFacts, reading: ReadAnswer): Verdicted {
+    private verdictOf(row: ProposalRow, facts: CallerFacts, reading: ReadAnswer, recent: Evidence): Verdicted {
         if (reading.verdict !== 'accepted') {
             return { verdict: reading.verdict, reason: reading.reason, applied: null };
+        }
+        const payload = payloadOf(row.payload);
+        if (payload?.kind === 'add' && recent.kind === 'turns') {
+            const claim = textOf(`${payload.text}\n${payload.why ?? ''}\n${row.argument}`);
+            if (needsMemoryEvidenceRefusal(recent.entries, claim)) {
+                return { verdict: 'rejected', reason: textOf('a recalled memory alone is not evidence for a new fact'), applied: null };
+            }
         }
         const applying = applyProposal(this.deps, row, facts);
         return applying.kind === 'applied' ? { verdict: 'accepted', reason: reading.reason, applied: applying.fact } : { verdict: 'rejected', reason: applying.reason, applied: null };
@@ -118,7 +132,7 @@ export class ProposalReview {
     private record(row: ProposalRow, facts: CallerFacts, run: Recording): void {
         const { deps } = this;
         const settled = deps.rows.settle(row.id, (): Decision => {
-            const verdict = this.verdictOf(row, facts, run.reading);
+            const verdict = this.verdictOf(row, facts, run.reading, run.recent);
             const at = deps.now();
             return { ...verdict, backend: run.reviewer.backend, costUsd: run.asked.cost, took: duration(Math.max(0, at - run.started)), retried: run.asked.retried, at };
         });
@@ -127,7 +141,7 @@ export class ProposalReview {
         }
     }
 
-    private async document(row: ProposalRow, facts: CallerFacts): Promise<Text> {
+    private async document(row: ProposalRow, facts: CallerFacts): Promise<BuiltDocument> {
         const { deps } = this;
         const payload = payloadOf(row.payload);
         if (payload === null) {
@@ -135,11 +149,12 @@ export class ProposalReview {
         }
         const target = facts.open.concat(facts.closed).find((fact) => fact.id === row.fact);
         const all = deps.rows.ofSession(row.scope, row.session);
+        const recent = await deps.recent(row.pane, row.session);
         const material: ReviewMaterial = {
             name: deps.source.nameOf(callerOf(row), row.task), language: deps.language(), clock: { now: deps.now(), zone: deps.zone() },
             facts: shownOf(facts).filter((each) => each.fact.task.key === row.task), short: proposalShortOf(all, row), round: row.round, change: changeOf(payload, textOf(target?.text ?? '')), argument: row.argument,
-            earlier: chainOf(all, row), recent: await deps.recent(row.pane, row.session),
+            earlier: chainOf(all, row), recent,
         };
-        return reviewInput(material);
+        return { text: reviewInput(material), recent };
     }
 }

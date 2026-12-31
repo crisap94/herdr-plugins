@@ -22,7 +22,7 @@ describe('herdr wire helpers and event settings', () => {
     });
 
     test('the modal writes TAB_RECAP_HERDR_EVENTS when the row changes, and a locked row is never written', () => {
-        const models = { claude: textOf(''), codex: textOf(''), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+        const models = { claude: textOf(''), codex: textOf(''), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
         const draft: Draft = draftFrom({ backend: 'codex', models }, { locale: undefined, recapLanguage: undefined });
         const state = initial({ ...draft, herdrEvents: 'on' }, {});
         assert.deepEqual([...changes({ ...state, stored: draft })], [['TAB_RECAP_HERDR_EVENTS', 'on']]);

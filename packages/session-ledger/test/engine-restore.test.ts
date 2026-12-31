@@ -13,7 +13,7 @@ const tab = 'tab-1';
 
 const recapTask = (id: string, lanes: readonly string[]): RecapTask => ({ id: textOf(id), name: textOf(id), sessions: lanes.map((lane) => sessionKeyOf(lane)), sections: null, markdown: textOf(`task ${id}`) });
 
-test('restore returns the open and recently closed facts of the task that holds the session, with the last run and the clock', () => {
+test('restore returns the open and recently closed facts of the task that holds the session, with the last run and the clock', async () => {
     const world = createEngineWorld();
     world.clock.set(10_000);
     const store = createMemoryStore({
@@ -30,7 +30,7 @@ test('restore returns the open and recently closed facts of the task that holds 
     const lane = legacySessionOf(scope(tab), followed(key('p1'), { session: session('s1') }));
     assert.ok(lane !== null);
 
-    const restored = engine.restore(lane.scope, lane);
+    const restored = await engine.restore(lane.scope, lane);
 
     assert.equal(restored.at, 10_000);
     assert.deepEqual(restored.lastRun, { at: 5_000, cause: 'focused' });

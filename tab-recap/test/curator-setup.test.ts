@@ -13,7 +13,7 @@ import { CURATE_DEFAULT } from '#src/recap/domain/job.ts';
 import { fakeOutput, fakeRuntime } from '#test/fakes/harness-runtime.ts';
 import { parseText, textOf } from '@stateforge-labs/session-ledger';
 
-const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
 const raw = { locale: undefined, recapLanguage: undefined };
 const draft = draftFrom({ backend: 'codex', models }, raw);
 const given = (key: string): string | undefined => ({ TAB_RECAP_CURATE_BY: ' Codex ', TAB_RECAP_CURATE_MODEL: ' gpt-6-luna ', TAB_RECAP_CURATE_EFFORT: 'HIGH' })[key];

@@ -112,17 +112,17 @@ export interface Story {
 }
 
 export interface Records {
-    readRecap(scope: ScopeId): Recap | null | Unknown;
-    lastRunOf(scope: ScopeId): LastRun | null | Unknown;
-    beginRun(scope: ScopeId, backend: Text | null, at: Instant): void;
-    recordRun(run: RecordedRun): void;
-    failRun(run: FailedRun): void;
-    advance(move: Advance): void;
+    readRecap(scope: ScopeId): Promise<Recap | null | Unknown>;
+    lastRunOf(scope: ScopeId): Promise<LastRun | null | Unknown>;
+    beginRun(scope: ScopeId, backend: Text | null, at: Instant): Promise<void>;
+    recordRun(run: RecordedRun): Promise<void>;
+    failRun(run: FailedRun): Promise<void>;
+    advance(move: Advance): Promise<void>;
 }
 export interface FactStore {
-    openOf(task: TaskId): readonly Fact[] | Unknown;
-    recentlyClosed(task: TaskId, sinceMs: Instant): readonly Fact[] | Unknown;
-    allOf(task: TaskId): readonly Fact[] | Unknown;
-    keysOf(scope: ScopeId): readonly string[] | Unknown;
-    historyOf(scope: ScopeId, key: SessionKey): readonly HistoryFact[];
+    openOf(task: TaskId): Promise<readonly Fact[] | Unknown>;
+    recentlyClosed(task: TaskId, sinceMs: Instant): Promise<readonly Fact[] | Unknown>;
+    allOf(task: TaskId): Promise<readonly Fact[] | Unknown>;
+    keysOf(scope: ScopeId): Promise<readonly string[] | Unknown>;
+    historyOf(scope: ScopeId, key: SessionKey): Promise<readonly HistoryFact[]>;
 }

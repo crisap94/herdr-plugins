@@ -3,8 +3,8 @@ import { parseHarnessKind, parseScopeId, parseSessionKey, type RestoreText } fro
 import { must } from '#src/protocol/result.ts';
 import { brand } from '#src/recap/domain/brand.ts';
 import { TranscriptRegistry, type HarnessKind } from '#src/ports/transcript-registry.ts';
-import type { CheckedLedger } from '#src/ports/ledger.ts';
-import type { CheckedRecapRecords, RecordedRun, FailedRun, Advance, Recap, LastRun } from '#src/ports/recap-records.ts';
+import type { AsyncCheckedLedger } from '#src/ports/ledger.ts';
+import type { AsyncCheckedRecapRecords, RecordedRun, FailedRun, Advance, Recap, LastRun } from '#src/ports/recap-records.ts';
 import type { RecapRequest, Writer, Written } from '#src/ports/summarizer.ts';
 import { UNREAD, type SessionReader, type Located, type ChunkResult, type PromptResult, type Position } from '#src/ports/transcripts.ts';
 import type { Clock } from '#src/ports/clock.ts';
@@ -96,37 +96,33 @@ const isLedgerUnknown = (value: unknown): value is sl.Unknown => typeof value ==
 const scopeOf = (scope: string): sl.ScopeId => must(parseScopeId(scope));
 const keyOf = (key: string): sl.SessionKey => must(parseSessionKey(key));
 
-const pluginRecords = (records: sl.Records): CheckedRecapRecords => ({
-    readRecap: (scope: ScopeId): Recap | null | Unknown => {
-        const found = records.readRecap(scopeOf(scope));
+const pluginRecords = (records: sl.Records): AsyncCheckedRecapRecords => ({
+    readRecap: async (scope: ScopeId): Promise<Recap | null | Unknown> => {
+        const found = await records.readRecap(scopeOf(scope));
         return isLedgerUnknown(found) ? pluginUnknown(found) : found;
     },
-    lastRunOf: (scope: ScopeId): LastRun | null | Unknown => {
-        const found = records.lastRunOf(scopeOf(scope));
+    lastRunOf: async (scope: ScopeId): Promise<LastRun | null | Unknown> => {
+        const found = await records.lastRunOf(scopeOf(scope));
         return isLedgerUnknown(found) ? pluginUnknown(found) : found;
     },
-    beginRun: (scope: ScopeId, backend: Text | null, at: Instant): void => {
-        records.beginRun(scopeOf(scope), backend, at);
-    },
-    recordRun: (run: RecordedRun): void => {
-        records.recordRun(ledgerRecorded(run));
-    },
-    failRun: (run: FailedRun): void => {
-        records.failRun(run);
-    },
-    advance: (move: Advance): void => {
-        records.advance(move);
-    },
+    beginRun: (scope: ScopeId, backend: Text | null, at: Instant): Promise<void> =>
+        records.beginRun(scopeOf(scope), backend, at),
+    recordRun: (run: RecordedRun): Promise<void> =>
+        records.recordRun(ledgerRecorded(run)),
+    failRun: (run: FailedRun): Promise<void> =>
+        records.failRun(run),
+    advance: (move: Advance): Promise<void> =>
+        records.advance(move),
 });
 
 const passedUnknown = <S, T>(value: S | sl.Unknown, convert: (each: S) => T): T | Unknown => (isLedgerUnknown(value) ? pluginUnknown(value) : convert(value));
 
-const pluginLedger = (facts: sl.FactStore): CheckedLedger => ({
-    openOf: (task) => passedUnknown(facts.openOf(task), (open) => open.map(pluginFact)),
-    recentlyClosed: (task, sinceMs) => passedUnknown(facts.recentlyClosed(task, sinceMs), (closed) => closed.map(pluginFact)),
-    allOf: (task) => passedUnknown(facts.allOf(task), (all) => all.map(pluginFact)),
-    keysOf: (tab) => { const found = facts.keysOf(scopeOf(tab)); return isLedgerUnknown(found) ? pluginUnknown(found) : found.map((key) => must(parseText(key))); },
-    historyOf: (tab, pane) => facts.historyOf(scopeOf(tab), keyOf(pane)),
+const pluginLedger = (facts: sl.FactStore): AsyncCheckedLedger => ({
+    openOf: async (task) => passedUnknown(await facts.openOf(task), (open) => open.map(pluginFact)),
+    recentlyClosed: async (task, sinceMs) => passedUnknown(await facts.recentlyClosed(task, sinceMs), (closed) => closed.map(pluginFact)),
+    allOf: async (task) => passedUnknown(await facts.allOf(task), (all) => all.map(pluginFact)),
+    keysOf: async (tab) => { const found = await facts.keysOf(scopeOf(tab)); return isLedgerUnknown(found) ? pluginUnknown(found) : found.map((key) => must(parseText(key))); },
+    historyOf: async (tab, pane) => await facts.historyOf(scopeOf(tab), keyOf(pane)),
 });
 
 

@@ -31,21 +31,21 @@ export function curationOf(parts: CurationParts): Curating {
         source: { sessions: { readerFor: () => undefined, unavailableReason: (harness) => textOf(`no reader for ${harness}`) } },
         store: {
             records: {
-                readRecap: (scope) => records.readRecap(scope),
-                lastRunOf: (scope) => records.lastRunOf(scope),
-                beginRun: () => { },
-                recordRun: () => { },
-                failRun: () => { },
-                advance: () => { },
+                readRecap: (scope) => Promise.resolve(records.readRecap(scope)),
+                lastRunOf: (scope) => Promise.resolve(records.lastRunOf(scope)),
+                beginRun: () => Promise.resolve(),
+                recordRun: () => Promise.resolve(),
+                failRun: () => Promise.resolve(),
+                advance: () => Promise.resolve(),
             },
             facts: {
-                openOf: (task) => ledger.openOf(task),
-                recentlyClosed: (task, since) => ledger.recentlyClosed(task, since),
-                allOf: (task) => ledger.allOf(task),
-                keysOf: (scope) => ledger.keysOf(scope),
-                historyOf: () => [],
+                openOf: (task) => Promise.resolve(ledger.openOf(task)),
+                recentlyClosed: (task, since) => Promise.resolve(ledger.recentlyClosed(task, since)),
+                allOf: (task) => Promise.resolve(ledger.allOf(task)),
+                keysOf: (scope) => Promise.resolve(ledger.keysOf(scope)),
+                historyOf: () => Promise.resolve([]),
             },
-            stories: { read: (task) => store.stories.read(task.scope, task.key), keep: (run, change) => store.stories.keep(run, change) },
+            stories: { read: (task) => Promise.resolve(store.stories.read(task.scope, task.key)), keep: (run, change) => Promise.resolve(store.stories.keep(run, change)) },
         },
         models: { writer: () => { throw new Error('curation does not write recaps'); }, curator },
         environment: { clock, ids: { next: () => { throw new Error('curation mints no ids'); } }, workplaces: { repoOf: () => Promise.resolve(NO_REPO) }, log },
@@ -57,7 +57,14 @@ export function curationOf(parts: CurationParts): Curating {
             reconcileEvery: () => loadSettings().reconcileEvery,
         },
     };
-    return curate(plugs, { ledger, readers: transcripts });
+    const asyncLedger: sl.AsyncCheckedLedger = {
+        openOf: (task) => Promise.resolve(ledger.openOf(task)),
+        recentlyClosed: (task, since) => Promise.resolve(ledger.recentlyClosed(task, since)),
+        allOf: (task) => Promise.resolve(ledger.allOf(task)),
+        keysOf: (scope) => Promise.resolve(ledger.keysOf(scope)),
+        historyOf: (scope, key) => Promise.resolve(ledger.historyOf(scope, key)),
+    };
+    return curate(plugs, { ledger: asyncLedger, readers: transcripts });
 }
 
 const HELD: Readonly<Record<CurateMode, sl.HeldRun>> = { 'force-held-run': 'force', 'facts-on-hand': 'as-facts' };

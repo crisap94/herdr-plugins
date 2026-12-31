@@ -38,8 +38,8 @@ function replyOf(answer: HookAnswer): NeutralReply {
 }
 
 export function receiverLayer(receiver: HookReceiver): Middleware {
-    return (context): NeutralReply => {
+    return async (context): Promise<NeutralReply> => {
         const call = callOf(context);
-        return call === null ? {} : replyOf(receiver.handle(call));
+        return call === null ? {} : replyOf(await receiver.handle(call));
     };
 }

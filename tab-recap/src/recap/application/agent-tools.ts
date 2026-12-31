@@ -1,20 +1,22 @@
-import { duration, isUnknown, parseText, textOf, type Text } from '@stateforge-labs/session-ledger';
+import { countOf, duration, isUnknown, parseText, textOf, type Count, type Text } from '@stateforge-labs/session-ledger';
 import type { AgentSkills } from '#src/ports/agent-skills.ts';
 import type { AgentCaller, AgentCallers, AgentLedger, CallerFacts, CallerRefusal, Proposals, Submitted } from '#src/ports/agent-tools.ts';
 import type { ShortIds } from '#src/recap/domain/short-ids.ts';
-import { AGENT_LIMITS, AGENT_TOOL_NAMES, type AgentRequest, type AgentResponse, type AgentToolName } from '#src/wire/agent/contract.ts';
+import { ALL_AGENT_TOOL_NAMES, AGENT_LIMITS, AGENT_TOOL_NAMES, MEMORY_TOOL_NAMES, type AgentRequest, type AgentResponse, type AnyAgentToolName, type MemoryToolName } from '#src/wire/agent/contract.ts';
+import type { MemoryToolsPort } from '#src/ports/memory-tools.ts';
 import { skillRpc } from './agent-skill-rpc.ts';
 import { openAnswer, searchAnswer } from './agent-answers.ts';
 import { idsOfCaller } from './agent-ids.ts';
 import { addDraftOf, closeDraftOf, decidedText, pendingText, proposalsText, refusalText, type Drafted } from './agent-proposal-tools.ts';
 import type { ToolArgs } from './agent-request.ts';
-import { AGENT_TOOL_DEFINITIONS } from './agent-tool-schemas.ts';
+import { AGENT_TOOL_DEFINITIONS, MEMORY_TOOL_DEFINITIONS } from './agent-tool-schemas.ts';
 
 export interface AgentToolDeps {
     readonly callers: AgentCallers;
     readonly ledger: AgentLedger;
     readonly proposals: Proposals;
     readonly skills?: AgentSkills;
+    readonly memory?: MemoryToolsPort;
 }
 
 export const CALLER_REFUSALS: Readonly<Record<CallerRefusal, string>> = {
@@ -31,7 +33,36 @@ const answer = (text: Text): AgentResponse => ({ kind: 'result', text, isError: 
 
 const failure = (text: Text): AgentResponse => ({ kind: 'result', text, isError: true });
 
-const toolOf = (name: Text): AgentToolName | null => AGENT_TOOL_NAMES.find((each) => each === name) ?? null;
+const toolOf = (name: Text): AnyAgentToolName | null => ALL_AGENT_TOOL_NAMES.find((each) => each === name) ?? null;
+
+const isMemoryTool = (name: AnyAgentToolName): name is MemoryToolName => MEMORY_TOOL_NAMES.some((each) => each === name);
+
+const MEMORY_DISABLED = textOf('Memory tools are turned off.');
+
+const parseStringList = (args: ToolArgs, key: Text): readonly Text[] | undefined => {
+    const value = args[key];
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map(textOf) : undefined;
+};
+
+const parsePositiveBudget = (args: ToolArgs, key: Text): Count | undefined => {
+    const value = args[key];
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? countOf(value) : undefined;
+};
+
+const parseTrimmedArg = (args: ToolArgs, key: Text): Text | undefined => {
+    const value = args[key];
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    return trimmed === '' ? undefined : textOf(trimmed);
+};
+
+const deniedBankText = (memory: MemoryToolsPort, requested: readonly Text[]): Text | null => {
+    if (memory.allowedBanks === undefined || requested.length === 0) {
+        return null;
+    }
+    const allowed = new Set(memory.allowedBanks());
+    const denied = requested.filter((bank) => !allowed.has(bank));
+    return denied.length === 0 ? null : textOf(`Memory bank is not allowed: ${denied.join(', ')}.`);
+};
 
 export class AgentTools {
     private readonly deps: AgentToolDeps;
@@ -42,7 +73,9 @@ export class AgentTools {
 
     async handle(request: AgentRequest): Promise<AgentResponse> {
         if (request.kind === 'list') {
-            return { kind: 'tools', tools: AGENT_TOOL_NAMES.map((name) => AGENT_TOOL_DEFINITIONS[name]) };
+            const base = AGENT_TOOL_NAMES.map((name) => AGENT_TOOL_DEFINITIONS[name]);
+            const extra = this.deps.memory?.enabled() === 'on' ? MEMORY_TOOL_NAMES.map((name) => MEMORY_TOOL_DEFINITIONS[name]) : [];
+            return { kind: 'tools', tools: [...base, ...extra] };
         }
         if (request.kind === 'rpc') {
             return this.rpc(textOf(request.method), request.params);
@@ -70,7 +103,10 @@ export class AgentTools {
         return { kind: 'rpc', ...skillRpc(method, params, this.deps.skills?.served() ?? []) };
     }
 
-    private async run(tool: AgentToolName, caller: AgentCaller, args: ToolArgs): Promise<AgentResponse> {
+    private async run(tool: AnyAgentToolName, caller: AgentCaller, args: ToolArgs): Promise<AgentResponse> {
+        if (isMemoryTool(tool)) {
+            return this.runMemory(tool, args);
+        }
         switch (tool) {
             case 'recap_open':
                 return this.read(caller, (facts, ids) => openAnswer(facts, ids));
@@ -87,6 +123,35 @@ export class AgentTools {
                 return exhaustive;
             }
         }
+    }
+
+    private async callMemory(memory: MemoryToolsPort, tool: MemoryToolName, query: Text, args: ToolArgs): Promise<AgentResponse> {
+        if (tool === 'memory_reflect') {
+            const bank = parseTrimmedArg(args, textOf('bank'));
+            const denied = deniedBankText(memory, bank === undefined ? [] : [bank]);
+            return denied === null ? answer(await memory.reflect(query, bank === undefined ? {} : { bank })) : failure(denied);
+        }
+        const banks = parseStringList(args, textOf('banks'));
+        const denied = deniedBankText(memory, banks ?? []);
+        if (denied !== null) {
+            return failure(denied);
+        }
+        const tags = parseStringList(args, textOf('tags'));
+        const budget = parsePositiveBudget(args, textOf('budget'));
+        return answer(await memory.recall(query, {
+            ...(banks === undefined ? {} : { banks }),
+            ...(tags === undefined ? {} : { tags }),
+            ...(budget === undefined ? {} : { budget }),
+        }));
+    }
+
+    private async runMemory(tool: MemoryToolName, args: ToolArgs): Promise<AgentResponse> {
+        const memory = this.deps.memory;
+        if (memory === undefined || memory.enabled() !== 'on') {
+            return failure(MEMORY_DISABLED);
+        }
+        const query = parseTrimmedArg(args, textOf('query'));
+        return query === undefined ? failure(textOf('query is required.')) : this.callMemory(memory, tool, query, args);
     }
 
     private read(caller: AgentCaller, render: (facts: CallerFacts, ids: ShortIds) => Text): AgentResponse {

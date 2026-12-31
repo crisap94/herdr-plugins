@@ -72,7 +72,7 @@ test('the restore a hook hands back fits the context a harness shows whole, howe
         const scope = scopeOf(tabId(TERMINAL_LANE.tab));
         const key = keyOf(paneId(TERMINAL_LANE.pane));
         assert.ok(scope !== null && key !== null);
-        const text = String(world.engine.compacted(scope, key));
+        const text = String(await world.engine.compacted(scope, key));
         const bytes = Buffer.byteLength(text);
         assert.ok(bytes <= HOOK_LIMITS.contextBytes, `the restore is ${bytes} bytes`);
         assert.ok(bytes > HOOK_LIMITS.contextBytes / 2, `the restore uses the budget (${bytes} bytes)`);

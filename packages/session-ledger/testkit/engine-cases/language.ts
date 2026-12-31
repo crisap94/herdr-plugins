@@ -45,7 +45,7 @@ export const LNG_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(spoken('hello'));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            assert.equal(recapOf(world, SCOPE)?.language, 'es');
+            assert.equal((await recapOf(world, SCOPE))?.language, 'es');
         },
     },
     {
@@ -62,7 +62,7 @@ export const LNG_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(spoken('two'));
             world.setWriter(failWriter);
             await engine.refresh(SCOPE);
-            assert.equal(recapOf(world, SCOPE)?.language, 'en');
+            assert.equal((await recapOf(world, SCOPE))?.language, 'en');
         },
     },
     {
@@ -78,7 +78,7 @@ export const LNG_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
             assert.equal(countOf(world, 'beginRun'), 1);
-            assert.equal(recapOf(world, SCOPE)?.language, 'es');
+            assert.equal((await recapOf(world, SCOPE))?.language, 'es');
         },
     },
     {

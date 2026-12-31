@@ -47,7 +47,7 @@ function receiverFor(c: HookCase): ReturnType<typeof createReceiver> {
         lanesOf: () => [lane],
         observe: () => {},
         recaps: { turnEnded: () => {} },
-        engine: { sessionStarted: () => {}, compacted: () => restore },
+        engine: { sessionStarted: () => {}, compacted: () => Promise.resolve(restore) },
         turnEnds: createTurnEnds(clock),
         preCompacts: createPreCompacts(),
         claimIdle: () => 'declined',

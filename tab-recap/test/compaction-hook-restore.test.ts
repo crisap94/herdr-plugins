@@ -12,7 +12,7 @@ import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { parseCompactionId } from '#src/recap/domain/ids.ts';
 import { parseProse } from '@stateforge-labs/recap-view';
 import { must } from '@stateforge-labs/session-ledger';
-import type { HookAnswer, HookCall } from '#src/wire/hooks/contract.ts';
+import type { HookAnswer, HookCall, HookReply } from '#src/wire/hooks/contract.ts';
 import type { Mark } from '@stateforge-labs/session-ledger';
 import { compactionDeps, compacted, NOW, typingFleet, type Fleet } from '#test/fakes/compaction-fleet.ts';
 import { seenLane } from '#test/support/seen.ts';
@@ -27,7 +27,7 @@ const LANE: FollowedSession = laneFrom(seenLane({ paneId: 'w1:p9', tabId: 'w1:t1
 
 const COMPACT_START: HookCall = { harness: 'codex', kind: 'session-start', native: 'SessionStart', session: 'sess-1', source: 'compact', cwd: null };
 
-const hookOf = (preCompacts: PreCompacts, mode: RestoreMode): ((call: HookCall) => HookAnswer) => {
+const hookOf = (preCompacts: PreCompacts, mode: RestoreMode): ((call: HookCall) => HookReply) => {
     const clock = { now: (): Instant => instant(NOW) };
     const receiver = createReceiver({
         followed: () => ({ tab: LANE.tab, pane: LANE.pane, lane: LANE }),
@@ -40,7 +40,7 @@ const hookOf = (preCompacts: PreCompacts, mode: RestoreMode): ((call: HookCall) 
                 if (!isRestoreText(FACTS)) {
                     throw new Error('unreachable');
                 }
-                return FACTS;
+                return Promise.resolve(FACTS);
             },
         },
         turnEnds: createTurnEnds(clock),
@@ -69,16 +69,16 @@ async function compactWith(mode: RestoreMode, hookAt: 'during-confirm' | 'after-
     const fleet = typingFleet({ 'w1:p9': 'idle' });
     const base = compactionDeps(fleet, 'focused', 'w1:p9', LOOKS);
     let looks = 0;
-    const marks = (lane: FollowedSession): Promise<readonly Mark[]> => {
+    const marks = async (lane: FollowedSession): Promise<readonly Mark[]> => {
         looks += 1;
         if (hookAt === 'during-confirm' && looks === 3) {
-            hooked.push(hook(COMPACT_START));
+            hooked.push(await hook(COMPACT_START));
         }
         return base.marks(lane);
     };
     await new Sender({ ...base, marks, restores: preCompacts }).send(LANE, TEXT, trailOf(), NOT_QUEUED);
     if (hookAt === 'after-send') {
-        hooked.push(hook(COMPACT_START));
+        hooked.push(await hook(COMPACT_START));
     }
     return { fleet, hooked };
 }
@@ -106,11 +106,11 @@ test('a typed Codex compaction reaches the agent once, with the same restore tex
 test('a compaction tab-recap did not type gets the open facts from the hook, also right after a typed one', async () => {
     const preCompacts = createPreCompacts();
     const hook = hookOf(preCompacts, 'on');
-    assert.deepEqual(hook(COMPACT_START), { kind: 'context', text: FACTS });
+    assert.deepEqual(await hook(COMPACT_START), { kind: 'context', text: FACTS });
 
     await new Sender({ ...compactionDeps(typingFleet({ 'w1:p9': 'idle' }), 'focused', 'w1:p9', LOOKS), restores: preCompacts }).send(LANE, TEXT, trailOf(), NOT_QUEUED);
     const session = LANE.session;
     assert.ok(session);
     preCompacts.mark(session, instant(NOW + 60_000));
-    assert.deepEqual(hook(COMPACT_START), { kind: 'context', text: FACTS }, 'a later PreCompact clears the typed mark');
+    assert.deepEqual(await hook(COMPACT_START), { kind: 'context', text: FACTS }, 'a later PreCompact clears the typed mark');
 });

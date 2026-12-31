@@ -131,7 +131,7 @@ test('a followed pane keeps its current cursor and at most four old ones', async
         source = `x${at}`;
         await engine.refresh(tab);
     }
-    const recap = world.store.records.readRecap(tab);
+    const recap = await world.store.records.readRecap(tab);
     assert.ok(recap !== null && !('kind' in recap));
     assert.deepEqual(recap.sessions.map((cursor) => cursor.transcript), ['x6', 'x5', 'x4', 'x3', 'x2']);
 });

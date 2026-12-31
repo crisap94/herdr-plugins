@@ -71,11 +71,11 @@ export function createFakeEngine(script: FakeScript = {}): FakeEngine {
             log.push('refresh');
             return Promise.resolve();
         },
-        compacted: (scope: ScopeId, key: SessionKey) => {
+        compacted: async (scope: ScopeId, key: SessionKey) => {
             log.push('compacted');
             return follows.some((entry) => isFollow(entry, scope, key)) ? scripted : restore('');
         },
-        history: () => {
+        history: async () => {
             log.push('history');
             return [];
         },

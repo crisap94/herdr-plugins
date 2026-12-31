@@ -210,7 +210,7 @@ export const EVT_CASES: readonly Case<EngineWorld, Engine>[] = [
             engine.turnEnded(SCOPE, key('a'), 'requested');
             await world.settle();
             assert.equal(countOf(world, 'beginRun'), 1);
-            assert.equal(causeOf(world, SCOPE), 'requested');
+            assert.equal(await causeOf(world, SCOPE), 'requested');
             assert.notEqual(world.store.records.readRecap(SCOPE), null);
         },
     },

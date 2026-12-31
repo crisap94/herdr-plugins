@@ -151,24 +151,23 @@ const recapOf = (row: Row, tab: string): Recap => ({
 });
 
 const recordsOf = (db: Handle, writing: Store): Records => ({
-    readRecap: (scope: ScopeId) =>
+    readRecap: async (scope: ScopeId) =>
         guarded((): Recap | null => {
             const row = rowsOf(db, 'SELECT * FROM recap WHERE scope = ?', scope)[0];
             return row === undefined ? null : recapOf(row, scope);
         }),
-    lastRunOf: (scope: ScopeId) =>
+    lastRunOf: async (scope: ScopeId) =>
         guarded((): LastRun | null => {
             const row = rowsOf(db, 'SELECT at, cause FROM last_run WHERE scope = ?', scope)[0];
             return row === undefined ? null : { at: instantAt(row, 'at'), cause: causeAt(row, 'cause') };
         }),
-    beginRun: (scope: ScopeId, backend: Text | null, at: Instant): void => {
-        writing.writeTransaction(() => {
+    beginRun: (scope: ScopeId, backend: Text | null, at: Instant): Promise<void> =>
+        writing.writeTransactionAsync(async () => {
             ensureRecap(db, scope, at);
             db.prepare('UPDATE recap SET running = 1, backend = ? WHERE scope = ?').run(backend, scope);
-        });
-    },
-    recordRun: (run: RecordedRun): void => {
-        writing.writeTransaction(() => {
+        }),
+    recordRun: (run: RecordedRun): Promise<void> =>
+        writing.writeTransactionAsync(async () => {
             ensureRecap(db, run.scope, run.at);
             for (const fact of run.changed) {
                 writeFact(db, fact);
@@ -191,28 +190,25 @@ const recordsOf = (db: Handle, writing: Store): Records => ({
                 run.cause,
             );
             keepMarks(db, run.scope, run.marks);
-        });
-    },
-    failRun: (run: FailedRun): void => {
-        writing.writeTransaction(() => {
+        }),
+    failRun: (run: FailedRun): Promise<void> =>
+        writing.writeTransactionAsync(async () => {
             ensureRecap(db, run.scope, run.at);
             db.prepare('UPDATE recap SET lanes = ?, running = 0, backend = ?, error = ? WHERE scope = ?').run(JSON.stringify(storedCursors(run.sessions)), run.backend, run.error, run.scope);
             keepMarks(db, run.scope, run.marks);
-        });
-    },
-    advance: (move: Advance): void => {
-        writing.writeTransaction(() => {
+        }),
+    advance: (move: Advance): Promise<void> =>
+        writing.writeTransactionAsync(async () => {
             ensureRecap(db, move.scope, move.at);
             db.prepare('UPDATE recap SET lanes = ?, error = ? WHERE scope = ?').run(JSON.stringify(storedCursors(move.sessions)), move.error, move.scope);
             keepMarks(db, move.scope, move.marks);
-        });
-    },
+        }),
 });
 
 const factsOf = (db: Handle): FactStore => ({
-    openOf: (task: TaskId) =>
+    openOf: async (task: TaskId) =>
         guarded(() => rowsOf(db, "SELECT * FROM fact WHERE tab = ? AND task_key = ? AND state = 'open' ORDER BY last_at DESC, rowid", task.scope, task.key).map(factOf)),
-    recentlyClosed: (task: TaskId, sinceMs: Instant) =>
+    recentlyClosed: async (task: TaskId, sinceMs: Instant) =>
         guarded(() =>
             rowsOf(
                 db,
@@ -222,12 +218,12 @@ const factsOf = (db: Handle): FactStore => ({
                 sinceMs,
             ).map(factOf),
         ),
-    allOf: (task: TaskId) => guarded(() => rowsOf(db, 'SELECT * FROM fact WHERE tab = ? AND task_key = ? ORDER BY first_at, rowid', task.scope, task.key).map(factOf)),
-    keysOf: (scope: ScopeId) =>
+    allOf: async (task: TaskId) => guarded(() => rowsOf(db, 'SELECT * FROM fact WHERE tab = ? AND task_key = ? ORDER BY first_at, rowid', task.scope, task.key).map(factOf)),
+    keysOf: async (scope: ScopeId) =>
         guarded(() =>
             rowsOf(db, 'SELECT DISTINCT task_key FROM fact WHERE tab = ? ORDER BY task_key', scope).map((row) => String(row.task_key)),
         ),
-    historyOf: (scope: ScopeId, key: SessionKey) =>
+    historyOf: async (scope: ScopeId, key: SessionKey) =>
         orNone(() =>
             rowsOf(db, 'SELECT * FROM fact WHERE tab = ? AND task_key = ? ORDER BY last_at DESC, rowid LIMIT ?', scope, key, HISTORY_LIMIT).map(historyFactOf),
         ),

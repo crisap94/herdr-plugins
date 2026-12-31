@@ -45,6 +45,6 @@ export type EventNames = [TurnRecorded, AccomplishmentEstablished, RecapWritten,
 export type CallNames = [EnginePlugs, Engine, CreateEngine];
 
 export type TurnEndedTakesNoKey = Holds<null extends Parameters<Engine['turnEnded']>[1] ? true : false>;
-export type CompactedIsSynchronous = Holds<ReturnType<Engine['compacted']> extends RestoreText ? true : false>;
+export type CompactedIsAsync = Holds<ReturnType<Engine['compacted']> extends Promise<RestoreText> ? true : false>;
 export type FollowedByIsSynchronous = Holds<ReturnType<Engine['followedBy']> extends Promise<unknown> ? false : true>;
 export type CausesAreThree = Holds<[RecapCause] extends ['turn-ended' | 'focused' | 'requested'] ? ('turn-ended' | 'focused' | 'requested' extends RecapCause ? true : false) : false>;

@@ -319,7 +319,7 @@ test('a registered transcript reader without in-flight support shows its declare
 });
 
 test('every BACKEND_IDS id has a maker that names itself; custom has no model or enumerator; pins today: custom label ignores model setting', () => {
-    const config = { backend: 'auto', models: { claude: 'haiku', codex: '', opencode: '', antigravity: '', custom: '' }, effort: 'default', customCommand: 'my-llm --model x', timeoutMs: 1000 } as unknown as Settings;
+    const config = { backend: 'auto', models: { claude: 'haiku', codex: '', opencode: '', antigravity: '', custom: '', endpoint: '' }, effort: 'default', customCommand: 'my-llm --model x', timeoutMs: 1000 } as unknown as Settings;
     assert.deepEqual(Object.keys(MAKERS).toSorted(), [...BACKEND_IDS].toSorted());
     for (const id of BACKEND_IDS) {
         assert.equal(MAKERS[id](config, must(parseDirectory(dir)), runtime).id, id);

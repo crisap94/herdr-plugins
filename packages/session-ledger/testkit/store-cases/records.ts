@@ -15,7 +15,7 @@ export const REC_1: Case<null, StoreUnderTest> = {
     title: 'readRecap of an unknown scope',
     level: 'full',
     async run(_world, store) {
-        assert.equal(store.records.readRecap(scope('nowhere')), null);
+        assert.equal(await store.records.readRecap(scope('nowhere')), null);
     },
 };
 
@@ -34,8 +34,8 @@ export const REC_2: Case<null, StoreUnderTest> = {
             sessions: [cursor('p1'), cursor('p2')],
             tasks: [shapeOf('a', [sessionKeyOf('p1')]), shapeOf('b', [sessionKeyOf('p2')])],
         });
-        store.records.recordRun(run);
-        const recap = recapOf(store, 'tab-1');
+        await store.records.recordRun(run);
+        const recap = await recapOf(store, 'tab-1');
         assert.deepEqual(recap.sessions, run.sessions);
         assert.deepEqual(shapesOf(recap), run.tasks);
         assert.equal(recap.language, 'de');
@@ -52,8 +52,8 @@ export const REC_3: Case<null, StoreUnderTest> = {
     title: 'beginRun',
     level: 'full',
     async run(_world, store) {
-        store.records.beginRun(scope('tab-1'), text('codex'), instant(400));
-        const recap = recapOf(store, 'tab-1');
+        await store.records.beginRun(scope('tab-1'), text('codex'), instant(400));
+        const recap = await recapOf(store, 'tab-1');
         assert.equal(recap.running, true);
         assert.equal(recap.backend, 'codex');
     },
@@ -65,11 +65,11 @@ export const REC_4: Case<null, StoreUnderTest> = {
     title: 'failRun',
     level: 'full',
     async run(_world, store) {
-        store.records.recordRun(runOf({ language: text('de') }));
-        store.records.beginRun(scope('tab-1'), text('codex'), instant(150));
+        await store.records.recordRun(runOf({ language: text('de') }));
+        await store.records.beginRun(scope('tab-1'), text('codex'), instant(150));
         const failed = failedOf({ sessions: [cursor('p9')] });
-        store.records.failRun(failed);
-        const recap = recapOf(store, 'tab-1');
+        await store.records.failRun(failed);
+        const recap = await recapOf(store, 'tab-1');
         assert.equal(recap.running, false);
         assert.equal(recap.error, failed.error);
         assert.equal(recap.language, 'de');
@@ -84,10 +84,10 @@ export const REC_5: Case<null, StoreUnderTest> = {
     level: 'full',
     async run(_world, store) {
         const run = runOf({ language: text('de') });
-        store.records.recordRun(run);
+        await store.records.recordRun(run);
         const move = advanceOf({ sessions: [cursor('p3')] });
-        store.records.advance(move);
-        const recap = recapOf(store, 'tab-1');
+        await store.records.advance(move);
+        const recap = await recapOf(store, 'tab-1');
         assert.deepEqual(recap.sessions, move.sessions);
         assert.equal(recap.error, move.error);
         assert.equal(recap.running, false);
@@ -102,11 +102,11 @@ export const REC_6: Case<null, StoreUnderTest> = {
     title: 'recordRun that throws half way leaves nothing of the run visible',
     level: 'full',
     async run(_world, store) {
-        store.records.recordRun(runOf({ at: instant(100), cause: 'focused', language: text('de'), changed: [factAt(typeIdAt(1), { text: textOf('kept') })] }));
-        const recap = store.records.readRecap(scope('tab-1'));
-        const last = store.records.lastRunOf(scope('tab-1'));
-        const factsA = store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('a') });
-        const factsB = store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('b') });
+        await store.records.recordRun(runOf({ at: instant(100), cause: 'focused', language: text('de'), changed: [factAt(typeIdAt(1), { text: textOf('kept') })] }));
+        const recap = await store.records.readRecap(scope('tab-1'));
+        const last = await store.records.lastRunOf(scope('tab-1'));
+        const factsA = await store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('a') });
+        const factsB = await store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('b') });
         const broken = runOf({
             at: instant(900),
             cause: 'requested',
@@ -117,13 +117,13 @@ export const REC_6: Case<null, StoreUnderTest> = {
             marks: [{ key: sessionKeyOf('p7'), at: instant(900), cursor: countOf(3) }],
             changed: [factAt(typeIdAt(2), { text: textOf('first half') }), brokenFact()],
         });
-        assert.throws(() => {
-            store.records.recordRun(broken);
+        await assert.rejects(async () => {
+            await store.records.recordRun(broken);
         }, /a broken fact/);
-        assert.deepEqual(store.records.readRecap(scope('tab-1')), recap);
-        assert.deepEqual(store.records.lastRunOf(scope('tab-1')), last);
-        assert.deepEqual(store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('a') }), factsA);
-        assert.deepEqual(store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('b') }), factsB);
+        assert.deepEqual(await store.records.readRecap(scope('tab-1')), recap);
+        assert.deepEqual(await store.records.lastRunOf(scope('tab-1')), last);
+        assert.deepEqual(await store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('a') }), factsA);
+        assert.deepEqual(await store.facts.allOf({ scope: scopeIdOf('tab-1'), key: textOf('b') }), factsB);
     },
 };
 
@@ -133,9 +133,9 @@ export const REC_7: Case<null, StoreUnderTest> = {
     title: 'lastRunOf after a written run, then a failed run',
     level: 'full',
     async run(_world, store) {
-        store.records.recordRun(runOf({ at: instant(100), cause: 'focused' }));
-        store.records.failRun(failedOf({ at: instant(200), cause: 'turn-ended' }));
-        assert.deepEqual(lastOf(store, 'tab-1'), { at: 100, cause: 'focused' });
+        await store.records.recordRun(runOf({ at: instant(100), cause: 'focused' }));
+        await store.records.failRun(failedOf({ at: instant(200), cause: 'turn-ended' }));
+        assert.deepEqual(await lastOf(store, 'tab-1'), { at: 100, cause: 'focused' });
     },
 };
 
@@ -145,7 +145,7 @@ export const REC_8: Case<null, StoreUnderTest> = {
     title: 'lastRunOf of an unknown scope',
     level: 'full',
     async run(_world, store) {
-        assert.equal(lastOf(store, 'nowhere'), null);
+        assert.equal(await lastOf(store, 'nowhere'), null);
     },
 };
 
@@ -156,8 +156,8 @@ export const REC_9: Case<null, StoreUnderTest> = {
     level: 'full',
     async run(_world, store) {
         const lanes = [cursor('p1', '/transcripts/one.jsonl'), cursor('p1', '/transcripts/two.jsonl')];
-        store.records.recordRun(runOf({ sessions: lanes }));
-        assert.deepEqual(recapOf(store, 'tab-1').sessions, lanes);
+        await store.records.recordRun(runOf({ sessions: lanes }));
+        assert.deepEqual((await recapOf(store, 'tab-1')).sessions, lanes);
     },
 };
 
@@ -168,9 +168,9 @@ export const REC_10: Case<null, StoreUnderTest> = {
     level: 'full',
     async run(_world, store) {
         store.failReads?.('readRecap', 1);
-        assert.equal(isUnknownValue(store.records.readRecap(scope('nowhere'))), true);
+        assert.equal(isUnknownValue(await store.records.readRecap(scope('nowhere'))), true);
         store.failReads?.('lastRunOf', 1);
-        assert.equal(isUnknownValue(store.records.lastRunOf(scope('nowhere'))), true);
+        assert.equal(isUnknownValue(await store.records.lastRunOf(scope('nowhere'))), true);
     },
 };
 
@@ -180,12 +180,12 @@ export const REC_11: Case<null, StoreUnderTest> = {
     title: 'writes for scope A leave scope B unchanged',
     level: 'full',
     async run(_world, store) {
-        const before = store.records.readRecap(scope('tab-2'));
-        store.records.recordRun(runOf({ scope: scopeIdOf('tab-1') }));
-        store.records.beginRun(scope('tab-1'), text('codex'), instant(150));
-        store.records.failRun(failedOf({ scope: scopeIdOf('tab-1') }));
-        store.records.advance(advanceOf({ scope: scopeIdOf('tab-1') }));
-        assert.deepEqual(store.records.readRecap(scope('tab-2')), before);
+        const before = await store.records.readRecap(scope('tab-2'));
+        await store.records.recordRun(runOf({ scope: scopeIdOf('tab-1') }));
+        await store.records.beginRun(scope('tab-1'), text('codex'), instant(150));
+        await store.records.failRun(failedOf({ scope: scopeIdOf('tab-1') }));
+        await store.records.advance(advanceOf({ scope: scopeIdOf('tab-1') }));
+        assert.deepEqual(await store.records.readRecap(scope('tab-2')), before);
     },
 };
 
@@ -195,8 +195,8 @@ export const REC_12: Case<null, StoreUnderTest> = {
     title: 'recordRun with cause imported',
     level: 'full',
     async run(_world, store) {
-        store.records.recordRun(runOf({ cause: 'imported' }));
-        assert.equal(lastOf(store, 'tab-1')?.cause, 'imported');
+        await store.records.recordRun(runOf({ cause: 'imported' }));
+        assert.equal((await lastOf(store, 'tab-1'))?.cause, 'imported');
     },
 };
 
@@ -206,10 +206,10 @@ export const REC_13: Case<null, StoreUnderTest> = {
     title: 'recordRun with marks',
     level: 'full',
     async run(_world, store) {
-        store.records.recordRun(runOf({ at: instant(100), marks: [{ key: sessionKeyOf('p1'), at: instant(90), cursor: countOf(3) }] }));
+        await store.records.recordRun(runOf({ at: instant(100), marks: [{ key: sessionKeyOf('p1'), at: instant(90), cursor: countOf(3) }] }));
         const stored = store.marksOf(scope('tab-1'));
         assert.deepEqual(stored, [{ at: 90 }]);
-        store.records.recordRun(runOf({ at: instant(200) }));
+        await store.records.recordRun(runOf({ at: instant(200) }));
         assert.deepEqual(store.marksOf(scope('tab-1')), stored);
     },
 };

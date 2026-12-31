@@ -7,8 +7,8 @@ import type { TranscriptRegistry } from '#src/ports/transcript-registry.ts';
 import type { Clock } from '#src/ports/clock.ts';
 import type { FactId } from '#src/recap/domain/fact.ts';
 import type { Workplaces } from '#src/ports/lane-repo.ts';
-import type { CheckedLedger } from '#src/ports/ledger.ts';
-import { blankRecap, hasRecap, type CheckedRecapRecords, type SessionCursor, type RecordedRun, type Recap } from '#src/ports/recap-records.ts';
+import type { AnyCheckedLedger } from '#src/ports/ledger.ts';
+import { blankRecap, hasRecap, type AnyCheckedRecapRecords, type SessionCursor, type RecordedRun, type Recap } from '#src/ports/recap-records.ts';
 import type { RecapRequest, Writer } from '#src/ports/summarizer.ts';
 import { UNREAD, sourcePathOf } from '#src/ports/transcripts.ts';
 import { isUnknown, saying, type Unknown } from '#src/ports/unknowable.ts';
@@ -19,7 +19,7 @@ import { PACING_TURN, type Pacing, type Shown, type SmartPacing } from '#src/rec
 import type { FlushWhy } from '#src/contract/engine.ts';
 import { AT_ONCE, sessionSet, pacedOf, pendingOf, type Pending } from './pending-plan.ts';
 import { keptGrouping, type PlacedSession } from '#src/recap/domain/grouping.ts';
-import { taskFactsOf } from './ledger-input.ts';
+import { taskFactsOfAsync } from './ledger-input.ts';
 import { groundOf } from './extract-ground.ts';
 import type { Extracted, Ground } from './extract-job.ts';
 import { extractPiped } from './extract-pipeline.ts';
@@ -28,7 +28,7 @@ import { ADVANCED, marksOf, NOT_ADVANCED } from './boundaries.ts';
 import type { WriterView } from '#src/recap/domain/writer-view.ts';
 import { FRESH, inputOf, SEEN_BEFORE } from './recap-input.ts';
 import { writerContext } from './writer-context.ts';
-import { accomplishedOf, foldedRun, throwingLedger } from './run-fold.ts';
+import { accomplishedOf, foldedRunAsync, throwingLedgerAsync } from './run-fold.ts';
 import { CursorCarry } from './cursor-carry.ts';
 
 import { type KeepInput, type Located, type Plan, type Prepared, type Reading, type Run, type Slot, type WrittenRun } from './recap-job-parts.ts';
@@ -37,8 +37,8 @@ export type { KeepInput } from './recap-job-parts.ts';
 const [textOf, count, usd, grew, switched] = [brand<string, 'Text'>, brand<number, 'Count'>, brand<number, 'Usd'>, brand<boolean, 'Grew'>, brand<boolean, 'Switched'>];
 export interface RecapJobDeps {
     readonly transcripts: TranscriptRegistry;
-    readonly records: CheckedRecapRecords;
-    readonly ledger: CheckedLedger;
+    readonly records: AnyCheckedRecapRecords;
+    readonly ledger: AnyCheckedLedger;
     readonly repos: Workplaces;
     readonly clock: Clock;
     summarizer(): Writer;
@@ -113,26 +113,16 @@ export class RecapJob {
         if (slot.timer !== null) clearTimeout(slot.timer);
         const pending = slot.pending;
         if (pending === null) return;
-        slot.timer = setTimeout(() => {
-            slot.pending = null;
-            void this.fly(slot, scope, pending);
-        }, pending.start.kind === 'after' ? pending.start.delay : Math.max(0, pending.start.deadline - Number(this.deps.clock.now())));
+        slot.timer = setTimeout(() => { slot.pending = null; void this.fly(slot, scope, pending); }, pending.start.kind === 'after' ? pending.start.delay : Math.max(0, pending.start.deadline - Number(this.deps.clock.now())));
     }
 
     private async fly(slot: Slot, scope: ScopeId, pending: Pending): Promise<void> {
-        slot.timer = null;
-        slot.flight = 'flying';
-        slot.deferred = 'none';
+        slot.timer = null; slot.flight = 'flying'; slot.deferred = 'none';
         const covered = pending.start.kind === 'at' ? slot.waiting.splice(0) : [];
         const run: Run = { started: (at) => { slot.lastStart = at; slot.lastSessions = sessionSet(pending.sessions); }, advanced: (readings) => { if (readings.some((r) => r.chunk?.more === true) && slot.pending === null) slot.pending = { sessions: pending.sessions, cause: pending.cause, urge: 'forced', start: AT_ONCE, burst: null }; } };
-        try {
-            await this.recap(scope, pending.sessions, pending.cause, run);
-        } catch (error) {
-            this.deps.log(`recap ${scope}: ${error instanceof Error ? error.message : String(error)}`);
-        }
+        try { await this.recap(scope, pending.sessions, pending.cause, run); } catch (error) { this.deps.log(`recap ${scope}: ${error instanceof Error ? error.message : String(error)}`); }
         slot.flight = 'idle';
-        const done = slot.pending === null ? [...covered, ...slot.waiting.splice(0)] : covered;
-        for (const finish of done) finish();
+        for (const finish of slot.pending === null ? [...covered, ...slot.waiting.splice(0)] : covered) finish();
         this.hurry(slot);
         if (slot.pending !== null) this.arm(slot, scope);
     }
@@ -173,20 +163,20 @@ export class RecapJob {
             return await Promise.all(sessions.map((each) => this.read(each, prior, budget)));
         } catch (error) {
             const facts = { scope: prior.scope, at: this.deps.clock.now(), cause, backend: this.deps.summarizer().backend, costUsd: usd(0) };
-            this.deps.records.beginRun(facts.scope, facts.backend, facts.at);
-            this.deps.records.failRun({ ...facts, language: hasRecap(prior) ? prior.language : this.deps.language(), error: textOf(error instanceof Error ? error.message : String(error)), sessions: prior.sessions });
+            await this.deps.records.beginRun(facts.scope, facts.backend, facts.at);
+            await this.deps.records.failRun({ ...facts, language: hasRecap(prior) ? prior.language : this.deps.language(), error: textOf(error instanceof Error ? error.message : String(error)), sessions: prior.sessions });
             throw error;
         }
     }
 
     private async recap(scope: ScopeId, sessions: readonly LegacyFollowedSession[], cause: RecapCause, run: Run): Promise<void> {
-        const prior = this.deps.records.readRecap(scope) ?? blankRecap(scope);
+        const prior = (await this.deps.records.readRecap(scope)) ?? blankRecap(scope);
         if ('kind' in prior) return this.skipped(scope, prior);
-        const found = this.deps.ledger.keysOf(scope);
+        const found = await this.deps.ledger.keysOf(scope);
         if ('kind' in found) return this.skipped(scope, found);
         const keys = found.map(textOf);
         const want = this.deps.language();
-        const moved = this.switchedOf(prior, keys, want, cause);
+        const moved = await this.switchedOf(prior, keys, want, cause);
         if (typeof moved !== 'boolean') return this.skipped(scope, moved);
         const readings = await this.readAll(prior, sessions, cause);
         if (cause === 'focused' && hasRecap(prior) && !moved && !readings.some((r) => r.grew)) return;
@@ -195,12 +185,12 @@ export class RecapJob {
 
     private skipped(scope: ScopeId, failure: Unknown): void { this.deps.log(`recap ${String(scope)}: skipped, ${saying(failure.why)}`); }
 
-    private switchedOf(prior: Recap, keys: readonly Text[], want: Text, cause: RecapCause): boolean | Unknown {
+    private async switchedOf(prior: Recap, keys: readonly Text[], want: Text, cause: RecapCause): Promise<boolean | Unknown> {
         if (!hasRecap(prior)) return false;
         if (prior.language !== want) return true;
         if (cause === 'focused') return false;
         for (const key of keys) {
-            const open = this.deps.ledger.openOf({ scope: prior.scope, key });
+            const open = await this.deps.ledger.openOf({ scope: prior.scope, key });
             if ('kind' in open) return open;
             if (open.some((fact) => fact.language !== want)) return true;
         }
@@ -220,12 +210,12 @@ export class RecapJob {
     }
 
     private async prepared(prior: Recap, readings: readonly Reading[], plan: Plan): Promise<Prepared> {
-        const now = this.deps.clock.now(); const ledger = throwingLedger(this.deps.ledger);
+        const now = this.deps.clock.now(); const ledger = throwingLedgerAsync(this.deps.ledger);
         const tasks = keptGrouping(prior.tasks, await Promise.all(readings.map((r) => placeOf(r.session, this.deps.repos))), plan.keys);
-        const writerView = this.deps.writerView(); const facts = tasks.map((task) => taskFactsOf(ledger, { scope: prior.scope, key: task.id }, now));
+        const writerView = this.deps.writerView(); const facts = await Promise.all(tasks.map((task) => taskFactsOfAsync(ledger, { scope: prior.scope, key: task.id }, now)));
         const stale = facts.flatMap((task) => task.open).find((fact) => fact.language !== plan.want);
         const built = await inputOf(readings, { scope: brand<string, 'Text'>(prior.scope), repos: this.deps.repos, now, tasks, facts, writerView });
-        const ground = groundOf({ scope: brand<string, 'Text'>(prior.scope), tasks, built, entries: readings.flatMap((r) => r.chunk?.entries ?? []), ledger, now, language: brand<string, 'Text'>(plan.want) });
+        const ground = await groundOf({ scope: brand<string, 'Text'>(prior.scope), tasks, built, entries: readings.flatMap((r) => r.chunk?.entries ?? []), ledger, now, language: brand<string, 'Text'>(plan.want) });
         const notInLanguage = built.input.ledgers.flatMap((view) => view.facts).filter((fact) => fact.state === 'open' && (built.numbering.byId.get(fact.id)?.language ?? plan.want) !== plan.want);
         return { tasks, ground, request: { input: built.input, language: brand<string, 'Text'>(plan.want), previousLanguage: brand<string, 'Text'>(stale?.language ?? plan.was), ...(notInLanguage.length === 0 ? {} : { notInLanguage }) } };
     }
@@ -233,7 +223,7 @@ export class RecapJob {
     private async preparedOrFail(prior: Recap, readings: readonly Reading[], plan: Plan): Promise<Prepared> {
         try { return await this.prepared(prior, readings, plan); } catch (error) {
             const at = this.deps.clock.now();
-            this.deps.records.failRun({ scope: prior.scope, at, cause: plan.cause, backend: this.deps.summarizer().backend, costUsd: usd(0), language: plan.was, error: textOf(error instanceof Error ? error.message : String(error)), sessions: readings.map((r) => r.cursor), marks: marksOf(readings, at, NOT_ADVANCED) });
+            await this.deps.records.failRun({ scope: prior.scope, at, cause: plan.cause, backend: this.deps.summarizer().backend, costUsd: usd(0), language: plan.was, error: textOf(error instanceof Error ? error.message : String(error)), sessions: readings.map((r) => r.cursor), marks: marksOf(readings, at, NOT_ADVANCED) });
             throw error;
         }
     }
@@ -246,31 +236,35 @@ export class RecapJob {
         const parts = readings.filter((r) => r.chunk !== null && r.chunk.entries.length > 0);
         const { records, clock } = this.deps;
         if (parts.length === 0 && !plan.switched) {
-            records.advance({ scope: prior.scope, at: clock.now(), error: note, sessions: advanced, marks: marksOf(readings, clock.now(), ADVANCED) });
+            await records.advance({ scope: prior.scope, at: clock.now(), error: note, sessions: advanced, marks: marksOf(readings, clock.now(), ADVANCED) });
             run.advanced(readings);
             return;
         }
         const summarizer = this.deps.summarizer();
         const began = clock.now();
         run.started(began);
-        records.beginRun(prior.scope, summarizer.backend, began);
+        await records.beginRun(prior.scope, summarizer.backend, began);
         const { tasks, request, ground } = await this.preparedOrFail(prior, readings, plan);
         const asked = await this.piped(summarizer, request, ground);
         const facts = { scope: prior.scope, at: clock.now(), cause: plan.cause, backend: summarizer.backend, costUsd: asked.cost };
         const took = `${((facts.at - began) / 1000).toFixed(1)} s (${plan.cause})`;
         if (asked.kind === 'failed') {
             this.deps.log(`recap ${prior.scope}: failed in ${took}`);
-            records.failRun({ ...facts, language: plan.was, error: asked.error, sessions: unmoved, marks: marksOf(readings, facts.at, NOT_ADVANCED) });
+            await records.failRun({ ...facts, language: plan.was, error: asked.error, sessions: unmoved, marks: marksOf(readings, facts.at, NOT_ADVANCED) });
             return;
         }
         this.deps.log(`recap ${prior.scope}: written in ${took}`);
-        this.written({ ...facts, language: plan.want, error: note, sessions: advanced }, { tasks, request, asked, readings, parts });
+        await this.written({ ...facts, language: plan.want, error: note, sessions: advanced }, { tasks, request, asked, readings, parts });
         run.advanced(readings);
     }
 
-    private written(base: Omit<RecordedRun, 'tasks' | 'changed' | 'refused' | 'marks' | 'input' | 'gateStats'>, run: WrittenRun): void {
-        const owner = { scope: base.scope }, marks = marksOf(run.readings, base.at, ADVANCED), before = run.tasks.map((task) => ({ task, facts: this.deps.ledger.allOf({ ...owner, key: task.id }) })), entries = run.parts.flatMap((r) => (r.chunk?.entries ?? []).filter((entry) => entry.role === 'user' && entry.queued !== true).map((entry) => ({ key: r.session.key, at: entry.at ?? base.at })));
-        this.deps.records.recordRun({ ...base, tasks: run.tasks, ...foldedRun(throwingLedger(this.deps.ledger), run.asked.tasks, { owner, at: base.at, language: base.language, mint: () => this.deps.mint() }), gateStats: run.asked.stats, marks, ...(this.deps.keepInput?.() ?? true ? { input: writerContext(run.request) } : {}) });
-        this.deps.ran?.({ scope: brand<string, 'ScopeId'>(base.scope), turns: count(entries.length), boundary: brand<boolean, 'Boundary'>(marks.length > 0), cause: textOf(base.cause), entries, established: accomplishedOf(before, run.tasks.map((task) => ({ task, facts: this.deps.ledger.allOf({ ...owner, key: task.id }) })), base.at, (failure) => this.deps.log(`recap ${base.cause}: accomplishments not reported, ${saying(failure.why)}`)) });
+    private async written(base: Omit<RecordedRun, 'tasks' | 'changed' | 'refused' | 'marks' | 'input' | 'gateStats'>, run: WrittenRun): Promise<void> {
+        const owner = { scope: base.scope }, marks = marksOf(run.readings, base.at, ADVANCED);
+        const before = await Promise.all(run.tasks.map(async (task) => ({ task, facts: await this.deps.ledger.allOf({ ...owner, key: task.id }) })));
+        const entries = run.parts.flatMap((r) => (r.chunk?.entries ?? []).filter((entry) => entry.role === 'user' && entry.queued !== true).map((entry) => ({ key: r.session.key, at: entry.at ?? base.at })));
+        const folded = await foldedRunAsync(throwingLedgerAsync(this.deps.ledger), run.asked.tasks, { owner, at: base.at, language: base.language, mint: () => this.deps.mint() });
+        await this.deps.records.recordRun({ ...base, tasks: run.tasks, ...folded, gateStats: run.asked.stats, marks, ...(this.deps.keepInput?.() ?? true ? { input: writerContext(run.request) } : {}) });
+        const after = await Promise.all(run.tasks.map(async (task) => ({ task, facts: await this.deps.ledger.allOf({ ...owner, key: task.id }) })));
+        this.deps.ran?.({ scope: brand<string, 'ScopeId'>(base.scope), turns: count(entries.length), boundary: brand<boolean, 'Boundary'>(marks.length > 0), cause: textOf(base.cause), entries, established: accomplishedOf(before, after, base.at, (failure) => this.deps.log(`recap ${base.cause}: accomplishments not reported, ${saying(failure.why)}`)) });
     }
 }

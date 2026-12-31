@@ -37,7 +37,7 @@ test('a curator answer with no story leaves the stored story as it was', async (
     world.setWriter(NO_OPS);
     engine.turnEnded(TAB, key('a'), 'requested');
     await world.settle();
-    const recap = world.store.records.readRecap(TAB);
+    const recap = await world.store.records.readRecap(TAB);
     if (recap === null || 'kind' in recap) {
         throw new Error('the turn wrote no recap');
     }
@@ -50,7 +50,7 @@ test('a curator answer with no story leaves the stored story as it was', async (
     world.setCurator(CURATED);
     await engine.curate(TAB);
     await world.settle();
-    const kept = stories.read(task);
+    const kept = await stories.read(task);
     assert.equal(kept?.text, 'kept story');
     world.clock.set(10 * MINUTES);
     world.setCurator(SILENT);
@@ -58,5 +58,5 @@ test('a curator answer with no story leaves the stored story as it was', async (
     await engine.curate(TAB);
     await world.settle();
     assert.equal(world.curated().length, asked + 1);
-    assert.deepEqual(stories.read(task), kept);
+    assert.deepEqual(await stories.read(task), kept);
 });

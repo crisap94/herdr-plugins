@@ -12,18 +12,25 @@ import type { Instant } from '@stateforge-labs/session-ledger';
 import { writeTransaction } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
 import { LedgerHistory } from './ledger-history.ts';
 import { LedgerRows } from './ledger-rows.ts';
+import { MemoryOutboxRepository, type OutboxEntry } from './memory-outbox.ts';
 import { guarded, guardedRead } from './rows.ts';
 import { idOf } from './typeid.ts';
+
+export type LedgerMemoryHook = (run: RunRef, changed: readonly Fact[]) => readonly OutboxEntry[];
 
 export class LedgerRepository implements GuardedLedger {
     private readonly db: Database;
     private readonly rows: LedgerRows;
     private readonly history: LedgerHistory;
+    private readonly outbox: MemoryOutboxRepository;
+    private readonly memoryHook: LedgerMemoryHook | null;
 
-    constructor(db: Database) {
+    constructor(db: Database, memoryHook: LedgerMemoryHook | null = null) {
         this.db = db;
         this.rows = new LedgerRows(db);
         this.history = new LedgerHistory(db);
+        this.outbox = new MemoryOutboxRepository(db);
+        this.memoryHook = memoryHook;
     }
 
     openOf(task: TaskId): readonly Fact[] | Unknown {
@@ -51,6 +58,12 @@ export class LedgerRepository implements GuardedLedger {
         if (id === null) {
             throw new Error(`${run.id} is not a run id`);
         }
-        return writeTransaction(this.db, () => this.rows.applyTo(id, run, ops));
+        return writeTransaction(this.db, () => {
+            const applied = this.rows.applyTo(id, run, ops);
+            if (this.memoryHook !== null && applied.changed.length > 0) {
+                this.outbox.enqueue(this.memoryHook(run, applied.changed));
+            }
+            return applied;
+        });
     }
 }

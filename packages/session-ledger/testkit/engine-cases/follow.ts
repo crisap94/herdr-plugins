@@ -32,7 +32,7 @@ export const FOL_CASES: readonly Case<EngineWorld, Engine>[] = [
             engine.follow(SCOPE, followed(key('c'), { session: session('s3') }));
             await engine.refresh(SCOPE);
             assert.deepEqual(world.reads(), ['a', 'b', 'c']);
-            assert.deepEqual(sessionKeysOf(world, SCOPE), ['a', 'b', 'c']);
+            assert.deepEqual(await sessionKeysOf(world, SCOPE), ['a', 'b', 'c']);
         },
     },
     {
@@ -141,11 +141,11 @@ export const FOL_CASES: readonly Case<EngineWorld, Engine>[] = [
         async run(world, engine) {
             engine.follow(SCOPE, followed(key('a'), { session: session('s1') }));
             await engine.refresh(SCOPE);
-            const before = sessionKeysOf(world, SCOPE);
+            const before = await sessionKeysOf(world, SCOPE);
             const calls = world.store.calls().length;
             engine.unfollow(SCOPE, key('a'));
             assert.equal(world.store.calls().length, calls);
-            assert.deepEqual(sessionKeysOf(world, SCOPE), before);
+            assert.deepEqual(await sessionKeysOf(world, SCOPE), before);
         },
     },
 ];

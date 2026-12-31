@@ -3,7 +3,7 @@ import type { AntigravityRecord } from '@stateforge-labs/harness-adapters/antigr
 import { antigravityStorePaths, openAntigravityStore } from '@stateforge-labs/harness-adapters/antigravity/store';
 import { parseAgentKind } from '#src/recap/domain/ids.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
-import { grewOf, must, parseInstant, sourcePathOf, textOf, unknown } from '@stateforge-labs/session-ledger';
+import { grewOf, markMemoryEntry, must, parseInstant, sourcePathOf, textOf, unknown } from '@stateforge-labs/session-ledger';
 import type { Chunk, ChunkResult, Count, Directory, Entry, InFlightResult, Instant, LegacyFollowedSession, LegacySessionReader as SessionReader, Located, ObservedResult, Position, PromptResult, SourcePath, Text } from '@stateforge-labs/session-ledger';
 import { parseUnreadable, readJsonlFrom, tailSpan, type SupportedReading } from '../jsonl.ts';
 import { namedCallOf, toolEntryOf } from '../tool-calls.ts';
@@ -20,11 +20,11 @@ function entriesOf(record: AntigravityRecord): readonly Entry[] {
     const when = at === undefined ? {} : { at };
     if (record.kind === 'user-input') {
         const prompt = antigravityHumanPrompt(record);
-        return prompt === null || prompt.trim() === '' ? [] : [{ role: 'user', text: textOf(prompt), ...when }];
+        return prompt === null || prompt.trim() === '' ? [] : [markMemoryEntry({ role: 'user', text: textOf(prompt), ...when })];
     }
     if (record.kind === 'planner-response') {
-        const agent: readonly Entry[] = record.content.trim() === '' ? [] : [{ role: 'agent', text: textOf(record.content), ...when }];
-        const tools = antigravityToolUses(record).map((use) => toolEntryOf(namedCallOf('antigravity', textOf(use.name), use.args), at ?? null));
+        const agent: readonly Entry[] = record.content.trim() === '' ? [] : [markMemoryEntry({ role: 'agent', text: textOf(record.content), ...when })];
+        const tools = antigravityToolUses(record).map((use) => markMemoryEntry(toolEntryOf(namedCallOf('antigravity', textOf(use.name), use.args), at ?? null), textOf(use.name)));
         return [...agent, ...tools];
     }
     return [];

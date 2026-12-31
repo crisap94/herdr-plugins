@@ -48,7 +48,7 @@ export function openForReading(stateDir: string, clock: Clock, log: (line: strin
     }
 }
 
-export function readingWith<T>(stateDir: string, clock: Clock, log: (line: string) => void, use: (reading: ReadEngine) => T, otherwise: T): T {
+export async function readingWith<T>(stateDir: string, clock: Clock, log: (line: string) => void, use: (reading: ReadEngine) => Promise<T>, otherwise: T): Promise<T> {
     const opening = openForReading(stateDir, clock, log);
     if (opening.kind === 'failed') {
         log(opening.detail);
@@ -58,7 +58,7 @@ export function readingWith<T>(stateDir: string, clock: Clock, log: (line: strin
         return otherwise;
     }
     try {
-        return use(opening.reading);
+        return await use(opening.reading);
     } finally {
         opening.close();
     }

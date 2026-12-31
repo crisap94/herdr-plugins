@@ -57,16 +57,16 @@ export const advanceOf = (over: Partial<Advance> = {}): Advance => ({
     ...over,
 });
 
-export const recapOf = (store: StoreUnderTest, scope: string): Recap => {
-    const read = store.records.readRecap(scopeIdOf(scope));
+export const recapOf = async (store: StoreUnderTest, scope: string): Promise<Recap> => {
+    const read = await store.records.readRecap(scopeIdOf(scope));
     if (read === null || isUnknownValue(read)) {
         throw new Error(`no recap for ${scope}`);
     }
     return read;
 };
 
-export const lastOf = (store: StoreUnderTest, scope: string): LastRun | null => {
-    const read = store.records.lastRunOf(scopeIdOf(scope));
+export const lastOf = async (store: StoreUnderTest, scope: string): Promise<LastRun | null> => {
+    const read = await store.records.lastRunOf(scopeIdOf(scope));
     if (isUnknownValue(read)) {
         throw new Error(`the last run of ${scope} is Unknown`);
     }

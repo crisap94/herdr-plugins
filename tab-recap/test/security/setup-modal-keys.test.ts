@@ -5,7 +5,7 @@ import { changes, draftFrom, initial, step, withAvailable } from '#src/recap/app
 import type { Draft, Effect, Locks, Setup } from '#src/recap/application/setup-keys.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
 
-const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
 const draft: Draft = draftFrom({ backend: 'codex', models }, { locale: undefined, recapLanguage: undefined });
 
 function typed(state: Setup, keys: readonly string[]): { state: Setup; effects: Effect[] } {

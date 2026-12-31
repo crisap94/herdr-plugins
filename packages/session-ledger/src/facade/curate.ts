@@ -6,7 +6,7 @@ import type { Curated, Curator } from '#src/contract/models.ts';
 import type { SessionCursor } from '#src/ports/recap-records.ts';
 import { isUnknown, saying } from '#src/ports/unknowable.ts';
 import { must } from '#src/protocol/result.ts';
-import type { Stories as LedgerStories } from '#src/ports/stories.ts';
+import type { AsyncStories } from '#src/ports/stories.ts';
 import { curatorInput } from '#src/recap/application/curator-input.ts';
 import type { CurateWhy, RecapWritten } from '#src/recap/application/ledger-reconcile.ts';
 import { answerTextOf } from '#src/recap/application/recap-shape.ts';
@@ -47,9 +47,9 @@ const note = brand<string, 'Text'>;
 
 const taskOn = (scope: ScopeId, key: SessionKey): TaskId => ({ scope: scopeIdOf(scope), key: textOf(key) });
 
-const storiesOver = (stories: Stories): LedgerStories => ({
-    read: (scope: ScopeId, task: Text): KeptStory | null => stories.read(taskOn(brand<string, 'ScopeId'>(scope), brand<string, 'SessionKey'>(task))),
-    keep: (run: CurationRun, change: StoryChange): Applied => stories.keep(run, change),
+const storiesOver = (stories: Stories): AsyncStories => ({
+    read: (scope: ScopeId, task: Text): Promise<KeptStory | null> => stories.read(taskOn(brand<string, 'ScopeId'>(scope), brand<string, 'SessionKey'>(task))),
+    keep: (run: CurationRun, change: StoryChange): Promise<Applied> => stories.keep(run, change),
 });
 
 const taskIdOf = (round: Round): TaskId => taskOn(round.scope, brand<string, 'SessionKey'>(round.task.id));
@@ -68,12 +68,12 @@ const curationOfAnswer = (answer: Curated, open: ReadonlySet<Text>): Curation =>
     return curationOf(read.kind === 'ok' ? must(parseText(answerTextOf(read.value))) : note(''), open);
 };
 
-const keep = (round: Round, run: CurationRun, answer: Text, named: Named): void => {
+const keep = async (round: Round, run: CurationRun, answer: Text, named: Named): Promise<void> => {
     const { environment } = round.plugs;
     const checked = curationOf(must(parseText(answerTextOf(answer))), namedOpen(named));
     checked.refused.forEach((why) => { environment.log(lineOf(round, note(`refused — ${why}`))); });
     const merges = checked.merges.map((merge): CloseOp => ({ op: 'close', id: named.get(merge.id)?.id ?? brand<string, 'FactId'>(''), why: 'merged' }));
-    const applied = round.stories.keep(run, { story: checked.story, merges });
+    const applied = await round.stories.keep(run, { story: checked.story, merges });
     applied.refused.forEach((one) => { environment.log(lineOf(round, note(`the ledger refused ${one.op.op} — ${one.reason}`))); });
     if (checked.story === null) {
         environment.log(lineOf(round, note('no paragraph in the answer; the old one stays')));
@@ -106,21 +106,21 @@ const ask = async (round: Round, curator: Curator, run: CurationRun, sent: Sent)
         return;
     }
     const kept = await repaired(round, { ...sent, curator, first: answered });
-    keep(round, run, must(parseText(kept.kind === 'curated' ? kept.text : answered.text)), sent.named);
+    await keep(round, run, must(parseText(kept.kind === 'curated' ? kept.text : answered.text)), sent.named);
 };
 
-const changedTask = (round: Round, facts: readonly Fact[]): TaskId | null => {
+const changedTask = async (round: Round, facts: readonly Fact[]): Promise<TaskId | null> => {
     const task = taskIdOf(round);
     const change = Math.max(...facts.map((fact) => Math.max(fact.lastAt, fact.closedAt ?? 0)));
-    const storyAt = round.stories.read(task)?.at ?? null;
+    const storyAt = (await round.stories.read(task))?.at ?? null;
     return facts.length === 0 || (storyAt !== null && storyAt >= change) ? null : task;
 };
 
-const dueTask = (round: Round, marks: Marks, facts: readonly Fact[], now: Instant): TaskId | null => {
+const dueTask = async (round: Round, marks: Marks, facts: readonly Fact[], now: Instant): Promise<TaskId | null> => {
     const key = markOf(round);
     const last = key === null ? undefined : marks.lastRun.get(key);
     const waiting = key === null || marks.running.has(key) || (last !== undefined && now - last < CURATE_GAP_MS);
-    return waiting ? null : changedTask(round, facts);
+    return waiting ? null : await changedTask(round, facts);
 };
 
 interface Due {
@@ -131,21 +131,21 @@ interface Due {
     readonly now: Instant;
 }
 
-const dueOf = (round: Round, marks: Marks): Due | null => {
+const dueOf = async (round: Round, marks: Marks): Promise<Due | null> => {
     const { plugs } = round;
     const now = plugs.environment.clock.now();
-    const facts = plugs.store.facts.allOf(taskIdOf(round));
+    const facts = await plugs.store.facts.allOf(taskIdOf(round));
     if ('kind' in facts) {
         return null;
     }
     const curator = plugs.models.curator?.() ?? null;
-    const task = curator === null ? null : dueTask(round, marks, facts, now);
+    const task = curator === null ? null : await dueTask(round, marks, facts, now);
     const key = markOf(round);
     return curator === null || task === null || key === null ? null : { curator, task, key, facts, now };
 };
 
 const curateTask = async (round: Round, marks: Marks): Promise<void> => {
-    const due = dueOf(round, marks);
+    const due = await dueOf(round, marks);
     if (due === null) {
         return;
     }
@@ -179,7 +179,7 @@ const oneTask = async (round: Round, marks: Marks, reconciling: Reconcile, sessi
 
 const curateScope = async (round: ScopeRound, marks: Marks, reconciling: Reconcile): Promise<void> => {
     const { plugs, stories, scope } = round;
-    const recap = plugs.store.records.readRecap(scope);
+    const recap = await plugs.store.records.readRecap(scope);
     if (recap !== null && 'kind' in recap) {
         return;
     }
@@ -194,7 +194,7 @@ const curateScope = async (round: ScopeRound, marks: Marks, reconciling: Reconci
 
 const reconcileScope = async (round: ScopeRound, why: CurateWhy, reconciling: Reconcile): Promise<void> => {
     const { plugs, scope } = round;
-    const recap = plugs.store.records.readRecap(scope);
+    const recap = await plugs.store.records.readRecap(scope);
     if (recap === null || 'kind' in recap) {
         return;
     }

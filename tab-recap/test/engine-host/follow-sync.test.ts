@@ -81,14 +81,14 @@ test('a board with two lanes, published with no turn ended and no refresh, makes
 
     board = boardWith(lanes);
     beat();
-    engine.compacted(scope, key);
+    await engine.compacted(scope, key);
     await settled();
     assert.deepEqual([...new Set(located)].toSorted(), ['w1:p1', 'w1:p2']);
 
     const before = located.length;
     board = emptyBoard();
     beat();
-    engine.compacted(scope, key);
+    await engine.compacted(scope, key);
     await settled();
     assert.equal(located.length, before);
 });

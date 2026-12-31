@@ -41,9 +41,9 @@ export const HIS_CASES: readonly Case<EngineWorld, Engine>[] = [
         async run(world, engine) {
             seedHistory(world);
             await runWritten(world, engine, 'history fact');
-            const stored = world.store.facts.historyOf(SCOPE, key('a'));
+            const stored = await world.store.facts.historyOf(SCOPE, key('a'));
             assert.ok(stored.length > 0);
-            assert.deepEqual(engine.history(SCOPE, key('a')), stored);
+            assert.deepEqual(await engine.history(SCOPE, key('a')), stored);
         },
     },
     {
@@ -54,10 +54,10 @@ export const HIS_CASES: readonly Case<EngineWorld, Engine>[] = [
         async run(world, engine) {
             seedHistory(world);
             await runWritten(world, engine, 'history fact');
-            const before = engine.history(SCOPE, key('a'));
+            const before = await engine.history(SCOPE, key('a'));
             assert.ok(before.length > 0);
             engine.unfollow(SCOPE, key('a'));
-            assert.deepEqual(engine.history(SCOPE, key('a')), before);
+            assert.deepEqual(await engine.history(SCOPE, key('a')), before);
         },
     },
     {
@@ -65,17 +65,16 @@ export const HIS_CASES: readonly Case<EngineWorld, Engine>[] = [
         group: 'HIS',
         title: 'history for an unknown scope or key is empty',
         level: 'surface',
-        run(_world, engine) {
+        async run(_world, engine) {
             engine.follow(SCOPE, followed(key('a'), { session: session('s1') }));
-            assert.deepEqual(engine.history(SCOPE, key('zz')), []);
-            assert.deepEqual(engine.history(OTHER, key('a')), []);
-            return Promise.resolve();
+            assert.deepEqual(await engine.history(SCOPE, key('zz')), []);
+            assert.deepEqual(await engine.history(OTHER, key('a')), []);
         },
     },
     {
         id: 'HIS-4',
         group: 'HIS',
-        title: 'history alone is synchronous and calls no reader, no writer and no store write',
+        title: 'history alone calls no reader, no writer and no store write',
         level: 'full',
         async run(world, engine) {
             engine.follow(SCOPE, followed(key('a'), { session: session('s1') }));
@@ -84,7 +83,7 @@ export const HIS_CASES: readonly Case<EngineWorld, Engine>[] = [
             const reads = world.reads().length;
             const requests = world.requests().length;
             const writes = writesOf(world);
-            const result = engine.history(SCOPE, key('a'));
+            const result = await engine.history(SCOPE, key('a'));
             assert.equal(Array.isArray(result), true);
             assert.equal(world.located().length, located);
             assert.equal(world.reads().length, reads);
@@ -100,12 +99,12 @@ export const HIS_CASES: readonly Case<EngineWorld, Engine>[] = [
         async run(world, engine) {
             seedHistory(world);
             await runWritten(world, engine, 'old session fact');
-            assert.ok(hasText(engine.history(SCOPE, key('a')), 'stored fact'));
+            assert.ok(hasText(await engine.history(SCOPE, key('a')), 'stored fact'));
             engine.sessionStarted(SCOPE, key('a'), { session: session('s2'), cwd: null });
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
             assert.equal(world.located().at(-1)?.session, session('s2'));
-            assert.ok(hasText(engine.history(SCOPE, key('a')), 'stored fact'));
+            assert.ok(hasText(await engine.history(SCOPE, key('a')), 'stored fact'));
         },
     },
 ];

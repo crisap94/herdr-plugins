@@ -15,6 +15,8 @@ export const RESTART_ENVS: readonly string[] = [
     'TAB_RECAP_TABS',
     'TAB_RECAP_REMOTE_GUI_DIR',
     'TAB_RECAP_CLOSED_LANE_DAYS',
+    'TAB_RECAP_ENGINE',
+    'TAB_RECAP_ENGINE_URL',
 ];
 
 export function appliesOnOf(env: string): AppliesOn {
