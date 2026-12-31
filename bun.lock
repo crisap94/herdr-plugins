@@ -94,7 +94,7 @@
       "dependencies": {
         "@stateforge-labs/harness-adapters": "0.10.0",
         "@stateforge-labs/harness-hooks": "0.6.1",
-        "@stateforge-labs/herdr-sdk": "0.7.0",
+        "@stateforge-labs/herdr-sdk": "0.8.1",
         "@stateforge-labs/recap-view": "workspace:*",
         "@stateforge-labs/session-ledger": "workspace:*",
         "@stateforge-labs/session-ledger-sqlite": "workspace:*",
@@ -188,7 +188,7 @@
 
     "@stateforge-labs/harness-hooks": ["@stateforge-labs/harness-hooks@0.6.1", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-YSzgdS3MliHz9qoBgcQjFcpsCNQaa75WonRTym0v1TGcOIQStGJrAyAxwiCMtntIJ550s1WQKOwFyEUxarWKlQ=="],
 
-    "@stateforge-labs/herdr-sdk": ["@stateforge-labs/herdr-sdk@0.7.0", "", { "bin": { "herdr-drift": "bin/herdr-drift.js", "herdr-skill": "bin/herdr-skill.js" } }, "sha512-LlNo2I99XP6H+Q40n0eZmUy4izP5uB/vLbz7H1AQQ9ROM+FHEPlvl54q/HPWtoNrMCtwzwyrUtDWn38qanIrvA=="],
+    "@stateforge-labs/herdr-sdk": ["@stateforge-labs/herdr-sdk@0.8.1", "", { "bin": { "herdr-drift": "bin/herdr-drift.js", "herdr-skill": "bin/herdr-skill.js" } }, "sha512-6CHWyMc6eEi3kj74pzkkRmTeYLN0YS69wiVFO5MW+spW0dgUrXcdXYJg2msOgMPE00e77wWRRV3OQFCsAGlbDw=="],
 
     "@stateforge-labs/recap-view": ["@stateforge-labs/recap-view@workspace:packages/recap-view"],
 

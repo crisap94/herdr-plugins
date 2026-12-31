@@ -20,7 +20,7 @@
   "dependencies": {
     "@stateforge-labs/harness-adapters": "0.10.0",
     "@stateforge-labs/harness-hooks": "0.6.1",
-    "@stateforge-labs/herdr-sdk": "0.7.0",
+    "@stateforge-labs/herdr-sdk": "0.8.1",
     "@stateforge-labs/recap-view": "workspace:*",
     "@stateforge-labs/session-ledger": "workspace:*",
     "@stateforge-labs/session-ledger-sqlite": "workspace:*",
