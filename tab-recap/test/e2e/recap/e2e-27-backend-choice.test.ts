@@ -13,7 +13,7 @@ import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon
 import { FILE } from '../support/replay-world.ts';
 
 const CONFIG = 'config/config.env';
-const AUTO = 'auto (claude → codex → opencode)';
+const AUTO = 'auto (claude → codex → opencode → antigravity)';
 const CLEAR = { TAB_RECAP_BACKEND: '', TAB_RECAP_MODEL: '', TAB_RECAP_MODEL_CLAUDE: '', TAB_RECAP_MODEL_CODEX: '', TAB_RECAP_CLAUDE_MODEL: '', TAB_RECAP_CODEX_MODEL: '' };
 
 describe('the user picks the recap backend with the command', () => {
@@ -71,7 +71,7 @@ describe('the user picks the recap backend with the command', () => {
         for (const bad of ['gpt', 'constructor', '']) {
             const ran = await backend(bad);
             assert.equal(ran.code, 2, bad);
-            assert.match(ran.stderr, /auto\|claude\|codex\|opencode\|custom/);
+            assert.match(ran.stderr, /auto\|claude\|codex\|opencode\|antigravity\|custom/);
         }
         assert.equal(file(), kept);
     });

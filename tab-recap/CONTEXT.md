@@ -283,7 +283,7 @@ appear only as **string literals** at an adapter's edge, never as our identifier
 | task | tarea | a piece of work in a tab |
 | screen | pantalla | a lane's terminal text, when it has no transcript |
 | backend | motor | which summarizer runs |
-| harness | agente (de código) | claude, codex, opencode |
+| harness | agente (de código) | claude, codex, opencode, antigravity |
 | needs you | te necesita | a lane waiting on the operator |
 | Goal · Now · Needs you · Done · Decisions · Next · Links | Objetivo · Ahora · Te necesita · Hecho · Decisiones · Siguiente · Enlaces | the seven sections |
 

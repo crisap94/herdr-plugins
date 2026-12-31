@@ -148,7 +148,7 @@ async function checkHooks(hooksSock: string): Promise<void> {
     assert.equal(deadHookMcp.status, 404);
 }
 
-const BOARD_HARNESSES: readonly AgentHarness[] = ['claude', 'opencode'];
+const BOARD_HARNESSES: readonly AgentHarness[] = AGENT_HARNESSES;
 
 async function checkRelays(relayDir: string, apiSock: string): Promise<void> {
     for (const kind of AGENT_HARNESSES) {
@@ -164,13 +164,8 @@ async function checkRelays(relayDir: string, apiSock: string): Promise<void> {
         assert.deepEqual(listed.tools.map((tool) => tool.name), [...AGENT_TOOL_NAMES], kind);
         const opened = replyById(replies, 2)['result'] as { content: { text: string }[]; isError: boolean };
         const text = opened.content[0]?.text ?? '';
-        if (BOARD_HARNESSES.includes(kind)) {
-            assert.equal(opened.isError, false, `${kind}: ${text}`);
-            assert.ok(text.includes(row.fact), `${kind}: ${text}`);
-        } else {
-            assert.equal(opened.isError, true, `${kind}: ${text}`);
-            assert.match(text, /follows no lane that runs this conversation/u, `${kind}: ${text}`);
-        }
+        assert.equal(opened.isError, false, `${kind}: ${text}`);
+        assert.ok(text.includes(row.fact), `${kind}: ${text}`);
         const skills = replyById(replies, 3)['result'] as { skills: unknown[] };
         assert.equal(skills.skills.length, 4, kind);
     }

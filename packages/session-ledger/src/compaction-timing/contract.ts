@@ -17,7 +17,7 @@ import type { AutocompactPercent, Count, DecisionId, Duration, Instant, Probabil
 
 export type { Awaiting, BackgroundItem, ContextUse, WindowSource } from './engine-port.ts';
 
-export type RegisteredKind = 'claude' | 'codex' | 'opencode';
+export type RegisteredKind = 'claude' | 'codex' | 'opencode' | 'antigravity';
 export type SessionKind = RegisteredKind | HarnessKind;
 export type AutocompactKinds = readonly SessionKind[];
 

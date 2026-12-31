@@ -6,7 +6,7 @@ import { changes, draftFrom, initial, locksOf } from '#src/recap/application/set
 import type { Draft } from '#src/recap/application/setup-keys.ts';
 import { readerOf } from '#test/fakes/environment.ts';
 
-const models = { claude: textOf(''), codex: textOf(''), opencode: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf(''), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
 const draft: Draft = draftFrom({ backend: 'codex', models }, { locale: undefined, recapLanguage: undefined });
 
 test('the modal writes TAB_RECAP_HERDR_EVENTS when the row changes, and a locked row is never written', () => {

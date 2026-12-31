@@ -6,7 +6,7 @@ import { REGISTERED_KINDS } from '@stateforge-labs/session-ledger';
 
 const RULE = readFileSync(new URL('../rules/recap-no-harness-literals.yml', import.meta.url), 'utf8');
 
-const FORWARD_GUARDED = ['antigravity'] as const;
+const FORWARD_GUARDED = [] as const;
 
 function ruleHarnessIdBranches(): string[][] {
     return RULE.split('\n')

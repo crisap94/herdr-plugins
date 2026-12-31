@@ -12,7 +12,7 @@ import { mount, type Mounted } from './support/mount.ts';
 import { loadGui, settle } from './support/register.ts';
 import { all, byId, callsOf, click, hasId, iconsOf, idsOf, inputState, press, pressTrigger, text } from './support/tree.ts';
 
-const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), custom: textOf('') };
+const models = { claude: textOf(''), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
 let draft: Draft = draftFrom({ backend: 'codex', models }, rawSettingsFrom(() => undefined));
 let failing = false;
 

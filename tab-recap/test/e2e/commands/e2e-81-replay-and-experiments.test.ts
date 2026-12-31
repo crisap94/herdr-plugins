@@ -109,7 +109,7 @@ describe('eval --replay reads a transcript and prints the report', () => {
         for (const kind of ['zed', 'constructor']) {
             const ran = await world.run(['eval', '--replay', CLAUDE_FILE, '--kind', kind]);
             assert.equal(ran.code, 2, kind);
-            assert.match(ran.stderr, /--kind takes claude, codex or opencode/);
+            assert.match(ran.stderr, /--kind takes claude, codex, opencode or antigravity/);
         }
         const missing = await world.run(['eval', '--replay', join(world.root, 'absent.jsonl')]);
         assert.equal(missing.code, 3);

@@ -1,6 +1,6 @@
 import { environmentName, must, parseText, type EnvironmentName, type Text } from '@stateforge-labs/session-ledger';
 
-export const LIBRARY_IDS = { claude: 'claude', codex: 'codex', opencode: 'opencode' } as const;
+export const LIBRARY_IDS = { claude: 'claude', codex: 'codex', opencode: 'opencode', antigravity: 'antigravity' } as const;
 
 export type LibraryKey = (typeof LIBRARY_IDS)[keyof typeof LIBRARY_IDS];
 

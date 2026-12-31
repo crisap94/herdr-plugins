@@ -47,7 +47,7 @@ export const spanish: Catalog = {
         effortChoices: { low: must(parseText('bajo — reescribir en corto no pide deliberar (lo más barato)')), medium: must(parseText('medio')), high: must(parseText('alto')), default: must(parseText('el ajuste propio del agente (no se pasa nada)')) },
         recapLanguageHint: must(parseText('ui (como la interfaz) · en · es · o el nombre de un idioma')),
         screenAgentsHint: must(parseText('agentes sin transcripción que leer, p. ej. gemini,qwen — o all; su resumen sale de la pantalla. Se aplica al reiniciar el daemon')),
-        screenNone: must(parseText('ninguno (claude, codex y opencode tienen transcripción)')),
+        screenNone: must(parseText('ninguno (claude, codex, opencode y antigravity tienen transcripción)')),
         screenAll: must(parseText('todos los agentes que herdr reconoce')),
         compactTargetHint: must(parseText('a qué agentes llega la acción de compactar: focused (en el que estás), all, o tipos como claude,codex')),
         compactNoteChoices: { ask: must(parseText('preguntar — abre una nota antes de compactar')), skip: must(parseText('saltar — compacta enseguida')) },

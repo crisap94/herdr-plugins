@@ -6,7 +6,7 @@ export const capable = brand<boolean, 'Capability'>;
 
 export interface RegisteredKindCapabilities { readonly hasTranscript: Capability; readonly compactable: Capability; readonly defaultPolicy: Capability; readonly autocompactDefault: Capability; }
 
-export const REGISTERED_NAMES = ['claude', 'codex', 'opencode'] as const;
+export const REGISTERED_NAMES = ['claude', 'codex', 'opencode', 'antigravity'] as const;
 
 export type RegisteredKind = (typeof REGISTERED_NAMES)[number];
 
@@ -14,6 +14,7 @@ export const REGISTERED_KINDS = {
     claude: { hasTranscript: capable(true), compactable: capable(true), defaultPolicy: capable(true), autocompactDefault: capable(true) },
     codex: { hasTranscript: capable(true), compactable: capable(true), defaultPolicy: capable(true), autocompactDefault: capable(false) },
     opencode: { hasTranscript: capable(true), compactable: capable(true), defaultPolicy: capable(true), autocompactDefault: capable(false) },
+    antigravity: { hasTranscript: capable(true), compactable: capable(false), defaultPolicy: capable(true), autocompactDefault: capable(false) },
 } as const satisfies Readonly<Record<RegisteredKind, RegisteredKindCapabilities>>;
 
 export type RegisteredKindTable = Readonly<Partial<Record<RegisteredKind, RegisteredKindCapabilities>>>;

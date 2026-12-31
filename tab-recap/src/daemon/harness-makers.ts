@@ -28,5 +28,6 @@ export const MAKERS: Readonly<Record<BackendId, Make>> = {
     claude: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.claude, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.claude)), log),
     codex: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.codex, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.codex)), log),
     opencode: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.opencode, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.opencode)), log),
+    antigravity: (config, _work, runtime, jobTag, log) => noticing(new LibraryHarnessPort(runtime, LIBRARY_IDS.antigravity, timeoutOf(config), jobTag, ackFor(config, LIBRARY_IDS.antigravity)), log),
     custom: (config, work) => new CustomHarnessPort(textOf(config.customCommand), fsPathOf(work), timeoutOf(config)),
 };

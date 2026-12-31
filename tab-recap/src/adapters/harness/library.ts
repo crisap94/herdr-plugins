@@ -74,7 +74,7 @@ export function lazyRuntime(load: RuntimeLoader = libraryRuntime): HarnessRuntim
     };
 }
 
-export type LibraryId = Extract<HarnessId, 'claude' | 'codex' | 'opencode'>;
+export type LibraryId = Extract<HarnessId, 'claude' | 'codex' | 'opencode' | 'antigravity'>;
 
 export type Acknowledgement = 'acknowledged' | 'unacknowledged';
 

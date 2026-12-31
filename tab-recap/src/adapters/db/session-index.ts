@@ -5,8 +5,8 @@ import { type HarnessKind, type ScopeId, type SessionId } from '#src/recap/domai
 import type { Orm } from './orm.ts';
 import { retiredFloor } from './retention.ts';
 
-type Library = 'claude' | 'codex' | 'opencode';
-const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode'];
+type Library = 'claude' | 'codex' | 'opencode' | 'antigravity';
+const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode', 'antigravity'];
 
 export interface OriginLane {
     readonly id: Uint8Array;

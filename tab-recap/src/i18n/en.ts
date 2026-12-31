@@ -46,7 +46,7 @@ export const english: Catalog = {
         effortChoices: { low: must(parseText('low — a short rewrite needs no deliberation (cheapest)')), medium: must(parseText('medium')), high: must(parseText('high')), default: must(parseText("the agent's own setting (nothing is passed)")) },
         recapLanguageHint: must(parseText('ui (as the interface) · en · es · or a language name')),
         screenAgentsHint: must(parseText('agents with no transcript to read, e.g. gemini,qwen — or all; their recap comes from the screen. Applies after the daemon restarts')),
-        screenNone: must(parseText('none (claude, codex and opencode have transcripts)')),
+        screenNone: must(parseText('none (claude, codex, opencode and antigravity have transcripts)')),
         screenAll: must(parseText('every agent herdr recognises')),
         compactTargetHint: must(parseText('which agents the compact action reaches: focused (the one you are in), all, or kinds like claude,codex')),
         compactNoteChoices: { ask: must(parseText('ask — open a note before compacting')), skip: must(parseText('skip — compact at once')) },

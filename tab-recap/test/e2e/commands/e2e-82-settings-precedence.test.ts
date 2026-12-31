@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { evalWorld, judgingWorld, type EvalWorld } from '../support/eval-world.ts';
 
-const AUTO = 'auto (claude → codex → opencode)';
+const AUTO = 'auto (claude → codex → opencode → antigravity)';
 const CONFIG = 'config/config.env';
 
 const CLEAR = {

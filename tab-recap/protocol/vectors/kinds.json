@@ -1,4 +1,4 @@
 {
-    "version": 2,
-    "kinds": ["claude", "codex", "opencode"]
+    "version": 3,
+    "kinds": ["claude", "codex", "opencode", "antigravity"]
 }

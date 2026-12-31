@@ -41,9 +41,9 @@ export const LAPTOP_BOUND_TABLES: readonly Text[] = [
     'ask', 'request', 'handoff_answer', 'worktree_status', 'pane_worktree', 'pane_note', 'pane_alert',
 ].map(textOf);
 
-type Library = 'claude' | 'codex' | 'opencode';
+type Library = 'claude' | 'codex' | 'opencode' | 'antigravity';
 
-const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode'];
+const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode', 'antigravity'];
 
 interface Id {
     readonly id: Text;

@@ -7,7 +7,7 @@ import type { RegisteredKind } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
 import { parseText, type Text, textOf } from '@stateforge-labs/session-ledger';
 import type { CompactionPlanner } from '#src/ports/compaction-plans.ts';
-import { supported } from '#src/ports/capability.ts';
+import { supported, unsupported as unsupportedCapability } from '#src/ports/capability.ts';
 import type { Support } from '#src/ports/capability.ts';
 import type { CompactionWhy } from '@stateforge-labs/session-ledger';
 import { capabilityWording } from '@stateforge-labs/session-ledger';
@@ -38,6 +38,7 @@ export const COMPACTION_PLANS = {
     claude: supported(claude),
     codex: supported(polling('codex')),
     opencode: supported(polling('opencode')),
+    antigravity: unsupportedCapability('compaction-unavailable'),
 } satisfies Readonly<Record<RegisteredKind, Support<PlanFor, CompactionWhy>>>;
 
 export const compactionPlanner: CompactionPlanner = {

@@ -21,6 +21,7 @@ const LOCATING_KEYS = {
     claude: (lane: FollowedSession): SessionId | null => lane.session,
     codex: (lane: FollowedSession): Directory | null => lane.cwd,
     opencode: (lane: FollowedSession): Directory | null => lane.cwd,
+    antigravity: (lane: FollowedSession): SessionId | Directory | null => lane.session ?? lane.cwd,
 } satisfies Readonly<Record<RegisteredKind, (lane: FollowedSession) => SessionId | Directory | null>>;
 
 function unlocated(lane: FollowedSession, registered: RegisteredKind | null, located: Unknown): InFlightRead {

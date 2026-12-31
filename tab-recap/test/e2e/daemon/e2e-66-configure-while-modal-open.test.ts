@@ -40,7 +40,7 @@ test('configure says another modal is open and exits 1', { timeout: 30_000 }, as
     const ran = await world.command('configure');
     assert.equal(ran.code, 1);
     assert.equal(ran.stdout, '');
-    assert.match(ran.stderr, /^tab-recap: another herdr modal is open, so the settings cannot open now — close it and try again, or from a shell: bun \S+bin\/tab-recap\.mjs backend <auto\|claude\|codex\|opencode\|custom> \[model\]\n$/);
+    assert.match(ran.stderr, /^tab-recap: another herdr modal is open, so the settings cannot open now — close it and try again, or from a shell: bun \S+bin\/tab-recap\.mjs backend <auto\|claude\|codex\|opencode\|antigravity\|custom> \[model\]\n$/);
     assert.equal(opened().length, 2);
 });
 

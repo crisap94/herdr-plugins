@@ -18,8 +18,8 @@ const MAX_TASKS = 2;
 const MAX_CACHED = 256;
 const SHOWN: Readonly<Record<Section, number>> = { goal: 1, needs: 3, now: 3, decisions: 3, next: 5, rules: 3, done: 0, links: 0 };
 
-type Library = 'claude' | 'codex' | 'opencode';
-const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode'];
+type Library = 'claude' | 'codex' | 'opencode' | 'antigravity';
+const LIBRARIES: readonly Library[] = ['claude', 'codex', 'opencode', 'antigravity'];
 
 interface Followed {
     readonly agent: Library;

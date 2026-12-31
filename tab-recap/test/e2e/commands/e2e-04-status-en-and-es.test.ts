@@ -43,7 +43,7 @@ describe('status in English and in Spanish', () => {
         assert.equal(lines[3], 'daemon   not running');
         assert.equal(lines[4], 'terminal off');
         assert.equal(lines[5], 'desktop  off');
-        assert.equal(lines[6], 'backend  auto (claude → codex → opencode)');
+        assert.equal(lines[6], 'backend  auto (claude → codex → opencode → antigravity)');
         assert.equal(lines[8], 'extensions stored-notes');
         assert.equal(lines[11], 'rollback  none');
     });
@@ -93,7 +93,7 @@ describe('status in English and in Spanish', () => {
         assert.equal(spanish[3], 'daemon   detenido');
         assert.equal(spanish[4], 'terminal apagado');
         assert.equal(spanish[5], 'desktop  apagado');
-        assert.equal(spanish[6], 'motor    auto (claude → codex → opencode)');
+        assert.equal(spanish[6], 'motor    auto (claude → codex → opencode → antigravity)');
         assert.equal(spanish[8], 'extensiones stored-notes');
         assert.equal(spanish[9]?.slice('estado  '.length), english[9]?.slice('state   '.length));
         assert.equal(spanish[10], english[10]);

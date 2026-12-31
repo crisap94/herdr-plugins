@@ -1,4 +1,5 @@
 import { claudeContextWindow, ClaudeWindow } from '@stateforge-labs/harness-adapters/claude';
+import { antigravityContextWindow } from '@stateforge-labs/harness-adapters/antigravity';
 import type { WindowBasis, WindowOf } from '@stateforge-labs/session-ledger';
 import type { ContextObserved as Observed } from '@stateforge-labs/session-ledger';
 import type { HarnessKind } from '#src/recap/domain/ids.ts';
@@ -39,12 +40,19 @@ const claudeWindow = (observed: Observed, catalogue: ModelWindows): WindowBasis 
 };
 
 const exactWindow = (observed: Observed, catalogue: ModelWindows): WindowBasis | null => reportedWindow(observed, catalogue, []);
+const antigravityWindow = (observed: Observed, catalogue: ModelWindows): WindowBasis | null => {
+    const known = reportedWindow(observed, catalogue, []);
+    if (known !== null) return known;
+    const found = observed.model === null ? null : antigravityContextWindow(observed.model);
+    return found === null ? null : { window: countOf(found.window), source: 'table', sizes: [] };
+};
 const noWindow = (_observed: Observed, _catalogue: ModelWindows): WindowBasis | null => null;
 
 const WINDOW_SOURCES = {
     claude: supported(claudeWindow),
     codex: supported(exactWindow),
     opencode: supported(exactWindow),
+    antigravity: supported(antigravityWindow),
 } satisfies Readonly<Record<RegisteredKind, Support<Source, ContextWindowWhy>>>;
 
 export function windowOfAgent(kind: HarnessKind | null, catalogue: ModelWindows): WindowOf {

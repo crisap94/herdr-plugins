@@ -113,7 +113,7 @@ test('`eval --replay --kind` refuses kinds outside the replay readers with statu
             const ran = await run('eval', '--replay', file, '--kind', kind);
             try {
                 assert.equal(ran.status, 2, kind);
-                assert.match(ran.stderr, /--kind takes claude, codex or opencode/, kind);
+                assert.match(ran.stderr, /--kind takes claude, codex, opencode or antigravity/, kind);
                 assert.equal(ran.stdout, '', kind);
             } finally {
                 ran.done();

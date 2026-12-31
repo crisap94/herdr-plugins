@@ -189,6 +189,8 @@ export class CompactLimitFiles implements CompactLimits {
                 return { window: this.codex(), percent: null };
             case 'opencode':
                 return { window: this.opencode(model, cwd), percent: null };
+            case 'antigravity':
+                return NO_LIMIT;
             default:
                 return NO_LIMIT;
         }

@@ -7,7 +7,7 @@ import { databaseFile } from '#src/adapters/db/database.ts';
 import { factsOfTabAt } from '#src/adapters/db/imported.ts';
 import { importedChaptersAt } from '#src/adapters/db/imported-chapters.ts';
 import { parseSessionPath, parseTabId, parseAgentKind } from '#src/recap/domain/ids.ts';
-import { parseCount, parsePositiveCount } from '@stateforge-labs/session-ledger';
+import { parseCount, parsePositiveCount, REGISTERED_NAMES } from '@stateforge-labs/session-ledger';
 import { operatorAnchors } from '#src/adapters/db/operator-anchors.ts';
 import { scratchStore } from '#src/adapters/db/scratch.ts';
 import { GitWorkplaces } from '@stateforge-labs/workplaces-git';
@@ -125,7 +125,8 @@ export function replayCommand(options: EvalRequest): Promise<number> {
     const kind = replayKindOfPath(options.kind === null ? null : textOf(options.kind), fsPathOf(file));
     const reader = kind === null ? undefined : readers.exact(must(parseAgentKind(kind)));
     if (reader === undefined) {
-        console.error('tab-recap: 2 — --kind takes claude, codex or opencode');
+        const names = `${REGISTERED_NAMES.slice(0, -1).join(', ')} or ${REGISTERED_NAMES.at(-1) ?? ''}`;
+        console.error(`tab-recap: 2 — --kind takes ${names}`);
         return Promise.resolve(2);
     }
     const size = sizeOf(file);

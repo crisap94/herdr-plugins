@@ -146,6 +146,7 @@ const acksOf = (typed: SettingReader): Readonly<Record<LibraryKey, ClaudePolicyA
     claude: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.claude))),
     codex: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.codex))),
     opencode: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.opencode))),
+    antigravity: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.antigravity))),
 });
 const reconcileEveryFrom = (get: SettingGet): PositiveCount => positiveOr(parsePositiveCount(Math.max(1, Math.floor(numberIn(get('TAB_RECAP_RECONCILE_EVERY'), POSITIVE) ?? RECONCILE_EVERY))), must(parsePositiveCount(RECONCILE_EVERY)));
 
