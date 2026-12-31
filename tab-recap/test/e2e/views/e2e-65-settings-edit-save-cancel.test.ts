@@ -171,7 +171,7 @@ test('the autocompact decider offers jev, never shows the key, and never writes 
             await typed(settings, [...Array.from({ length: 16 }, () => 'j'), '\r']);
             const choosing = await settings.painted((screen) => screen.text.includes('jev — the TypeSafe API; the key is read from the environment or ~/.config/typesafe-api-key, never shown here'), 'jev is among the choices');
             assert.doesNotMatch(choosing.text, /Bearer|sk-|SENTINEL/u);
-            await typed(settings, [...Array.from({ length: 7 }, () => 'j'), '\r', 's']);
+            await typed(settings, [...Array.from({ length: 8 }, () => 'j'), '\r', 's']);
             const done = await settings.painted((screen) => screen.text.includes('saved — applies to the next recap'), 'saved');
             assert.doesNotMatch(done.text, /Bearer|sk-|SENTINEL/u);
             assert.equal(configText(decider), '# mine\nTAB_RECAP_JEV_KEY=SENTINEL-config-key\nTAB_RECAP_AUTOCOMPACT_BY=jev\n');
