@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { SessionLock, UNWRITTEN_GRACE_MS, lockKeyOf, processAlive, processStartOf } from '../src/lock.ts';
 import type { LockPlugs } from '../src/lock.ts';
 import { spawned, spawnedNow } from './support/spawn.ts';
@@ -137,16 +138,38 @@ test('processStartOf is stable for a live process and absent for one that has ex
     assert.equal(processStartOf(deadPid()), null);
 });
 
+async function waitFiles(folder: string, names: readonly string[], withinMs = 15_000): Promise<void> {
+    const deadline = Date.now() + withinMs;
+    while (!names.every((name) => existsSync(join(folder, name)))) {
+        if (Date.now() > deadline) {
+            throw new Error(`timed out waiting for ${names.join(', ')}`);
+        }
+        await delay(5);
+    }
+}
+
 test('processes racing for one lock: exactly one takes it, and a holder that exits without releasing does not block the next', async () => {
     const { dir, dispose } = scratch();
+    const { dir: barrier, dispose: disposeBarrier } = scratch();
+    const pending = Array.from({ length: 4 }, (_, index) => spawned([TAKE_LOCK, dir, SESSION, barrier, String(index)]));
     try {
-        const startAt = String(Date.now() + 400);
-        const racers = await Promise.all(Array.from({ length: 4 }, () => spawned([TAKE_LOCK, dir, SESSION, startAt])));
+        await waitFiles(barrier, ['ready-0', 'ready-1', 'ready-2', 'ready-3']);
+        writeFileSync(join(barrier, 'go'), '');
+        await waitFiles(barrier, ['done-0', 'done-1', 'done-2', 'done-3']);
+        writeFileSync(join(barrier, 'exit'), '');
+        const racers = await Promise.all(pending);
         assert.deepEqual(racers.map((racer) => racer.out).toSorted(), ['held', 'held', 'held', 'taken']);
         const next = new SessionLock(SESSION, { dir, pid: process.pid, now: Date.now, alive: processAlive, startOf: processStartOf }).take();
         assert.equal(next.kind, 'taken', 'the racer that won exited without a release, so its lock is stale');
         assert.notEqual(next.kind === 'taken' ? next.stole : null, null);
     } finally {
+        try {
+            writeFileSync(join(barrier, 'go'), '');
+            writeFileSync(join(barrier, 'exit'), '');
+        } catch {
+        }
+        await Promise.allSettled(pending);
+        disposeBarrier();
         dispose();
     }
 });
