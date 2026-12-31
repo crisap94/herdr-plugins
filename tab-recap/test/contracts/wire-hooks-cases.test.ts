@@ -17,7 +17,7 @@ import { startFakeHookEndpoint } from './wire/fakes/fake-hook-endpoint.ts';
 
 const CASES = readHookCases();
 
-const HARNESSES = { claude: true, codex: true } satisfies Record<HookHarness, true>;
+const HARNESSES = { claude: true, codex: true, opencode: true, antigravity: true } satisfies Record<HookHarness, true>;
 
 const SOURCES = { startup: true, resume: true, clear: true, compact: true, fork: true } satisfies Record<HookSource, true>;
 
@@ -181,9 +181,9 @@ test('HookSource holds exactly the five SessionStart sources of both adapters', 
     assert.deepEqual(Object.keys(SOURCES).toSorted(), codexEnums.SessionStartSource.options.toSorted());
 });
 
-test('HookHarness is claude and codex, and HOOK_EVENTS names for each of them events its harness-hooks adapter knows', () => {
-    assert.deepEqual(Object.keys(HARNESSES), Object.keys(HOOK_EVENTS));
-    for (const harness of ['claude', 'codex'] as const) {
+test('HookHarness matches HOOK_EVENTS and every event is known by its harness-hooks adapter', () => {
+    assert.deepEqual(Object.keys(HARNESSES).toSorted(), Object.keys(HOOK_EVENTS).toSorted());
+    for (const harness of Object.keys(HOOK_EVENTS) as HookHarness[]) {
         const known = Object.keys(adapterOf(harness).jsonSchemas());
         for (const event of HOOK_EVENTS[harness]) assert.ok(known.includes(event), `${harness} ${event}`);
     }

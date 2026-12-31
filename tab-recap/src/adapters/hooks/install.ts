@@ -10,8 +10,10 @@ import { NO, YES, type Flag } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { HOOK_LIMITS, type HookHarness } from '#src/wire/hooks/contract.ts';
 import { hookShimPath, hooksSocketPath } from '#src/wire/paths.ts';
+import { antigravitySettings, installAntigravitySpec, planAntigravityRemoval } from './antigravity-settings.ts';
 import { claudeSettings } from './claude-settings.ts';
 import { codexSettings } from './codex-settings.ts';
+import { isOwnedOpencodePlugin, opencodeSettings, renderOpencodeHookPlugin } from './opencode-settings.ts';
 import { parseSettingsDocument, serializeSettings, type HarnessSettings, type HookCommands, type SettingsDocument } from './settings.ts';
 import { renderPreCompactScript } from './pre-compact-script.ts';
 
@@ -47,6 +49,8 @@ const PERMISSION_BITS = 0o777;
 const SETTINGS_OF: ReadonlyMap<HookHarness, () => HarnessSettings> = new Map<HookHarness, () => HarnessSettings>([
     ['claude', () => claudeSettings()],
     ['codex', () => codexSettings()],
+    ['opencode', () => opencodeSettings()],
+    ['antigravity', () => antigravitySettings()],
 ]);
 
 const refused = (why: RefusalReason, detail: Text): Refused => ({ kind: 'refused', why, detail });
@@ -66,6 +70,7 @@ function withoutSharedShim(stateDir: FsPath, settings: HarnessSettings, document
 }
 
 function sharedShimUse(stateDir: FsPath, settings: HarnessSettings): Flag {
+    if ((settings.transport ?? 'curl-shim') !== 'curl-shim') return NO;
     const loaded = load(settings.path);
     return loaded.kind === 'refused' || !isDeepStrictEqual(withoutSharedShim(stateDir, settings, loaded.document), loaded.document) ? YES : NO;
 }
@@ -147,7 +152,72 @@ function removePreCompactScript(stateDir: FsPath, settings: HarnessSettings): Fl
     return YES;
 }
 
-export function installHooks(stateDir: FsPath, settings: HarnessSettings, io: InstallIo): InstallResult {
+function installAntigravity(stateDir: FsPath, settings: HarnessSettings, io: InstallIo): InstallResult {
+    const curl = curlProblem(io);
+    if (curl !== null) return curl;
+    const shim = commandsOf(stateDir, settings).shim;
+    try {
+        const merged = installAntigravitySpec(settings.path, shim);
+        if (merged === 'differs') return refused('malformed', must(parseText(`${settings.path}: existing tab-recap hook entry differs`)));
+        const shimChanged = writeShim(stateDir, settings);
+        return { kind: 'done', changed: merged === 'wrote' || shimChanged === YES ? YES : NO };
+    } catch (error) {
+        return refused('unwritable', must(parseText(error instanceof Error ? error.message : String(error))));
+    }
+}
+
+function uninstallAntigravity(stateDir: FsPath, settings: HarnessSettings): InstallResult {
+    const shim = commandsOf(stateDir, settings).shim;
+    const planned = planAntigravityRemoval(settings.path, shim);
+    if (planned === 'malformed') return refused('malformed', must(parseText(`${settings.path}: invalid JSON object`)));
+    const shimFound = existsSync(shim);
+    try {
+        if (planned !== 'none') {
+            const temporary = `${planned.target}.${process.pid}.tmp`;
+            const mode = statSync(planned.target).mode & PERMISSION_BITS;
+            rmSync(temporary, { force: true });
+            writeFileSync(temporary, planned.body, { mode });
+            chmodSync(temporary, mode);
+            renameSync(temporary, planned.target);
+        }
+        rmSync(shim, { force: true });
+        return { kind: 'done', changed: planned !== 'none' || shimFound ? YES : NO };
+    } catch (error) {
+        return refused('unwritable', must(parseText(error instanceof Error ? error.message : String(error))));
+    }
+}
+
+function installOpencode(stateDir: FsPath, settings: HarnessSettings): InstallResult {
+    const plugin = renderOpencodeHookPlugin(must(parseFsPath(hooksSocketPath(stateDir))));
+    try {
+        if (existsSync(settings.path) && readFileSync(settings.path, 'utf8') === plugin) {
+            return { kind: 'done', changed: NO };
+        }
+        mkdirSync(dirname(settings.path), { recursive: true });
+        writeAtomically(settings.path, plugin, NEW_SETTINGS_MODE);
+        return { kind: 'done', changed: YES };
+    } catch (error) {
+        return refused('unwritable', must(parseText(error instanceof Error ? error.message : String(error))));
+    }
+}
+
+function uninstallOpencode(stateDir: FsPath, settings: HarnessSettings): InstallResult {
+    if (!existsSync(settings.path)) {
+        return { kind: 'done', changed: NO };
+    }
+    try {
+        const current = must(parseText(readFileSync(settings.path, 'utf8')));
+        if (isOwnedOpencodePlugin(current, must(parseFsPath(hooksSocketPath(stateDir)))) === 'absent') {
+            return { kind: 'done', changed: NO };
+        }
+        rmSync(settings.path, { force: true });
+        return { kind: 'done', changed: YES };
+    } catch (error) {
+        return refused('unwritable', must(parseText(error instanceof Error ? error.message : String(error))));
+    }
+}
+
+function installCurlShim(stateDir: FsPath, settings: HarnessSettings, io: InstallIo): InstallResult {
     const curl = curlProblem(io);
     if (curl !== null) return curl;
     const loaded = load(settings.path);
@@ -164,7 +234,7 @@ export function installHooks(stateDir: FsPath, settings: HarnessSettings, io: In
     }
 }
 
-export function uninstallHooks(stateDir: FsPath, settings: HarnessSettings): InstallResult {
+function uninstallCurlShim(stateDir: FsPath, settings: HarnessSettings): InstallResult {
     const loaded = load(settings.path);
     if (loaded.kind === 'refused') return loaded;
     const commands = commandsOf(stateDir, settings);
@@ -179,4 +249,18 @@ export function uninstallHooks(stateDir: FsPath, settings: HarnessSettings): Ins
     } catch (error) {
         return refused('unwritable', must(parseText(error instanceof Error ? error.message : String(error))));
     }
+}
+
+export function installHooks(stateDir: FsPath, settings: HarnessSettings, io: InstallIo): InstallResult {
+    const transport = settings.transport ?? 'curl-shim';
+    if (transport === 'antigravity-hooks') return installAntigravity(stateDir, settings, io);
+    if (transport === 'opencode-plugin') return installOpencode(stateDir, settings);
+    return installCurlShim(stateDir, settings, io);
+}
+
+export function uninstallHooks(stateDir: FsPath, settings: HarnessSettings): InstallResult {
+    const transport = settings.transport ?? 'curl-shim';
+    if (transport === 'antigravity-hooks') return uninstallAntigravity(stateDir, settings);
+    if (transport === 'opencode-plugin') return uninstallOpencode(stateDir, settings);
+    return uninstallCurlShim(stateDir, settings);
 }

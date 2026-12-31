@@ -7,7 +7,7 @@ import { agentResponse, isAgentRequest, type AgentRoute } from '#src/adapters/ho
 import { receiverLayer } from '#src/adapters/hooks/layer.ts';
 import { parseLine, type Line } from '#src/daemon/slots.ts';
 import type { FsPath } from '#src/recap/domain/fs-path.ts';
-import { HOOK_EVENTS, HOOK_LIMITS, PRE_COMPACT_CLAUDE_PATH, type HookReceiver, type PreCompactAnswer, type PreCompactTrigger } from '#src/wire/hooks/contract.ts';
+import { HOOK_EVENTS, HOOK_LIMITS, PRE_COMPACT_CLAUDE_PATH, type HookHarness, type HookReceiver, type PreCompactAnswer, type PreCompactTrigger } from '#src/wire/hooks/contract.ts';
 import { parseText, type Text } from '@stateforge-labs/session-ledger';
 import { claimSocket } from '#src/wire/socket-claim.ts';
 
@@ -31,6 +31,7 @@ const errorReport = (write: (line: Line) => void): ErrorReport => (message) => w
 type Handler = (request: Request) => Promise<Response>;
 
 export interface PreCompactCall {
+    readonly harness?: HookHarness;
     readonly session: Text | null;
     readonly trigger: PreCompactTrigger | null;
 }
@@ -39,11 +40,11 @@ export interface PreCompactReceiver {
     preCompact(call: PreCompactCall): PreCompactAnswer;
 }
 
-export const parsePreCompactCall = (raw: unknown): PreCompactCall => {
+export const parsePreCompactCall = (raw: unknown, harness: HookHarness = 'claude'): PreCompactCall => {
     const fields = typeof raw === 'object' && raw !== null ? raw : {};
     const session = 'session_id' in fields ? parseText(fields.session_id) : null;
     const trigger = 'trigger' in fields ? fields.trigger : null;
-    return { session: session?.kind === 'ok' ? session.value : null, trigger: trigger === 'manual' || trigger === 'auto' ? trigger : null };
+    return { harness, session: session?.kind === 'ok' ? session.value : null, trigger: trigger === 'manual' || trigger === 'auto' ? trigger : null };
 };
 
 const EMPTY_REPLY = (): Response => new Response('', { status: 200 });

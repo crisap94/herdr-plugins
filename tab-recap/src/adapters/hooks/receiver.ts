@@ -88,8 +88,8 @@ const callerOf = (followed: Followed, session: SessionId, scope: ScopeId, key: S
 
 const feedModeOf = (deps: ReceiverDeps): FeedMode => (deps.feed === undefined ? 'off' : (deps.feedMode?.() ?? 'off'));
 
-const promptAnswer = (deps: ReceiverDeps, call: HookCall, caller: AgentCaller): HookAnswer => {
-    if (call.harness !== 'claude' || deps.feed === undefined || feedModeOf(deps) === 'off') {
+const promptAnswer = (deps: ReceiverDeps, caller: AgentCaller): HookAnswer => {
+    if (deps.feed === undefined || feedModeOf(deps) === 'off') {
         return NOTHING;
     }
     const text = deps.feed.prompted(caller);
@@ -97,7 +97,7 @@ const promptAnswer = (deps: ReceiverDeps, call: HookCall, caller: AgentCaller): 
 };
 
 const feedStarted = (deps: ReceiverDeps, call: HookCall, session: SessionId): void => {
-    if (call.kind === 'session-start' && call.harness === 'claude' && call.source !== 'compact' && feedModeOf(deps) === 'on') {
+    if (call.kind === 'session-start' && call.source !== 'compact' && feedModeOf(deps) === 'on') {
         deps.feed?.started(session);
     }
 };
@@ -116,7 +116,7 @@ const preCompactAnswer = (deps: ReceiverDeps, call: PreCompactCall): PreCompactA
     if (session.kind === 'err') {
         return PRE_COMPACT_NOTHING;
     }
-    const followed = deps.followed('claude', session.value);
+    const followed = deps.followed(call.harness ?? 'claude', session.value);
     if (followed === null) {
         return PRE_COMPACT_NOTHING;
     }
@@ -147,7 +147,7 @@ const answerOf = (deps: ReceiverDeps, call: HookCall, followed: Followed, placed
             deps.preCompacts.mark(session, deps.clock.now());
             return NOTHING;
         case 'prompt-submit':
-            return promptAnswer(deps, call, callerOf(followed, session, scope, key));
+            return promptAnswer(deps, callerOf(followed, session, scope, key));
         default:
             return NOTHING;
     }
