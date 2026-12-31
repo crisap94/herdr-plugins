@@ -327,13 +327,18 @@ test('with three lanes a picker of the other lanes chooses the target', async ()
 
 test('a slow handoff for a lane the user has since left never overwrites the clipboard after the newer one', async () => {
     const { api, view } = await ready(THREE);
-    api.slowHandoff = [200, 0];
+    const releaseFirst = api.holdHandoff();
+    const releaseSecond = api.holdHandoff();
     press(view, 'copy-handoff');
     await waitFor(() => asks(api, 'handoff-message').length === 1, 'the first handoff');
     click(byId(view.render(), 'pick-1'), view.cx);
     press(view, 'copy-handoff');
+    await waitFor(() => asks(api, 'handoff-message').length === 2, 'the second handoff');
+    releaseSecond();
     await waitFor(() => view.cx.clipboard.length === 1, 'the newer copy');
-    await new Promise<void>((done) => { setTimeout(done, 300); });
+    releaseFirst();
+    await waitFor(() => api.inflight === 0, 'the older handoff to finish');
+    await new Promise<void>((done) => { setImmediate(done); });
     assert.deepEqual(view.cx.clipboard, ['Handoff from w1:p1 to w1:p3']);
     assert.equal(label(view, 'copy-handoff'), 'Copied');
 });
@@ -426,13 +431,13 @@ test('a brief with a lane chip and no popup asks nothing, and a closed popup sto
     await waitFor(() => asks(api, '/api/v1/tabs/w1%3At1/').length > 0, 'the brief to load');
     await waitFor(() => sees(brief, 'lane-0'), 'the lane chip');
     mouseDown(byId(brief.render(), 'lane-0'), brief.cx);
-    await new Promise<void>((done) => { setTimeout(done, 50); });
+    await new Promise<void>((done) => { setImmediate(done); });
     assert.deepEqual(asks(api, '-message'), []);
     const view = await popup();
     await shows(view, 'Guidance for w1:p1');
     type(view, 'late');
     await view.close();
     view.cx.advance(500);
-    await new Promise<void>((done) => { setTimeout(done, 50); });
+    await new Promise<void>((done) => { setImmediate(done); });
     assert.equal(asks(api, 'compact-message').length, 1);
 });

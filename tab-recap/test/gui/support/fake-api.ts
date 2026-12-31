@@ -105,6 +105,7 @@ export class FakeApi {
     private readonly events: { seq: number; topic: string; tab: string | null }[] = [];
     private readonly server: Server;
     private compactGate: Promise<void> | null = null;
+    private handoffGates: Promise<void>[] = [];
     private tabGate: Promise<void> | null = null;
 
     private constructor() {
@@ -139,6 +140,12 @@ export class FakeApi {
     holdCompact(): () => void {
         let release: (() => void) | undefined;
         this.compactGate = new Promise<void>((resolve) => { release = resolve; });
+        return (): void => { release?.(); };
+    }
+
+    holdHandoff(): () => void {
+        let release: (() => void) | undefined;
+        this.handoffGates.push(new Promise<void>((resolve) => { release = resolve; }));
         return (): void => { release?.(); };
     }
 
@@ -496,8 +503,11 @@ export class FakeApi {
                 res.writeHead(200, JSON_TYPE).end(JSON.stringify(this.previewOf(route, body)));
             }, delay ?? 0);
         };
+        const handoffGate = route === 'handoff' ? this.handoffGates.shift() : undefined;
         if (route === 'compact' && this.compactGate !== null) {
             void this.compactGate.then(send);
+        } else if (handoffGate !== undefined) {
+            void handoffGate.then(send);
         } else {
             send();
         }
