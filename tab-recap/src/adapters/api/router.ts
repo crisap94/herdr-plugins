@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { must, parseCount, parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
-import { BODY_CAP_BYTES, type OperationId, type RouteMatch } from '#src/wire/api/index.ts';
+import { BODY_CAP_BYTES, IDLE_TIMEOUT_SECONDS, type OperationId, type RouteMatch } from '#src/wire/api/index.ts';
 import { AGENT_LIMITS } from '#src/wire/agent/contract.ts';
 import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
 import type { ApiContext, Exchange, ListenerKind } from './call.ts';
@@ -22,6 +22,7 @@ export interface RouterSetup {
 
 export type Router = (request: IncomingMessage, response: ServerResponse, listener: ListenerKind) => Promise<void>;
 
+const IDLE_MS = IDLE_TIMEOUT_SECONDS * 1000;
 const AGENT_TIMEOUT_MS = AGENT_LIMITS.relayTimeoutMs + 5_000;
 const AGENT_BODY_CAP = must(parseCount(HOOK_LIMITS.bodyBytes));
 const DEFAULT_BODY_CAP = must(parseCount(BODY_CAP_BYTES));
@@ -34,30 +35,46 @@ export const groupsServed = (context: ApiContext): readonly GroupRoutes[] => {
 
 const handlerFor = (groups: readonly GroupRoutes[], id: OperationId): RouteHandler | undefined => groups.map((each) => each.handlers[id]).find((each) => each !== undefined);
 
+async function withAgentTimeout(exchange: Exchange, work: () => Promise<void>): Promise<void> {
+    exchange.request.socket.setTimeout(AGENT_TIMEOUT_MS);
+    exchange.response.setTimeout(AGENT_TIMEOUT_MS);
+    try {
+        await work();
+    } finally {
+        exchange.request.socket.setTimeout(IDLE_MS);
+        exchange.response.setTimeout(IDLE_MS);
+    }
+}
+
+async function dispatchMatched(setup: RouterSetup, exchange: Exchange, url: URL, match: RouteMatch): Promise<void> {
+    if (match.kind !== 'matched') { return; }
+    const handler = handlerFor(groupsServed(setup.context), match.route.id);
+    if (handler === undefined) { return send(exchange, fail('not-found')); }
+    const isAgent = match.route.id === 'agent.mcp';
+    if (isAgent && exchange.listener !== 'socket') { return send(exchange, fail('not-found')); }
+    const work = async (): Promise<void> => {
+        const read = await readBody(exchange.request, isAgent ? AGENT_BODY_CAP : DEFAULT_BODY_CAP);
+        if (read.kind === 'too-large') { return send(exchange, fail('payload-too-large')); }
+        if (!isAgent) {
+            const checked = jsonCheck(exchange.request, read.body);
+            if (checked.kind === 'refused') { return send(exchange, checked.answer); }
+        }
+        const request: RouteRequest = {
+            params: new Map(Object.entries(match.params).map(([name, value]): [NonEmptyText, Text] => [must(parseNonEmptyText(name)), must(parseText(value))])), query: url.searchParams, body: read.body, requestId: exchange.requestId,
+            listener: exchange.listener, idempotencyKey: keyOf(exchange.request), gone: exchange.gone,
+        };
+        send(exchange, await withKey(request, (given) => handler(given, setup.context)));
+    };
+    await (isAgent ? withAgentTimeout(exchange, work) : work());
+}
+
 async function serveApi(setup: RouterSetup, exchange: Exchange, url: URL, match: RouteMatch): Promise<void> {
     if (match.kind === 'not-found') { return send(exchange, fail('not-found')); }
     if (match.kind === 'method-not-allowed') {
         exchange.response.setHeader('Allow', match.allowed.join(', '));
         return send(exchange, fail('method-not-allowed'));
     }
-    const handler = handlerFor(groupsServed(setup.context), match.route.id);
-    if (handler === undefined) { return send(exchange, fail('not-found')); }
-    const isAgent = match.route.id === 'agent.mcp';
-    if (isAgent) {
-        exchange.request.socket.setTimeout(AGENT_TIMEOUT_MS);
-        exchange.response.setTimeout(AGENT_TIMEOUT_MS);
-    }
-    const read = await readBody(exchange.request, isAgent ? AGENT_BODY_CAP : DEFAULT_BODY_CAP);
-    if (read.kind === 'too-large') { return send(exchange, fail('payload-too-large')); }
-    if (!isAgent) {
-        const checked = jsonCheck(exchange.request, read.body);
-        if (checked.kind === 'refused') { return send(exchange, checked.answer); }
-    }
-    const request: RouteRequest = {
-        params: new Map(Object.entries(match.params).map(([name, value]): [NonEmptyText, Text] => [must(parseNonEmptyText(name)), must(parseText(value))])), query: url.searchParams, body: read.body, requestId: exchange.requestId,
-        listener: exchange.listener, idempotencyKey: keyOf(exchange.request), gone: exchange.gone,
-    };
-    send(exchange, await withKey(request, (given) => handler(given, setup.context)));
+    await dispatchMatched(setup, exchange, url, match);
 }
 
 async function chain(setup: RouterSetup, exchange: Exchange): Promise<void> {

@@ -142,8 +142,7 @@ async function checkHooks(hooksSock: string): Promise<void> {
         const payload = HOOK_PAYLOADS[hookHarness];
         assert.ok(payload !== undefined, hookHarness);
         const hookReply = await requestUnix(hooksSock, 'POST', `/hook/${hookHarness}`, JSON.stringify(payload));
-        assert.notEqual(hookReply.status, 404, hookHarness);
-        assert.notEqual(hookReply.status, 500, hookHarness);
+        assert.equal(hookReply.status, 200, hookHarness);
     }
     const deadHookMcp = await requestUnix(hooksSock, 'POST', '/agent/mcp', JSON.stringify({ kind: 'list', caller: { harness: 'claude', pane: 'w1:p1', session: SESSIONS.claude.session } }));
     assert.equal(deadHookMcp.status, 404);
@@ -170,7 +169,7 @@ async function checkRelays(relayDir: string, apiSock: string): Promise<void> {
             assert.ok(text.includes(row.fact), `${kind}: ${text}`);
         } else {
             assert.equal(opened.isError, true, `${kind}: ${text}`);
-            assert.match(text, /follows no Claude Code lane/u, `${kind}: ${text}`);
+            assert.match(text, /follows no lane that runs this conversation/u, `${kind}: ${text}`);
         }
         const skills = replyById(replies, 3)['result'] as { skills: unknown[] };
         assert.equal(skills.skills.length, 4, kind);

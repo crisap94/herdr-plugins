@@ -39,8 +39,13 @@ function usage(): number {
     return USAGE;
 }
 
+const HARNESS_PREFIX = `${HARNESS_FLAG}=`;
+
 function parseHarness(rest: readonly string[]): AgentHarness | null {
     if (rest.length === 0) return AGENT_HARNESSES[0];
+    if (rest.length === 1 && rest[0] !== undefined && rest[0].startsWith(HARNESS_PREFIX)) {
+        return parseAgentHarness(must(parseText(rest[0].slice(HARNESS_PREFIX.length))));
+    }
     if (rest.length === 2 && rest[0] === HARNESS_FLAG && rest[1] !== undefined) {
         return parseAgentHarness(must(parseText(rest[1])));
     }

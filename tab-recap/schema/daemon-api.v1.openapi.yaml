@@ -103,8 +103,8 @@ info:
     - **Waiting** with `?wait=<s>` is for an accepted item that a client follows to its end.
     - **A breaking change** gets `/api/v2/`, served next to `/api/v1/` for at least one release.
     - **The next resource in line** is the agent's proposals: `GET /api/v1/tabs/{tab}/proposals/` and a `proposal` topic, when
-    the desktop shows them. Until then the agent reaches its proposals only through `POST /agent/mcp` on `hooks.sock`. That
-    route is a harness edge, like the hook routes, and is not part of this API.
+    the desktop shows them. The agent relay reaches this daemon through `POST /api/v1/agent/mcp/` on `api.sock` only
+    (not TCP and not `hooks.sock`).
 
     ## Old paths
 

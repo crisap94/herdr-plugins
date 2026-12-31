@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -122,10 +122,14 @@ const jsonTargetOf = (harness: JsonHarness): JsonTarget =>
     harness === 'antigravity' ? { path: antigravityMcpPath(), container: textOf('mcpServers') } : { path: opencodeMcpPath(), container: textOf('mcp') };
 
 function writeJsonText(path: FsPath, body: Text): void {
-    mkdirSync(dirname(path), { recursive: true, mode: DIR_MODE });
-    const mode = existsSync(path) ? statSync(path).mode & PERMISSION_BITS : RELAY_MODE;
-    writeAtomically(path, body, RELAY_MODE);
-    if (mode !== RELAY_MODE) chmodSync(path, mode);
+    const target = existsSync(path) ? must(parseFsPath(realpathSync(path))) : path;
+    const temporary = `${target}.${process.pid}.tmp`;
+    mkdirSync(dirname(target), { recursive: true, mode: DIR_MODE });
+    const mode = existsSync(target) ? statSync(target).mode & PERMISSION_BITS : RELAY_MODE;
+    rmSync(temporary, { force: true });
+    writeFileSync(temporary, body, { mode });
+    chmodSync(temporary, mode);
+    renameSync(temporary, target);
 }
 
 const readRawText = (path: FsPath): Text | null => (existsSync(path) ? must(parseText(readFileSync(path, 'utf8'))) : null);
@@ -182,10 +186,10 @@ function uninstallJsonMcp(stateDir: FsPath, harness: JsonHarness): McpResult {
     const script = relayScriptPath(stateDir, harness);
     const target = jsonTargetOf(harness);
     try {
-        const scriptFound = existsSync(script) ? YES : NO;
-        rmSync(script, { force: true });
         const planned = planJsonUninstall(target);
         if (planned !== null && typeof planned !== 'string') return planned;
+        const scriptFound = existsSync(script) ? YES : NO;
+        rmSync(script, { force: true });
         if (planned !== null) writeJsonText(target.path, planned);
         return { kind: 'done', changed: scriptFound === YES || planned !== null ? YES : NO };
     } catch (error) {

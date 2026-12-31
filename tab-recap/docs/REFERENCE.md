@@ -265,8 +265,9 @@ ledger and propose changes to it through five MCP tools. The agent only proposes
   install would write, install removes the registration and adds it again. `tab-recap mcp uninstall` runs
   `claude mcp remove -s user tab-recap` and deletes the file. Uninstall works when the key is `off`; only install needs it `on`. Start a new Claude Code session afterwards: Claude Code loads its MCP servers at session start.
 - **The relay.** `agent-mcp.mjs` is a small script that Claude Code starts with `bun` as an MCP server over
-  stdio; it uses only Bun's own APIs and no package. It answers `initialize`, `server/discover` and `ping` itself and forwards `tools/list`, `tools/call` and every other method to the daemon on the hook
-  socket, route `/agent/mcp`. When the daemon is down or the key is off, a tool call returns an error text and the agent
+  stdio; it uses only Bun's own APIs and no package. It answers `initialize`, `server/discover` and `ping` itself and
+  forwards `tools/list`, `tools/call` and every other method to the daemon on `api.sock`,
+  route `/api/v1/agent/mcp/`. When the daemon is down or the key is off, a tool call returns an error text and the agent
   carries on. It sends the pane (`HERDR_PANE_ID`) and session (`CLAUDE_CODE_SESSION_ID`) it was started with; the model
   controls only the tool arguments. The daemon finds the lane from the session id, as the hooks do, and so it works in herdr
   and in herdr-app alike: the Claude Code lane whose current session is the sent id. When no lane has that session, the

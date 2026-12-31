@@ -1,12 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { must, textOf } from '@stateforge-labs/session-ledger';
+import { Readable } from 'node:stream';
+import { instant, must, parseCount, parseDirectory, parseNonEmptyText, textOf, type Count } from '@stateforge-labs/session-ledger';
+import { DaemonBus } from '#src/adapters/api/bus.ts';
+import { createRouter } from '#src/adapters/api/router.ts';
+import { OpenLeases } from '#src/adapters/desktop/lease.ts';
 import type { AgentRoute } from '#src/ports/agent-tools.ts';
 import type { HookReceiver } from '#src/wire/hooks/contract.ts';
+import { HOOK_LIMITS } from '#src/wire/hooks/contract.ts';
+import { IDLE_TIMEOUT_SECONDS } from '#src/wire/api/index.ts';
 import { startHookEndpoint, type PreCompactReceiver } from '#src/adapters/hooks/endpoint.ts';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import { AGENT_LIMITS, AGENT_MCP_PATH, AGENT_TOOL_NAMES, type AgentResponse } from '#src/wire/agent/contract.ts';
@@ -183,7 +189,7 @@ test('proposals are refused without a checked session, reads are not', async () 
 test('a caller that is no followed lane, a nested session and a bad request each get a plain error', async () => {
     await overRoute(worldWith().tools, async (send) => {
         assert.match((await answerOf(send, null, null, 'recap_open')).text, /sent no session id and no pane id/u);
-        assert.match((await answerOf(send, 'w9:p9', 'unknown-session', 'recap_open')).text, /follows no Claude Code lane that runs this conversation/u);
+        assert.match((await answerOf(send, 'w9:p9', 'unknown-session', 'recap_open')).text, /follows no lane that runs this conversation/u);
         assert.match((await answerOf(send, PANE_A, 'nested-session', 'recap_open')).text, /not the conversation that runs in its pane/u);
         assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_delete')).text, /no tool called recap_delete/u);
         assert.match((await answerOf(send, PANE_A, SESSION_A, 'recap_propose_add', { section: 'goal', text: 'x', argument: 'y' })).text, /needs section/u);
@@ -219,4 +225,61 @@ test('the agent route lives on api.sock only, advertises feature agent when enab
         await off.close();
         await on.close();
     }
+});
+
+const FIXED_NOW = (): ReturnType<typeof instant> => instant(1);
+
+async function runSyntheticAgent(router: ReturnType<typeof createRouter>, listener: 'tcp' | 'socket', payload: string): Promise<{ status: number; bodyRead: boolean; socketTimeouts: number[]; responseTimeouts: number[] }> {
+    const socketTimeouts: number[] = [];
+    const responseTimeouts: number[] = [];
+    let bodyRead = false;
+    let status = 0;
+    let sent = false;
+    const req = Object.assign(new Readable({ read(): void { bodyRead = true; this.push(payload); this.push(null); } }), {
+        method: 'POST',
+        url: AGENT_MCP_PATH,
+        headers: { host: '127.0.0.1:1234', 'x-auth-token': 'tok' },
+        socket: { setTimeout: (ms: number): void => { socketTimeouts.push(ms); } },
+    }) as unknown as IncomingMessage;
+    const res = {
+        statusCode: 0,
+        get headersSent(): boolean { return sent; },
+        destroyed: false,
+        setHeader: (): object => res,
+        on: (): object => res,
+        once: (): object => res,
+        setTimeout: (ms: number): object => { responseTimeouts.push(ms); return res; },
+        writeHead: (code: number): object => { status = code; res.statusCode = code; return res; },
+        end: (): object => { sent = true; return res; },
+    } as unknown as ServerResponse;
+    await router(req, res, listener);
+    return { status, bodyRead, socketTimeouts, responseTimeouts };
+}
+
+test('agent.mcp allows >64 KiB up to 1 MiB on socket, rejects >1 MiB with 413, rejects TCP before reading body, and restores 65s/32s timeouts', async () => {
+    const world = await apiWorld({ context: { agentTools: worldWith().tools } });
+    try {
+        const medium = JSON.stringify(callOf(PANE_A, SESSION_A, 'recap_search', { query: 'x'.repeat(80_000) }));
+        assert.ok(Buffer.byteLength(medium) > 65_536 && Buffer.byteLength(medium) < HOOK_LIMITS.bodyBytes);
+        const ok = await world.call('socket', 'POST', AGENT_MCP_PATH, { body: medium, headers: { 'content-type': 'application/json' } });
+        assert.equal(ok.status, 200);
+        const huge = JSON.stringify(callOf(PANE_A, SESSION_A, 'recap_search', { query: 'x'.repeat(HOOK_LIMITS.bodyBytes + 1024) }));
+        assert.ok(world.socket !== null);
+        const big = await fetch(`http://localhost${AGENT_MCP_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: huge, unix: world.socket } as RequestInit);
+        assert.equal(big.status, 413);
+        assert.equal((await world.call('tcp', 'POST', AGENT_MCP_PATH, { body: JSON.stringify({ kind: 'list', caller: claim(PANE_A, SESSION_A) }), headers: { 'content-type': 'application/json' } })).status, 404);
+    } finally {
+        await world.close();
+    }
+    const router = createRouter({
+        context: { dir: must(parseDirectory(tmpdir())), bus: new DaemonBus(FIXED_NOW), leases: new OpenLeases(FIXED_NOW), now: FIXED_NOW, agentTools: worldWith().tools },
+        log: (): void => undefined,
+        credentials: { token: must(parseNonEmptyText('tok')), port: (): Count => must(parseCount(1234)) },
+    });
+    const payload = JSON.stringify({ kind: 'list', caller: claim(PANE_A, SESSION_A) });
+    const tcp = await runSyntheticAgent(router, 'tcp', payload);
+    assert.deepEqual([tcp.status, tcp.bodyRead, tcp.socketTimeouts, tcp.responseTimeouts], [404, false, [], []]);
+    const sock = await runSyntheticAgent(router, 'socket', payload);
+    const expected = [AGENT_LIMITS.relayTimeoutMs + 5_000, IDLE_TIMEOUT_SECONDS * 1000];
+    assert.deepEqual([sock.status, sock.bodyRead, sock.socketTimeouts, sock.responseTimeouts], [200, true, expected, expected]);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { textOf, type Text } from '@stateforge-labs/session-ledger';
@@ -124,7 +124,7 @@ test('with claude not reachable install exits 1 and says why; uninstall still de
 
 test('a missing or unknown action, or extra words, exit 2 with the usage line', async () => {
     await inWorld(async (state, claude) => {
-        for (const args of [[], ['frobnicate'], ['install', '--harness', 'unknown'], ['install', '--harness']]) {
+        for (const args of [[], ['frobnicate'], ['install', '--harness', 'unknown'], ['install', '--harness'], ['install', '--harness=unknown']]) {
             const done = await mcp(args, state);
             assert.equal(done.status, 2, args.join(' '));
             assert.equal(done.err, `tab-recap: 2 — usage: tab-recap mcp install|uninstall [--harness ${AGENT_HARNESSES.join('|')}]\n`);
@@ -195,6 +195,28 @@ test('install and uninstall work across every registered MCP harness and preserv
         assert.ok(claude.calls.includes('remove'));
         assert.deepEqual(JSON.parse(readFileSync(ocPath, 'utf8')), { theme: 'dark', mcp: { other: { type: 'local', command: ['echo'], enabled: true } } });
         assert.deepEqual(JSON.parse(readFileSync(agPath, 'utf8')), { mcpServers: { other: { command: 'echo', args: [], env: {}, disabled: false } } });
+    });
+});
+
+test('json MCP install preserves dotfiles symlinks and file mode, supports --harness=, and malformed uninstall keeps the relay', async () => {
+    await inWorld(async (state) => {
+        const ocPath = opencodeMcpPath(fsPathOf(state));
+        const realTarget = join(state, 'dotfiles-opencode.json');
+        const script = join(state, 'agent-mcp-opencode.mjs');
+        mkdirSync(dirname(ocPath), { recursive: true });
+        writeFileSync(realTarget, JSON.stringify({ theme: 'light' }), { mode: 0o644 });
+        symlinkSync(realTarget, ocPath);
+        const installed = await mcp(['install', '--harness=opencode'], state);
+        assert.equal(installed.status, 0, installed.err);
+        assert.equal(lstatSync(ocPath).isSymbolicLink(), true);
+        assert.equal(statSync(realTarget).mode & 0o777, 0o644);
+        assert.equal(JSON.parse(readFileSync(realTarget, 'utf8')).theme, 'light');
+        assert.ok(JSON.parse(readFileSync(realTarget, 'utf8')).mcp['tab-recap']);
+        writeFileSync(realTarget, '{malformed');
+        const refused = await mcp(['uninstall', '--harness=opencode'], state, 'off');
+        assert.equal(refused.status, 1);
+        assert.match(refused.err, /malformed/u);
+        assert.equal(existsSync(script), true);
     });
 });
 

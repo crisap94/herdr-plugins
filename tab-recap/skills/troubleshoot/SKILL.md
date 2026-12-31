@@ -14,7 +14,7 @@ These texts come from every tool. The tools take no identity argument, so you ca
 | Text starts with | Meaning | Fix |
 | --- | --- | --- |
 | "tab-recap cannot tell which conversation this is" (`no-pane`) | Claude Code sent no session id and no pane id. | Start Claude Code in a herdr pane again. |
-| "tab-recap follows no Claude Code lane that runs this conversation" (`not-a-lane`) | No lane that tab-recap follows runs this conversation. | Run Claude Code in a herdr pane. Do not run it in a plain terminal. |
+| "tab-recap follows no lane that runs this conversation" (`not-a-lane`) | No lane that tab-recap follows runs this conversation. | Run the agent in a herdr pane. Do not run it in a plain terminal. |
 | "tab-recap does not follow a conversation in this pane yet" (`not-followed`) | The lane has no session known to tab-recap. | Wait for the next turn. Then try again. |
 | "This is not the conversation that runs in its pane" (`session-mismatch`) | This Claude Code started inside another one, or the pane has a newer session. | Use the tools in the main conversation of the pane. |
 | "tab-recap cannot check which conversation you are in" (`no-session`) | Claude Code sent no session id. Reads work. Proposals do not. | Start a new Claude Code session. Use a Claude Code version that sets its session id. |
