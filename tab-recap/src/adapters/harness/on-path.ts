@@ -1,5 +1,6 @@
 import { accessSync, constants } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { HARNESS_BINARY } from '@stateforge-labs/harness-adapters';
 import { bunHost } from '#src/host/bun-host.mjs';
 import type { HarnessDirectory, HarnessList } from '#src/ports/harnesses.ts';
 import { must } from '@stateforge-labs/session-ledger';
@@ -11,6 +12,12 @@ import { parseText, type Text } from '@stateforge-labs/session-ledger';
 
 export const AUTO_PATH_KINDS: readonly HarnessKind[] = AUTO_ORDER.map((id) => must(parseAgentKind(id)));
 
+const BINARY_OF: ReadonlyMap<string, string> = new Map(Object.entries(HARNESS_BINARY));
+
+export function binaryFor(id: HarnessKind): Text {
+    return must(parseText(BINARY_OF.get(id) ?? id));
+}
+
 export function dirsOf(path: Text): readonly FsPath[] {
     return path.split(delimiter).flatMap((dir) => {
         const parsed = parseFsPath(dir === '' ? '.' : dir);
@@ -19,9 +26,10 @@ export function dirsOf(path: Text): readonly FsPath[] {
 }
 
 export function presenceOnPath(command: HarnessKind, dirs: readonly FsPath[]): Presence {
+    const executable = binaryFor(command);
     const found = dirs.some((dir) => {
         try {
-            accessSync(join(dir, command), constants.X_OK);
+            accessSync(join(dir, executable), constants.X_OK);
             return true;
         } catch {
             return false;
