@@ -22,7 +22,7 @@ const BUILTIN_REDACT_RULES: readonly RedactRule[] = [
     { name: asText('google-key'), pattern: /\bAIza[0-9A-Za-z_-]{20,}/gu },
     { name: asText('slack-token'), pattern: /\bxox[baprs]-[A-Za-z0-9-]{8,}/gu },
     { name: asText('jwt'), pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/gu },
-    { name: asText('url-credentials'), pattern: /(https?:\/\/)[^/\s:@]+:[^/\s@]+@/giu, keepPrefix: true },
+    { name: asText('url-credentials'), pattern: /(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/giu, keepPrefix: true },
 ];
 
 export const redactMark = (rule: Text): Text => asText(`[redacted:${rule}]`);

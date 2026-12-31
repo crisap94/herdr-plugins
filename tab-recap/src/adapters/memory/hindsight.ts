@@ -202,6 +202,12 @@ export class HindsightClient {
         return { kind: 'ok', value: undefined };
     }
 
+    private evictIfMissing(bank: Text, result: HindsightResult<Text>): void {
+        if (result.kind === 'error' && result.status === 404) {
+            this.ensured.delete(bank);
+        }
+    }
+
     async retain(doc: MemoryDocument): Promise<HindsightResult<void>> {
         const created = await this.ensureBank(doc.bank);
         if (created.kind === 'error') {
@@ -219,12 +225,14 @@ export class HindsightClient {
             async: false,
         }));
         const result = await this.send('POST', textOf(`/v1/default/banks/${encodeURIComponent(doc.bank)}/memories`), body);
+        this.evictIfMissing(doc.bank, result);
         return result.kind === 'error' ? result : { kind: 'ok', value: undefined };
     }
 
     async remove(bank: Text, documentId: Text): Promise<HindsightResult<void>> {
         const result = await this.send('DELETE', textOf(`/v1/default/banks/${encodeURIComponent(bank)}/documents/${encodeURIComponent(documentId)}`));
         if (result.kind === 'error' && result.status === 404) {
+            this.ensured.delete(bank);
             return { kind: 'ok', value: undefined };
         }
         return result.kind === 'error' ? result : { kind: 'ok', value: undefined };
@@ -237,11 +245,13 @@ export class HindsightClient {
             ...(budget === undefined ? {} : { max_tokens: budget }),
         }));
         const sent = await this.send('POST', textOf(`/v1/default/banks/${encodeURIComponent(bank)}/memories/recall`), body);
+        this.evictIfMissing(bank, sent);
         return sent.kind === 'error' ? sent : { kind: 'ok', value: parseRecallItems(bank, sent.value) };
     }
 
     async reflect(bank: Text, query: Text): Promise<HindsightResult<Text>> {
         const sent = await this.send('POST', textOf(`/v1/default/banks/${encodeURIComponent(bank)}/reflect`), textOf(JSON.stringify({ query })));
+        this.evictIfMissing(bank, sent);
         return sent.kind === 'error' ? sent : { kind: 'ok', value: parseReflectText(sent.value) };
     }
 

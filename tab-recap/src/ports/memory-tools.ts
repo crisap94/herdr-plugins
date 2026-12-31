@@ -19,6 +19,7 @@ export interface MemoryReflectOptions {
 
 export interface MemoryToolsPort {
     enabled(): MemoryEnabled;
+    allowedBanks?(): readonly Text[];
     recall(query: Text, options?: MemoryRecallOptions): Promise<Text>;
     reflect(query: Text, options?: MemoryReflectOptions): Promise<Text>;
 }

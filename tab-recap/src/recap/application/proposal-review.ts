@@ -119,8 +119,11 @@ export class ProposalReview {
             return { verdict: reading.verdict, reason: reading.reason, applied: null };
         }
         const payload = payloadOf(row.payload);
-        if (payload?.kind === 'add' && recent.kind === 'turns' && needsMemoryEvidenceRefusal(recent.entries)) {
-            return { verdict: 'rejected', reason: textOf('a recalled memory alone is not evidence for a new fact'), applied: null };
+        if (payload?.kind === 'add' && recent.kind === 'turns') {
+            const claim = textOf(`${payload.text}\n${payload.why ?? ''}\n${row.argument}`);
+            if (needsMemoryEvidenceRefusal(recent.entries, claim)) {
+                return { verdict: 'rejected', reason: textOf('a recalled memory alone is not evidence for a new fact'), applied: null };
+            }
         }
         const applying = applyProposal(this.deps, row, facts);
         return applying.kind === 'applied' ? { verdict: 'accepted', reason: reading.reason, applied: applying.fact } : { verdict: 'rejected', reason: applying.reason, applied: null };

@@ -55,6 +55,15 @@ const parseTrimmedArg = (args: ToolArgs, key: Text): Text | undefined => {
     return trimmed === '' ? undefined : textOf(trimmed);
 };
 
+const deniedBankText = (memory: MemoryToolsPort, requested: readonly Text[]): Text | null => {
+    if (memory.allowedBanks === undefined || requested.length === 0) {
+        return null;
+    }
+    const allowed = new Set(memory.allowedBanks());
+    const denied = requested.filter((bank) => !allowed.has(bank));
+    return denied.length === 0 ? null : textOf(`Memory bank is not allowed: ${denied.join(', ')}.`);
+};
+
 export class AgentTools {
     private readonly deps: AgentToolDeps;
 
@@ -116,20 +125,17 @@ export class AgentTools {
         }
     }
 
-    private async runMemory(tool: MemoryToolName, args: ToolArgs): Promise<AgentResponse> {
-        const memory = this.deps.memory;
-        if (memory === undefined || memory.enabled() !== 'on') {
-            return failure(MEMORY_DISABLED);
-        }
-        const query = parseTrimmedArg(args, textOf('query'));
-        if (query === undefined) {
-            return failure(textOf('query is required.'));
-        }
+    private async callMemory(memory: MemoryToolsPort, tool: MemoryToolName, query: Text, args: ToolArgs): Promise<AgentResponse> {
         if (tool === 'memory_reflect') {
             const bank = parseTrimmedArg(args, textOf('bank'));
-            return answer(await memory.reflect(query, bank === undefined ? {} : { bank }));
+            const denied = deniedBankText(memory, bank === undefined ? [] : [bank]);
+            return denied === null ? answer(await memory.reflect(query, bank === undefined ? {} : { bank })) : failure(denied);
         }
         const banks = parseStringList(args, textOf('banks'));
+        const denied = deniedBankText(memory, banks ?? []);
+        if (denied !== null) {
+            return failure(denied);
+        }
         const tags = parseStringList(args, textOf('tags'));
         const budget = parsePositiveBudget(args, textOf('budget'));
         return answer(await memory.recall(query, {
@@ -137,6 +143,15 @@ export class AgentTools {
             ...(tags === undefined ? {} : { tags }),
             ...(budget === undefined ? {} : { budget }),
         }));
+    }
+
+    private async runMemory(tool: MemoryToolName, args: ToolArgs): Promise<AgentResponse> {
+        const memory = this.deps.memory;
+        if (memory === undefined || memory.enabled() !== 'on') {
+            return failure(MEMORY_DISABLED);
+        }
+        const query = parseTrimmedArg(args, textOf('query'));
+        return query === undefined ? failure(textOf('query is required.')) : this.callMemory(memory, tool, query, args);
     }
 
     private read(caller: AgentCaller, render: (facts: CallerFacts, ids: ShortIds) => Text): AgentResponse {

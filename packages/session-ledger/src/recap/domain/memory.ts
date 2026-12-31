@@ -18,6 +18,12 @@ export const MEMORY_METADATA_MAX_BYTES: Count = asCount(2048);
 
 const MEMORY_TOOL_SUFFIXES: readonly Text[] = [asText('memory_recall'), asText('memory_reflect')];
 const MEMORY_MARKER = /<memory\s+ref="[^"]*"[^>]*>[\s\S]*?<\/memory>/iu;
+const MEMORY_TAG_OPEN = /<memory\b/iu;
+const TOKEN_WORDS = /[a-z0-9][a-z0-9_-]{2,}/giu;
+const STOP_WORDS: ReadonlySet<Text> = new Set([
+    'the', 'and', 'for', 'with', 'from', 'this', 'that', 'use', 'used', 'not',
+    'are', 'was', 'has', 'have', 'will', 'can', 'into', 'per', 'via', 'but', 'our', 'your',
+].map(asText));
 const SAFE_SUB = /^[A-Za-z0-9_-]{1,64}$/u;
 
 const MEMORY_SECTIONS: ReadonlySet<Section> = new Set<Section>(['decisions', 'rules', 'done', 'links']);
@@ -65,8 +71,10 @@ export function hasMemoryMarker(input: Text): MemoryFlag {
 
 const escapeAttr = (value: Text): Text => asText(value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
 
+const escapeBody = (value: Text): Text => asText(value.replaceAll(/<\/memory\s*>/giu, '&lt;/memory&gt;').replaceAll(/<(\/?memory\b)/giu, '&lt;$1'));
+
 export function wrapMemoryText(ref: Text, text: Text): Text {
-    return asText(`<memory ref="${escapeAttr(ref)}">${text}</memory>`);
+    return asText(`<memory ref="${escapeAttr(ref)}">${escapeBody(text)}</memory>`);
 }
 
 export function markMemoryEntry(entry: Entry, toolName?: Text): Entry {
@@ -84,8 +92,74 @@ function hasNonMemoryEvidence(entries: readonly Entry[]): MemoryFlag {
     return asMemoryFlag(entries.some((entry) => (entry.role === 'user' || entry.role === 'tool') && entry.kind !== 'memory'));
 }
 
-export function needsMemoryEvidenceRefusal(entries: readonly Entry[]): MemoryFlag {
-    return asMemoryFlag(hasMemoryEntry(entries) && !hasNonMemoryEvidence(entries));
+function contentTokens(text: Text): ReadonlySet<Text> {
+    const out = new Set<Text>();
+    for (const match of text.matchAll(TOKEN_WORDS)) {
+        const word = asText(match[0].toLowerCase());
+        if (!STOP_WORDS.has(word)) {
+            out.add(word);
+        }
+    }
+    return out;
+}
+
+type EvidenceBucket = 'memory' | 'independent';
+
+const inBucket = (entry: Entry, bucket: EvidenceBucket): MemoryFlag =>
+    asMemoryFlag(bucket === 'memory' ? entry.kind === 'memory' : (entry.role === 'user' || entry.role === 'tool') && entry.kind !== 'memory');
+
+function tokensOfEntries(entries: readonly Entry[], bucket: EvidenceBucket): ReadonlySet<Text> {
+    const out = new Set<Text>();
+    for (const entry of entries) {
+        if (!inBucket(entry, bucket)) {
+            continue;
+        }
+        for (const word of contentTokens(entry.text)) {
+            out.add(word);
+        }
+        if (entry.result !== undefined) {
+            for (const word of contentTokens(entry.result)) {
+                out.add(word);
+            }
+        }
+    }
+    return out;
+}
+
+function reliesOnMemory(entries: readonly Entry[], proposalText: Text): MemoryFlag {
+    if (MEMORY_TAG_OPEN.test(proposalText)) {
+        return asMemoryFlag(true);
+    }
+    const proposal = contentTokens(proposalText);
+    const memory = tokensOfEntries(entries, 'memory');
+    const independent = tokensOfEntries(entries, 'independent');
+    let sharedMemory = 0;
+    let sharedIndependent = 0;
+    let memoryOnly = 0;
+    for (const word of proposal) {
+        const inMemory = memory.has(word);
+        const inIndependent = independent.has(word);
+        if (inMemory) {
+            sharedMemory += 1;
+            if (!inIndependent) {
+                memoryOnly += 1;
+            }
+        }
+        if (inIndependent) {
+            sharedIndependent += 1;
+        }
+    }
+    return asMemoryFlag(memoryOnly > 0 && sharedMemory >= sharedIndependent);
+}
+
+export function needsMemoryEvidenceRefusal(entries: readonly Entry[], proposalText?: Text): MemoryFlag {
+    if (!hasMemoryEntry(entries)) {
+        return asMemoryFlag(false);
+    }
+    if (!hasNonMemoryEvidence(entries)) {
+        return asMemoryFlag(true);
+    }
+    return proposalText === undefined ? asMemoryFlag(false) : reliesOnMemory(entries, proposalText);
 }
 
 export function personalBankId(tenant: Text, hashHex: HashHex): Text {

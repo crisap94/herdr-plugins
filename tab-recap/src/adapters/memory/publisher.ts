@@ -227,15 +227,29 @@ export class LocalMemoryPort implements MemoryToolsPort {
         return cfg.memory === 'on' && cfg.hindsightUrl.trim() !== '' ? 'on' : 'off';
     }
 
+    allowedBanks(): readonly Text[] {
+        return this.defaultBanks();
+    }
+
+    private assertAllowed(banks: readonly Text[]): void {
+        const allowed = new Set(this.allowedBanks());
+        const denied = banks.filter((bank) => !allowed.has(bank));
+        if (denied.length > 0) {
+            throw new Error(`unauthorized memory bank: ${denied.join(', ')}`);
+        }
+    }
+
     async recall(query: Text, options: MemoryRecallOptions = {}): Promise<Text> {
-        const banks = options.banks !== undefined && options.banks.length > 0 ? options.banks : this.defaultBanks();
-        const replies = await Promise.all(banks.map((bank) => this.client.recall(bank, query, options.tags, options.budget)));
+        const requested = options.banks !== undefined && options.banks.length > 0 ? options.banks : this.allowedBanks();
+        this.assertAllowed(requested);
+        const replies = await Promise.all(requested.map((bank) => this.client.recall(bank, query, options.tags, options.budget)));
         const items = replies.flatMap((reply) => (reply.kind === 'ok' ? reply.value : [])).toSorted(higherScore);
         return items.length === 0 ? textOf('No matching memories found.') : must(parseText(items.map(formatRecallItem).join('\n\n')));
     }
 
     async reflect(query: Text, options: MemoryReflectOptions = {}): Promise<Text> {
-        const bank = options.bank ?? this.defaultBanks()[0] ?? LOCAL_PERSONAL_BANK;
+        const bank = options.bank ?? this.allowedBanks()[0] ?? LOCAL_PERSONAL_BANK;
+        this.assertAllowed([bank]);
         const reply = await this.client.reflect(bank, query);
         if (reply.kind === 'error') {
             throw new Error(reply.detail);

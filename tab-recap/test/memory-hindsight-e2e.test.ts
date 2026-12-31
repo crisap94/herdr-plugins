@@ -191,7 +191,7 @@ function fakeTools(tabId: ScopeId, memoryPort: LocalMemoryPort): AgentTools {
     return new AgentTools({ callers: { resolve: (): AgentCaller => caller }, ledger, proposals, memory: memoryPort });
 }
 
-async function checkMcpAndSettings(world: ApiWorld, root: string): Promise<void> {
+async function checkMcpAndSettings(world: ApiWorld, root: string, hs: FakeHindsight, memoryPort: LocalMemoryPort): Promise<void> {
     const listOn = (await world.call('socket', 'POST', '/api/v1/agent/mcp/', { body: { kind: 'list', caller: { harness: 'claude', pane: 'pane-1', session: 'ses-1' } } })).json() as Extract<AgentResponse, { kind: 'tools' }>;
     assert.equal(listOn.tools.some((t) => t.name === 'memory_recall'), true);
     assert.equal(listOn.tools.some((t) => t.name === 'memory_reflect'), true);
@@ -205,6 +205,16 @@ async function checkMcpAndSettings(world: ApiWorld, root: string): Promise<void>
     const reflected = (await world.call('socket', 'POST', '/api/v1/agent/mcp/', { body: { kind: 'call', caller: { harness: 'claude', pane: 'pane-1', session: 'ses-1' }, tool: 'memory_reflect', args: { query: 'arch' } } })).json() as Extract<AgentResponse, { kind: 'result' }>;
     assert.equal(reflected.isError, false);
     assert.equal(reflected.text.includes('<memory ref="reflect:user-local">'), true);
+
+    const deniedRecall = (await world.call('socket', 'POST', '/api/v1/agent/mcp/', { body: { kind: 'call', caller: { harness: 'claude', pane: 'pane-1', session: 'ses-1' }, tool: 'memory_recall', args: { query: 'note', banks: ['user-other'] } } })).json() as Extract<AgentResponse, { kind: 'result' }>;
+    assert.equal(deniedRecall.isError, true);
+    assert.equal(deniedRecall.text.includes('not allowed'), true);
+    const deniedReflect = (await world.call('socket', 'POST', '/api/v1/agent/mcp/', { body: { kind: 'call', caller: { harness: 'claude', pane: 'pane-1', session: 'ses-1' }, tool: 'memory_reflect', args: { query: 'arch', bank: 'user-other' } } })).json() as Extract<AgentResponse, { kind: 'result' }>;
+    assert.equal(deniedReflect.isError, true);
+    assert.equal(deniedReflect.text.includes('not allowed'), true);
+    assert.equal(hs.requests.some((r) => r.path.includes('user-other')), false);
+    await assert.rejects(() => memoryPort.recall(textOf('q'), { banks: [textOf('user-other')] }), /unauthorized memory bank/i);
+    await assert.rejects(() => memoryPort.reflect(textOf('q'), { bank: textOf('user-other') }), /unauthorized memory bank/i);
 
     const settingsPatch = await world.call('tcp', 'PATCH', '/api/v1/settings/', {
         body: { hindsightUrl: 'http://evil.example', hindsightKeyEnv: 'AWS_SECRET_ACCESS_KEY', memory: 'on' },
@@ -235,11 +245,12 @@ function checkLoopGuard(): void {
     assert.equal(Boolean(needsMemoryEvidenceRefusal(codexChunk.entries)), true);
 
     const ocParts = partsOf({
-        partsOf: () => [JSON.stringify({ id: 'p1', type: 'tool', tool: 'tab_recap_memory_recall', state: { status: 'completed', input: { query: 'q' }, output: '<memory ref="fct_1">old</memory>' } })],
+        partsOf: () => [JSON.stringify({ id: 'p1', type: 'tool', tool: 'tab_recap_memory_recall', state: { status: 'completed', input: { query: 'q' }, output: '<memory ref="fct_1">Postgres pgvector embeddings</memory>' } })],
     }, { id: 'm1', timeUpdated: 1, data: JSON.stringify({ role: 'assistant', time: { created: 1000 } }) });
     assert.equal(ocParts.entries[0]?.kind, 'memory');
     assert.equal(Boolean(needsMemoryEvidenceRefusal(ocParts.entries)), true);
-    assert.equal(Boolean(needsMemoryEvidenceRefusal([...ocParts.entries, { role: 'user', text: textOf('Fresh user confirmation.') }])), false);
+    assert.equal(Boolean(needsMemoryEvidenceRefusal([...ocParts.entries, { role: 'user', text: textOf('Continue checking the repo.') }], textOf('Use Postgres pgvector embeddings'))), true);
+    assert.equal(Boolean(needsMemoryEvidenceRefusal([...ocParts.entries, { role: 'user', text: textOf('Fresh Postgres pgvector embeddings confirmation.') }], textOf('Use Postgres pgvector embeddings'))), false);
 }
 
 interface BackoffCtx {
@@ -340,8 +351,16 @@ test('memory step 4 e2e: redaction, off no-op, transactional outbox, retain/dele
         assert.ok(!needDoc.content.includes('sk-ant-secretvalue1234') && needDoc.content.includes('[redacted:anthropic-key]'));
         assert.equal(redactText(textOf('https://u:p@example.com/x')).includes('u:p'), false);
 
+        const putBefore = hs.requests.filter((r) => r.method === 'PUT' && r.path.endsWith(`/${LOCAL_PERSONAL_BANK}`)).length;
+        hs.failWith = 404;
+        assert.equal((await client.recall(LOCAL_PERSONAL_BANK, textOf('gone'))).kind, 'error');
+        hs.failWith = null;
+        assert.equal((await client.retain(needDoc)).kind, 'ok');
+        const putAfter = hs.requests.filter((r) => r.method === 'PUT' && r.path.endsWith(`/${LOCAL_PERSONAL_BANK}`)).length;
+        assert.equal(putAfter, putBefore + 1);
+
         await checkBackoff({ ledger, store, publisher, hs, runId, task });
-        await checkMcpAndSettings(world, root);
+        await checkMcpAndSettings(world, root, hs, memoryPort);
         checkLoopGuard();
     } finally {
         await world.close();
