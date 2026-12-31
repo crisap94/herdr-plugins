@@ -297,7 +297,7 @@ describe('ensure and startup', () => {
 
     test('an older daemon is replaced by the legacy ensure', async () => {
         const r = await rig({});
-        assert.equal((await r.thin('ensure', 'terminal', { plugin: '3.22.0' })).legacy, 1);
+        assert.equal((await r.thin('ensure', 'terminal', { plugin: '99.0.0' })).legacy, 1);
     });
 });
 

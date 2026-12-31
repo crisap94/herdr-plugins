@@ -212,7 +212,7 @@ describe('fallback on an older router', () => {
 
     test('a daemon older than the client runs the legacy path', async () => {
         const r = await rig({});
-        assert.equal((await r.thin('terminal', ['refresh'], {}, '3.22.0')).legacy, 1);
+        assert.equal((await r.thin('terminal', ['refresh'], {}, '99.0.0')).legacy, 1);
     });
 
     test('a column route that answers 404 not-found runs the legacy path', async () => {

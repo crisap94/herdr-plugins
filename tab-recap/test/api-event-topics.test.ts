@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { instant, must, parseNonEmptyText, parseText, textOf } from '@stateforge-labs/session-ledger';
 import { announcing } from '#src/daemon/commands/announce.ts';
@@ -9,6 +12,7 @@ import { announceHosts } from '#src/daemon/host-events.ts';
 import type { DaemonApiPort, SettingsSaveView } from '#src/ports/daemon-commands.ts';
 import { NO, YES } from '#src/recap/domain/gui-tab-parts.ts';
 import { parseRecapHostName } from '#src/ports/recap-host.ts';
+import { parsePid } from '#src/recap/domain/pid.ts';
 import type { HostState } from '#src/adapters/os/hosts-file.ts';
 import type { RecapHostName } from '#src/ports/recap-host.ts';
 import { apiWorld, type ApiWorld } from '#test/support/api-world.ts';
@@ -100,8 +104,10 @@ test('daemonCommands puts the hosts topic on its bus after a host change', async
     const world = await apiWorld();
     try {
         const started: string[] = [];
-        const wired = { hosts: { names: (): readonly string[] => ['terminal'], states: (): ReadonlyMap<string, string> => new Map([['terminal', 'connected']]), start: async (name: string): Promise<void> => { started.push(name); } } } as unknown as Wired;
-        const port = daemonCommands({ wired: () => wired, daemon: {} as unknown as DaemonCore, bus: world.bus, newId: newIdOf, now: () => instant(1), log: (): void => undefined });
+        const root = mkdtempSync(join(tmpdir(), 'event-topics-'));
+        const wired = { storeHost: 'terminal', wanted: (): readonly string[] => ['terminal'], hosts: { names: (): readonly string[] => ['terminal'], states: (): ReadonlyMap<string, string> => new Map([['terminal', 'connected']]), socketOf: (): undefined => undefined, follow: (next: readonly string[]): void => { started.push(...next); } } } as unknown as Wired;
+        const daemon = { deps: { self: must(parsePid(4_194_778)), sockets: () => ({ terminal: null, desktop: null }), timers: { sleep: (): Promise<void> => Promise.resolve(), after: (): (() => void) => () => undefined }, config: { stateDirectory: () => root } } } as unknown as DaemonCore;
+        const port = daemonCommands({ wired: () => wired, daemon, bus: world.bus, newId: newIdOf, now: () => instant(1), log: (): void => undefined });
         assert.equal((await port.changeHost(host, { isOn: YES, socket: null })).kind, 'ok');
         assert.deepEqual(started, ['terminal']);
         assert.deepEqual(await topics(world), [['hosts', null]]);

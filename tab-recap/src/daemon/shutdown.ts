@@ -1,10 +1,11 @@
-import { spawn } from 'node:child_process';
+import { spawn, type SpawnOptions } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { textOf, type Directory } from '@stateforge-labs/session-ledger';
 import { handOverLine, installOf, launcherOf, runtimeOf, type LaunchLine } from '#src/host/install.mjs';
 import { HerdrActiveInstalls } from '#src/adapters/herdr/active-install.ts';
 import { codeVersion } from '#src/adapters/os/plugin-version.ts';
+import { waiterSpawn } from '#src/adapters/os/roll-waiter.ts';
 import { markStopping } from '#src/adapters/os/stop-request.ts';
 import type { ActiveInstalls } from '#src/ports/active-install.ts';
 import { fsPathOf, type FsPath } from '#src/recap/domain/fs-path.ts';
@@ -40,17 +41,16 @@ export async function shutDownWithin(columns: Pick<ColumnPanes, 'closeEvery'>, i
 
 export const EITHER_HOST_FLAG = '--either-host';
 
-const WAITER = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
 const ENSURE_SCRIPT = join('bin', 'ensure-daemon.ts');
 
 export interface OsCalls {
-    readonly spawn: (line: LaunchLine, failed: (error: Error) => void) => void;
+    readonly spawn: (line: LaunchLine, options: SpawnOptions, failed: (error: Error) => void) => void;
     readonly terminate: (pid: Pid) => void;
 }
 
 const SYSTEM_CALLS: OsCalls = {
-    spawn: (line, failed): void => {
-        const child = spawn(line.command, [...line.args], { detached: true, stdio: 'ignore' });
+    spawn: (line, options, failed): void => {
+        const child = spawn(line.command, [...line.args], options);
         child.on('error', failed);
         child.unref();
     },
@@ -81,9 +81,8 @@ export function successorLine(launcher: FsPath): LaunchLine {
 export function systemProcesses(root: Directory, self: Pid): Processes {
     return {
         spawnDetached: (launcher, failed): void => {
-            const line = successorLine(launcher);
-            const waiter = [textOf('-c'), textOf(WAITER), textOf('sh'), textOf(String(self)), textOf(line.command), ...line.args];
-            SEAM.calls.spawn({ command: fsPathOf('sh'), args: waiter }, (error): void => { failed(parseMessage(error)); });
+            const waiter = waiterSpawn(successorLine, self, launcher);
+            SEAM.calls.spawn(waiter.line, waiter.options, (error): void => { failed(parseMessage(error)); });
         },
         terminateSelf: (): void => {
             markStopping(root, self);

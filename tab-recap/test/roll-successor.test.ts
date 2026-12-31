@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { createFakeHerdr } from '@stateforge-labs/herdr-sdk/test-kit';
 import { FakeHcCore } from '@stateforge-labs/herdr-sdk/core/test-kit';
@@ -17,10 +17,14 @@ import { instant, must, parseDirectory } from '@stateforge-labs/session-ledger';
 import { daemonLineOf, EITHER_HOST_WORD, eitherHostPlans, ensureEither, MERGE_BLOCKED } from '../bin/ensure-daemon.ts';
 import { readHostSockets, writeHostSocket, writeLiveHosts } from '#src/adapters/os/hosts-file.ts';
 import { markStopping, stopAskOf } from '#src/adapters/os/stop-request.ts';
-import { EITHER_HOST_FLAG, successorLine, systemProcesses, useOsCalls } from '#src/daemon/shutdown.ts';
+import { EITHER_HOST_FLAG, successorLine, systemProcesses, useOsCalls, type OsCalls } from '#src/daemon/shutdown.ts';
+import { slot as rollSlot } from '#src/daemon/slots/roll.ts';
+import { daemonCommands } from '#src/daemon/commands/index.ts';
+import { parseVersion, type SlotContext } from '#src/daemon/slots.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { parsePid } from '#src/recap/domain/pid.ts';
 import { daemonWorld } from './e2e/support/daemon-world.ts';
+import { overlay } from '#test/support/env-overlay.ts';
 
 const rootWith = (...files: readonly string[]): string => {
     const root = mkdtempSync(join(tmpdir(), 'roll-successor-'));
@@ -30,6 +34,10 @@ const rootWith = (...files: readonly string[]): string => {
 };
 
 const OWN = { TAB_RECAP_HOSTS: 'desktop' };
+
+const settleRoll = async (): Promise<void> => {
+    for (let i = 0; i < 5; i += 1) { await new Promise((r) => { setImmediate(r); }); }
+};
 
 const plansOf = (root: string, env: Readonly<Record<string, string>> = {}): readonly (readonly [string, string | undefined, string])[] => eitherHostPlans(root, env).map((plan) => [plan.root, plan.host, plan.mode]);
 
@@ -108,6 +116,98 @@ describe('the successor starts a daemon when either host is on', () => {
         useOsCalls({ spawn: () => undefined, terminate: (pid) => { seen.push(`${pid} ${stopAskOf(root, pid)}`); } });
         systemProcesses(root, self).terminateSelf();
         assert.deepEqual(seen, ['4194555 asked']);
+    });
+
+    test('every daemon restart path (self-roll and API restart) spawns its waiter with an absolute launcher and a cwd outside the old checkout', async () => {
+        const sandbox = realpathSync(mkdtempSync(join(tmpdir(), 'roll-cwd-')));
+        const oldCheckout = join(sandbox, 'old-checkout');
+        const nextCheckout = join(sandbox, 'new-checkout');
+        mkdirSync(oldCheckout, { recursive: true });
+        mkdirSync(join(nextCheckout, 'bin'), { recursive: true });
+        const nextLauncherAbs = `${nextCheckout}/bin/tab-recap.mjs`;
+        writeFileSync(join(nextCheckout, 'bin', 'ensure-daemon.ts'), `if (import.meta.main && process.argv.includes('${EITHER_HOST_FLAG}')) {}\n`);
+        const root = must(parseDirectory(join(sandbox, 'state')));
+        mkdirSync(root, { recursive: true });
+        const previousCwd = process.cwd();
+        const restoreEnv = overlay({ HOME: sandbox, XDG_CONFIG_HOME: join(sandbox, 'xdg'), HERDR_CONFIG_PATH: join(sandbox, 'herdr.toml'), HERDR_SOCKET_PATH: join(sandbox, 'none.sock'), HERDR_SOCKET: join(sandbox, 'none.sock') });
+        process.chdir(oldCheckout);
+        try {
+            const relLauncher = fsPathOf(relative(oldCheckout, nextLauncherAbs));
+            assert.equal(isAbsolute(relLauncher), false);
+            const seen: { path: string; expectedRoot: string; line: { command: string; args: readonly string[] }; options: Parameters<OsCalls['spawn']>[1] }[] = [];
+            let current = '';
+            let expectedRoot = '';
+            useOsCalls({
+                spawn: (line, options): void => { seen.push({ path: current, expectedRoot, line, options }); },
+                terminate: (): void => undefined,
+            });
+            current = 'self-roll';
+            expectedRoot = resolve(nextCheckout);
+            const context = {
+                root,
+                version: parseVersion('1.0.0'),
+                store: { compactions: { autoInProgress: () => 'idle' } },
+                installs: {
+                    active: () => Promise.resolve({
+                        kind: 'install',
+                        version: parseVersion('99.0.0'),
+                        launcher: relLauncher,
+                    }),
+                },
+                log: () => undefined,
+            } as unknown as SlotContext;
+            const roll = await rollSlot.start(context);
+            try {
+                roll.tick?.();
+                await settleRoll();
+                roll.tick?.();
+                await settleRoll();
+            } finally {
+                await roll.stop();
+            }
+
+            current = 'api-restart';
+            expectedRoot = join(import.meta.dirname, '..');
+            const cmds = daemonCommands({
+                wired: () => ({
+                    storeHost: 'terminal',
+                    wanted: () => [],
+                    hosts: { names: () => ['terminal'], states: () => new Map() },
+                } as never),
+                daemon: {
+                    deps: {
+                        self: must(parsePid(4_194_555)),
+                        startedAt: instant(1),
+                        sockets: () => ({ terminal: null, desktop: null }),
+                        timers: { sleep: () => Promise.resolve(), after: () => (): void => undefined },
+                        config: { stateDirectory: () => root, settingReader: () => (): undefined => undefined },
+                    },
+                    log: () => undefined,
+                } as never,
+                bus: { publish: () => undefined } as never,
+                newId: () => '' as never,
+                now: () => instant(1),
+                log: () => undefined,
+            });
+            const restarted = await cmds.restart();
+            assert.equal(restarted.kind, 'ok');
+
+            assert.deepEqual(seen.map((entry) => entry.path), ['self-roll', 'api-restart']);
+            for (const entry of seen) {
+                assert.equal(entry.options.detached, true);
+                assert.equal(entry.options.stdio, 'ignore');
+                assert.equal(entry.options.cwd, entry.expectedRoot);
+                assert.notEqual(entry.options.cwd, oldCheckout);
+                const launched = entry.line.args[entry.line.args.length - 2] ?? '';
+                assert.equal(isAbsolute(launched), true);
+                assert.equal(launched, join(entry.expectedRoot, 'bin', 'ensure-daemon.ts'));
+                assert.equal(entry.line.args[entry.line.args.length - 1], EITHER_HOST_FLAG);
+            }
+        } finally {
+            restoreEnv();
+            process.chdir(previousCwd);
+            rmSync(sandbox, { recursive: true, force: true });
+        }
     });
 
     test('a restart with only the desktop host on leaves a daemon, where the old ensure leaves none', { timeout: 60_000 }, async () => {

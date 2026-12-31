@@ -131,7 +131,7 @@ function rigOf(): Rig {
     const lines: string[] = [];
     const flags = { spawnFails: false, askedAtSpawn: '', unserved: [] as string[], sockets: {} as Record<string, string> };
     useOsCalls({
-        spawn: (line, failed): void => { if (flags.spawnFails) { failed(new Error('no sh')); throw new Error('no sh'); } flags.askedAtSpawn = stopAskOf(dir, SELF); spawned.push([line.command, ...line.args]); },
+        spawn: (line, _options, failed): void => { if (flags.spawnFails) { failed(new Error('no sh')); throw new Error('no sh'); } flags.askedAtSpawn = stopAskOf(dir, SELF); spawned.push([line.command, ...line.args]); },
         terminate: (pid): void => { terminated.push(pid); },
     });
     const wanted = (): readonly ('terminal' | 'desktop')[] => [...(existsSync(join(dir, 'disabled')) ? [] : ['terminal' as const]), ...(existsSync(join(dir, 'desktop', 'disabled')) ? [] : ['desktop' as const])];
@@ -344,8 +344,8 @@ describe('a daemon that runs the API', () => {
     test('a restart through the API answers 202, hands over, and the daemon exits 0 on an asked stop', { timeout: 60_000 }, async () => {
         const scratch = mkdtempSync(join(tmpdir(), 'api-restart-'));
         const world = await daemonWorld({ env: GUI_ENV(scratch), paced: true });
-        const spawned: string[][] = [];
-        useOsCalls({ spawn: (line): void => { spawned.push([line.command, ...line.args]); }, terminate: (pid): void => { world.signal(Number(pid), 'SIGTERM'); } });
+        const spawned: { args: string[]; cwd: unknown; detached: unknown; stdio: unknown }[] = [];
+        useOsCalls({ spawn: (line, options): void => { spawned.push({ args: [line.command, ...line.args], cwd: options.cwd, detached: options.detached, stdio: options.stdio }); }, terminate: (pid): void => { world.signal(Number(pid), 'SIGTERM'); } });
         try {
             const child = world.daemon();
             await world.awaitLog(/daemon \d+ up, state in \S+/);
@@ -357,7 +357,12 @@ describe('a daemon that runs the API', () => {
             const restarted = await ask(found, 'POST', '/api/v1/daemon/_/restart/');
             assert.deepEqual([restarted.status, field(restarted.json, 'state')], [202, 'stopping']);
             assert.equal(spawned.length, 1);
-            assert.equal(spawned[0]?.[4], String(child.pid));
+            const [firstSpawn] = spawned;
+            assert.ok(firstSpawn !== undefined);
+            assert.equal(firstSpawn.args[4], String(child.pid));
+            assert.equal(firstSpawn.detached, true);
+            assert.equal(firstSpawn.stdio, 'ignore');
+            assert.equal(typeof firstSpawn.cwd, 'string');
             assert.equal(await child.exited, 0);
             assert.equal(stopAskOf(must(parseDirectory(world.stateDir)), must(parsePid(child.pid))), 'asked');
             assert.match(world.log(), /a tab-recap command asked for it \(exit 0\)/u);
