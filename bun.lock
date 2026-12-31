@@ -15,7 +15,7 @@
     "claude-code": {
       "name": "claude-code-session-ledger",
       "dependencies": {
-        "@stateforge-labs/harness-adapters": "file:/home/crisap94/.cache/herdr-plugins/local-tarballs/stateforge-labs-harness-adapters-0.10.0.tgz",
+        "@stateforge-labs/harness-adapters": "0.10.0",
         "@stateforge-labs/recap-view": "workspace:*",
         "@stateforge-labs/session-ledger": "workspace:*",
         "@stateforge-labs/session-ledger-sqlite": "workspace:*",
@@ -92,7 +92,7 @@
       "name": "herdr-tab-recap",
       "version": "3.22.3",
       "dependencies": {
-        "@stateforge-labs/harness-adapters": "file:/home/crisap94/.cache/herdr-plugins/local-tarballs/stateforge-labs-harness-adapters-0.10.0.tgz",
+        "@stateforge-labs/harness-adapters": "0.10.0",
         "@stateforge-labs/harness-hooks": "0.6.1",
         "@stateforge-labs/herdr-sdk": "0.7.0",
         "@stateforge-labs/recap-view": "workspace:*",
@@ -184,7 +184,7 @@
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.85.0", "", { "os": "win32", "cpu": "x64" }, "sha512-pBebIPUpKKhWrhSMWhy8TdAZBewiXnfxmaAGxhzxM1068GagqFaTwgKlU6e+UyJ2sPR+VoHouhXuGJkQjsrDvA=="],
 
-    "@stateforge-labs/harness-adapters": ["@stateforge-labs/harness-adapters@/home/crisap94/.cache/herdr-plugins/local-tarballs/stateforge-labs-harness-adapters-0.10.0.tgz", { "dependencies": { "@stateforge-labs/harness-hooks": "0.6.1", "zod": "4.6.7" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "0.3.358", "@modelcontextprotocol/sdk": "^1.29.0" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk", "@modelcontextprotocol/sdk"] }, "sha512-KTMQqY035wZZP37Fs2GSa7efnDg8vUsDMQiYGit1YnURC3v7Qcki/VUjWOjqcPfWR5slSxTR26Ihh7WYb+fPVg=="],
+    "@stateforge-labs/harness-adapters": ["@stateforge-labs/harness-adapters@0.10.0", "", { "dependencies": { "@stateforge-labs/harness-hooks": "0.6.1", "zod": "4.6.7" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "0.3.358", "@modelcontextprotocol/sdk": "^1.29.0" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk", "@modelcontextprotocol/sdk"] }, "sha512-KTMQqY035wZZP37Fs2GSa7efnDg8vUsDMQiYGit1YnURC3v7Qcki/VUjWOjqcPfWR5slSxTR26Ihh7WYb+fPVg=="],
 
     "@stateforge-labs/harness-hooks": ["@stateforge-labs/harness-hooks@0.6.1", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-YSzgdS3MliHz9qoBgcQjFcpsCNQaa75WonRTym0v1TGcOIQStGJrAyAxwiCMtntIJ550s1WQKOwFyEUxarWKlQ=="],
 

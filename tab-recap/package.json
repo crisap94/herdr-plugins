@@ -18,7 +18,7 @@
     "daemon": "bun src/daemon/launch.mjs"
   },
   "dependencies": {
-    "@stateforge-labs/harness-adapters": "file:/home/crisap94/.cache/herdr-plugins/local-tarballs/stateforge-labs-harness-adapters-0.10.0.tgz",
+    "@stateforge-labs/harness-adapters": "0.10.0",
     "@stateforge-labs/harness-hooks": "0.6.1",
     "@stateforge-labs/herdr-sdk": "0.7.0",
     "@stateforge-labs/recap-view": "workspace:*",
