@@ -1,5 +1,4 @@
 import { createReceiver, type Followed } from '#src/adapters/hooks/receiver.ts';
-import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
 import { startHookEndpoint } from '#src/adapters/hooks/endpoint.ts';
 import { feedModeOf, promptFeedOf } from '#src/adapters/hooks/prompt-feed.ts';
 import { createRebind } from '#src/adapters/hooks/rebind.ts';
@@ -25,7 +24,7 @@ const followedOf = (board: Board, harness: HookHarness, session: SessionId): Fol
 
 const NOT_RUNNING: Running = { stop: (): void => undefined };
 
-export async function startHooks(context: SlotContext, agentTools: AgentRoute | null = null, socketMax: Count = must(parseCount(socketPathMax()))): Promise<Running> {
+export async function startHooks(context: SlotContext, socketMax: Count = must(parseCount(socketPathMax()))): Promise<Running> {
     const bytes = Buffer.byteLength(hooksSocketPath(context.root));
     if (bytes > socketMax) {
         context.log(parseLine(`hook endpoint not started: socket path too long (${bytes} bytes)`));
@@ -58,7 +57,6 @@ export async function startHooks(context: SlotContext, agentTools: AgentRoute | 
             socketPath: must(parseFsPath(hooksSocketPath(context.root))),
             receiver,
             log: context.log,
-            agentTools,
         });
         return {
             stop: async (): Promise<void> => {

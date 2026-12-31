@@ -148,14 +148,19 @@ function serving(daemon: DaemonCore, at: Booting, wired: Wired, link: ApiLink): 
     if (halted() === 'present') {
         return Promise.resolve(1);
     }
-    cancels.push(startDaemonApi(wired, link, log, guiOwnerOf(at)).close);
-    restarted(daemon, wired);
-    cancels.push(deps.timers.every(duration(BEAT_MS), () => { beat(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
-    cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
-    if (deps.models !== undefined) {
-        cancels.push(startModelRefresh(deps.timers, deps.models, modelListFileIn(fsPathOf(at.root)), log));
-    }
     return (async (): Promise<ExitCode> => {
+        const apiHandle = await startDaemonApi(wired, link, log, guiOwnerOf(at), { root: fsPathOf(at.root), config: deps.config });
+        if (halted() === 'present') {
+            apiHandle.close();
+            return 0;
+        }
+        cancels.push(apiHandle.close);
+        restarted(daemon, wired);
+        cancels.push(deps.timers.every(duration(BEAT_MS), () => { beat(daemon, wired); followHosts(wired, noHost); slots?.poll(); }));
+        cancels.push(deps.timers.every(duration(RESYNC_MS), tick(daemon, wired, () => slots)));
+        if (deps.models !== undefined) {
+            cancels.push(startModelRefresh(deps.timers, deps.models, modelListFileIn(fsPathOf(at.root)), log));
+        }
         await wired.backends.refresh();
         const started = await startSlots(SLOT_TABLE, contextOf({ root: parseRoot(at.root), store, fleet, engine, recaps, transcripts, events, board: (): Board => router.current, observe: (observation): void => { router.push(observation); }, statuses, ledger, candidates: () => candidatesOf(router.current, log), consider: (candidate) => wired.autocompact.consider(candidate), clock, viewers, preCompacts, proposals: wired.proposals, claimIdle: (lane) => { const found = candidateOf(lane); return found === null ? 'declined' : wired.autocompact.claimIdle(found); }, log }, versionOf(), (key: SlotKey): Switch => parseSwitch(settingGetOf(deps.config)(key))));
         if (halted() === 'present') {

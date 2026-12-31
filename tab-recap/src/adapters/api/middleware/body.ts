@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { must, parseNonEmptyText, parseText, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
+import { must, parseNonEmptyText, parseText, type Count, type NonEmptyText, type Text } from '@stateforge-labs/session-ledger';
 import { parseBody, type BodyMap, type BodyOperation } from '#src/wire/api/index.ts';
 import { API_BODY_CAP } from '../constants.ts';
 import type { RouteAnswer } from '../routes/types.ts';
@@ -13,8 +13,8 @@ export type Validated<T> = { readonly kind: 'ok'; readonly value: T } | { readon
 
 const JSON_TYPE = /^application\/(?:[\w.+-]+\+)?json$/iu;
 
-export async function readBody(request: IncomingMessage): Promise<BodyRead> {
-    if (Number(request.headers['content-length'] ?? 0) > API_BODY_CAP) { return { kind: 'too-large' }; }
+export async function readBody(request: IncomingMessage, cap: Count = API_BODY_CAP): Promise<BodyRead> {
+    if (Number(request.headers['content-length'] ?? 0) > cap) { return { kind: 'too-large' }; }
     const pieces: Buffer[] = [];
     let size = 0;
     try {
@@ -22,7 +22,7 @@ export async function readBody(request: IncomingMessage): Promise<BodyRead> {
             const piece: unknown = chunk;
             if (!Buffer.isBuffer(piece)) { continue; }
             size += piece.length;
-            if (size > API_BODY_CAP) { return { kind: 'too-large' }; }
+            if (size > cap) { return { kind: 'too-large' }; }
             pieces.push(piece);
         }
     } catch {

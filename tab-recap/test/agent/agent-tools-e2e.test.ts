@@ -10,7 +10,7 @@ import { fakeOutput } from '@stateforge-labs/harness-adapters/testing';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { paneIdOf } from '#src/recap/domain/ids.ts';
 import { AGENT_ENV } from '#src/wire/agent/contract.ts';
-import { hooksSocketPath } from '#src/wire/paths.ts';
+import { apiSocketPath } from '#src/wire/paths.ts';
 import { cursor, recordOps } from '#test/db/support.ts';
 import type { HarnessDirectory, HarnessList } from '#src/ports/harnesses.ts';
 import { fakeRuntime } from '#test/fakes/harness-runtime.ts';
@@ -92,9 +92,9 @@ test('the agent reads its ledger over the relay and the route, a proposal the re
         } as never);
         seeded(harness);
         const daemon = await harness.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         await untilTrue('the daemon watches the lane', () => harness.herdr.requests().some((request) => request.method === 'events.subscribe' && JSON.stringify(request.params).includes(`"pane_id":"${PANE}"`)));
-        const socketPath = hooksSocketPath(daemon.root);
+        const socketPath = apiSocketPath(daemon.root);
         const relay = await loadRelay(folder, socketPath, null);
         const env = { [AGENT_ENV.pane]: PANE, [AGENT_ENV.session]: SESSION };
         let next = 0;
@@ -142,9 +142,9 @@ test('with the setting off there is no agent slot and the hook endpoint has no a
     const folder = mkdtempSync(join(tmpdir(), 'agent-e2e-'));
     try {
         const daemon = await harness.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         assert.ok(!daemon.log().includes('slot agent on'));
-        const socketPath = hooksSocketPath(daemon.root);
+        const socketPath = apiSocketPath(daemon.root);
         const relay = await loadRelay(folder, socketPath, null);
         const [reply] = await talkWith(relay, socketPath, [`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recap_open', arguments: {} } })}\n`], { [AGENT_ENV.pane]: PANE, [AGENT_ENV.session]: SESSION });
         const result = reply?.['result'] as { content: { text: string }[]; isError: boolean };
@@ -169,9 +169,9 @@ test('with TAB_RECAP_REVIEW_BY off, a proposal gets a final answer that the revi
         } as never);
         seeded(harness);
         const daemon = await harness.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         await untilTrue('the daemon watches the lane', () => harness.herdr.requests().some((request) => request.method === 'events.subscribe' && JSON.stringify(request.params).includes(`"pane_id":"${PANE}"`)));
-        const socketPath = hooksSocketPath(daemon.root);
+        const socketPath = apiSocketPath(daemon.root);
         const relay = await loadRelay(folder, socketPath, null);
         const env = { [AGENT_ENV.pane]: PANE, [AGENT_ENV.session]: SESSION };
         const [reply] = await talkWith(relay, socketPath, [`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recap_propose_add', arguments: { section: 'next', text: 'Tag the release', argument: 'It follows the merge.' } } })}\n`], env);

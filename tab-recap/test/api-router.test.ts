@@ -263,7 +263,7 @@ test('the path limit is 103 bytes on macOS and 107 on Linux, and view.sock and h
             socketMax: must(parseCount(20)),
         });
         assert.equal(view, null);
-        const hooks = await startHooks({ root: dir, log: (line: string) => { lines.push(line); } } as never, null, must(parseCount(20)));
+        const hooks = await startHooks({ root: dir, log: (line: string) => { lines.push(line); } } as never, must(parseCount(20)));
         await hooks.stop();
         assert.equal(lines.filter((line) => line.includes('too long')).length, 2);
         assert.equal(existsSync(join(dir, 'view')) || existsSync(join(dir, 'hooks')), false);

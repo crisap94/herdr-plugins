@@ -1,6 +1,6 @@
 import type { Count, Duration, Fact, FactId, Instant, Text, Unknown } from '@stateforge-labs/session-ledger';
 import type { ScopeId, SessionId, SessionKey } from '#src/recap/domain/ids.ts';
-import type { AgentCallerClaim } from '#src/wire/agent/contract.ts';
+import type { AgentCallerClaim, AgentRequest, AgentResponse } from '#src/wire/agent/contract.ts';
 
 export type CallerRefusal = 'no-pane' | 'not-a-lane' | 'not-followed' | 'session-mismatch' | 'no-session';
 
@@ -79,4 +79,8 @@ export interface AgentLedger {
     factsOf(caller: AgentCaller): CallerFacts | Unknown;
     shortIdOf(caller: AgentCaller, fact: FactId): Text;
     factOf(caller: AgentCaller, shortId: Text): Fact | null;
+}
+
+export interface AgentRoute {
+    handle(request: AgentRequest): Promise<AgentResponse>;
 }

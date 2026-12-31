@@ -1,4 +1,5 @@
 import { ROUTES, type Feature } from '#src/wire/api/index.ts';
+import { agentRoutes } from './agent.ts';
 import { columnsRoutes } from './columns.ts';
 import { compactionsRoutes } from './compactions.ts';
 import { daemonRoutes } from './daemon.ts';
@@ -24,6 +25,7 @@ export const ROUTE_GROUPS: readonly GroupRoutes[] = [
     handoffsRoutes,
     settingsRoutes,
     eventsRoutes,
+    agentRoutes,
 ];
 
 export function servedFeatures(groups: readonly GroupRoutes[]): readonly Feature[] {

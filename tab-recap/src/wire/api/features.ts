@@ -1,4 +1,4 @@
-export const FEATURES = ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events'] as const;
+export const FEATURES = ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events', 'agent'] as const;
 export type Feature = (typeof FEATURES)[number];
 export const API_PREFIX = '/api/v1/';
 export const API_SOCKET_DIR = 'api';

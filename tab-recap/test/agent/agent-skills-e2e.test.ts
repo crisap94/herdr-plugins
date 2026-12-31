@@ -8,7 +8,7 @@ import { Method, PROTOCOL } from '@stateforge-labs/herdr-sdk';
 import { databaseFile, openStoreAt } from '#src/adapters/db/database.ts';
 import { paneIdOf } from '#src/recap/domain/ids.ts';
 import { AGENT_ENV } from '#src/wire/agent/contract.ts';
-import { hooksSocketPath } from '#src/wire/paths.ts';
+import { apiSocketPath } from '#src/wire/paths.ts';
 import { cursor, recordOps } from '#test/db/support.ts';
 import type { HarnessDirectory, HarnessList } from '#src/ports/harnesses.ts';
 import { fakeRuntime } from '#test/fakes/harness-runtime.ts';
@@ -69,6 +69,9 @@ function resultOf(reply: Record<string, unknown> | undefined): unknown {
 
 const ask = (id: number, method: string, params: object = {}): string => `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
 
+const replyOf = (replies: readonly Record<string, unknown>[], id: number): Record<string, unknown> | undefined =>
+    replies.find((reply) => reply['id'] === id);
+
 test('the daemon serves the four skills to the lane over the relay and the route, and a caller that is no lane gets them too', async () => {
     const harness = await daemonHarness({
         env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off', TAB_RECAP_REVIEW_BY: 'codex', TAB_RECAP_REVIEW_MODEL: 'gpt-test', TAB_RECAP_REVIEW_EFFORT: 'medium' },
@@ -80,19 +83,23 @@ test('the daemon serves the four skills to the lane over the relay and the route
         harness.herdr.reply(Method.SessionSnapshot, SNAPSHOT as never);
         seeded(harness);
         const daemon = await harness.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         await untilTrue('the daemon watches the lane', () => harness.herdr.requests().some((request) => request.method === 'events.subscribe' && JSON.stringify(request.params).includes(`"pane_id":"${PANE}"`)));
-        const socketPath = hooksSocketPath(daemon.root);
+        const socketPath = apiSocketPath(daemon.root);
         const relay = await loadRelay(folder, socketPath, null);
         const env = { [AGENT_ENV.pane]: PANE, [AGENT_ENV.session]: SESSION };
-        const [listed, read] = await talkWith(relay, socketPath, [ask(1, 'skills/list'), ask(2, 'resources/read', { uri: 'skill://catch-up/SKILL.md' })], env);
+        const replies = await talkWith(relay, socketPath, [ask(1, 'skills/list'), ask(2, 'resources/read', { uri: 'skill://catch-up/SKILL.md' })], env);
+        const listed = replyOf(replies, 1);
+        const read = replyOf(replies, 2);
         const entries = (resultOf(listed) as { skills: { frontmatter: { name: string }; resources: { digest: string; size: number }[] }[] }).skills;
         assert.deepEqual(entries.map((entry) => entry.frontmatter.name).toSorted(), ['catch-up', 'checkpoint', 'troubleshoot', 'working-memory']);
         const served = bundledSkills().served().find((skill) => skill.name === 'catch-up');
         const text = (resultOf(read) as { contents: { text: string }[] }).contents[0]?.text;
         assert.equal(text, served?.text);
         assert.equal(entries.find((entry) => entry.frontmatter.name === 'catch-up')?.resources[0]?.digest, served?.digest);
-        const [stranger, missing] = await talkWith(relay, socketPath, [ask(3, 'skills/list'), ask(4, 'skills/get', { uri: 'skill://catch-up/SKILL.md' })], { [AGENT_ENV.pane]: 'w9:p9', [AGENT_ENV.session]: 'ffffffff-0000-4000-8000-0000000000ff' });
+        const strangerReplies = await talkWith(relay, socketPath, [ask(3, 'skills/list'), ask(4, 'skills/get', { uri: 'skill://catch-up/SKILL.md' })], { [AGENT_ENV.pane]: 'w9:p9', [AGENT_ENV.session]: 'ffffffff-0000-4000-8000-0000000000ff' });
+        const stranger = replyOf(strangerReplies, 3);
+        const missing = replyOf(strangerReplies, 4);
         assert.equal((resultOf(stranger) as { skills: unknown[] }).skills.length, 4);
         assert.equal((resultOf(missing) as { skill: { uri: string } }).skill.uri, 'skill://catch-up/SKILL.md');
     } finally {
@@ -104,12 +111,12 @@ test('the daemon serves the four skills to the lane over the relay and the route
 test('at start the daemon rewrites a stale relay file atomically at mode 0600, and leaves a current one and an absent one alone', async () => {
     const stale = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off' }, runtime: fakeRuntime({ scripts: { codex: [] } }), harnesses: CODEX_ONLY });
     try {
-        const file = join(stale.stateDir, 'agent-mcp.mjs');
+        const file = join(stale.stateDir, 'agent-mcp-claude.mjs');
         writeFileSync(file, 'export const old = 1;\n');
         chmodSync(file, 0o644);
         const daemon = await stale.boot();
-        await daemon.awaitLog(/slot hooks on/);
-        const expected = renderRelayScript(fsPathOf(hooksSocketPath(daemon.root)));
+        await daemon.awaitLog(/daemon \d+ up/);
+        const expected = renderRelayScript(fsPathOf(apiSocketPath(daemon.root)), 'claude');
         assert.equal(readFileSync(file, 'utf8'), expected);
         assert.equal(statSync(file).mode & 0o777, 0o600);
     } finally {
@@ -117,11 +124,11 @@ test('at start the daemon rewrites a stale relay file atomically at mode 0600, a
     }
     const current = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off' }, runtime: fakeRuntime({ scripts: { codex: [] } }), harnesses: CODEX_ONLY });
     try {
-        const file = join(current.stateDir, 'agent-mcp.mjs');
-        writeFileSync(file, renderRelayScript(fsPathOf(hooksSocketPath(current.stateDir))), { mode: 0o600 });
+        const file = join(current.stateDir, 'agent-mcp-claude.mjs');
+        writeFileSync(file, renderRelayScript(fsPathOf(apiSocketPath(current.stateDir)), 'claude'), { mode: 0o600 });
         const before = statSync(file).mtimeMs;
         const daemon = await current.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         assert.equal(statSync(file).mtimeMs, before);
     } finally {
         await current.close();
@@ -129,8 +136,8 @@ test('at start the daemon rewrites a stale relay file atomically at mode 0600, a
     const absent = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_AGENT_TOOLS: 'on', TAB_RECAP_SESSION_SCOPES: 'off' }, runtime: fakeRuntime({ scripts: { codex: [] } }), harnesses: CODEX_ONLY });
     try {
         const daemon = await absent.boot();
-        await daemon.awaitLog(/slot hooks on/);
-        assert.equal(existsSync(join(absent.stateDir, 'agent-mcp.mjs')), false);
+        await daemon.awaitLog(/daemon \d+ up/);
+        assert.equal(existsSync(join(absent.stateDir, 'agent-mcp-claude.mjs')), false);
     } finally {
         await absent.close();
     }
@@ -139,10 +146,10 @@ test('at start the daemon rewrites a stale relay file atomically at mode 0600, a
 test('with the agent tools off the daemon leaves a relay file as it is', async () => {
     const off = await daemonHarness({ env: { TAB_RECAP_HOSTS: 'terminal', TAB_RECAP_SESSION_SCOPES: 'off' } });
     try {
-        const file = join(off.stateDir, 'agent-mcp.mjs');
+        const file = join(off.stateDir, 'agent-mcp-claude.mjs');
         writeFileSync(file, 'export const old = 1;\n');
         const daemon = await off.boot();
-        await daemon.awaitLog(/slot hooks on/);
+        await daemon.awaitLog(/daemon \d+ up/);
         assert.equal(readFileSync(file, 'utf8'), 'export const old = 1;\n');
     } finally {
         await off.close();

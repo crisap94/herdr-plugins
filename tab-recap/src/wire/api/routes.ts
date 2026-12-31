@@ -7,7 +7,7 @@ export type OperationId =
     | 'columns.toggle' | 'columns.toggleAll' | 'needs.answer' | 'needs.reply'
     | 'compactions.create' | 'compactions.preview' | 'compactions.get'
     | 'handoffs.create' | 'handoffs.get' | 'handoffs.preview' | 'handoffs.closedLanes'
-    | 'settings.get' | 'settings.update' | 'settings.openEditor' | 'events.list';
+    | 'settings.get' | 'settings.update' | 'settings.openEditor' | 'events.list' | 'agent.mcp';
 export type CommandName =
     | 'refresh' | 'toggleColumn' | 'compact' | 'curate' | 'handoff' | 'answerNeed' | 'replyToNeed' | 'saveSettings'
     | 'changeHost' | 'restart' | 'openView' | 'openSettingsEditor'
@@ -57,6 +57,7 @@ export const ROUTES: readonly RouteRow[] = [
     rowOf({ id: 'settings.update', method: 'PATCH', path: '/api/v1/settings/', feature: 'settings', command: 'saveSettings', success: 200 }),
     rowOf({ id: 'settings.openEditor', method: 'POST', path: '/api/v1/settings/_/open-editor/', feature: 'settings', command: 'openSettingsEditor', success: 202 }),
     rowOf({ id: 'events.list', method: 'GET', path: '/api/v1/events/', feature: 'events', command: null, success: 200 }, { isHeld: true }),
+    rowOf({ id: 'agent.mcp', method: 'POST', path: '/api/v1/agent/mcp/', feature: 'agent', command: null, success: 200 }),
 ];
 
 export interface LegacyRow {

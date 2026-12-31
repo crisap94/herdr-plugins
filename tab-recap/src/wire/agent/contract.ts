@@ -1,4 +1,4 @@
-export const AGENT_MCP_PATH = '/agent/mcp';
+export const AGENT_MCP_PATH = '/api/v1/agent/mcp/';
 
 export interface AgentCallerClaim {
     readonly harness: string;

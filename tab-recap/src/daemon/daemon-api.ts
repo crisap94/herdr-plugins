@@ -1,10 +1,13 @@
 import type { ApiLink } from '#src/adapters/desktop/frontend.ts';
 import { apiContextOf } from '#src/adapters/desktop/frontend.ts';
 import { startDesktopApi, systemApiPresence } from '#src/adapters/api/start.ts';
+import type { AgentRoute } from '#src/ports/agent-tools.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
 import { apiSocketPath } from '#src/wire/paths.ts';
 import { must, parseText } from '@stateforge-labs/session-ledger';
-import { stateDirectory } from './config.ts';
+import type { FsPath } from '#src/recap/domain/fs-path.ts';
+import { settingGetOf, stateDirectory, type Config } from './config.ts';
+import { parseLine, parseRoot } from './slots.ts';
 import type { Logger } from './daemon-deps.ts';
 import type { Wired } from './wired.ts';
 
@@ -12,8 +15,23 @@ export interface DaemonApiHandle {
     readonly close: () => void;
 }
 
-export function startDaemonApi(wired: Wired, link: ApiLink, log: Logger, owner: Presence): DaemonApiHandle {
+export interface DaemonApiOptions {
+    readonly root: FsPath;
+    readonly config: Config;
+}
+
+async function agentRouteFor(wired: Wired, root: FsPath, config: Config, log: Logger): Promise<AgentRoute | null> {
+    if (settingGetOf(config)('TAB_RECAP_AGENT_TOOLS') !== 'on') {
+        return null;
+    }
+    const { agentRouteOf, refreshAgentRelay } = await import('#src/adapters/agent/wiring.ts');
+    refreshAgentRelay({ root: parseRoot(root), log: (line): void => { log(line); } });
+    return wired.proposals === null ? null : agentRouteOf({ board: () => wired.router.current, store: wired.store, clock: wired.clock }, wired.proposals);
+}
+
+export async function startDaemonApi(wired: Wired, link: ApiLink, log: Logger, owner: Presence, options?: DaemonApiOptions): Promise<DaemonApiHandle> {
     const unbind = link.useCommands(wired.commands);
-    const api = startDesktopApi(apiContextOf(link, () => wired.clock.now(), wired.commands), log, owner === 'present' ? systemApiPresence() : 'absent', { socketPath: must(parseText(apiSocketPath(stateDirectory()))) });
+    const agentTools = options === undefined ? null : await agentRouteFor(wired, options.root, options.config, (line): void => { log(parseLine(line)); });
+    const api = startDesktopApi(apiContextOf(link, () => wired.clock.now(), wired.commands, agentTools), log, owner === 'present' ? systemApiPresence() : 'absent', { socketPath: must(parseText(apiSocketPath(options?.root ?? stateDirectory()))) });
     return { close: (): void => { api?.close(); unbind(); wired.daemonBus.close(); } };
 }

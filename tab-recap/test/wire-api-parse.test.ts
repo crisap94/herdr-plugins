@@ -111,8 +111,8 @@ const matchedAs = (matched: RouteMatch): readonly unknown[] => (matched.kind ===
 const concrete = (path: string): string => path.replace(/\{(\w+)\}/gu, (_match, name: string) => encodeURIComponent(SAMPLE[name] ?? ''));
 
 describe('matchRoute', () => {
-    test('there are 27 rows', () => {
-        assert.equal(ROUTES.length, 27);
+    test('there are 28 rows', () => {
+        assert.equal(ROUTES.length, 28);
     });
 
     for (const route of ROUTES) {

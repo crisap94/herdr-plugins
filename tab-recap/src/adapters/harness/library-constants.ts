@@ -4,8 +4,6 @@ export const LIBRARY_IDS = { claude: 'claude', codex: 'codex', opencode: 'openco
 
 export type LibraryKey = (typeof LIBRARY_IDS)[keyof typeof LIBRARY_IDS];
 
-export const TOOL_ROUTE_DENIED = ['opencode'] as const;
-
 export const ackEnvFor = (id: LibraryKey): EnvironmentName =>
     environmentName(must(parseText(`TAB_RECAP_${id.toUpperCase()}_POLICY_ACK`)));
 

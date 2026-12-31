@@ -7,6 +7,7 @@ import { claimStanding } from '#src/recap/domain/held-sessions.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import { parsePaneId, parseSessionId, type HarnessKind, type SessionId } from '#src/recap/domain/ids.ts';
 import type { AgentCallerClaim } from '#src/wire/agent/contract.ts';
+import { parseAgentHarness } from './install.ts';
 
 export interface CallerParts {
     readonly board: () => Board;
@@ -29,7 +30,7 @@ const sentSession = (claim: AgentCallerClaim): Text | null => {
 
 const harnessOf = (claim: AgentCallerClaim): HarnessKind | null => {
     const parsed = parseHarnessKind(claim.harness);
-    return parsed.kind === 'ok' ? parsed.value : null;
+    return parsed.kind === 'ok' && parseAgentHarness(textOf(parsed.value)) !== null ? parsed.value : null;
 };
 
 export class BoardCallers implements AgentCallers {
@@ -45,19 +46,20 @@ export class BoardCallers implements AgentCallers {
     }
 
     private bySession(claim: AgentCallerClaim, claimed: SessionId | null): CallerResolution {
-        const claude = harnessOf(claim) === 'claude';
-        const lane = claude && claimed !== null ? this.laneOfSession(claimed) : null;
+        const harness = harnessOf(claim);
+        const lane = harness !== null && claimed !== null ? this.laneOfSession(harness, claimed) : null;
         if (lane !== null && lane.session !== null) {
             return this.caller(lane, lane.session, 'matched');
         }
-        return refused(claude && this.laneAt(claim) !== null ? 'session-mismatch' : 'not-a-lane');
+        return refused(harness !== null && this.laneAt(claim, harness) !== null ? 'session-mismatch' : 'not-a-lane');
     }
 
     private byPane(claim: AgentCallerClaim): CallerResolution {
         if (claim.pane === null || claim.pane.trim() === '') {
             return refused('no-pane');
         }
-        const lane = harnessOf(claim) === 'claude' ? this.laneAt(claim) : null;
+        const harness = harnessOf(claim);
+        const lane = harness !== null ? this.laneAt(claim, harness) : null;
         if (lane === null) {
             return refused('not-a-lane');
         }
@@ -69,18 +71,18 @@ export class BoardCallers implements AgentCallers {
         return { kind: 'caller', view: lane.tab, pane: lane.pane, session, scope: target.scope, key: target.key, sessionCheck };
     }
 
-    private claudeLanes(): FollowedSession[] {
-        return [...this.parts.board().lanes.values()].filter((each) => each.agent === 'claude');
+    private lanesOfHarness(harness: HarnessKind): FollowedSession[] {
+        return [...this.parts.board().lanes.values()].filter((each) => each.agent === harness);
     }
 
-    private laneAt(claim: AgentCallerClaim): FollowedSession | null {
+    private laneAt(claim: AgentCallerClaim, harness: HarnessKind): FollowedSession | null {
         const pane = claim.pane === null ? null : parsePaneId(claim.pane);
         const lane = pane?.kind === 'ok' ? this.parts.board().lanes.get(pane.value) : undefined;
-        return lane !== undefined && lane.agent === 'claude' ? lane : null;
+        return lane !== undefined && lane.agent === harness ? lane : null;
     }
 
-    private laneOfSession(claimed: SessionId): FollowedSession | null {
-        const lanes = this.claudeLanes();
+    private laneOfSession(harness: HarnessKind, claimed: SessionId): FollowedSession | null {
+        const lanes = this.lanesOfHarness(harness);
         const own = lanes.find((each) => each.session === claimed);
         if (own !== undefined) {
             return own;

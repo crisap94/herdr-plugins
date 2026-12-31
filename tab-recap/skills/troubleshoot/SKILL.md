@@ -43,14 +43,18 @@ These texts come from every tool. The tools take no identity argument, so you ca
 
 | Text | Meaning | Fix |
 | --- | --- | --- |
-| "tab-recap is not reachable: the recap tools are off or the daemon is not running." | The relay cannot reach the daemon. | Ask the user to check the items below. |
+| "tab-recap is not reachable: the recap tools are off or the daemon is not running." | The relay cannot reach the daemon API socket (`api/api.sock`). | Ask the user to check the items below. |
 | "tab-recap could not understand that request." or "tab-recap could not answer that request." | The daemon refused the request of the relay. | Ask the user to restart the daemon. Update the plugin if the error stays. |
 | "tab-recap answered with something this relay does not understand." | The relay and the daemon have different versions. | Ask the user to restart the daemon, then to start a new Claude Code session. |
 | A proposal returns `pending` | The review takes more than {{verdictWaitSeconds}} seconds. | Call `recap_proposals` later. |
 
 ## Checks for the user
 
-1. Run `claude mcp list`. The line `tab-recap` must end with `Connected`. If the line is missing, run `tab-recap mcp install`. Then start a new Claude Code session.
+1. Run `tab-recap mcp install --harness <claude|opencode|antigravity>` (default: `claude`) and start a new session in that harness.
+   - **Claude Code:** run `claude mcp list`; the line `tab-recap` must end with `Connected`.
+   - **OpenCode:** verify `mcp["tab-recap"]` in `~/.config/opencode/opencode.json` points to `agent-mcp-opencode.mjs`.
+   - **Antigravity:** verify `mcpServers["tab-recap"]` in `~/.gemini/config/mcp_config.json` points to `agent-mcp-antigravity.mjs`.
+   - Note: OpenCode and Antigravity do not yet pass a session id env var to MCP child processes, so reads work immediately while write proposals require a verified session id.
 2. Open `config.env` in the config folder of the plugin. Run `herdr plugin config-dir tab-recap` to print the folder.
 3. The key `{{agentToolsKey}}` must be `on`. Restart the daemon after a change.
 4. The key `{{reviewByKey}}` must not be `off`. Empty means the model job of the curator. The keys `{{reviewModelKey}}` and `{{reviewEffortKey}}` set its model and effort.

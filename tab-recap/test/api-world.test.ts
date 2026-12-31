@@ -72,7 +72,7 @@ test('errorReply gives the status and the coded body of a word', () => {
 });
 
 test('servedFeatures lists a group only when its handlers cover every row of the feature', () => {
-    assert.deepEqual(servedFeatures(ROUTE_GROUPS), ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events']);
+    assert.deepEqual(servedFeatures(ROUTE_GROUPS), ['daemon', 'hosts', 'tabs', 'lease', 'columns', 'needs', 'compactions', 'handoffs', 'settings', 'events', 'agent']);
     assert.deepEqual(servedFeatures([covering('lease'), covering('columns')]), ['lease', 'columns']);
     const partial: GroupRoutes = { group: 'tabs', handlers: { 'tabs.list': handler } };
     assert.deepEqual(servedFeatures([partial, covering('daemon')]), ['daemon']);

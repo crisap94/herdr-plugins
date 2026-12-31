@@ -37,7 +37,7 @@ describe('the wire contract against the OpenAPI copy', () => {
     test('every method and path of the spec is a route row, and the reverse', () => {
         const rows = ROUTES.map((route) => `${route.method} ${route.path}`);
         assert.deepEqual(specOperations().toSorted(), rows.toSorted());
-        assert.equal(ROUTES.length, 27);
+        assert.equal(ROUTES.length, 28);
     });
 
     test('every error word of the spec is an error row, and the reverse', () => {
@@ -63,7 +63,7 @@ describe('the wire contract against the OpenAPI copy', () => {
 
 describe('the route table', () => {
     test('paths start with the prefix, ids are unique and flags sit on the right rows', () => {
-        assert.equal(new Set(ROUTES.map((route) => route.id)).size, 27);
+        assert.equal(new Set(ROUTES.map((route) => route.id)).size, 28);
         for (const route of ROUTES) {
             assert.equal(route.path.startsWith(API_PREFIX), true);
             assert.equal(route.path.endsWith('/'), true);

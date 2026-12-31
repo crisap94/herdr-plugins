@@ -909,3 +909,19 @@ namespace EventRoutes {
     ...WaitQuery,
   ): EventList | BadRequest;
 }
+
+// ═════════════════════════════ agent ═════════════════════════════
+
+@tag("Agent")
+namespace AgentRoutes {
+  /**
+   * Handles a decoded MCP relay call (`list`, `call` or `rpc`) over `api.sock` when `TAB_RECAP_AGENT_TOOLS=on`.
+   * Loopback TCP answers `404`. Body cap is 1 MiB and socket timeout exceeds the review wait.
+   *
+   * **Used by:** the `tab-recap` MCP relay (`agent-mcp-<harness>.mjs`).
+   */
+  @summary("Handle an agent MCP relay call")
+  @route("/api/v1/agent/mcp/")
+  @post
+  op mcp(...RequestId, @body request: Record<unknown>): Record<unknown>;
+}

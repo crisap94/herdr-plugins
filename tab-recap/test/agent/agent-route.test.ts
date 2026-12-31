@@ -5,11 +5,12 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { must, textOf } from '@stateforge-labs/session-ledger';
+import type { AgentRoute } from '#src/ports/agent-tools.ts';
 import type { HookReceiver } from '#src/wire/hooks/contract.ts';
 import { startHookEndpoint, type PreCompactReceiver } from '#src/adapters/hooks/endpoint.ts';
-import type { AgentRoute } from '#src/adapters/hooks/agent-route.ts';
 import { parseFsPath } from '#src/recap/domain/fs-path.ts';
 import { AGENT_LIMITS, AGENT_MCP_PATH, AGENT_TOOL_NAMES, type AgentResponse } from '#src/wire/agent/contract.ts';
+import { apiWorld } from '#test/support/api-world.ts';
 import { PANE_A, PANE_B, SESSION_A, SESSION_B, closedFact, claim, factIn, worldOf, type World } from './agent-world.ts';
 
 interface Reply {
@@ -33,18 +34,15 @@ function post(socketPath: string, path: string, body: string): Promise<Reply> {
 const RECEIVER: HookReceiver & PreCompactReceiver = { handle: () => ({ kind: 'nothing' }), preCompact: () => ({ kind: 'nothing' }) };
 
 async function overRoute(route: AgentRoute | null, run: (send: (body: unknown, path?: string) => Promise<Reply>) => Promise<void>): Promise<void> {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-route-'));
-    const socketPath = must(parseFsPath(join(dir, 'hooks.sock')));
+    const world = await apiWorld({ context: { agentTools: route } });
     try {
-        const endpoint = await startHookEndpoint({ socketPath, receiver: RECEIVER, log: () => undefined, agentTools: route });
-        assert.ok(endpoint !== null);
-        try {
-            await run((body, path = AGENT_MCP_PATH) => post(socketPath, path, typeof body === 'string' ? body : JSON.stringify(body)));
-        } finally {
-            await endpoint.stop();
-        }
+        await run(async (body, path = AGENT_MCP_PATH): Promise<Reply> => {
+            const raw = typeof body === 'string' ? body : JSON.stringify(body);
+            const reply = await world.call('socket', 'POST', path, { body: raw, headers: { 'content-type': 'application/json' } });
+            return { status: reply.status, body: reply.text };
+        });
     } finally {
-        rmSync(dir, { recursive: true, force: true });
+        await world.close();
     }
 }
 
@@ -196,14 +194,29 @@ test('a caller that is no followed lane, a nested session and a bad request each
     });
 });
 
-test('without the setting the route does not exist, and other paths still reach the hook library', async () => {
-    await overRoute(null, async (send) => {
-        const reply = await send({ kind: 'list', caller: claim(PANE_A, SESSION_A) });
-        assert.ok(!reply.body.includes('recap_open'));
-    });
-    await overRoute(worldWith().tools, async (send) => {
-        const reply = await send('{}', '/hook/claude');
-        assert.ok(!reply.body.includes('recap_open'));
-        assert.notEqual(reply.status, 500);
-    });
+test('the agent route lives on api.sock only, advertises feature agent when enabled, and is gone from hooks.sock', async () => {
+    const off = await apiWorld({ context: { agentTools: null } });
+    const on = await apiWorld({ context: { agentTools: worldWith().tools } });
+    const dir = mkdtempSync(join(tmpdir(), 'agent-hooks-gone-'));
+    const hooksSocket = must(parseFsPath(join(dir, 'hooks.sock')));
+    const endpoint = await startHookEndpoint({ socketPath: hooksSocket, receiver: RECEIVER, log: () => undefined });
+    assert.ok(endpoint !== null);
+    try {
+        const offHealth = (await off.call('socket', 'GET', '/api/v1/health/')).json() as { features: string[] };
+        assert.equal(offHealth.features.includes('agent'), false);
+        assert.equal((await off.call('socket', 'POST', AGENT_MCP_PATH, { body: { kind: 'list', caller: claim(PANE_A, SESSION_A) } })).status, 404);
+
+        const onHealth = (await on.call('socket', 'GET', '/api/v1/health/')).json() as { features: string[] };
+        assert.equal(onHealth.features.includes('agent'), true);
+        assert.equal((await on.call('tcp', 'POST', AGENT_MCP_PATH, { body: { kind: 'list', caller: claim(PANE_A, SESSION_A) } })).status, 404);
+
+        const oldHooks = await post(hooksSocket, '/agent/mcp', JSON.stringify({ kind: 'list', caller: claim(PANE_A, SESSION_A) }));
+        assert.equal(oldHooks.status, 404);
+        assert.equal(oldHooks.body.includes('recap_open'), false);
+    } finally {
+        await endpoint.stop();
+        rmSync(dir, { recursive: true, force: true });
+        await off.close();
+        await on.close();
+    }
 });

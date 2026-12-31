@@ -4,6 +4,16 @@ import { AGENT_ENV, AGENT_LIMITS, AGENT_MCP_PATH, AGENT_SKILLS } from '#src/wire
 
 export const RELAY_SERVER_NAME = 'tab-recap';
 
+export const AGENT_HARNESSES = ['claude', 'opencode', 'antigravity'] as const;
+
+export type AgentHarness = (typeof AGENT_HARNESSES)[number];
+
+export const AGENT_SESSION_ENV: Readonly<Record<AgentHarness, string | null>> = {
+    claude: AGENT_ENV.session,
+    opencode: null,
+    antigravity: null,
+};
+
 const RELAY_PROTOCOLS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 const TRANSPORT = String.raw`
@@ -29,7 +39,7 @@ async function post(options, body) {
 
 function claimOf(env) {
     const pane = env[CONFIG.env.pane];
-    const session = env[CONFIG.env.session];
+    const session = CONFIG.env.session === null ? undefined : env[CONFIG.env.session];
     return {
         harness: CONFIG.harness,
         pane: typeof pane === 'string' && pane !== '' ? pane : null,
@@ -144,13 +154,13 @@ if (import.meta.main) {
 }
 `;
 
-export function renderRelayScript(socketPath: FsPath): Text {
+export function renderRelayScript(socketPath: FsPath, harness: AgentHarness = 'claude'): Text {
     const config = {
         socketPath,
         path: AGENT_MCP_PATH,
         timeoutMs: AGENT_LIMITS.relayTimeoutMs,
-        env: AGENT_ENV,
-        harness: 'claude',
+        env: { pane: AGENT_ENV.pane, session: AGENT_SESSION_ENV[harness] },
+        harness,
         name: RELAY_SERVER_NAME,
         capabilities: { tools: {}, resources: {}, extensions: { [AGENT_SKILLS.extension]: {} } },
         versions: RELAY_PROTOCOLS,

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { renderRelayScript } from '#src/adapters/agent/relay-script.ts';
+import { renderRelayScript, type AgentHarness } from '#src/adapters/agent/relay-script.ts';
 import { fsPathOf } from '#src/recap/domain/fs-path.ts';
 import { AGENT_MCP_PATH } from '#src/wire/agent/contract.ts';
 
@@ -63,12 +63,12 @@ function listening(daemon: Exclude<Daemon, 'down'>, socketPath: string, posted: 
     return new Promise((resolve) => { server.listen(socketPath, () => { resolve(server); }); });
 }
 
-export async function loadRelay(folder: string, socketPath: string, timeoutMs: number | null): Promise<RelayModule> {
-    const rendered: string = renderRelayScript(fsPathOf(socketPath));
+export async function loadRelay(folder: string, socketPath: string, timeoutMs: number | null, harness: AgentHarness = 'claude'): Promise<RelayModule> {
+    const rendered: string = renderRelayScript(fsPathOf(socketPath), harness);
     const text = timeoutMs === null ? rendered : rendered.replace('"timeoutMs":60000', `"timeoutMs":${timeoutMs}`);
-    const file = join(folder, 'agent-mcp.mjs');
+    const file = join(folder, `agent-mcp-${harness}.mjs`);
     writeFileSync(file, text);
-    const loaded: unknown = await import(pathToFileURL(file).href);
+    const loaded: unknown = await import(`${pathToFileURL(file).href}?h=${harness}`);
     return loaded as RelayModule;
 }
 

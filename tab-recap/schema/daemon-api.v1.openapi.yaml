@@ -298,6 +298,37 @@ paths:
                 $ref: '#/components/schemas/ApiError'
       tags:
         - Daemon
+  /api/v1/agent/mcp/:
+    post:
+      operationId: AgentRoutes_mcp
+      summary: Handle an agent MCP relay call
+      description: |-
+        Accepts a decoded MCP relay call (`list`, `call` or `rpc`) over `api.sock` when `TAB_RECAP_AGENT_TOOLS=on`.
+        Loopback TCP answers `404`. Body cap is 1 MiB and socket timeout exceeds the review wait.
+
+        **Used by:** the `tab-recap` MCP relay (`agent-mcp-<harness>.mjs`).
+      parameters:
+        - name: X-Request-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Sent back unchanged. The daemon makes one when none is sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: The MCP relay answer payload.
+          content:
+            application/json:
+              schema:
+                type: object
+      tags:
+        - Agent
   /api/v1/events/:
     get:
       operationId: EventRoutes_list
@@ -1553,7 +1584,7 @@ components:
           type: array
           items:
             type: string
-          description: 'The route groups this daemon serves: `tabs`, `needs`, `hosts`, `daemon`, `settings`, `compactions`, `handoffs`, `events`.'
+          description: 'The route groups this daemon serves: `tabs`, `needs`, `hosts`, `daemon`, `settings`, `compactions`, `handoffs`, `events`, `agent`.'
     Host:
       type: object
       required:
