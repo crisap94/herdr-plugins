@@ -483,7 +483,7 @@ memory shown to an agent SHALL carry its source (fact id, date, repo) and the wo
 
 #### Scenario: Each registered reader finds a memory result
 
-- **WHEN** any registered transcript reader (currently `claude`, `codex`, `opencode` once `opencode/parts.ts` emits tool results, and the planned `antigravity` JSONL reader) reads a result of a tool whose name ends with `memory_recall`
+- **WHEN** any registered transcript reader (currently `claude`, `codex`, `opencode` once `opencode/parts.ts` emits tool results, and the planned `antigravity` JSONL reader) reads a result of a tool whose name ends with `memory_recall` or `memory_reflect`
 - **THEN** each SHALL mark it `kind: memory`
 
 #### Scenario: A wrong fact stops coming back
