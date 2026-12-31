@@ -246,12 +246,13 @@ export function factToMemoryDocument(input: MemoryDocumentInput): MemoryDocument
         ...tagPair(asText('session'), input.session),
         ...tagPair(asText('machine'), input.machine),
     ];
+    const safeEvidence = input.evidence.map((entry) => redactText(entry, extra));
     return {
         bank: input.bank,
         documentId: asText(safeFact.id),
         content: contentLinesOf(safeFact, input.answer, extra),
         timestamp: safeFact.firstAt,
         tags,
-        metadata: { ref: truncateRefJson(asText(safeFact.id), input.runId, input.evidence) },
+        metadata: { ref: truncateRefJson(asText(safeFact.id), input.runId, safeEvidence) },
     };
 }

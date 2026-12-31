@@ -183,10 +183,11 @@ export function engineOver(plugs: FacadePlugs): Engine {
             if (held !== null && (options?.held ?? 'force') === 'force') { await legacy.flush(held, 'requested'); }
             await plugs.curate?.(scope);
         },
-        ingest: async (scope: ScopeId, key: SessionKey, _chunk: Chunk): Promise<void> => {
+        ingest: (scope: ScopeId, key: SessionKey, _chunk: Chunk): Promise<void> => {
             if (set.followed(scope, key) === undefined) {
-                plugs.environment.log(`engine-adapter: ingest skipped, the session is not followed: ${scope} ${key}`);
+                return Promise.reject(new Error(`engine-adapter: ingest rejected, the session is not followed: ${scope} ${key}`));
             }
+            return Promise.reject(new Error('engine-adapter: ingest is not supported in local mode'));
         },
         subscribe: subscribeCall(listeners),
     };

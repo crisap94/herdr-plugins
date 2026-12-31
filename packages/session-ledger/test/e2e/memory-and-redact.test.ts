@@ -80,10 +80,13 @@ test('redaction, memory document mapping, bank ids, and loop guard stay aligned'
         session: textOf('ses-1'),
         machine: textOf('dev'),
         runId: textOf('run_1'),
-        evidence: [textOf('e1'), textOf('e'.repeat(3_000))],
+        evidence: [textOf('e1 sk-ant-evidence123456 INTERNAL-5678'), textOf('e'.repeat(3_000))],
         answer: textOf('ok'),
         extraRedact: extra,
     });
+    assert.equal(doc.metadata.ref.includes('sk-ant-evidence123456'), false);
+    assert.equal(doc.metadata.ref.includes('INTERNAL-5678'), false);
+    assert.equal(doc.metadata.ref.includes(redactMark(textOf('custom-1'))), true);
     assert.ok(new TextEncoder().encode(doc.metadata.ref).length <= MEMORY_METADATA_MAX_BYTES);
     assert.ok(new TextEncoder().encode(truncateRefJson(textOf('fct_1'), textOf('r1'), [textOf('x'.repeat(3_000))], countOf(200))).length <= 200);
 
