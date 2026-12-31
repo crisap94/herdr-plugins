@@ -121,7 +121,7 @@ test('refresh is called with the scope and the session derived from the Stop pay
 test('a lock left by a runner that died is stolen by the next Stop, which runs', async () => {
     const host = tempHost();
     try {
-        const died = spawnedNow([TAKE_LOCK, join(host.stateDir, LOCK_DIR), host.hook.session, '0']);
+        const died = spawnedNow([TAKE_LOCK, join(host.stateDir, LOCK_DIR), host.hook.session]);
         assert.equal(died.out, 'taken');
         const lock = new SessionLock(host.hook.session, lockPlugs(host));
         assert.ok(existsSync(lock.path), 'the dead runner left its lock behind');
