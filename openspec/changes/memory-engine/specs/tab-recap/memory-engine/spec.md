@@ -41,11 +41,12 @@ The edge SHALL reach the engine only through `EnginePort`, an async port. `Engin
 
 ### Requirement: Remote mode needs session scopes
 
-The adapter `remote` SHALL need the setting `sessionScopes` `on`. A lane with no session id SHALL get no recap in remote mode.
+The adapter `remote` SHALL need both `sessionScopes` `on` and `sessionShare` `on` (`src/daemon/engine-wire.ts:73-74`,
+`src/adapters/db/scoped-reads.ts:150`). A lane with no session id SHALL get no recap in remote mode.
 
-#### Scenario: Remote mode with session scopes off
+#### Scenario: Remote mode with session scopes or session share off
 
-- **WHEN** `engine` is `remote` and `sessionScopes` is `off`
+- **WHEN** `engine` is `remote` and either `sessionScopes` or `sessionShare` is `off`
 - **THEN** a lane with no session id SHALL get no recap
 
 ### Requirement: Sessions are keyed by tenant, agent kind and session id, and the edge owns the cursor
@@ -228,12 +229,13 @@ access token. The daemon SHALL obey the `interval` of the device flow and SHALL 
 ### Requirement: The cache and the resume state belong to one tenant
 
 The edge SHALL key its read cache and its resume state by the `sub` of the signed-in user. On a sign-in with another `sub`, the edge
-SHALL drop both. A sign-out followed by a sign-in with the same `sub` SHALL keep them.
+SHALL drop both and invalidate the desktop mod's `SHARED.columnCache` (`desktop/mods/tab-recap/column-cache.js`). A sign-out
+followed by a sign-in with the same `sub` SHALL keep them.
 
 #### Scenario: Another user signs in
 
 - **WHEN** user A signs out and user B signs in on the same machine
-- **THEN** the edge SHALL drop the cache and the resume state of A
+- **THEN** the edge SHALL drop the cache and the resume state of A and invalidate `SHARED.columnCache`
 - **AND** the edge SHALL NOT push anything of A with the token of B
 
 #### Scenario: The same user signs in again
@@ -479,9 +481,9 @@ memory shown to an agent SHALL carry its source (fact id, date, repo) and the wo
 - **WHEN** a chunk holds a memory entry and an assistant message that restates it, and no user turn supports it
 - **THEN** the reviewer SHALL NOT accept a fact on that assistant text
 
-#### Scenario: Each reader finds a memory result
+#### Scenario: Each registered reader finds a memory result
 
-- **WHEN** the `claude`, `codex` and `opencode` readers read a result of a tool whose name ends with `memory_recall`
+- **WHEN** any registered transcript reader (currently `claude`, `codex`, `opencode` once `opencode/parts.ts` emits tool results, and the planned `antigravity` JSONL reader) reads a result of a tool whose name ends with `memory_recall` or `memory_reflect`
 - **THEN** each SHALL mark it `kind: memory`
 
 #### Scenario: A wrong fact stops coming back

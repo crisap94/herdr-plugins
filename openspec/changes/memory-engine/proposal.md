@@ -62,7 +62,7 @@ The engine API (D11) copies the conventions of `daemon-api` (`/api/v1/`, trailin
 
 | Area | Effect |
 | --- | --- |
-| `packages/session-ledger` | `Records`, `FactStore`, `Stories`, `Engine.history` and `Engine.compacted` become async. `source.sessions` becomes `Engine.ingest`. Events become a subscription. No behaviour change in local mode |
+| `packages/session-ledger` | `Records`, `FactStore`, `Stories`, `Engine.history` and `Engine.compacted` become async. `source.transcripts` becomes `Engine.ingest`. Events become a subscription. No behaviour change in local mode |
 | `packages/session-ledger-postgres` (new) | A Postgres adapter and a squashed baseline, run against the same conformance test as SQLite |
 | Packages for the job adapters, prompts, proposal review, the `endpoint` backend and the engine repositories | Moved out of `tab-recap/src/adapters/` so the engine image can import them (D8, D12 step 5) |
 | `tab-recap/` | An `EnginePort` client, a read cache and resume state, the redaction step, the memory tools, the account commands |
