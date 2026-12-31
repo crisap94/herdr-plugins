@@ -1,9 +1,9 @@
+import { isFields } from '@stateforge-labs/herdr-sdk/core';
 import { humanText, parseMessage, parsePart } from '@stateforge-labs/harness-adapters/opencode';
 import type { OpenCodeMessage, OpenCodePart } from '@stateforge-labs/harness-adapters/opencode';
 import type { OpenCodeStore, StoredMessage } from '@stateforge-labs/harness-adapters/opencode/store';
 import type { AgentNote, Entry, Mark } from '@stateforge-labs/session-ledger';
-import { parseInstant } from '@stateforge-labs/session-ledger';
-import type { Instant } from '@stateforge-labs/session-ledger';
+import { parseInstant, parseText, type Instant, type Text } from '@stateforge-labs/session-ledger';
 import { opencodeObserved } from './context.ts';
 import { namedCallOf, toolEntryOf } from '../tool-calls.ts';
 import { textOf } from '@stateforge-labs/session-ledger';
@@ -14,13 +14,34 @@ type PartRole = 'user' | 'assistant';
 
 const createdOf = (message: OpenCodeMessage): Instant | null => (message.createdAt === null ? null : instant(message.createdAt));
 
+function toolResultOf(part: OpenCodePart): Text | null {
+    const state = part.row['state'];
+    if (!isFields(state)) {
+        return null;
+    }
+    const output = parseText(state['output']);
+    if (output.kind === 'ok' && output.value.trim() !== '') {
+        return output.value;
+    }
+    const error = parseText(state['error']);
+    if (error.kind === 'ok' && error.value.trim() !== '') {
+        return error.value;
+    }
+    return null;
+}
+
 function partEntry(role: PartRole, part: OpenCodePart, at: Instant | undefined): Entry | null {
     const when = at === undefined ? {} : { at };
     const text = humanText(part);
     if (text !== null) {
         return { role: role === 'user' ? 'user' : 'agent', text: textOf(text), ...when };
     }
-    return part.partType === 'tool' ? toolEntryOf(namedCallOf('opencode', textOf(part.tool ?? 'tool'), part.input), at ?? null) : null;
+    if (part.partType !== 'tool') {
+        return null;
+    }
+    const entry = toolEntryOf(namedCallOf('opencode', textOf(part.tool ?? 'tool'), part.input), at ?? null);
+    const result = toolResultOf(part);
+    return result === null ? entry : { ...entry, result };
 }
 
 function markOf(message: OpenCodeMessage): Mark {

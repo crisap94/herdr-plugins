@@ -20,6 +20,7 @@ export interface Entry {
     readonly queued?: boolean;
     readonly kind?: CallKind;
     readonly what?: Text;
+    readonly result?: Text;
 }
 
 export interface AgentNote {

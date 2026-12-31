@@ -62,8 +62,5 @@ export function modalTranscriptRegistry(): TranscriptRegistry {
 }
 
 export function replayTranscriptRegistry(): TranscriptRegistry {
-    const claude = READERS.claude;
-    const codex = READERS.codex;
-    if (claude.kind !== 'supported' || codex.kind !== 'supported') throw new Error('Replay readers are unavailable');
-    return new TranscriptRegistry(new Map<HarnessKind, SessionReader>([[must(parseAgentKind('claude')), claude.value()], [must(parseAgentKind('codex')), codex.value()]]), null, unavailableReason);
+    return new TranscriptRegistry(readersOf(READERS), null, unavailableReason);
 }
