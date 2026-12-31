@@ -65,12 +65,13 @@ const glowFor = async (context: ViewContext): Promise<GlowCache> => {
 const compactFor = async (context: ViewContext): Promise<CompactStart> => {
     const herdr = await import('#src/adapters/herdr/fleet.ts');
     const text = await import('@stateforge-labs/session-ledger');
+    const slots = await import('../slots.ts');
     return {
         askNote(tab: ScopeId, pane: SessionKey | null): Promise<Done> {
             return new herdr.HerdrFleetPorts(text.textOf(context.root)).agents().askNote(tab, pane);
         },
-        queue(request): Done {
-            context.store.requests.requestCompact(request);
+        queue(): Done {
+            context.log(slots.parseLine('compact: skipped before daemon commands were ready'));
             return { kind: 'done' };
         },
     };

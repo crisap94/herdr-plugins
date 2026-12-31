@@ -142,7 +142,7 @@ function requestVia(parts: AutocompactParts, binding: Binding): (ask: CompactAsk
         const pane = must(parsePaneId(ask.key));
         const note = ask.note === null ? null : textOf(ask.note);
         if (binding.commands === null) {
-            parts.store.requests.requestCompact({ tab, pane, note, origin: 'auto' });
+            parts.log(textOf(`autocompact ${pane}: skipped before daemon commands were ready`));
             return;
         }
         void compactVia(parts, binding.commands, { tab, pane, note });

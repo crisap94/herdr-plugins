@@ -4,21 +4,18 @@ import { emptyBoard } from '#src/recap/domain/board.ts';
 import type { Board } from '#src/recap/domain/board.ts';
 import { laneFrom } from '#src/recap/domain/lane.ts';
 import { COMPACT_EXCHANGE } from '#src/recap/domain/compact-request.ts';
-import { CompactRequestQueue } from '#src/recap/application/compact-requests.ts';
+import { CompactRequestQueue, takeOfferedAnswer } from '#src/recap/application/compact-requests.ts';
 import { wireOf } from './fakes/wire-tokens.ts';
 import { restartAnswers } from '#src/recap/application/ask-restart.ts';
 import { REGISTRY } from '#src/recap/domain/token-registry.ts';
-import type { CompactAsk } from '#src/ports/requests.ts';
 import { toolName } from '@stateforge-labs/herdr-sdk/pane-tokens';
-import { must } from '@stateforge-labs/session-ledger';
+import { causeOf, instant, must, parseCount, textOf, unknown, type Count, type Instant } from '@stateforge-labs/session-ledger';
 import { RecordingTokens } from './fakes/lane-tokens.ts';
 import { MemoryAskLedger, rid } from './fakes/ask-ledger.ts';
 import type { Presence } from '#src/recap/domain/presence.ts';
-import { instant, type Instant } from '@stateforge-labs/session-ledger';
 import { paneId } from '#test/support/ids.ts';
-import { textOf } from '@stateforge-labs/session-ledger';
-import { parseCount, type Count } from '@stateforge-labs/session-ledger';
 import { boardSeeded, seenLane } from '#test/support/seen.ts';
+import { fakeDaemonCommands } from './fakes/daemon-commands.ts';
 
 const lane = laneFrom(seenLane({ paneId: 'w1:p1', tabId: 'w1:t1', workspaceId: 'w1', agent: 'claude', status: 'idle' }));
 const board = (): Board => ({ ...emptyBoard(), seeded: boardSeeded(true), lanes: new Map([[lane.pane, lane]]) });
@@ -29,45 +26,49 @@ class CrashingLedger extends MemoryAskLedger {
     override withdraw(): void { }
 }
 
-function handler(asks: MemoryAskLedger, tokens: RecordingTokens, queue: { throwing: boolean }, asked: CompactAsk[]): CompactRequestQueue {
-    return new CompactRequestQueue({
+function handler(asks: MemoryAskLedger, tokens: RecordingTokens, state: { failing: boolean }, asked: string[]): CompactRequestQueue {
+    const queue = new CompactRequestQueue({
         enabled: (): Presence => 'present',
         board,
-        requests: {
-            requestCompact: (request: CompactAsk): void => {
-                if (queue.throwing) {
-                    throw new Error('the queue is full');
-                }
-                asked.push(request);
-            },
-        },
         asks,
         tokens,
         now: (): Instant => instant(1000),
         log: (): void => undefined,
     });
+    const commands = fakeDaemonCommands({
+        compact: (ask) => {
+            const answer = takeOfferedAnswer(ask.pane ?? lane.pane);
+            if (state.failing) {
+                return Promise.resolve(unknown({ why: 'unreadable', detail: causeOf(textOf('the command failed')) }));
+            }
+            asked.push(answer ?? '');
+            return Promise.resolve({ kind: 'ok', value: { compactions: [], isAskingNote: 'no', text: textOf('queued') } });
+        },
+    });
+    queue.useCommands(commands);
+    return queue;
 }
 
-test('an enqueue that throws leaves no ask behind, so the same request is taken again on the next read', async () => {
+test('a compaction command that answers unknown leaves no ask behind, so the same request is taken again on the next read', async () => {
     const asks = new MemoryAskLedger();
     const tokens = new RecordingTokens();
-    const asked: CompactAsk[] = [];
-    const queue = { throwing: true };
-    const first = handler(asks, tokens, queue, asked);
+    const asked: string[] = [];
+    const state = { failing: true };
+    const first = handler(asks, tokens, state, asked);
     first.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
     await flush();
     assert.deepEqual([asks.seen(COMPACT_EXCHANGE, coordinator, rid('r7')) === 'seen', tokens.reports.length, asked.length], [false, 0, 0]);
-    queue.throwing = false;
+    state.failing = false;
     first.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
     await flush();
-    assert.deepEqual([asked.map((request) => request.answer), tokens.reports.map((report) => report.tokens)], [['r7'], [{ 'tab-recap-compact': 'r7:queued' }]]);
+    assert.deepEqual([asked, tokens.reports.map((report) => report.tokens)], [['r7'], [{ 'tab-recap-compact': 'r7:queued' }]]);
 });
 
-test('a crash between recording the ask and enqueueing leaves an unfinished ask that a restart answers failed-interrupted', async () => {
+test('a crash between recording the ask and finishing leaves an unfinished ask that a restart answers failed-interrupted', async () => {
     const asks = new CrashingLedger();
     const tokens = new RecordingTokens();
-    const asked: CompactAsk[] = [];
-    handler(asks, tokens, { throwing: true }, asked).onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
+    const asked: string[] = [];
+    handler(asks, tokens, { failing: true }, asked).onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
     await flush();
     assert.deepEqual([asked.length, asks.unfinished().map((ask) => ask.id)], [0, ['r7']]);
     restartAnswers({
@@ -87,24 +88,25 @@ test('a crash between recording the ask and enqueueing leaves an unfinished ask 
     assert.deepEqual(asks.unfinished(), []);
 });
 
-test('the ask is recorded before the request is queued, so the queue never sees an ask the ledger does not hold', async () => {
+test('the ask is recorded before the command runs, so the command never sees an ask the ledger does not hold', async () => {
     const asks = new MemoryAskLedger();
     const tokens = new RecordingTokens();
-    const seenAtEnqueue: boolean[] = [];
+    const seenAtStart: boolean[] = [];
     const probing = new CompactRequestQueue({
         enabled: (): Presence => 'present',
         board,
-        requests: {
-            requestCompact: (): void => {
-                seenAtEnqueue.push(asks.seen(COMPACT_EXCHANGE, coordinator, rid('r7')) === 'seen');
-            },
-        },
         asks,
         tokens,
         now: (): Instant => instant(1000),
         log: (): void => undefined,
     });
+    probing.useCommands(fakeDaemonCommands({
+        compact: () => {
+            seenAtStart.push(asks.seen(COMPACT_EXCHANGE, coordinator, rid('r7')) === 'seen');
+            return Promise.resolve({ kind: 'ok', value: { compactions: [], isAskingNote: 'no', text: textOf('queued') } });
+        },
+    }));
     probing.onPaneTokens(paneId('w1:p1'), wireOf({ 'compact-req-coordinator': 'r7' }));
     await flush();
-    assert.deepEqual(seenAtEnqueue, [true]);
+    assert.deepEqual(seenAtStart, [true]);
 });

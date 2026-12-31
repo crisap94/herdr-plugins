@@ -74,8 +74,8 @@ export class DesktopReads {
             edits: deps.mode === 'daemon' ? edits.of.bind(edits) : nobody,
             shared: deps.store.sessionHistory, messages: messagesOf(), share: () => loadSettings().sessionShare,
         };
-        this.watching = new ExpandedModel({ ...base, requests: deps.store.requests, ...(deps.commands === undefined ? {} : { curate: deps.commands }) });
-        this.quiet = new ExpandedModel({ ...base, requests: { requestCurate: (): void => undefined } });
+        this.watching = new ExpandedModel({ ...base, ...(deps.commands === undefined ? {} : { curate: deps.commands }) });
+        this.quiet = new ExpandedModel(base);
     }
 
     read(tab: ScopeId, view: TabViewRecord | null): GuiReads {

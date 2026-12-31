@@ -28,7 +28,7 @@ function modelOver(store: Store, asked: ScopeId[]): ExpandedModel {
     const scoped = scopedStore(store);
     return new ExpandedModel({
         records: scoped.records, ledger: scoped.ledger, stories: scoped.stories, session: scoped.session, boundaries: scoped.boundaries,
-        requests: { requestCurate: (tab): void => { asked.push(tab); } }, edits: () => [], resolve: taskResolver(scoped),
+        curate: () => ({ curate: (tab) => { asked.push(tab); return Promise.resolve({ kind: 'ok', value: { tab, outcome: 'ran' } }); } }), edits: () => [], resolve: taskResolver(scoped),
     });
 }
 

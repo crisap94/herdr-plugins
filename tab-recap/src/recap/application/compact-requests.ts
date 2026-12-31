@@ -34,7 +34,7 @@ export type CompactCommands = Pick<DaemonCommands, 'compact'>;
 export interface CompactRequestQueueDeps {
     readonly enabled: () => Presence;
     readonly board: () => Board;
-    readonly requests: Pick<RequestPort, 'requestCompact'>;
+    readonly requests?: Pick<RequestPort, 'requestCompact'>;
     readonly asks: AskBook;
     readonly tokens: LaneTokenReporter;
     readonly now: () => Instant;
@@ -140,7 +140,7 @@ export class CompactRequestQueue {
     }
 
     private act(incoming: Incoming): void {
-        const { pane, id, note } = incoming;
+        const { pane, id } = incoming;
         const lane = this.deps.board().lanes.get(pane);
         if (lane === undefined) {
             this.remember(incoming);
@@ -152,14 +152,8 @@ export class CompactRequestQueue {
             void this.start(this.commands, incoming, lane.tab);
             return;
         }
-        try {
-            this.deps.requests.requestCompact({ tab: lane.tab, pane, note, origin: 'request', answer: textOf(id) });
-        } catch (error) {
-            this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
-            this.deps.log(must(parseText(`compaction request ${id} on ${pane}: not queued (${error instanceof Error ? error.message : String(error)})`)));
-            return;
-        }
-        this.finish(id, pane, must(wireText(COMPACT_STAGES.queued)));
+        this.deps.asks.withdraw({ exchange: COMPACT_EXCHANGE, requester: incoming.requester, id });
+        this.deps.log(must(parseText(`compaction request ${id} on ${pane}: skipped before daemon commands were ready`)));
     }
 
     private finish(id: RequestId, pane: SessionKey, stage: WireText): void {
