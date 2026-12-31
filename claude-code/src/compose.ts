@@ -89,7 +89,7 @@ export interface Composed {
     readonly kind: 'ready';
     readonly engine: Engine;
     readonly records: Records;
-    openFacts(scope: ScopeId, key: SessionKey): readonly Fact[];
+    openFacts(scope: ScopeId, key: SessionKey): Promise<readonly Fact[]>;
     close(): void;
 }
 
@@ -101,23 +101,22 @@ export interface Refused {
 const sealed = (records: Records): Records => ({
     readRecap: (scope) => records.readRecap(scope),
     lastRunOf: (scope) => records.lastRunOf(scope),
-    beginRun: () => undefined,
-    recordRun: () => undefined,
-    failRun: () => undefined,
-    advance: () => undefined,
+    beginRun: () => Promise.resolve(),
+    recordRun: () => Promise.resolve(),
+    failRun: () => Promise.resolve(),
+    advance: () => Promise.resolve(),
 });
 
-const openFactsOf = (records: Records, facts: FactStore) => (scope: ScopeId, key: SessionKey): readonly Fact[] => {
-    const recap = records.readRecap(scope);
+const openFactsOf = (records: Records, facts: FactStore) => async (scope: ScopeId, key: SessionKey): Promise<readonly Fact[]> => {
+    const recap = await records.readRecap(scope);
     if (recap === null || isUnknown(recap)) {
         return [];
     }
-    return recap.tasks
-        .filter((task) => task.sessions.includes(key))
-        .flatMap((task) => {
-            const open = facts.openOf({ scope, key: task.id });
-            return isUnknown(open) ? [] : open;
-        });
+    const mine = recap.tasks.filter((task) => task.sessions.includes(key));
+    return (await Promise.all(mine.map(async (task) => {
+        const open = await facts.openOf({ scope, key: task.id });
+        return isUnknown(open) ? [] : open;
+    }))).flat();
 };
 
 export function composeEngine(plugs: HostPlugs, role: Role = 'writing'): Composed | Refused {

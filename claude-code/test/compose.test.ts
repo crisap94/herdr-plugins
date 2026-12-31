@@ -79,7 +79,7 @@ test('the composed engine keeps the session ledger in its own SQLite file under 
         host.grow(TURNS.slice(0, 2));
         composed.engine.follow(followed.scope, followed.session);
         await composed.engine.refresh(followed.scope);
-        assert.notEqual(composed.records.lastRunOf(followed.scope), null);
+        assert.notEqual(await composed.records.lastRunOf(followed.scope), null);
         assert.equal(host.seen.length, 1);
         composed.close();
         const opening = openingOf(host.plugs)();
@@ -106,7 +106,7 @@ test('two processes writing one ledger at once, each for its own session, both k
         }
         for (const session of sessions) {
             const followed = followedOf({ session, records: '', cwd: host.root });
-            assert.equal(composed.openFacts(followed.scope, followed.session.key).length, 3, session);
+            assert.equal((await composed.openFacts(followed.scope, followed.session.key)).length, 3, session);
         }
         composed.close();
     } finally {

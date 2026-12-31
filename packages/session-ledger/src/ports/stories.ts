@@ -26,3 +26,9 @@ export interface Stories {
     read(scope: ScopeId, task: Text): Story | null;
     keep(run: CurationRun, change: StoryChange): Applied;
 }
+
+export type AsyncStories = {
+    readonly [K in keyof Stories]: (...args: Parameters<Stories[K]>) => Promise<ReturnType<Stories[K]>>;
+};
+
+export type AnyStories = Stories | AsyncStories;

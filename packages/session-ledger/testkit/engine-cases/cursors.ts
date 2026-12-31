@@ -12,9 +12,9 @@ const READ_FAILED = failure(1, 'scripted read failure');
 
 const failWriter: Behaviour<WrittenAnswer> = { kind: 'fail', why: FAILED };
 
-const cursorOf = (world: EngineWorld, sessionKey: string): number | undefined => cursorsOf(world, SCOPE).find((lane) => lane.key === sessionKey)?.cursor;
+const cursorOf = async (world: EngineWorld, sessionKey: string): Promise<number | undefined> => (await cursorsOf(world, SCOPE)).find((lane) => lane.key === sessionKey)?.cursor;
 
-const laneOf = (world: EngineWorld, sessionKey: string): Recap['sessions'][number] | undefined => recapOf(world, SCOPE)?.sessions.find((lane) => lane.key === sessionKey);
+const laneOf = async (world: EngineWorld, sessionKey: string): Promise<Recap['sessions'][number] | undefined> => (await recapOf(world, SCOPE))?.sessions.find((lane) => lane.key === sessionKey);
 
 export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
     {
@@ -27,7 +27,7 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(7));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            assert.deepEqual(cursorsOf(world, SCOPE), [{ key: 'a', transcript: 'a', cursor: 7 }]);
+            assert.deepEqual(await cursorsOf(world, SCOPE), [{ key: 'a', transcript: 'a', cursor: 7 }]);
         },
     },
     {
@@ -40,7 +40,7 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(quietAt(4));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            assert.equal(cursorOf(world, 'a'), 4);
+            assert.equal(await cursorOf(world, 'a'), 4);
             assert.equal(countOf(world, 'beginRun'), 0);
         },
     },
@@ -57,7 +57,7 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(9));
             world.setWriter(failWriter);
             await engine.refresh(SCOPE);
-            assert.equal(cursorOf(world, 'a'), 5);
+            assert.equal(await cursorOf(world, 'a'), 5);
         },
     },
     {
@@ -91,9 +91,9 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setReadBySource((source) => (source === 'b' ? { kind: 'fail', why: READ_FAILED } : chunkAt(3)));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            assert.equal(cursorOf(world, 'a'), 3);
-            assert.equal(cursorOf(world, 'b') ?? 0, 0);
-            assert.equal(recapOf(world, SCOPE)?.error, 'b: exited 1: scripted read failure');
+            assert.equal(await cursorOf(world, 'a'), 3);
+            assert.equal((await cursorOf(world, 'b')) ?? 0, 0);
+            assert.equal((await recapOf(world, SCOPE))?.error, 'b: exited 1: scripted read failure');
         },
     },
     {
@@ -115,10 +115,10 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(2));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            assert.equal(recapOf(world, SCOPE)?.error, 'b: transcript not found');
+            assert.equal((await recapOf(world, SCOPE))?.error, 'b: transcript not found');
             world.setNoReader(harness('codex'));
             await engine.refresh(SCOPE);
-            assert.ok(recapOf(world, SCOPE)?.error?.includes('c: no scripted reader for codex'));
+            assert.ok((await recapOf(world, SCOPE))?.error?.includes('c: no scripted reader for codex'));
         },
     },
     {
@@ -150,7 +150,7 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             sources.set('other', 'o1');
             await engine.refresh(SCOPE);
             assert.deepEqual(readFrom().get('o1'), { cursor: 5, tail: null });
-            assert.ok(cursorsOf(world, SCOPE).some((cursor) => cursor.key === 'other' && cursor.transcript === 'o2' && cursor.cursor === 9));
+            assert.ok((await cursorsOf(world, SCOPE)).some((cursor) => cursor.key === 'other' && cursor.transcript === 'o2' && cursor.cursor === 9));
         },
     },
     {
@@ -163,14 +163,14 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setRead(chunkAt(1, { title: text('T1'), lastPrompt: text('P1'), harnessRecap: text('R1') }));
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
-            const first = laneOf(world, 'a');
+            const first = await laneOf(world, 'a');
             assert.ok(first);
             assert.equal(first.title, 'T1');
             assert.equal(first.lastPrompt, 'P1');
             assert.equal(first.harnessRecap, 'R1');
             world.setRead(chunkAt(2, { title: null, lastPrompt: null, harnessRecap: null }));
             await engine.refresh(SCOPE);
-            const second = laneOf(world, 'a');
+            const second = await laneOf(world, 'a');
             assert.ok(second);
             assert.equal(second.title, 'T1');
             assert.equal(second.lastPrompt, 'P1');
@@ -193,7 +193,7 @@ export const CSR_CASES: readonly Case<EngineWorld, Engine>[] = [
             await engine.refresh(SCOPE);
             assert.equal(reads, 2);
             assert.deepEqual(world.positions(), [UNREAD, { cursor: 5, tail: null }]);
-            assert.equal(cursorOf(world, 'a'), 9);
+            assert.equal(await cursorOf(world, 'a'), 9);
         },
     },
 ];

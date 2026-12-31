@@ -1,5 +1,6 @@
-import { parseRestoreText, type Count, type Engine, type LedgerEvent, type RestoreText } from '@stateforge-labs/session-ledger';
+import { parseRestoreText, type Count, type EnginePort, type LedgerEvent, type RestoreText } from '@stateforge-labs/session-ledger';
 import { pluginEngine } from '#src/engine/engine-adapter.ts';
+import { inProcessEnginePort } from '#src/engine/engine-port.ts';
 import { tabRecaps, type TabRecaps } from '#src/engine/tab-recaps.ts';
 import type { LegacyRecapWritten as RecapWritten } from '@stateforge-labs/session-ledger';
 import { recapWritten, type EventStream } from '#src/recap/application/lane-events.ts';
@@ -59,7 +60,7 @@ export interface EngineParts {
 }
 
 export interface WiredEngine {
-    readonly engine: Engine;
+    readonly engine: EnginePort;
     readonly recaps: TabRecaps;
     readonly viewers: Viewers;
 }
@@ -82,10 +83,13 @@ function scopesOf(book: ScopeBook, log: EngineLog): SessionScopes {
 }
 
 export function wireEngine({ store, backends, transcripts, clock, repos, curation, events, board, ledger, log, agentTools = (): Enabled => enabledOf(false) }: EngineParts): WiredEngine {
+    if (loadSettings().engine === 'remote') {
+        throw new Error('TAB_RECAP_ENGINE=remote is not available yet (requires the engine service)');
+    }
     const viewers = viewersOf();
     const scopes = scopesOf(store.scopes, log);
     const summarizer = (): Writer => (scopes === 'on' ? new DisplayedWriter(backends.summarizer(), store.scopes) : backends.summarizer());
-    const engine = pluginEngine({
+    const engine = inProcessEnginePort(pluginEngine({
         source: { transcripts: new FlooredRegistry(transcripts, store.floors, loadSettings, clock) },
         store: { records: checkedRecords(store.records), ledger: checkedLedger(store.ledger) },
         environment: { clock, log, repos, mint: mintFactId },
@@ -106,12 +110,12 @@ export function wireEngine({ store, backends, transcripts, clock, repos, curatio
         },
         curate: curation.request,
         afterRun: curation.afterRun,
-        on: (event): void => {
-            if (event.kind === 'recap-written') {
-                ranRun(events, board, store.scopes, { scope: must(parseTabId(event.scope)), turns: event.turns, boundary: event.boundary, ...(event.cause === undefined ? {} : { cause: must(parseText(event.cause)) }) });
-            }
-            ledger(event);
-        },
+    }));
+    engine.subscribe((event): void => {
+        if (event.kind === 'recap-written') {
+            ranRun(events, board, store.scopes, { scope: must(parseTabId(event.scope)), turns: event.turns, boundary: event.boundary, ...(event.cause === undefined ? {} : { cause: must(parseText(event.cause)) }) });
+        }
+        ledger(event);
     });
     return { engine, recaps: scopes === 'on' ? scopedRecaps(engine, store.scopes) : tabRecaps(engine), viewers };
 }

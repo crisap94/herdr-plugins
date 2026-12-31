@@ -10,15 +10,15 @@ import { scopeIdOf } from '../../src/recap/domain/followed-session-shape.ts';
 const SCOPE = scope('one');
 const TASK = { scope: scopeIdOf(SCOPE), key: textOf('t1') };
 
-const factsOf = (world: EngineWorld): readonly Fact[] => {
-    const found = world.store.facts.allOf(TASK);
+const factsOf = async (world: EngineWorld): Promise<readonly Fact[]> => {
+    const found = await world.store.facts.allOf(TASK);
     if ('kind' in found) {
         throw new Error('allOf is unknown');
     }
     return found;
 };
 
-const openOf = (world: EngineWorld): readonly Fact[] => factsOf(world).filter((fact) => fact.state === 'open');
+const openOf = async (world: EngineWorld): Promise<readonly Fact[]> => (await factsOf(world)).filter((fact) => fact.state === 'open');
 
 const shapeOf = (fact: Fact): object => ({ id: fact.id, text: fact.text, state: fact.state, closedWhy: fact.closedWhy, closedAt: fact.closedAt });
 
@@ -71,11 +71,11 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             followA(engine);
             await runWith(world, engine, [addOf('now', 'alpha')], 'one');
             assert.ok(!refused(world, 'add', 'alpha'));
-            const before = factsOf(world).map(shapeOf);
+            const before = (await factsOf(world)).map(shapeOf);
             await runWith(world, engine, [closeOp('fct_missing', 'done'), updateOp('fct_missing', 'changed')], 'two');
             assert.ok(refused(world, 'close', 'fct_missing'));
             assert.ok(refused(world, 'update', 'fct_missing'));
-            assert.deepEqual(factsOf(world).map(shapeOf), before);
+            assert.deepEqual((await factsOf(world)).map(shapeOf), before);
         },
     },
     {
@@ -88,11 +88,11 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             await runWith(world, engine, [addOf('now', 'alpha')], 'one');
             const id = await shownId(world, engine, 'alpha');
             await runWith(world, engine, [closeOp(id, 'done')], 'two');
-            assert.equal(factsOf(world)[0]?.closedWhy, 'done');
-            const before = factsOf(world).map(shapeOf);
+            assert.equal((await factsOf(world))[0]?.closedWhy, 'done');
+            const before = (await factsOf(world)).map(shapeOf);
             await runWith(world, engine, [closeOp(id, 'wrong')], 'three');
             assert.ok(refusedAs(world, 'close', id, 'closed'));
-            assert.deepEqual(factsOf(world).map(shapeOf), before);
+            assert.deepEqual((await factsOf(world)).map(shapeOf), before);
         },
     },
     {
@@ -106,7 +106,7 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             const id = await shownId(world, engine, 'alpha');
             await runWith(world, engine, [closeOp(id, null)], 'two');
             assert.ok(refused(world, 'close', id));
-            assert.deepEqual(openOf(world).map((fact) => fact.text), ['alpha']);
+            assert.deepEqual((await openOf(world)).map((fact) => fact.text), ['alpha']);
         },
     },
     {
@@ -118,7 +118,7 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             followA(engine);
             await runWith(world, engine, [addOf('goal', 'ship it')], 'one');
             await runWith(world, engine, [addOf('goal', 'pivot')], 'two');
-            const goals = factsOf(world).filter((fact) => fact.section === 'goal');
+            const goals = (await factsOf(world)).filter((fact) => fact.section === 'goal');
             const old = goals.find((fact) => fact.text === 'ship it');
             assert.ok(old !== undefined);
             assert.equal(old.state, 'closed');
@@ -135,7 +135,7 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             followA(engine);
             await runWith(world, engine, [addOf('goal', 'first'), addOf('goal', 'second')], 'one');
             assert.ok(refusedAs(world, 'add', 'second', 'second-goal'));
-            const goals = factsOf(world).filter((fact) => fact.section === 'goal');
+            const goals = (await factsOf(world)).filter((fact) => fact.section === 'goal');
             assert.deepEqual(goals.map((fact) => ({ text: fact.text, state: fact.state })), [{ text: 'first', state: 'open' }]);
         },
     },
@@ -148,8 +148,8 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setLanguage('pt');
             followA(engine);
             await runWith(world, engine, [addOf('now', 'alpha')], 'one');
-            assert.equal(openOf(world)[0]?.language, 'pt');
-            assert.equal(recapOf(world, SCOPE)?.language, 'pt');
+            assert.equal((await openOf(world))[0]?.language, 'pt');
+            assert.equal((await recapOf(world, SCOPE))?.language, 'pt');
         },
     },
     {
@@ -160,7 +160,7 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
         async run(world, engine) {
             followA(engine);
             await runWith(world, engine, [addOf('now', 'alpha')], 'one');
-            const fact = openOf(world)[0];
+            const fact = (await openOf(world))[0];
             assert.ok(fact !== undefined);
             assert.match(fact.id, /^id-\d+$/);
         },
@@ -176,11 +176,12 @@ export const LED_CASES: readonly Case<EngineWorld, Engine>[] = [
             const id = await shownId(world, engine, 'alpha');
             await runWith(world, engine, [closeOp(id, 'done'), addOf('now', 'beta')], 'two');
             assert.ok(!('apply' in world.store.facts));
-            const markdown = recapOf(world, SCOPE)?.tasks[0]?.markdown ?? '';
+            const markdown = (await recapOf(world, SCOPE))?.tasks[0]?.markdown ?? '';
             assert.ok(markdown.includes('beta'));
             assert.ok(!markdown.includes('alpha'));
-            const alpha = factsOf(world).find((fact) => fact.text === 'alpha');
-            const beta = factsOf(world).find((fact) => fact.text === 'beta');
+            const loaded = await factsOf(world);
+            const alpha = loaded.find((fact) => fact.text === 'alpha');
+            const beta = loaded.find((fact) => fact.text === 'beta');
             assert.ok(alpha !== undefined && beta !== undefined);
             assert.equal(alpha.state, 'closed');
             assert.equal(beta.state, 'open');

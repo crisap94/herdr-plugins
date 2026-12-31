@@ -37,12 +37,12 @@ function scratch(): string {
     return mkdtempSync(join(tmpdir(), 'claude-code-hook-'));
 }
 
-test('Stop and PostCompact start the runner for the hook session and print nothing', () => {
+test('Stop and PostCompact start the runner for the hook session and print nothing', async () => {
     const dir = scratch();
     try {
         const seen = recorder(join(dir, 'state'));
-        assert.deepEqual(answerOf('Stop', payloadOf('Stop-01-base'), seen.deps), SILENT);
-        assert.deepEqual(answerOf('PostCompact', payloadOf('PostCompact-02-auto'), seen.deps), SILENT);
+        assert.deepEqual(await answerOf('Stop', payloadOf('Stop-01-base'), seen.deps), SILENT);
+        assert.deepEqual(await answerOf('PostCompact', payloadOf('PostCompact-02-auto'), seen.deps), SILENT);
         assert.deepEqual(seen.started.map((hook) => hook.session), ['fx-Stop-1', 'fx-PostCompact-2']);
         assert.deepEqual(seen.started[0], { session: 'fx-Stop-1', records: '/home/user/.claude/projects/p/fx-Stop-1.jsonl', cwd: '/tmp/work' });
     } finally {
@@ -50,20 +50,20 @@ test('Stop and PostCompact start the runner for the hook session and print nothi
     }
 });
 
-test('a Stop whose transcript is not named after its session is not followed, and says so in the log', () => {
+test('a Stop whose transcript is not named after its session is not followed, and says so in the log', async () => {
     const seen = recorder('/nonexistent');
     const payload = JSON.stringify({ ...JSON.parse(payloadOf('Stop-01-base')) as object, transcript_path: '/x/projects/p/other.jsonl' });
-    assert.deepEqual(answerOf('Stop', payload, seen.deps), SILENT);
+    assert.deepEqual(await answerOf('Stop', payload, seen.deps), SILENT);
     assert.deepEqual(seen.started, []);
     assert.match(seen.logged.join('\n'), /not named after the session/u);
 });
 
-test('SessionStart startup, clear and fork do nothing; compact and resume with no ledger print nothing', () => {
+test('SessionStart startup, clear and fork do nothing; compact and resume with no ledger print nothing', async () => {
     const dir = scratch();
     try {
         const seen = recorder(join(dir, 'state'));
         for (const name of ['SessionStart-01-startup', 'SessionStart-03-clear', 'hand-SessionStart-fork', 'hand-SessionStart-compact', 'SessionStart-02-resume']) {
-            assert.deepEqual(answerOf('SessionStart', payloadOf(name), seen.deps), SILENT, name);
+            assert.deepEqual(await answerOf('SessionStart', payloadOf(name), seen.deps), SILENT, name);
         }
         assert.deepEqual(seen.started, []);
         assert.equal(existsSync(join(dir, 'state')), false);
@@ -76,7 +76,7 @@ test('SessionStart after a compaction puts the facts back as additionalContext i
     const { host, open: history } = await keptLedger('fx-SessionStart-compact');
     try {
         const seen = recorder(host.stateDir, {}, host.clock.now);
-        const answer = answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps);
+        const answer = await answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps);
         assert.equal(answer.kind, 'print');
         for (const fact of history) {
             assert.ok(answer.kind === 'print' && answer.text.includes(JSON.stringify(fact.text).slice(1, -1)), fact.text);
@@ -98,9 +98,9 @@ test('SessionStart compact and resume write nothing to the host log, however man
     const { host } = await keptLedger('fx-SessionStart-compact');
     try {
         const seen = recorder(host.stateDir, {}, host.clock.now);
-        assert.equal(answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps).kind, 'print');
-        assert.equal(answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps).kind, 'print');
-        assert.equal(answerOf('SessionStart', payloadOf('SessionStart-02-resume'), seen.deps).kind, 'silent');
+        assert.equal((await answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps)).kind, 'print');
+        assert.equal((await answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps)).kind, 'print');
+        assert.equal((await answerOf('SessionStart', payloadOf('SessionStart-02-resume'), seen.deps)).kind, 'silent');
         assert.deepEqual(seen.logged, []);
         assert.equal(existsSync(join(host.stateDir, LOG_FILE)), false);
     } finally {
@@ -108,7 +108,7 @@ test('SessionStart compact and resume write nothing to the host log, however man
     }
 });
 
-test('a hook that reads an older ledger leaves the file at its version and takes no backup', () => {
+test('a hook that reads an older ledger leaves the file at its version and takes no backup', async () => {
     const dir = scratch();
     try {
         const stateDir = join(dir, 'state');
@@ -118,8 +118,8 @@ test('a hook that reads an older ledger leaves the file at its version and takes
         made.exec('CREATE TABLE older (id INTEGER)');
         made.close();
         const seen = recorder(stateDir, { SESSION_LEDGER_PRECOMPACT: 'on' });
-        assert.deepEqual(answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps), SILENT);
-        assert.deepEqual(answerOf('PreCompact', payloadOf('PreCompact-01-manual'), seen.deps), SILENT);
+        assert.deepEqual(await answerOf('SessionStart', payloadOf('hand-SessionStart-compact'), seen.deps), SILENT);
+        assert.deepEqual(await answerOf('PreCompact', payloadOf('PreCompact-01-manual'), seen.deps), SILENT);
         const after = new Database(path, { readonly: true });
         assert.equal(Number((after.prepare('PRAGMA user_version').get() as { user_version: number }).user_version), 0);
         assert.deepEqual(after.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all(), [{ name: 'older' }]);
@@ -133,7 +133,7 @@ test('a hook that reads an older ledger leaves the file at its version and takes
 test('a session the ledger never followed gets nothing back on resume', async () => {
     const { host } = await keptLedger('fx-another-session');
     try {
-        assert.deepEqual(answerOf('SessionStart', payloadOf('SessionStart-02-resume'), recorder(host.stateDir).deps), SILENT);
+        assert.deepEqual(await answerOf('SessionStart', payloadOf('SessionStart-02-resume'), recorder(host.stateDir).deps), SILENT);
     } finally {
         host.dispose();
     }
@@ -152,26 +152,26 @@ test('the context stays under the hook cap of 10,000 characters: the restore is 
 test('PreCompact does nothing unless SESSION_LEDGER_PRECOMPACT=on; then it prints the template guidance built from the open facts', async () => {
     const { host, open: history } = await keptLedger('fx-PreCompact-1');
     try {
-        assert.deepEqual(answerOf('PreCompact', payloadOf('PreCompact-01-manual'), recorder(host.stateDir).deps), SILENT);
+        assert.deepEqual(await answerOf('PreCompact', payloadOf('PreCompact-01-manual'), recorder(host.stateDir).deps), SILENT);
         const on = recorder(host.stateDir, { SESSION_LEDGER_PRECOMPACT: 'on' });
-        const answer = answerOf('PreCompact', payloadOf('PreCompact-01-manual'), on.deps);
+        const answer = await answerOf('PreCompact', payloadOf('PreCompact-01-manual'), on.deps);
         const expected = briefOf(history, {});
         assert.match(expected, /^When you summarize this conversation, keep these, most important first: \(1\) /u);
         assert.deepEqual(answer, { kind: 'print', text: expected });
         assert.equal(expected.includes('\n'), false);
         assert.equal(FORBIDDEN.test(expected), false);
         assert.equal(TOOLING.test(expected), false);
-        assert.deepEqual(answerOf('PreCompact', payloadOf('PreCompact-02-auto'), on.deps), SILENT);
+        assert.deepEqual(await answerOf('PreCompact', payloadOf('PreCompact-02-auto'), on.deps), SILENT);
     } finally {
         host.dispose();
     }
 });
 
-test('a malformed payload, an unknown event and a payload of another event print nothing and are logged', () => {
+test('a malformed payload, an unknown event and a payload of another event print nothing and are logged', async () => {
     const seen = recorder('/nonexistent');
-    assert.deepEqual(answerOf('Stop', '{not json', seen.deps), SILENT);
-    assert.deepEqual(answerOf('Stop', JSON.stringify({ hook_event_name: 'Notification' }), seen.deps), SILENT);
-    assert.deepEqual(answerOf('PostCompact', payloadOf('Stop-01-base'), seen.deps), SILENT);
+    assert.deepEqual(await answerOf('Stop', '{not json', seen.deps), SILENT);
+    assert.deepEqual(await answerOf('Stop', JSON.stringify({ hook_event_name: 'Notification' }), seen.deps), SILENT);
+    assert.deepEqual(await answerOf('PostCompact', payloadOf('Stop-01-base'), seen.deps), SILENT);
     assert.deepEqual(seen.started, []);
     assert.equal(seen.logged.length, 3);
 });

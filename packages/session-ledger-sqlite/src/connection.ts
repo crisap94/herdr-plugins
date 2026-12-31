@@ -39,3 +39,25 @@ export function writeTransaction<T>(db: Database, work: () => T): T {
         throw error;
     }
 }
+
+const queues = new WeakMap<Database, Promise<void>>();
+
+export function writeTransactionAsync<T>(db: Database, work: () => Promise<T>): Promise<T> {
+    const previous = queues.get(db) ?? Promise.resolve();
+    const run = previous.then(async (): Promise<T> => {
+        if (db.inTransaction) {
+            return work();
+        }
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            const done = await work();
+            db.exec('COMMIT');
+            return done;
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+    });
+    queues.set(db, run.then(() => undefined, () => undefined));
+    return run;
+}

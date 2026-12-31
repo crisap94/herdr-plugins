@@ -339,7 +339,7 @@ describe('helpers and transcript shapes', () => {
         assert.equal(sectionOf(textOf('## Random')), null);
 
         const numbering = numbered([], [], severalOf(false), FULL_WRITER_VIEW, HELPER_NOW);
-        const pipedGround = groundOf({ scope: textOf('tab-1'), tasks: [{ id: textOf('task-1'), name: textOf('CI'), sessions: [] }], built: { input, numbering }, entries: [], ledger: { openOf: () => [], recentlyClosed: () => [], allOf: () => [] } as never, now: HELPER_NOW, language: textOf('en') });
+        const pipedGround = await groundOf({ scope: textOf('tab-1'), tasks: [{ id: textOf('task-1'), name: textOf('CI'), sessions: [] }], built: { input, numbering }, entries: [], ledger: { openOf: () => [], recentlyClosed: () => [], allOf: () => [] } as never, now: HELPER_NOW, language: textOf('en') });
         assert.equal(pipedGround.now, HELPER_NOW);
         assert.deepEqual(pipedGround.grounds.map((one) => one.key), ['task-1']);
         const result = await extractPiped({ backend: 'test', contract: { contract: 'free-text', enumerates: false, envScrub: [] }, write: async () => ({ kind: 'written', text: JSON.stringify({ ops: [] }), costUsd: 0 }) } as never, { input, language: textOf('en'), previousLanguage: textOf('en') }, pipedGround, { pipeline: 'one', enumerator: null, log: () => {} });

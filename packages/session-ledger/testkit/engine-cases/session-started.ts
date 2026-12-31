@@ -120,7 +120,7 @@ export const STA_CASES: readonly Case<EngineWorld, Engine>[] = [
             await engine.refresh(SCOPE);
             assert.deepEqual(world.reads(), ['s1', 's2']);
             assert.deepEqual(world.positions().at(-1), UNREAD);
-            assert.ok(cursorsOf(world, SCOPE).some((cursor) => cursor.key === 'a' && cursor.transcript === 's1' && cursor.cursor === 5));
+            assert.ok((await cursorsOf(world, SCOPE)).some((cursor) => cursor.key === 'a' && cursor.transcript === 's1' && cursor.cursor === 5));
         },
     },
     {

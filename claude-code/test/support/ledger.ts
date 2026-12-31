@@ -28,8 +28,8 @@ export async function keptLedger(session: string): Promise<Kept> {
             host.grow(TURNS.slice(turn * 2, turn * 2 + 2));
             await composed.engine.refresh(followed.scope);
         }
-        const last = composed.records.lastRunOf(followed.scope);
-        return { host, open: composed.openFacts(followed.scope, followed.session.key), lastRunAt: last === null || 'kind' in last ? null : last.at };
+        const last = await composed.records.lastRunOf(followed.scope);
+        return { host, open: await composed.openFacts(followed.scope, followed.session.key), lastRunAt: last === null || 'kind' in last ? null : last.at };
     } finally {
         composed.close();
     }

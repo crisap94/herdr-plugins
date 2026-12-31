@@ -29,7 +29,7 @@ const AT = instant(1_700_000_000_000);
 const text = (value: string): Text => must(parseText(value));
 const named = (value: string): NonEmptyText => must(parseNonEmptyText(value));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RESTART: readonly string[] = ['TAB_RECAP_HOOKS', 'TAB_RECAP_AGENT_TOOLS', 'TAB_RECAP_SELF_ROLL', 'TAB_RECAP_VIEW_SERVER', 'TAB_RECAP_TIMING_EVENTS', 'TAB_RECAP_SESSION_SCOPES', 'TAB_RECAP_SESSION_SHARE', 'TAB_RECAP_MIN_TAB_COLS', 'TAB_RECAP_CLOSE_GRACE_MS', 'TAB_RECAP_AGENTS', 'TAB_RECAP_SCREEN_AGENTS', 'TAB_RECAP_TABS', 'TAB_RECAP_REMOTE_GUI_DIR', 'TAB_RECAP_CLOSED_LANE_DAYS'];
+const RESTART: readonly string[] = ['TAB_RECAP_HOOKS', 'TAB_RECAP_AGENT_TOOLS', 'TAB_RECAP_SELF_ROLL', 'TAB_RECAP_VIEW_SERVER', 'TAB_RECAP_TIMING_EVENTS', 'TAB_RECAP_SESSION_SCOPES', 'TAB_RECAP_SESSION_SHARE', 'TAB_RECAP_MIN_TAB_COLS', 'TAB_RECAP_CLOSE_GRACE_MS', 'TAB_RECAP_AGENTS', 'TAB_RECAP_SCREEN_AGENTS', 'TAB_RECAP_TABS', 'TAB_RECAP_REMOTE_GUI_DIR', 'TAB_RECAP_CLOSED_LANE_DAYS', 'TAB_RECAP_ENGINE', 'TAB_RECAP_ENGINE_URL'];
 const RESTART_SET: ReadonlySet<string> = new Set(RESTART);
 const NOT_READ: ReadonlySet<string> = new Set<string>();
 const TABLE = join('src', 'recap', 'application', 'setting-options.ts');

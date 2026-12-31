@@ -1,6 +1,6 @@
 import type { DecisionDraft, DecisionGate, DecisionLedger, DecisionMode, Verdict, SkipGate } from '#src/ports/autocompact-records.ts';
 import type { DeciderPort } from '#src/ports/decider.ts';
-import type { FactStore } from '#src/ports/ledger.ts';
+import type { AnyFactStore } from '#src/ports/ledger.ts';
 import type { Entry } from '#src/ports/transcripts.ts';
 import { isUnknown, saying, type Unknown } from '#src/ports/unknowable.ts';
 import { gateFrom, parseGatePercent, type GateFacts, type SessionStatusAtDecision, type WatchMode, type Policy } from '#src/recap/domain/autocompact.ts';
@@ -39,7 +39,7 @@ export interface AutocompactDeps {
     emit?(event: SafePointEvent): void;
     recent(candidate: Candidate): Promise<readonly Entry[]>;
     statusOf(candidate: Candidate): SessionStatusAtDecision | null;
-    readonly ledger: Pick<FactStore, 'historyOf'>;
+    readonly ledger: Pick<AnyFactStore, 'historyOf'>;
     readonly sessions: Pick<SessionSignals, 'lastBreakAt'>;
     readonly activity: Pick<CompactionActivity, 'activeFor' | 'automaticInProgress'>;
     readonly decisions: Pick<DecisionLedger, 'record' | 'skip' | 'markRequested' | 'pruneSkips' | 'lastDecisionAt' | 'lastDecision' | 'unlinkedCompactSince' | 'unlinkedCompactAny'>;
@@ -258,7 +258,7 @@ export class SafePointWatch {
 
     private async asking(placed: Placement, tuning: CompactTuning): Promise<Judged> {
         const decider = this.deps.decider();
-        const state = autocompactState(await this.deps.recent(placed.candidate), this.deps.ledger.historyOf(placed.scope, placed.key));
+        const state = autocompactState(await this.deps.recent(placed.candidate), await this.deps.ledger.historyOf(placed.scope, placed.key));
         const answered = decider === null ? null : await decider.ask(must(parseText(JSON.stringify(state))), QUESTIONS);
         if (answered === null || isUnknown(answered)) {
             const why = answered === null ? 'no decider is set up' : saying(answered.why);

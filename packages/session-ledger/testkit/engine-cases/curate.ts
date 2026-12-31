@@ -20,17 +20,20 @@ const THROWS: Behaviour<CuratedAnswer> = { kind: 'throw', message: 'boom' };
 
 const writesOf = (world: EngineWorld): number => WRITES.reduce((sum, name) => sum + countOf(world, name), 0);
 
-const factsOf = (world: EngineWorld): readonly Fact[] => {
-    const found = world.store.facts.allOf(TASK);
+const factsOf = async (world: EngineWorld): Promise<readonly Fact[]> => {
+    const found = await world.store.facts.allOf(TASK);
     return 'kind' in found ? [] : found;
 };
 
-const scopeFactsOf = (world: EngineWorld): readonly Fact[] => {
-    const keys = world.store.facts.keysOf(SCOPE);
-    return 'kind' in keys ? [] : keys.flatMap((one) => {
-        const found = world.store.facts.allOf({ scope: scopeIdOf(SCOPE), key: textOf(one) });
+const scopeFactsOf = async (world: EngineWorld): Promise<readonly Fact[]> => {
+    const keys = await world.store.facts.keysOf(SCOPE);
+    if ('kind' in keys) {
+        return [];
+    }
+    return (await Promise.all(keys.map(async (one) => {
+        const found = await world.store.facts.allOf({ scope: scopeIdOf(SCOPE), key: textOf(one) });
         return 'kind' in found ? [] : found;
-    });
+    }))).flat();
 };
 
 const seedFacts = (world: EngineWorld): void => {
@@ -98,12 +101,12 @@ export const CUR_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setCurator(UNKNOWN);
             const before = world.curated().length;
             const lines = world.lines().length;
-            const facts = factsOf(world);
+            const facts = await factsOf(world);
             await engine.curate(SCOPE);
             await world.settle();
             assert.equal(world.curated().length, before + 1);
             assert.equal(world.lines().length, lines + 1);
-            assert.deepEqual(factsOf(world), facts);
+            assert.deepEqual(await factsOf(world), facts);
         },
     },
     {
@@ -136,7 +139,7 @@ export const CUR_CASES: readonly Case<EngineWorld, Engine>[] = [
             assert.equal(countOf(world, 'beginRun'), 1);
             world.setRead(chunkOf([]));
             seedFacts(world);
-            const facts = scopeFactsOf(world);
+            const facts = await scopeFactsOf(world);
             world.setCurator(CURATED);
             const before = world.curated().length;
             const curating = engine.curate(SCOPE);
@@ -145,7 +148,7 @@ export const CUR_CASES: readonly Case<EngineWorld, Engine>[] = [
             await world.settle();
             assert.equal(countOf(world, 'recordRun'), 1);
             assert.equal(world.curated().length, before + 1);
-            const after = scopeFactsOf(world);
+            const after = await scopeFactsOf(world);
             assert.deepEqual(after.filter((fact) => fact.text !== 'late work'), facts);
             assert.equal(after.filter((fact) => fact.text === 'late work').length, 1);
         },

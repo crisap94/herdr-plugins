@@ -5,9 +5,9 @@ import type { Count, Instant, Text } from '#src/contract/kernel.ts';
 import type { Curator } from '#src/contract/models.ts';
 import type { RecapTask } from '#src/contract/records.ts';
 import type { Curators } from '#src/ports/curators.ts';
-import type { CheckedLedger, FactStore } from '#src/ports/ledger.ts';
+import type { AsyncCheckedLedger, AsyncFactStore } from '#src/ports/ledger.ts';
 import type { SessionCursor } from '#src/ports/recap-records.ts';
-import type { Stories as LedgerStories } from '#src/ports/stories.ts';
+import type { AnyStories } from '#src/ports/stories.ts';
 import { agentKindOf, type TranscriptRegistry } from '#src/ports/transcript-registry.ts';
 import { sourcePathOf, UNREAD, type Entry } from '#src/ports/transcripts.ts';
 import { isUnknown, saying, type Unknown } from '#src/ports/unknowable.ts';
@@ -23,7 +23,7 @@ const tabOf = brand<string, 'ScopeId'>;
 const paneOf = brand<string, 'SessionKey'>;
 
 export interface CurateBridge {
-    readonly ledger: CheckedLedger;
+    readonly ledger: AsyncCheckedLedger;
     readonly readers: TranscriptRegistry;
 }
 
@@ -55,7 +55,7 @@ const tailOf = (readers: TranscriptRegistry) => async (sessions: readonly Sessio
     return read.length < 2 ? read.flat() : read.flat().toSorted(byTime);
 };
 
-const plainLedger = (ledger: CheckedLedger, log: (line: Text) => void): FactStore => {
+const plainLedger = (ledger: AsyncCheckedLedger, log: (line: Text) => void): AsyncFactStore => {
     const skipped = (found: readonly Fact[] | Unknown): readonly Fact[] => {
         if ('kind' in found) {
             log(note(`curate: facts not read, ${saying(found.why)}`));
@@ -65,17 +65,17 @@ const plainLedger = (ledger: CheckedLedger, log: (line: Text) => void): FactStor
     };
     return {
         ...ledger,
-        openOf: (task: TaskId) => { const found = ledger.openOf(task); return 'kind' in found ? [] : found; },
-        recentlyClosed: (task: TaskId, sinceMs: Instant) => { const found = ledger.recentlyClosed(task, sinceMs); return 'kind' in found ? [] : found; },
-        allOf: (task: TaskId) => skipped(ledger.allOf(task)),
-        keysOf: (scope: ScopeId): readonly Text[] => { const found = ledger.keysOf(scope); return 'kind' in found ? [] : found.map((key) => note(key)); },
+        openOf: async (task: TaskId) => { const found = await ledger.openOf(task); return 'kind' in found ? [] : found; },
+        recentlyClosed: async (task: TaskId, sinceMs: Instant) => { const found = await ledger.recentlyClosed(task, sinceMs); return 'kind' in found ? [] : found; },
+        allOf: async (task: TaskId) => skipped(await ledger.allOf(task)),
+        keysOf: async (scope: ScopeId): Promise<readonly Text[]> => { const found = await ledger.keysOf(scope); return 'kind' in found ? [] : found.map((key) => note(key)); },
     };
 };
 
 const curatorsOf = (curator: Curator | null): Curators | null =>
     curator === null ? null : { backend: note(curator.backend), write: (document, mode) => curator.write(document, mode) };
 
-export const reconcilingOver = (plugs: EnginePlugs, bridge: CurateBridge, stories: LedgerStories): Reconcile => {
+export const reconcilingOver = (plugs: EnginePlugs, bridge: CurateBridge, stories: AnyStories): Reconcile => {
     const { environment, settings, models } = plugs;
     const log = (line: Text): void => { environment.log(line); };
     const deps: ReconcilingDeps = {

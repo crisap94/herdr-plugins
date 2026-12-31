@@ -12,7 +12,7 @@ export interface TabRecaps {
     refresh(tab: ScopeId, lanes: readonly FollowedSession[]): Promise<void>;
     flush(tab: ScopeId, why?: FlushWhy): Promise<void>;
     flushAll(): Promise<void>;
-    history(tab: ScopeId, lane: FollowedSession): readonly HistoryFact[];
+    history(tab: ScopeId, lane: FollowedSession): Promise<readonly HistoryFact[]>;
 }
 
 export function tabRecaps(engine: Engine): TabRecaps {
@@ -57,10 +57,10 @@ export function tabRecaps(engine: Engine): TabRecaps {
             return scope === null ? Promise.resolve() : engine.flush(scope, why);
         },
         flushAll: (): Promise<void> => engine.flushAll(),
-        history: (tab: ScopeId, lane: FollowedSession): readonly HistoryFact[] => {
+        history: (tab: ScopeId, lane: FollowedSession): Promise<readonly HistoryFact[]> => {
             const scope = scopeOf(tab);
             const key = keyOf(lane.pane);
-            return scope === null || key === null ? [] : engine.history(scope, key);
+            return scope === null || key === null ? Promise.resolve([]) : engine.history(scope, key);
         },
     };
 }

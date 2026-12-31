@@ -57,30 +57,34 @@ const pluginRefusal = (refusal: sl.Refusal): Refusal => ({ op: pluginOperation(r
 const pluginRecorded = (run: sl.RecordedRun): RecordedRun => ({ ...run, changed: run.changed.map(pluginFact), refused: run.refused.map(pluginRefusal) });
 
 const ledgerRecords = (records: GuardedRecapRecords): sl.Records => ({
-    readRecap: (scope) => ledgerRead(records.readRecap(tabId(scope))),
-    lastRunOf: (scope) => ledgerRead(records.lastRunOf(tabId(scope))),
+    readRecap: (scope) => Promise.resolve(ledgerRead(records.readRecap(tabId(scope)))),
+    lastRunOf: (scope) => Promise.resolve(ledgerRead(records.lastRunOf(tabId(scope)))),
     beginRun: (scope, backend, at) => {
         records.beginRun(tabId(scope), backend, at);
+        return Promise.resolve();
     },
     recordRun: (run) => {
         records.recordRun(pluginRecorded(run));
+        return Promise.resolve();
     },
     failRun: (run) => {
         records.failRun(run);
+        return Promise.resolve();
     },
     advance: (move) => {
         records.advance(move);
+        return Promise.resolve();
     },
 });
 
 const ledgerFactsOf = (read: readonly Fact[] | Unknown): readonly sl.Fact[] | sl.Unknown => (isUnknownRead(read) ? ledgerUnknown(read) : read.map(ledgerFact));
 
 const ledgerFacts = (ledger: GuardedLedger): sl.FactStore => ({
-    openOf: (task) => ledgerFactsOf(ledger.openOf(task)),
-    recentlyClosed: (task, sinceMs) => ledgerFactsOf(ledger.recentlyClosed(task, sinceMs)),
-    allOf: (task) => ledgerFactsOf(ledger.allOf(task)),
-    keysOf: (scope) => ledgerRead(ledger.keysOf(tabId(scope))),
-    historyOf: (scope, key) => historyOf(ledger.historyOf(tabId(scope), paneId(key))),
+    openOf: (task) => Promise.resolve(ledgerFactsOf(ledger.openOf(task))),
+    recentlyClosed: (task, sinceMs) => Promise.resolve(ledgerFactsOf(ledger.recentlyClosed(task, sinceMs))),
+    allOf: (task) => Promise.resolve(ledgerFactsOf(ledger.allOf(task))),
+    keysOf: (scope) => Promise.resolve(ledgerRead(ledger.keysOf(tabId(scope)))),
+    historyOf: (scope, key) => Promise.resolve(historyOf(ledger.historyOf(tabId(scope), paneId(key)))),
 });
 
 export const pluginSubject: Subject<EngineWorld, sl.Engine> = {

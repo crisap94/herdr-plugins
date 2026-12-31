@@ -91,7 +91,7 @@ test('a session start and a stop write a recap from the transcript, and a compac
     const again = openLedgerStore(path);
     equal(again.kind, 'ready');
     if (again.kind === 'ready') {
-        const recap = again.records.readRecap(parsedScope(`agent-sdk:${SESSION}`));
+        const recap = await again.records.readRecap(parsedScope(`agent-sdk:${SESSION}`));
         ok(recap !== null && !('running' in recap && recap.running === true));
         again.close();
     }

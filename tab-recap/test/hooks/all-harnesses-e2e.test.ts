@@ -169,7 +169,7 @@ for (const harness of Object.keys(HOOK_EVENTS) as HookHarness[]) {
             lanesOf: () => [lane],
             observe: () => {},
             recaps: { turnEnded: (tab) => { recorded.turns.push(tab); } },
-            engine: { sessionStarted: (_scope, _key, now) => { recorded.started.push(now.session ?? ''); }, compacted: () => EMPTY_RESTORE },
+            engine: { sessionStarted: (_scope, _key, now) => { recorded.started.push(now.session ?? ''); }, compacted: () => Promise.resolve(EMPTY_RESTORE) },
             turnEnds: createTurnEnds(clock),
             preCompacts: createPreCompacts(),
             claimIdle: () => 'declined',

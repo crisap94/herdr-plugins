@@ -72,7 +72,7 @@ export function scopedRecaps(engine: Engine, book: ScopeBook): TabRecaps {
             await Promise.all([...book.scopesOf(view).map((scope) => scope.scope), view].map((scope) => engine.flush(scope, why)));
         },
         flushAll: (): Promise<void> => engine.flushAll(),
-        history: (view: ScopeId, lane: FollowedSession): readonly HistoryFact[] => {
+        history: (view: ScopeId, lane: FollowedSession): Promise<readonly HistoryFact[]> => {
             const target = book.targetOf(view, lane);
             return engine.history(target.scope, target.key);
         },

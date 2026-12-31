@@ -29,20 +29,20 @@ export const switchedOn = (env: Environment, key: string): boolean => env[key]?.
 
 export const contextJson = (text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } });
 
-function textOf(deps: HookDeps, shape: (reading: ReadEngine) => string): string {
+function textOf(deps: HookDeps, shape: (reading: ReadEngine) => Promise<string>): Promise<string> {
     return readingWith(deps.stateDir, deps.clock, deps.log, shape, '');
 }
 
-const compactedText = (event: HostEvent): ((reading: ReadEngine) => string) => (reading) => {
+const compactedText = (event: HostEvent): ((reading: ReadEngine) => Promise<string>) => (reading) => {
     const followed = followedOf(event);
     reading.engine.follow(followed.scope, followed.session);
     return reading.engine.compacted(followed.scope, followed.session.key);
 };
 
-const briefText = (event: HostEvent): ((reading: ReadEngine) => string) => (reading) => {
+const briefText = (event: HostEvent): ((reading: ReadEngine) => Promise<string>) => async (reading) => {
     const followed = followedOf(event);
     reading.engine.follow(followed.scope, followed.session);
-    return briefOf(reading.openFacts(followed.scope, followed.session.key), reading.records.lastRunOf(followed.scope));
+    return briefOf(await reading.openFacts(followed.scope, followed.session.key), await reading.records.lastRunOf(followed.scope));
 };
 
 const printed = (text: string): HookAnswer => (text === '' ? SILENT : { kind: 'print', text });
@@ -56,7 +56,7 @@ function started(event: HostEvent, deps: HookDeps): HookAnswer {
     return SILENT;
 }
 
-function answerTo(event: HostEvent, deps: HookDeps): HookAnswer {
+async function answerTo(event: HostEvent, deps: HookDeps): Promise<HookAnswer> {
     switch (event.name) {
         case 'Stop':
         case 'PostCompact':
@@ -65,11 +65,11 @@ function answerTo(event: HostEvent, deps: HookDeps): HookAnswer {
             if (event.source !== 'compact' && event.source !== 'resume') {
                 return SILENT;
             }
-            const text = textOf(deps, compactedText(event));
+            const text = await textOf(deps, compactedText(event));
             return text === '' ? SILENT : { kind: 'print', text: contextJson(text) };
         }
         case 'PreCompact':
-            return switchedOn(deps.env, HOOK_SETTINGS.precompact) ? printed(textOf(deps, briefText(event))) : SILENT;
+            return switchedOn(deps.env, HOOK_SETTINGS.precompact) ? printed(await textOf(deps, briefText(event))) : SILENT;
         default: {
             const exhaustive: never = event;
             return exhaustive;
@@ -77,7 +77,7 @@ function answerTo(event: HostEvent, deps: HookDeps): HookAnswer {
     }
 }
 
-export function answerOf(expected: string, payload: string, deps: HookDeps): HookAnswer {
+export async function answerOf(expected: string, payload: string, deps: HookDeps): Promise<HookAnswer> {
     const parsed = parsePayload(payload);
     if (parsed.kind === 'refused') {
         deps.log(`${expected}: payload refused (${parsed.why}: ${parsed.detail})`);
@@ -87,5 +87,5 @@ export function answerOf(expected: string, payload: string, deps: HookDeps): Hoo
         deps.log(`${expected}: the payload is a ${parsed.event.name}; nothing done`);
         return SILENT;
     }
-    return answerTo(parsed.event, deps);
+    return await answerTo(parsed.event, deps);
 }

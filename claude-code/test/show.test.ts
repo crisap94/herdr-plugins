@@ -23,7 +23,7 @@ test('show prints, for the newest session of the current folder, the open facts 
         noteSession(host.stateDir, { session: 'fx-older', records: '/r/fx-older.jsonl', cwd: host.hook.cwd }, 1);
         noteSession(host.stateDir, host.hook, 2);
         const before = statSync(ledgerPathOf(host.stateDir)).mtimeMs;
-        const answer = showAnswer(ioOf(host.stateDir, host.hook.cwd), []);
+        const answer = await showAnswer(ioOf(host.stateDir, host.hook.cwd), []);
         assert.equal(answer.code, 0);
         assert.equal(answer.err, '');
         const open = history.filter((fact) => fact.state === 'open');
@@ -32,7 +32,7 @@ test('show prints, for the newest session of the current folder, the open facts 
             assert.ok(answer.out.includes(`  - ${fact.text}\n`), fact.text);
         }
         assert.ok(answer.out.startsWith(`session  ${SESSION}\nfolder   ${host.hook.cwd}\nupdated  `));
-        assert.deepEqual(showAnswer(ioOf(host.stateDir, '/elsewhere'), ['--session', SESSION]), answer);
+        assert.deepEqual(await showAnswer(ioOf(host.stateDir, '/elsewhere'), ['--session', SESSION]), answer);
         assert.equal(statSync(ledgerPathOf(host.stateDir)).mtimeMs, before);
     } finally {
         host.dispose();
@@ -42,9 +42,9 @@ test('show prints, for the newest session of the current folder, the open facts 
 test('show says so when no session is kept for the folder, and refuses bad arguments with the usage', async () => {
     const { host } = await keptLedger(SESSION);
     try {
-        const none = showAnswer(ioOf(host.stateDir, '/elsewhere'), []);
+        const none = await showAnswer(ioOf(host.stateDir, '/elsewhere'), []);
         assert.deepEqual(none, { code: 1, out: '', err: 'session-ledger: no ledger is kept for a session started in /elsewhere\n' });
-        assert.deepEqual(showAnswer(ioOf(host.stateDir, '/elsewhere'), ['--session']), { code: 2, out: '', err: USAGE });
+        assert.deepEqual(await showAnswer(ioOf(host.stateDir, '/elsewhere'), ['--session']), { code: 2, out: '', err: USAGE });
         assert.deepEqual(showArgsOf(['--session', 'a', 'b']), { kind: 'usage' });
         assert.deepEqual(showArgsOf(['--session', 'a']), { kind: 'session', session: 'a' });
     } finally {
@@ -59,9 +59,9 @@ test('line prints one short status line for the session named on stdin, and noth
         const io = ioOf(host.stateDir, '/elsewhere');
         const open = history.filter((fact) => fact.state === 'open').length;
         const at = new Date(lastRunAt ?? 0).toISOString().slice(0, 16).replace('T', ' ');
-        assert.deepEqual(lineAnswer(io, JSON.stringify({ session_id: SESSION, model: { id: 'x' } })), { code: 0, out: `ledger ${open} open · ${at} UTC\n`, err: '' });
-        assert.deepEqual(lineAnswer(io, JSON.stringify({ session_id: 'unknown' })), { code: 0, out: '', err: '' });
-        assert.deepEqual(lineAnswer(io, 'not json'), { code: 0, out: '', err: '' });
+        assert.deepEqual(await lineAnswer(io, JSON.stringify({ session_id: SESSION, model: { id: 'x' } })), { code: 0, out: `ledger ${open} open · ${at} UTC\n`, err: '' });
+        assert.deepEqual(await lineAnswer(io, JSON.stringify({ session_id: 'unknown' })), { code: 0, out: '', err: '' });
+        assert.deepEqual(await lineAnswer(io, 'not json'), { code: 0, out: '', err: '' });
     } finally {
         host.dispose();
     }

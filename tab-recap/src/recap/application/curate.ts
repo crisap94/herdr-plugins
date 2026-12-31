@@ -97,7 +97,8 @@ export class CurateTasks {
             return;
         }
         const writer = deps.writer();
-        const storyAt = deps.stories.read(tab, task.id)?.at;
+        const story = await deps.stories.read(tab, task.id);
+        const storyAt = story?.at;
         if (writer === null || this.due(key, facts, storyAt === undefined ? null : storyAt, now) === 'absent') {
             return;
         }
@@ -123,18 +124,18 @@ export class CurateTasks {
                 return curationOf(read.kind === 'ok' ? answerTextOf(read.value) : textOf(text), open);
             };
             const kept = await storyAnswerOf(this.plain, { writer, run, sent: parseText(document), first: answered, reading });
-            this.store(run, must(parseText(kept.kind === 'curated' ? kept.text : answered.text)), named);
+            await this.store(run, must(parseText(kept.kind === 'curated' ? kept.text : answered.text)), named);
         } finally {
             this.running.delete(key);
         }
     }
 
-    private store(run: CurationRun, answer: Text, named: ReadonlyMap<string, Fact>): void {
+    private async store(run: CurationRun, answer: Text, named: ReadonlyMap<string, Fact>): Promise<void> {
         const [open, where] = [new Set([...named].filter(([, fact]) => fact.state === 'open').map(([id]) => factIdOf(id))), `curator ${run.task.scope} ${run.task.key}`];
         const checked = curationOf(answerTextOf(answer), open);
         checked.refused.forEach((why) => { this.deps.log(must(parseText(`${where}: refused — ${why}`))); });
         const merges = checked.merges.map((merge): CloseOp => ({ op: 'close', id: named.get(merge.id)?.id ?? factIdOf(''), why: 'merged' }));
-        const applied = this.deps.stories.keep(run, { story: parseTextOrNull(checked.story), merges });
+        const applied = await this.deps.stories.keep(run, { story: parseTextOrNull(checked.story), merges });
         applied.refused.forEach((one) => { this.deps.log(must(parseText(`${where}: the ledger refused ${one.op.op} — ${one.reason}`))); });
         if (checked.story === null) {
             this.deps.log(must(parseText(`${where}: no paragraph in the answer; the old one stays`)));

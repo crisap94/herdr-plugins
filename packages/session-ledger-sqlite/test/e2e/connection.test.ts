@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { BUSY_PRAGMA, CHECKPOINT_PRAGMA, IN_MEMORY, closeDatabase, connect, connectReadOnly, writeTransaction } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
+import { BUSY_PRAGMA, CHECKPOINT_PRAGMA, IN_MEMORY, closeDatabase, connect, connectReadOnly, writeTransaction, writeTransactionAsync } from '@stateforge-labs/session-ledger-sqlite/unstable/connection.ts';
 
 const inFolder = (work: (file: string) => void): void => {
     const folder = mkdtempSync(join(tmpdir(), 'sqlite-connection-'));
@@ -91,5 +91,34 @@ test('writeTransaction commits a value, rolls back a throw and joins an open tra
     );
     assert.equal(db.inTransaction, false);
     assert.deepEqual(db.prepare('SELECT count(*) AS n FROM t').get(), { n: 1 });
+    db.close();
+});
+
+test('writeTransactionAsync commits, rolls back on rejection, and serializes concurrent calls on one handle', async () => {
+    const db = connect(IN_MEMORY);
+    db.exec('CREATE TABLE t (a INTEGER)');
+    const order: string[] = [];
+    const first = writeTransactionAsync(db, async () => {
+        order.push('first-start');
+        db.exec('INSERT INTO t VALUES (1)');
+        await new Promise<void>((resolve) => { setImmediate(resolve); });
+        order.push('first-end');
+        return 'ok';
+    });
+    const second = writeTransactionAsync(db, async () => {
+        order.push('second-start');
+        db.exec('INSERT INTO t VALUES (2)');
+        throw new Error('rollback-second');
+    });
+    const third = writeTransactionAsync(db, async () => {
+        order.push('third-start');
+        db.exec('INSERT INTO t VALUES (3)');
+    });
+    assert.equal(await first, 'ok');
+    await assert.rejects(() => second, /rollback-second/);
+    await third;
+    assert.deepEqual(order, ['first-start', 'first-end', 'second-start', 'third-start']);
+    assert.equal(db.inTransaction, false);
+    assert.deepEqual(db.prepare('SELECT a FROM t ORDER BY a').all(), [{ a: 1 }, { a: 3 }]);
     db.close();
 });

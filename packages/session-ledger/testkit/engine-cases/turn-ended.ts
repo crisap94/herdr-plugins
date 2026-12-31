@@ -39,7 +39,7 @@ export const TRN_CASES: readonly Case<EngineWorld, Engine>[] = [
             engine.turnEnded(SCOPE, null, 'focused');
             await world.settle();
             assert.deepEqual(locatedKeys(world), [key('a'), key('b')]);
-            assert.equal(causeOf(world, SCOPE), 'focused');
+            assert.equal(await causeOf(world, SCOPE), 'focused');
         },
     },
     {
@@ -115,7 +115,7 @@ export const TRN_CASES: readonly Case<EngineWorld, Engine>[] = [
             engine.turnEnded(SCOPE, key('a'), 'turn-ended');
             await world.settle();
             assert.equal(countOf(world, 'beginRun'), 2);
-            assert.equal(causeOf(world, SCOPE), 'requested');
+            assert.equal(await causeOf(world, SCOPE), 'requested');
         },
     },
     {

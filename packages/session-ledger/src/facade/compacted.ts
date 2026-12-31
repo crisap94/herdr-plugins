@@ -7,13 +7,13 @@ import { emptyRestore, tabOf } from './translate.ts';
 
 const RESTORE_BYTES = 16_384;
 
-export function compacted(set: FollowSet, legacy: LegacyEngine, restore: RestoreHooks, scope: ScopeId, key: SessionKey): RestoreText {
+export async function compacted(set: FollowSet, legacy: LegacyEngine, restore: RestoreHooks, scope: ScopeId, key: SessionKey): Promise<RestoreText> {
     const tabId = tabOf(scope);
     const followed = set.find(scope, key);
     if (tabId === null || followed === undefined) {
         return emptyRestore();
     }
-    const facts = legacy.restore(tabId, followed);
+    const facts = await legacy.restore(tabId, followed);
     void legacy.refresh(tabId, set.lanesOf(scope));
     if (facts.lastRun === null) {
         return emptyRestore();

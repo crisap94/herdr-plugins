@@ -25,7 +25,7 @@ export const REC_14: Case<null, StoreUnderTest> = {
     async run(_world, store) {
         const goal = factAt(typeIdAt(11), { task: TASK, section: 'goal', text: textOf('goal'), firstAt: instant(90), lastAt: instant(100) });
         const now = factAt(typeIdAt(12), { task: TASK, section: 'now', text: textOf('now'), firstAt: instant(95), lastAt: instant(100) });
-        store.records.recordRun(runOf({ at: instant(100), sessions: [cursor('p1')], tasks: [shapeOf('a', [sessionKeyOf('p1')])], changed: [goal, now] }));
+        await store.records.recordRun(runOf({ at: instant(100), sessions: [cursor('p1')], tasks: [shapeOf('a', [sessionKeyOf('p1')])], changed: [goal, now] }));
         const nowClosed = factAt(typeIdAt(12), {
             task: TASK,
             section: 'now',
@@ -37,7 +37,7 @@ export const REC_14: Case<null, StoreUnderTest> = {
             closedAt: instant(200),
         });
         const added = factAt(typeIdAt(13), { task: TASK, section: 'goal', text: textOf('added'), firstAt: instant(200), lastAt: instant(200) });
-        store.records.recordRun(
+        await store.records.recordRun(
             runOf({
                 at: instant(200),
                 sessions: [cursor('p1')],
@@ -46,9 +46,9 @@ export const REC_14: Case<null, StoreUnderTest> = {
                 refused: [{ op: { op: 'close', id: factIdOf(typeIdAt(99)), why: 'done' }, reason: 'unknown-id' }],
             }),
         );
-        assert.deepEqual(knownFacts(store.facts.allOf(TASK), 'allOf'), [goal, nowClosed, added]);
-        assert.deepEqual(knownFacts(store.facts.openOf(TASK), 'openOf'), [added, goal]);
-        assert.deepEqual(knownFacts(store.facts.recentlyClosed(TASK, instant(0)), 'recentlyClosed'), [nowClosed]);
+        assert.deepEqual(knownFacts(await store.facts.allOf(TASK), 'allOf'), [goal, nowClosed, added]);
+        assert.deepEqual(knownFacts(await store.facts.openOf(TASK), 'openOf'), [added, goal]);
+        assert.deepEqual(knownFacts(await store.facts.recentlyClosed(TASK, instant(0)), 'recentlyClosed'), [nowClosed]);
     },
 };
 

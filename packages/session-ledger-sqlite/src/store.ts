@@ -7,6 +7,7 @@ export interface Store {
     readonly kind: 'ready';
     readonly events: readonly StoreEvent[];
     writeTransaction<T>(work: () => T): T;
+    writeTransactionAsync<T>(work: () => Promise<T>): Promise<T>;
     checkpoint(): void;
     close(): void;
 }

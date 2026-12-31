@@ -83,7 +83,7 @@ const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resol
 interface Driver {
     turnEnded(tab: ReturnType<typeof tabId>, sessions: readonly FollowedSession[], cause: 'requested'): void;
     refresh(tab: ReturnType<typeof tabId>, sessions: readonly FollowedSession[]): Promise<void>;
-    history(tab: ReturnType<typeof tabId>, session: FollowedSession): readonly HistoryFact[];
+    history(tab: ReturnType<typeof tabId>, session: FollowedSession): Promise<readonly HistoryFact[]>;
 }
 
 function legacyDriver(at: World): Driver {
@@ -180,8 +180,8 @@ function spy(): Spy {
         refresh: (): Promise<void> => Promise.resolve(),
         flush: (): Promise<void> => Promise.resolve(),
         flushAll: (): Promise<void> => Promise.resolve(),
-        compacted: (): RestoreText => { throw new Error('sync does not compact'); },
-        history: (): readonly LedgerHistoryFact[] => [],
+        compacted: (): Promise<RestoreText> => Promise.reject(new Error('sync does not compact')),
+        history: (): Promise<readonly LedgerHistoryFact[]> => Promise.resolve([]),
         curate: (): Promise<void> => Promise.resolve(),
     };
     return { calls, engine };

@@ -22,7 +22,7 @@ import {
     modelOf, must, nextHoursOf, ok, parseBriefRetention, parseCloseEvidence, parseCount, parseCoverageBy, parseDirectory,
     parseDuration, parseIdleHold, parseNonEmptyText, parsePacing, parsePositiveCount, parseRepairMode, parseText, pipelineOf,
     prunedWriterView, repairModeOr, targetOf, textOf as uncheckedText, windowOf,
-    type BackendChoice, type BackendId, type Count, type Directory, type EnvironmentName, type NonEmptyText,
+    type BackendChoice, type BackendId, type Count, type Directory, type EngineMode, type EnvironmentName, type NonEmptyText,
     type Pacing, type ParseFailure, type PositiveCount, type PrunedWriterView, type Result, type Text,
 } from '@stateforge-labs/session-ledger';
 import { handoff } from '#src/protocol/exchanges/handoff.ts';
@@ -47,27 +47,19 @@ const NO_VALUE = must(parseText(''));
 const HINT = must(parseCount(HINT_DEFAULT));
 
 const positiveOr = (parsed: Result<PositiveCount, ParseFailure>, fallback: PositiveCount): PositiveCount => (parsed.kind === 'ok' ? parsed.value : fallback);
-
 const countOr = (parsed: Result<Count, ParseFailure>, fallback: Count): Count => (parsed.kind === 'ok' ? parsed.value : fallback);
-
 const directoryOr = (parsed: Result<Directory, ParseFailure>, fallback: Directory): Directory => (parsed.kind === 'ok' ? parsed.value : fallback);
 
 export function parseSettingsFile(input: unknown): Result<SettingsFile, ParseFailure> {
-    if (typeof input !== 'string') {
-        return err({ kind: 'not-a-string' });
-    }
+    if (typeof input !== 'string') return err({ kind: 'not-a-string' });
     const values = new Map<EnvironmentName, Text>();
     for (const raw of input.split('\n')) {
         const line = raw.trim();
         const eq = line.indexOf('=');
-        if (line.startsWith('#') || eq <= 0) {
-            continue;
-        }
+        if (line.startsWith('#') || eq <= 0) continue;
         let value = line.slice(eq + 1).trim();
         const quote = value[0];
-        if (value.length >= 2 && (quote === '"' || quote === "'") && value.endsWith(quote)) {
-            value = value.slice(1, -1);
-        }
+        if (value.length >= 2 && (quote === '"' || quote === "'") && value.endsWith(quote)) value = value.slice(1, -1);
         values.set(environmentName(must(parseText(line.slice(0, eq).trim()))), must(parseText(value)));
     }
     return ok(values);
@@ -81,9 +73,7 @@ const MAX_WAIT_BOUNDS: NumberRange = { min: countOf(60_000), max: countOf(3_600_
 
 export function localeFrom(setting: Text | undefined, env: SettingReader): Locale {
     const chosen = LOCALES.find((locale) => locale === setting);
-    if (chosen !== undefined) {
-        return chosen;
-    }
+    if (chosen !== undefined) return chosen;
     const posix = POSIX_LOCALE.map((key) => env(key)).find((value) => value !== undefined && value !== '') ?? '';
     return posix.toLowerCase().startsWith('es') ? 'es' : 'en';
 }
@@ -95,11 +85,8 @@ export function backendFrom(raw: Text | undefined): BackendChoice {
 export function modelsFrom(read: SettingReader, choice: BackendChoice): Models {
     const modelFor = (id: BackendId): Text => {
         const model = modelOf(id);
-        if (model === null) {
-            return NO_VALUE;
-        }
-        const legacyKey = model.legacyEnv;
-        const legacy = legacyKey === null ? undefined : read(legacyKey);
+        if (model === null) return NO_VALUE;
+        const legacy = model.legacyEnv === null ? undefined : read(model.legacyEnv);
         const own = read(environmentName(must(parseText(`TAB_RECAP_MODEL_${id.toUpperCase()}`)))) ?? (legacy === '' ? undefined : legacy);
         return own ?? (choice === id ? read(keyOf('TAB_RECAP_MODEL')) : undefined) ?? NO_VALUE;
     };
@@ -149,6 +136,14 @@ const acksOf = (typed: SettingReader): Readonly<Record<LibraryKey, ClaudePolicyA
     antigravity: policyAckOf(typed(ackEnvFor(LIBRARY_IDS.antigravity))),
 });
 const reconcileEveryFrom = (get: SettingGet): PositiveCount => positiveOr(parsePositiveCount(Math.max(1, Math.floor(numberIn(get('TAB_RECAP_RECONCILE_EVERY'), POSITIVE) ?? RECONCILE_EVERY))), must(parsePositiveCount(RECONCILE_EVERY)));
+
+const ENGINE_MODES: readonly EngineMode[] = ['local', 'remote'];
+const engineModeFrom = (raw: Text | undefined): EngineMode => ENGINE_MODES.find((mode) => mode === raw?.trim().toLowerCase()) ?? 'local';
+const trimmedOf = (raw: Text | undefined): Text => must(parseText(raw?.trim() ?? ''));
+const remoteFrom = (get: SettingGet): Pick<Settings, 'engine' | 'engineUrl'> => ({
+    engine: engineModeFrom(get('TAB_RECAP_ENGINE')),
+    engineUrl: trimmedOf(get('TAB_RECAP_ENGINE_URL')),
+});
 
 const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
     const get: SettingGet = (name) => typed(keyOf(name));
@@ -201,6 +196,7 @@ const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {
         policyAcks: acksOf(typed),
         sessionShare: sessionShareOf(get('TAB_RECAP_SESSION_SHARE')),
         sessionScopes: sessionScopesOf(get('TAB_RECAP_SESSION_SCOPES')),
+        ...remoteFrom(get),
     };
 };
 
@@ -248,13 +244,9 @@ export function configOf(env: SettingReader, home: FsPath): Config {
     const recapLanguageSource = (): LanguageSource => {
         const file = readFile();
         const setting = file.get(RECAP_LANG) ?? env(RECAP_LANG);
-        if (languageSettingOf(setting === undefined ? undefined : uncheckedText(setting)) !== 'ui') {
-            return file.has(RECAP_LANG) ? 'settings' : 'environment';
-        }
+        if (languageSettingOf(setting === undefined ? undefined : uncheckedText(setting)) !== 'ui') return file.has(RECAP_LANG) ? 'settings' : 'environment';
         const locale = file.get(LOCALE) ?? env(LOCALE);
-        if (locale === 'en' || locale === 'es') {
-            return file.has(LOCALE) ? 'settings' : 'environment';
-        }
+        if (locale === 'en' || locale === 'es') return file.has(LOCALE) ? 'settings' : 'environment';
         return 'system';
     };
     const loadSettings = (): Settings => settingsFrom(readerOf(readFile()), env);

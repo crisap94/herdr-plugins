@@ -196,6 +196,7 @@ const ROOT_VALUES = [
     'foldSwept',
     'foldedOf',
     'foldedRun',
+    'foldedRunAsync',
     'forTask',
     'forbiddenIn',
     'forbiddenPatternsOf',
@@ -396,9 +397,11 @@ const ROOT_VALUES = [
     'targetOf',
     'targetSetting',
     'taskFactsOf',
+    'taskFactsOfAsync',
     'text',
     'textOf',
     'throwingLedger',
+    'throwingLedgerAsync',
     'tidy',
     'tokensOf',
     'toolOf',
@@ -454,7 +457,7 @@ function errorsOf(rootNames: readonly string[], seeded: ReadonlyMap<string, stri
     return ts.getPreEmitDiagnostics(program).map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('the root exports exactly the 415 values', () => {
+test('the root exports exactly the 418 values', () => {
     assert.deepEqual(Object.keys(root).toSorted(), ROOT_VALUES);
 });
 

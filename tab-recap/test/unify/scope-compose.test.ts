@@ -64,12 +64,12 @@ test('the history of a session lane is its scope\'s, and a lane with no session 
         world.say(SESSION_X, askOf('history', 2));
         world.codexSays('own item 001');
         await world.turn(TERMINAL_LANE, [x, bare]);
-        const scope = world.engine.history(tabId(SCOPE_X), must(parseSessionKey(SESSION_X)));
+        const scope = await world.engine.history(tabId(SCOPE_X), must(parseSessionKey(SESSION_X)));
         assert.ok(scope.length > 0);
-        assert.deepEqual(world.recaps.history(VIEW, x), scope);
-        const own = world.engine.history(VIEW, bare.pane);
+        assert.deepEqual(await world.recaps.history(VIEW, x), scope);
+        const own = await world.engine.history(VIEW, bare.pane);
         assert.ok(own.length > 0);
-        assert.deepEqual(world.recaps.history(VIEW, bare), own);
+        assert.deepEqual(await world.recaps.history(VIEW, bare), own);
     } finally {
         world.done();
     }

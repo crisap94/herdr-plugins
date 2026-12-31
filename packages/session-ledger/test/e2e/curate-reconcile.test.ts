@@ -88,7 +88,7 @@ test('a repaired answer is kept unless it is not JSON, not an object or not an a
 
 test('curate: with no reconcile setting the after-run leaves the curator alone, and a request on an empty scope asks it nothing', async () => {
     const world: EngineWorld = createEngineWorld();
-    const curating = curate(world.plugs, { ledger: { allOf: () => [], keysOf: () => [], openOf: () => [], recentlyClosed: () => [], historyOf: () => [] }, readers: new TranscriptRegistry(new Map(), null, (kind) => text(`no reader for ${kind}`)) });
+    const curating = curate(world.plugs, { ledger: { allOf: async () => [], keysOf: async () => [], openOf: async () => [], recentlyClosed: async () => [], historyOf: async () => [] }, readers: new TranscriptRegistry(new Map(), null, (kind) => text(`no reader for ${kind}`)) });
     await curating.request(scopeIdOf('w1:t1'));
     assert.deepEqual(world.curatorCalls(), []);
 });

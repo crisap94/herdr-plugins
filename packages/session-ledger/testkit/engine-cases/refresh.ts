@@ -33,7 +33,7 @@ export const REF_CASES: readonly Case<EngineWorld, Engine>[] = [
             world.setWriter(NO_OPS);
             await engine.refresh(SCOPE);
             assert.equal(countOf(world, 'recordRun'), 1);
-            assert.equal(causeOf(world, SCOPE), 'requested');
+            assert.equal(await causeOf(world, SCOPE), 'requested');
         },
     },
     {

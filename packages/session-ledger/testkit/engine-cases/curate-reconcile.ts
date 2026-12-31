@@ -15,13 +15,13 @@ const answered = (text: string): Behaviour<CuratedAnswer> => ({ kind: 'answer', 
 
 const RECONCILE_DONE = JSON.stringify({ ops: [{ op: 'close', id: 'f1', why: 'done', evidence: 'the open work is finished' }] });
 
-const taskOf = (world: EngineWorld): TaskId => {
-    const [only] = recapOf(world, SCOPE)?.tasks ?? [];
+const taskOf = async (world: EngineWorld): Promise<TaskId> => {
+    const [only] = (await recapOf(world, SCOPE))?.tasks ?? [];
     assert.ok(only);
     return { scope: scopeIdOf(SCOPE), key: textOf(key(only.id)) };
 };
 
-const openOf = (world: EngineWorld, id: string, firstAt: number, lastAt: number): Fact => factOf(id, { task: taskOf(world), text: textOf(`open work ${id}`), firstAt: instant(firstAt), lastAt: instant(lastAt) });
+const openOf = async (world: EngineWorld, id: string, firstAt: number, lastAt: number): Promise<Fact> => factOf(id, { task: await taskOf(world), text: textOf(`open work ${id}`), firstAt: instant(firstAt), lastAt: instant(lastAt) });
 
 const changeAt = (world: EngineWorld, index: number): StoryChange => {
     const found = world.changes()[index];
@@ -31,7 +31,7 @@ const changeAt = (world: EngineWorld, index: number): StoryChange => {
 
 const seedTwoOpen = async (world: EngineWorld, engine: Engine): Promise<void> => {
     await seedOpen(world, engine);
-    world.store.seed(null, [openOf(world, 'fct_1', 1, 1), openOf(world, 'fct_2', 2, 2)]);
+    world.store.seed(null, [await openOf(world, 'fct_1', 1, 1), await openOf(world, 'fct_2', 2, 2)]);
 };
 
 const modesOf = (world: EngineWorld): readonly CuratorCall['mode'][] => world.curatorCalls().map((call) => call.mode);
@@ -71,7 +71,7 @@ export const CUR_RECONCILE_CASES: readonly Case<EngineWorld, Engine>[] = [
             assert.deepEqual(reconciled.reconciled?.map((op) => [op.op, op.id]), [['close', 'fct_1']]);
             assert.equal(reconciled.story, null);
             assert.equal(told.story, 'the work is finished');
-            assert.ok(world.lines().includes(`curator one ${taskOf(world).key}: reconciled 0 facts`));
+            assert.ok(world.lines().includes(`curator one ${(await taskOf(world)).key}: reconciled 0 facts`));
         },
     },
     {
@@ -88,7 +88,7 @@ export const CUR_RECONCILE_CASES: readonly Case<EngineWorld, Engine>[] = [
             assert.equal(merged.story, 'two facts became one');
             assert.deepEqual(merged.merges, [{ op: 'close', id: 'fct_1', why: 'merged' }]);
             world.clock.set(10 * MINUTES);
-            world.store.seed(null, [openOf(world, 'fct_1', 1, 1), openOf(world, 'fct_2', 2, 20 * MINUTES)]);
+            world.store.seed(null, [await openOf(world, 'fct_1', 1, 1), await openOf(world, 'fct_2', 2, 20 * MINUTES)]);
             world.setCurator(answered('{"story":"still one story","ops":[{"op":"close","id":"f9","why":"merged","into":"f2"}]}'));
             const lines = world.lines().length;
             await engine.curate(SCOPE);
@@ -96,7 +96,7 @@ export const CUR_RECONCILE_CASES: readonly Case<EngineWorld, Engine>[] = [
             const refused = changeAt(world, 1);
             assert.deepEqual(refused.merges, []);
             assert.equal(refused.story, 'still one story');
-            assert.deepEqual(world.lines().slice(lines), [`curator one ${taskOf(world).key}: refused — f9 is not an open fact (or is already merged)`]);
+            assert.deepEqual(world.lines().slice(lines), [`curator one ${(await taskOf(world)).key}: refused — f9 is not an open fact (or is already merged)`]);
         },
     },
     {
@@ -115,10 +115,10 @@ export const CUR_RECONCILE_CASES: readonly Case<EngineWorld, Engine>[] = [
             assert.ok(calls[1]?.document.includes('<previous-answer>\n{"ops":[]}\n</previous-answer>'));
             assert.ok(calls[1]?.document.includes('<refused>\n- no paragraph\n</refused>'));
             assert.deepEqual(world.changes().map((change) => change.story), ['the second story']);
-            assert.ok(world.lines().includes(`curator one ${taskOf(world).key}: story repair — 0 refused`));
+            assert.ok(world.lines().includes(`curator one ${(await taskOf(world)).key}: story repair — 0 refused`));
             world.setStoryRepair('off');
             world.clock.set(10 * MINUTES);
-            world.store.seed(null, [openOf(world, 'fct_1', 1, 20 * MINUTES)]);
+            world.store.seed(null, [await openOf(world, 'fct_1', 1, 20 * MINUTES)]);
             await engine.curate(SCOPE);
             await world.settle();
             assert.equal(world.curatorCalls().length, 3);
@@ -154,7 +154,7 @@ export const CUR_RECONCILE_CASES: readonly Case<EngineWorld, Engine>[] = [
             await world.settle();
             assert.equal(world.curatorCalls().length, 2);
             world.clock.set(4 * MINUTES);
-            world.store.seed(null, [openOf(world, 'fct_1', 1, 1), openOf(world, 'fct_2', 2, 3 * MINUTES)]);
+            world.store.seed(null, [await openOf(world, 'fct_1', 1, 1), await openOf(world, 'fct_2', 2, 3 * MINUTES)]);
             await engine.curate(SCOPE);
             await world.settle();
             assert.equal(world.curatorCalls().length, 2);

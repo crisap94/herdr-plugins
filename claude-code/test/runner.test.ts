@@ -256,8 +256,8 @@ test('end to end with the fake writer: three Stops over the replay transcript le
         }
         const followed = followedOf(host.hook);
         assert.equal(host.seen.length, 3);
-        assert.notEqual(composed.records.lastRunOf(followed.scope), null);
-        assert.deepEqual(composed.openFacts(followed.scope, followed.session.key).map((fact) => fact.text).toSorted(), ['Add a cart to the shop', 'Added cart totals in src/totals.ts', 'Store carts in SQLite']);
+        assert.notEqual(await composed.records.lastRunOf(followed.scope), null);
+        assert.deepEqual((await composed.openFacts(followed.scope, followed.session.key)).map((fact) => fact.text).toSorted(), ['Add a cart to the shop', 'Added cart totals in src/totals.ts', 'Store carts in SQLite']);
         composed.close();
         assert.ok(existsSync(join(host.stateDir, 'ledger.db')));
         assert.deepEqual(host.logged.filter((line) => line.includes('failed')), []);

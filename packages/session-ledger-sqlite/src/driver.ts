@@ -8,5 +8,5 @@ export function handleOf(store: Store | ReadOnlyStore): Handle {
     return handleBehind(store);
 }
 
-export { writeTransaction } from './connection.ts';
+export { writeTransaction, writeTransactionAsync } from './connection.ts';
 export { rebuildTable, type Rebuild } from './rebuild.ts';

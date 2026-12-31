@@ -1,7 +1,7 @@
 import type { Curated, Curators } from '#src/ports/curators.ts';
-import type { FactStore } from '#src/ports/ledger.ts';
+import type { AnyFactStore } from '#src/ports/ledger.ts';
 import type { SessionCursor } from '#src/ports/recap-records.ts';
-import type { Stories } from '#src/ports/stories.ts';
+import type { AnyStories } from '#src/ports/stories.ts';
 import { isUnknown, saying } from '#src/ports/unknowable.ts';
 import type { Entry } from '#src/ports/transcripts.ts';
 import type { Fact } from '#src/recap/domain/fact.ts';
@@ -47,7 +47,7 @@ export interface CurateTarget {
 
 export interface ReconcileParts {
     readonly writer: Curators;
-    readonly stories: Stories;
+    readonly stories: AnyStories;
     readonly language: Text;
     readonly rubric: Text;
     readonly clock: ReconcileClock;
@@ -134,7 +134,7 @@ export async function reconcileTask(parts: ReconcileParts, task: ReconcileTask):
     if (gated.kept.length === 0) {
         return;
     }
-    const applied = parts.stories.keep({ task: { scope: task.scope, key: task.key }, at: clock.now, language: parts.language }, { story: null, merges: [], reconciled: changes(gated.kept) });
+    const applied = await parts.stories.keep({ task: { scope: task.scope, key: task.key }, at: clock.now, language: parts.language }, { story: null, merges: [], reconciled: changes(gated.kept) });
     applied.refused.forEach((one) => { parts.log(textOf(`${where}: the ledger refused ${one.op.op} — ${one.reason}`)); });
     parts.log(textOf(`${where}: reconciled ${applied.changed.length} facts`));
 }
@@ -166,8 +166,8 @@ export interface RecapWritten {
 }
 
 export interface ReconcilingDeps {
-    readonly ledger: FactStore;
-    readonly stories: Stories;
+    readonly ledger: AnyFactStore;
+    readonly stories: AnyStories;
     readonly writer: () => Curators | null;
     readonly clock: () => Instant;
     readonly zone: () => Text;
@@ -209,7 +209,7 @@ export class Reconciling {
         const { deps } = this;
         const [key, now] = [textOf(`${scope}\u0000${task.id}`), deps.clock()];
         const writer = deps.writer();
-        const facts = deps.ledger.allOf({ scope, key: task.id });
+        const facts = await deps.ledger.allOf({ scope, key: task.id });
         if (deps.tail === undefined || writer === null || !facts.some((fact) => fact.state === 'open') || !this.wanted(key, why, scope, now)) {
             return brand<boolean, 'Ran'>(false);
         }

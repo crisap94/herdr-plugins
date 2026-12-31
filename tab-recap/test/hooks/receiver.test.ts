@@ -47,7 +47,7 @@ interface Setup {
 const idleSetup: Setup = { followed: true, status: laneStatus('idle'), endedMsAgo: null, restore: '', restoreOn: true, failStart: false };
 
 interface World {
-    readonly handle: (call: HookCall) => HookAnswer;
+    readonly handle: (call: HookCall) => HookAnswer | Promise<HookAnswer>;
     readonly effects: string[];
     readonly observed: Observation[];
     readonly turns: string[];
@@ -102,7 +102,7 @@ function world(setup: Setup): World {
                 if (!isRestoreText(setup.restore)) {
                     throw new Error('unreachable: every string is a restore text in the fake');
                 }
-                return setup.restore;
+                return Promise.resolve(setup.restore);
             },
         },
         turnEnds,
@@ -126,7 +126,7 @@ function world(setup: Setup): World {
         },
     });
     return {
-        handle: (call: HookCall): HookAnswer => receiver.handle(call),
+        handle: (call: HookCall): HookAnswer | Promise<HookAnswer> => receiver.handle(call),
         effects,
         observed,
         turns,
@@ -165,9 +165,9 @@ const setupOf = (c: HookCase): Setup => ({
 });
 
 for (const c of readHookCases()) {
-    test(`${c.name} gives its answer and its effects`, () => {
+    test(`${c.name} gives its answer and its effects`, async () => {
         const w = world(setupOf(c));
-        assert.deepEqual(w.handle(callOf(c)), c.answer);
+        assert.deepEqual(await w.handle(callOf(c)), c.answer);
         assert.deepEqual(w.effects, c.effects.map((effect) => EFFECT_NAMES[effect]));
     });
 }
@@ -184,72 +184,72 @@ const turnSignalRows = hookFixture('turn-signal.tsv')
     });
 
 for (const row of turnSignalRows) {
-    test(`turn signal ${row.signal} for a ${row.status} lane ended ${row.endedMsAgo ?? 'never'} ms ago`, () => {
+    test(`turn signal ${row.signal} for a ${row.status} lane ended ${row.endedMsAgo ?? 'never'} ms ago`, async () => {
         const w = world({ ...idleSetup, status: row.status, endedMsAgo: row.endedMsAgo });
-        assert.deepEqual(w.handle(stopCall('s-row')), NOTHING);
+        assert.deepEqual(await w.handle(stopCall('s-row')), NOTHING);
         assert.deepEqual(w.effects, SIGNAL_EFFECTS[row.signal]);
     });
 }
 
-test('K2 touches no dependency when the session is not followed', () => {
+test('K2 touches no dependency when the session is not followed', async () => {
     const w = world({ ...idleSetup, followed: false });
-    assert.deepEqual(w.handle(stopCall('s-unfollowed')), NOTHING);
+    assert.deepEqual(await w.handle(stopCall('s-unfollowed')), NOTHING);
     assert.deepEqual(w.effects, []);
     assert.deepEqual(w.logged, []);
     assert.deepEqual(w.lookups, ['claude:s-unfollowed']);
 });
 
-test('K1 answers nothing for a call with no session, without a lookup', () => {
+test('K1 answers nothing for a call with no session, without a lookup', async () => {
     const w = world(idleSetup);
-    assert.deepEqual(w.handle(stopCall(null)), NOTHING);
+    assert.deepEqual(await w.handle(stopCall(null)), NOTHING);
     assert.deepEqual(w.lookups, []);
     assert.deepEqual(w.effects, []);
 });
 
-test('K8 answers nothing for an event the receiver does not handle, without a lookup', () => {
+test('K8 answers nothing for an event the receiver does not handle, without a lookup', async () => {
     const w = world(idleSetup);
     const other: HookCall = { harness: 'claude', kind: 'other', native: 'UserPromptSubmit', session: 's-other', source: null, cwd: null };
-    assert.deepEqual(w.handle(other), NOTHING);
+    assert.deepEqual(await w.handle(other), NOTHING);
     assert.deepEqual(w.lookups, []);
     assert.deepEqual(w.effects, []);
 });
 
-test('K3 with a status covering the turn observes the pane idle', () => {
+test('K3 with a status covering the turn observes the pane idle', async () => {
     const w = world({ ...idleSetup, status: laneStatus('working') });
-    assert.deepEqual(w.handle(stopCall('s-working')), NOTHING);
+    assert.deepEqual(await w.handle(stopCall('s-working')), NOTHING);
     assert.deepEqual(w.observed, [{ kind: 'status', pane: PANE, status: 'idle' }]);
 });
 
-test('K3 with no covering status ends the turn of the tab with the lanes of the tab', () => {
+test('K3 with no covering status ends the turn of the tab with the lanes of the tab', async () => {
     const w = world(idleSetup);
-    assert.deepEqual(w.handle(stopCall('s-missed')), NOTHING);
+    assert.deepEqual(await w.handle(stopCall('s-missed')), NOTHING);
     assert.deepEqual(w.turns, ['w1:t1:1:turn-ended']);
 });
 
-test('K4 starts a session that is not a compaction with its session and cwd, and answers nothing', () => {
+test('K4 starts a session that is not a compaction with its session and cwd, and answers nothing', async () => {
     const w = world(idleSetup);
-    assert.deepEqual(w.handle(sessionStartCall('s-startup', 'startup')), NOTHING);
+    assert.deepEqual(await w.handle(sessionStartCall('s-startup', 'startup')), NOTHING);
     assert.deepEqual(w.started, [
         { scope: 'w1:t1', key: 'w1:p1', now: { session: 's-startup', cwd: '/work/repo' } },
     ]);
 });
 
-test('K5 with restore off still asks the engine for the restore text and answers nothing', () => {
+test('K5 with restore off still asks the engine for the restore text and answers nothing', async () => {
     const w = world({ ...idleSetup, restore: 'RESTORE', restoreOn: false });
-    assert.deepEqual(w.handle(sessionStartCall('s-restore', 'compact')), NOTHING);
+    assert.deepEqual(await w.handle(sessionStartCall('s-restore', 'compact')), NOTHING);
     assert.deepEqual(w.effects, ['compacted']);
 });
 
-test('K7 marks a followed session before compaction', () => {
+test('K7 marks a followed session before compaction', async () => {
     const w = world(idleSetup);
     const preCompact: HookCall = { harness: 'claude', kind: 'pre-compact', native: 'PreCompact', session: 's-pre-compact', source: null, cwd: '/work/repo' };
-    assert.deepEqual(w.handle(preCompact), NOTHING);
+    assert.deepEqual(await w.handle(preCompact), NOTHING);
     assert.deepEqual(w.effects, ['mark']);
 });
 
-test('an internal throw is logged once and answers nothing', () => {
+test('an internal throw is logged once and answers nothing', async () => {
     const w = world({ ...idleSetup, failStart: true });
-    assert.deepEqual(w.handle(sessionStartCall('s-startup', 'startup')), NOTHING);
+    assert.deepEqual(await w.handle(sessionStartCall('s-startup', 'startup')), NOTHING);
     assert.equal(w.logged.length, 1);
     assert.match(String(w.logged[0]), /the ledger is down/);
 });

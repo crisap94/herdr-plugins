@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { CHECKPOINT_PRAGMA, closeDatabase, connectReadOnly, writeTransaction } from './connection.ts';
+import { CHECKPOINT_PRAGMA, closeDatabase, connectReadOnly, writeTransaction, writeTransactionAsync } from './connection.ts';
 import { remember } from './handles.ts';
 import { versionOf } from './migrate.ts';
 import { openForRole, type Role, type StoreEvent } from './open.ts';
@@ -18,6 +18,7 @@ function storeOver(db: Database, events: readonly StoreEvent[]): Store {
             kind: 'ready',
             events,
             writeTransaction: <T>(work: () => T): T => writeTransaction(db, work),
+            writeTransactionAsync: <T>(work: () => Promise<T>): Promise<T> => writeTransactionAsync(db, work),
             checkpoint: () => {
                 db.exec(CHECKPOINT_PRAGMA);
             },

@@ -14,8 +14,9 @@ export type PreCompactTrigger = 'manual' | 'auto';
 export const PRE_COMPACT_HOLD_REASON = 'tab-recap compacts this lane itself when it is idle';
 
 export type PreCompactAnswer = { readonly kind: 'nothing' } | { readonly kind: 'hold'; readonly reason: typeof PRE_COMPACT_HOLD_REASON };
+export type HookReply = HookAnswer | Promise<HookAnswer>;
 export interface HookReceiver {
-    handle(call: HookCall): HookAnswer;
+    handle(call: HookCall): HookReply;
 }
 export const HOOK_EVENTS: {
     readonly claude: readonly ['Stop', 'SessionStart', 'PreCompact', 'UserPromptSubmit'];

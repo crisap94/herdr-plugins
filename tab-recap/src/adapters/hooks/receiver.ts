@@ -6,9 +6,9 @@ import type { Clock } from '@stateforge-labs/session-ledger';
 import type { Observation } from '#src/recap/domain/fold.ts';
 import { parseDirectory } from '@stateforge-labs/session-ledger';
 import type { FollowedSession } from '#src/recap/domain/lane.ts';
-import { textOf } from '@stateforge-labs/session-ledger';
+import { textOf, type Text } from '@stateforge-labs/session-ledger';
 import { parseSessionId, type SessionKey, type SessionId, type ScopeId } from '#src/recap/domain/ids.ts';
-import type { HookAnswer, HookCall, HookHarness, HookReceiver, PreCompactAnswer } from '#src/wire/hooks/contract.ts';
+import type { HookAnswer, HookCall, HookHarness, HookReceiver, HookReply, PreCompactAnswer } from '#src/wire/hooks/contract.ts';
 import { PRE_COMPACT_HOLD_REASON } from '#src/wire/hooks/contract.ts';
 import type { PreCompactCall, PreCompactReceiver } from '#src/adapters/hooks/endpoint.ts';
 import type { IdleClaim } from '@stateforge-labs/session-ledger';
@@ -60,15 +60,19 @@ const stopped = (deps: ReceiverDeps, followed: Followed): void => {
     }
 };
 
-const sessionStartedAnswer = (deps: ReceiverDeps, call: HookCall, session: SessionId, scope: ScopeId, key: SessionKey): HookAnswer => {
+const restoreAnswer = async (deps: ReceiverDeps, session: SessionId, scope: ScopeId, key: SessionKey): Promise<HookAnswer> => {
+    const facts = await deps.engine.compacted(scope, key);
+    if (deps.restoreMode() !== 'on') {
+        return NOTHING;
+    }
+    const held = deps.preCompacts.served(session);
+    const text = held.kind === 'offered' ? held.text : facts;
+    return held.kind === 'typed' || text === '' ? NOTHING : { kind: 'context', text };
+};
+
+const sessionStartedAnswer = (deps: ReceiverDeps, call: HookCall, session: SessionId, scope: ScopeId, key: SessionKey): HookReply => {
     if (call.source === 'compact') {
-        const facts = deps.engine.compacted(scope, key);
-        if (deps.restoreMode() !== 'on') {
-            return NOTHING;
-        }
-        const held = deps.preCompacts.served(session);
-        const text = held.kind === 'offered' ? held.text : facts;
-        return held.kind === 'typed' || text === '' ? NOTHING : { kind: 'context', text };
+        return restoreAnswer(deps, session, scope, key);
     }
     const read = call.cwd === null ? null : parseDirectory(call.cwd);
     const cwd = read !== null && read.kind === 'ok' ? ledgerDirectoryOf(read.value) : null;
@@ -135,7 +139,7 @@ interface Placed {
     readonly key: SessionKey;
 }
 
-const answerOf = (deps: ReceiverDeps, call: HookCall, followed: Followed, placed: Placed): HookAnswer => {
+const answerOf = (deps: ReceiverDeps, call: HookCall, followed: Followed, placed: Placed): HookReply => {
     const { session, scope, key } = placed;
     switch (call.kind) {
         case 'stop':
@@ -154,7 +158,7 @@ const answerOf = (deps: ReceiverDeps, call: HookCall, followed: Followed, placed
 };
 
 export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactReceiver {
-    const route = (call: HookCall): HookAnswer => {
+    const route = (call: HookCall): HookReply => {
         if (call.session === null || call.kind === 'other') {
             return NOTHING;
         }
@@ -177,13 +181,26 @@ export function createReceiver(deps: ReceiverDeps): HookReceiver & PreCompactRec
         return answerOf(deps, call, followed, { session: session.value, scope, key });
     };
 
+    const failHandle = (detail: Text): HookAnswer => {
+        deps.log(parseLine(`hook receiver: ${detail}`));
+        return NOTHING;
+    };
+
+    const settleAnswer = async (pending: Promise<HookAnswer>): Promise<HookAnswer> => {
+        try {
+            return await pending;
+        } catch (error) {
+            return failHandle(textOf(parseMessage(error)));
+        }
+    };
+
     return {
-        handle: (call: HookCall): HookAnswer => {
+        handle: (call: HookCall): HookReply => {
             try {
-                return route(call);
+                const answer = route(call);
+                return answer instanceof Promise ? settleAnswer(answer) : answer;
             } catch (error) {
-                deps.log(parseLine(`hook receiver: ${parseMessage(error)}`));
-                return NOTHING;
+                return failHandle(textOf(parseMessage(error)));
             }
         },
         preCompact: (call: PreCompactCall): PreCompactAnswer => {
