@@ -145,6 +145,7 @@ const CHOICE_SETS = {
     effort: ['', 'low', 'medium', 'high', 'default'],
     review: ['', 'recap', 'auto', ...BACKEND_IDS, 'off'],
     engineMode: ['local', 'remote'],
+    endpointProtocol: ['openai', 'anthropic'],
 } as const;
 
 const EXTRA_SPECS = {
@@ -169,6 +170,7 @@ const EXTRA_SPECS = {
     TAB_RECAP_CLOSE_GRACE_MS: ['number', '30000'], TAB_RECAP_AGENTS: ['text', 'claude,codex,opencode'], TAB_RECAP_REMOTE_GUI_DIR: ['text', ''],
     TAB_RECAP_TABS: ['text', ''], TAB_RECAP_GLOW: ['glow', 'auto'],
     TAB_RECAP_ENGINE: ['engineMode', 'local'], TAB_RECAP_ENGINE_URL: ['text', ''],
+    TAB_RECAP_ENDPOINT_URL: ['text', ''], TAB_RECAP_ENDPOINT_PROTOCOL: ['endpointProtocol', 'openai'], TAB_RECAP_ENDPOINT_KEY_ENV: ['text', ''],
 } as const;
 
 const PREFIX = 'TAB_RECAP_';

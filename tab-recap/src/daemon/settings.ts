@@ -1,3 +1,4 @@
+import type { EndpointProtocol } from '#src/adapters/harness/endpoint.ts';
 import type { Locale } from '#src/i18n/index.ts';
 import type { Policy } from '#src/recap/domain/policy.ts';
 import type { DeciderSetting, JobAnswer, JobSetting } from '#src/recap/domain/job.ts';
@@ -92,6 +93,9 @@ export type SettingName =
     | 'TAB_RECAP_SESSION_SCOPES'
     | 'TAB_RECAP_ENGINE'
     | 'TAB_RECAP_ENGINE_URL'
+    | 'TAB_RECAP_ENDPOINT_URL'
+    | 'TAB_RECAP_ENDPOINT_PROTOCOL'
+    | 'TAB_RECAP_ENDPOINT_KEY_ENV'
     | 'TAB_RECAP_AGENT_TOOLS'
     | 'TAB_RECAP_AUTOCOMPACT'
     | 'TAB_RECAP_AUTOCOMPACT_AT'
@@ -174,6 +178,9 @@ export interface Settings {
     readonly sessionScopes: SessionScopes;
     readonly engine: EngineMode;
     readonly engineUrl: Text;
+    readonly endpointUrl: Text;
+    readonly endpointProtocol: EndpointProtocol;
+    readonly endpointKeyEnv: Text;
 }
 
 export type SettingGet = (name: SettingName) => Text | undefined;

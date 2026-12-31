@@ -178,7 +178,7 @@ function columnView(fixture: Fixture): ColumnView {
 }
 
 function setupState(locale: 'en' | 'es'): Setup {
-    const models = { claude: textOf('haiku'), codex: textOf(''), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+    const models = { claude: textOf('haiku'), codex: textOf(''), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
     const draft = draftFrom({ backend: 'claude', models }, { locale: textOf(locale), recapLanguage: textOf('ui') });
     return withAvailable(initial(draft, {}), ['claude', 'codex', 'opencode'].map(uncheckedAgentKind));
 }

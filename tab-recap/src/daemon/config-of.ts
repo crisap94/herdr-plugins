@@ -14,6 +14,7 @@ import { parseHandoffRequests } from '#src/recap/domain/handoff-requests.ts';
 import { compactNoteOf } from '#src/recap/domain/compact-note.ts';
 import { telemetryTagsOf } from '#src/recap/domain/telemetry-tags.ts';
 import { CLAUDE_POLICY_ACK_DEFAULT, CLAUDE_POLICY_ACKS, type ClaudePolicyAck } from '#src/recap/domain/claude-policy-ack.ts';
+import { parseEndpointProtocol } from '#src/adapters/harness/endpoint.ts';
 import { LIBRARY_IDS, ackEnvFor, type LibraryKey } from '#src/adapters/harness/library-constants.ts';
 import { parseAgentKind, uncheckedAgentKind, uncheckedRatio, type HarnessKind } from '#src/recap/domain/ids.ts';
 import {
@@ -140,9 +141,12 @@ const reconcileEveryFrom = (get: SettingGet): PositiveCount => positiveOr(parseP
 const ENGINE_MODES: readonly EngineMode[] = ['local', 'remote'];
 const engineModeFrom = (raw: Text | undefined): EngineMode => ENGINE_MODES.find((mode) => mode === raw?.trim().toLowerCase()) ?? 'local';
 const trimmedOf = (raw: Text | undefined): Text => must(parseText(raw?.trim() ?? ''));
-const remoteFrom = (get: SettingGet): Pick<Settings, 'engine' | 'engineUrl'> => ({
+const remoteFrom = (get: SettingGet): Pick<Settings, 'engine' | 'engineUrl' | 'endpointUrl' | 'endpointProtocol' | 'endpointKeyEnv'> => ({
     engine: engineModeFrom(get('TAB_RECAP_ENGINE')),
     engineUrl: trimmedOf(get('TAB_RECAP_ENGINE_URL')),
+    endpointUrl: trimmedOf(get('TAB_RECAP_ENDPOINT_URL')),
+    endpointProtocol: parseEndpointProtocol(get('TAB_RECAP_ENDPOINT_PROTOCOL')),
+    endpointKeyEnv: trimmedOf(get('TAB_RECAP_ENDPOINT_KEY_ENV')),
 });
 
 const settingsFrom = (typed: SettingReader, env: SettingReader): Settings => {

@@ -10,7 +10,7 @@ import { setupFooterLine, setupLines } from '#src/recap/render/setup.ts';
 import type { ModelLists } from '#src/ports/model-lists.ts';
 
 const ESC = String.fromCodePoint(0x1b);
-const models = { claude: textOf('haiku'), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf('') };
+const models = { claude: textOf('haiku'), codex: textOf('gpt-6-luna'), opencode: textOf(''), antigravity: textOf(''), custom: textOf(''), endpoint: textOf('') };
 const lists: ModelLists = {
     claude: ['haiku', 'sonnet', 'opus', 'fable'].map((slug) => ({ slug: textOf(slug), name: textOf(slug) })),
     codex: [{ slug: textOf('gpt-6-luna'), name: textOf('GPT-6-Luna') }, { slug: textOf('gpt-6-sol'), name: textOf('GPT-6-Sol') }],

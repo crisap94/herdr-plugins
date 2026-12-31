@@ -71,7 +71,7 @@ describe('the user picks the recap backend with the command', () => {
         for (const bad of ['gpt', 'constructor', '']) {
             const ran = await backend(bad);
             assert.equal(ran.code, 2, bad);
-            assert.match(ran.stderr, /auto\|claude\|codex\|opencode\|antigravity\|custom/);
+            assert.match(ran.stderr, /auto\|claude\|codex\|opencode\|antigravity\|custom\|endpoint/);
         }
         assert.equal(file(), kept);
     });
