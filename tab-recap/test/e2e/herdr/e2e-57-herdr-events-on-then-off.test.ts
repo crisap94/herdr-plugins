@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { KINDS_VERSION } from '#src/protocol/kinds.ts';
 import { add } from '../support/engine-world.ts';
 import { recapDaemonWorld, type RecapDaemonWorld } from '../support/recap-daemon-world.ts';
 
@@ -64,7 +65,7 @@ describe('herdr events turned on, then off, then a restart', () => {
         const first = await world.until(() => laneWrites(world)[0], 'the lane tokens');
         assert.equal(first.target, 'w1:p1');
         assert.equal(first.tokens['tab-recap-api'], '1');
-        assert.equal(first.tokens['tab-recap-x'], 'compact1,kinds2');
+        assert.equal(first.tokens['tab-recap-x'], `compact1,kinds${KINDS_VERSION}`);
         assert.equal(first.tokens['tab-recap-needs'], '0');
         assert.equal(first.tokens['tab-recap-recap'], null);
         assert.deepEqual(Object.keys(first.tokens).toSorted(), OWNED.filter((name) => !['tab-recap-compact', 'tab-recap-handoff'].includes(name)));
